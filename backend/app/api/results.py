@@ -4,6 +4,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 
 from app.core.api_contract import error_response
+from app.models.result_preview import StructuredPreviewPage
 from app.services.analysis.runs.artifacts import ArtifactIntegrityError, WindowIndexUnavailable
 from app.services.analysis.results.results import ResultExportUnavailable
 
@@ -31,6 +32,26 @@ def structured_preview(run_id: str, request: Request, max_cells: int = Query(def
         return error_response(request, 409, "STRUCTURED_PREVIEW_UNAVAILABLE", str(exc))
 
 
+@router.get("/{run_id}/structured-preview-page", response_model=StructuredPreviewPage)
+def structured_preview_page(
+    run_id: str, request: Request,
+    start_window: int = Query(default=0, ge=0),
+    max_cells: int = Query(default=100_000, ge=1, le=1_000_000),
+):
+    try:
+        return request.app.state.result_service.structured_preview_page(
+            run_id, start_window=start_window, max_cells=max_cells,
+        )
+    except KeyError:
+        return error_response(request, 404, "RUN_NOT_FOUND", "分析运行不存在")
+    except ArtifactIntegrityError:
+        return error_response(request, 409, "ARTIFACT_INTEGRITY_FAILED", "结果窗口文件校验失败")
+    except WindowIndexUnavailable as exc:
+        return error_response(request, 409, "RESULT_WINDOW_INDEX_UNAVAILABLE", str(exc))
+    except (IndexError, ValueError) as exc:
+        return error_response(request, 409, "STRUCTURED_PREVIEW_UNAVAILABLE", str(exc))
+
+
 @router.get("/{run_id}/window-preview")
 def window_preview(
     run_id: str,
@@ -50,6 +71,18 @@ def window_preview(
         return error_response(request, 409, "RESULT_WINDOW_INDEX_UNAVAILABLE", str(exc))
     except (IndexError, ValueError) as exc:
         return error_response(request, 409, "RESULT_WINDOW_UNAVAILABLE", str(exc))
+
+
+@router.get("/{run_id}/psd-summary")
+def psd_summary(run_id: str, request: Request):
+    try:
+        return request.app.state.result_service.psd_summary(run_id)
+    except KeyError:
+        return error_response(request, 404, "RUN_NOT_FOUND", "分析运行不存在")
+    except ArtifactIntegrityError:
+        return error_response(request, 409, "ARTIFACT_INTEGRITY_FAILED", "结果文件校验失败")
+    except ValueError as exc:
+        return error_response(request, 409, "PSD_SUMMARY_UNAVAILABLE", str(exc))
 
 
 @router.get("/{run_id}/export")

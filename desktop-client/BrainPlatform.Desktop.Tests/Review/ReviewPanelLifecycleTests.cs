@@ -342,6 +342,7 @@ public sealed partial class RecordingReviewViewModelTests
             var channels = algorithmId switch
             {
                 "faa" => new[] { "F3", "F4" },
+                "iapf" => new[] { "F3", "Pz" },
                 "brainbeat" or "brainbeat_individualized" => new[] { "Fz", "Pz" },
                 _ => new[] { "F3", "F7" },
             };

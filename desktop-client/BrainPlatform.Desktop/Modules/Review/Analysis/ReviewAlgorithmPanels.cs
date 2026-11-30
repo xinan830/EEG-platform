@@ -40,7 +40,7 @@ internal static class ReviewAlgorithmPanels
                 (duration, rate, montage) => viewModel.StftParameters.BuildConfig(duration, rate, montage),
                 (recording, previous, montage) => viewModel.StftParameters.RefreshInputOptions(recording, previous, montage),
                 (response, _) => viewModel.StftAnalysis.Apply(response),
-                client => new ReviewWindowAnalysisAdapter(client, "stft", "STFT")),
+                client => new ReviewFullRunAnalysisAdapter(client, "stft", "STFT")),
             new ReviewAlgorithmPanelRegistration(montageSelection, "tnk_biofeedback", "TNK 脑指标",
                 ReviewAnalysisPanelKind.Tnk, viewModel.TnkParameters, viewModel.TnkAnalysis,
                 (recording, algorithm, montage) =>
@@ -72,5 +72,5 @@ internal static class ReviewAlgorithmPanels
             (duration, rate, montage) => parameters.BuildConfig(duration, rate, montage),
             (recording, previous, montage) => parameters.RefreshInputOptions(recording, previous, montage),
             (response, _) => presentation.Apply(response, parameters.Channel, parameters.SecondaryChannel),
-            client => new ReviewWindowAnalysisAdapter(client, parameters.AlgorithmId, adapterName));
+            client => new ReviewFullRunAnalysisAdapter(client, parameters.AlgorithmId, adapterName));
 }

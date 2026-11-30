@@ -32,6 +32,10 @@ public interface IAlgorithmClient
         int maxCells,
         CancellationToken cancellationToken);
 
+    Task<StructuredPreviewPage> GetStructuredPreviewPageAsync(
+        string runId, int startWindow, int maxCells, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("当前算法客户端不支持分页结果读取。");
+
     Task<WindowPreviewResponse> GetWindowPreviewAsync(
         string runId,
         long? cursorSample,
@@ -39,9 +43,18 @@ public interface IAlgorithmClient
         CancellationToken cancellationToken) =>
         throw new NotSupportedException("当前算法客户端不支持结果窗口读取。");
 
+    Task<PsdRunSummaryResponse> GetPsdSummaryAsync(
+        string runId,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException("当前算法客户端不支持 PSD 全段汇总读取。");
+
     Task<TopomapResponse> GetRunTopomapAsync(string runId, long cursorSample,
         CancellationToken cancellationToken, IReadOnlyList<string> fieldIds) =>
         throw new NotSupportedException("当前算法客户端不支持运行地形图。");
+
+    Task<TopomapResponse> GetRunSummaryTopomapAsync(string runId,
+        CancellationToken cancellationToken, IReadOnlyList<string> fieldIds) =>
+        throw new NotSupportedException("当前算法客户端不支持整段汇总地形图。");
 
     Task<TopomapResponse> GetDynamicTopomapAsync(string windowId, string? projectId,
         CancellationToken cancellationToken, IReadOnlyList<string> fieldIds) =>

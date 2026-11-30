@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from app.models.topomap import TopomapField, TopomapGrid, TopomapPoint, TopomapResponse
+from app.services.analysis.results.psd_summary import normalize_window_axes, psd_summary_topomap_payload
 from app.services.analysis.results.topomap_context import DynamicTopomapContextError, resolve_dynamic_signal_provenance
 from app.services.analysis.results.result_scalar_inputs import (
     RESULT_SCALAR_ADAPTERS, ResultScalarInput,
@@ -72,18 +73,51 @@ class TopomapService:
                 "detail": {"status": preview.get("status"), "reason_codes": preview.get("reason_codes", [])},
             })
         try:
+            axis_metadata = preview.get("axis_metadata") or {}
             spatial_input = adapter.build_input(recording_id=run.recording_id,
                 payload={"result": {"arrays": preview.get("arrays"), "array_units": preview.get("array_metadata"),
                                      "evidence": preview.get("evidence"), "provenance": preview.get("provenance"),
-                                     "axes": preview.get("axes"),
+                                     "axes": normalize_window_axes(preview),
                                      "axis_units": {name: metadata.get("unit") for name, metadata in
-                                                    (preview.get("axis_metadata") or {}).items()},
+                                                    axis_metadata.items() if isinstance(metadata, dict)},
                                      "quality": preview.get("quality")},
                          "channel_order": list(((run.result_summary or {}).get("structured") or {}).get("channel_order") or []),
                          "identity": {"scientific_version": preview.get("scientific_version"),
                                       "implementation_identity": preview.get("implementation_version")}},
                 window_start_s=max(0.0, start_s), window_end_s=max(0.0, end_s),
                 field_ids=field_ids)
+        except ResultProjectionUnavailable as exc:
+            return TopomapResponse(**base, fields=[], failure={
+                "code": exc.code, "message": exc.message, "detail": exc.detail,
+            })
+        return self.project(run_id, spatial_input, run, request_id=request_id)
+
+    def build_run_summary(self, run_id: str, *, field_ids: list[str] | None = None,
+                          request_id: str | None = None) -> TopomapResponse:
+        run = self.run_queue.get(run_id)
+        algorithm_id = str((run.config or {}).get("algorithm_id", ""))
+        if algorithm_id != "psd":
+            raise ResultProjectionUnavailable("TOPOMAP_SUMMARY_UNSUPPORTED", "当前算法不支持整段汇总地形图。")
+        adapter = self.adapters.get(algorithm_id)
+        if adapter is None:
+            raise ResultProjectionUnavailable("TOPOMAP_ALGORITHM_UNSUPPORTED", "当前算法没有注册地形图适配器。")
+        summary = self.result_service.psd_summary(run_id)
+        actual_range = summary.get("actual_range") or summary.get("requested_range") or {}
+        start_s = float(actual_range.get("start_s", 0.0)) if isinstance(actual_range, dict) else 0.0
+        end_s = float(actual_range.get("end_s", 0.0)) if isinstance(actual_range, dict) else 0.0
+        base = self._base(run_id, str(summary.get("recording_id") or run.recording_id),
+                          str(summary.get("scientific_version") or run.scientific_version),
+                          str(summary.get("implementation_version") or run.implementation_version),
+                          start_s, end_s, "psd")
+        if summary.get("status") != "available":
+            return TopomapResponse(**base, fields=[], failure={
+                "code": "TOPOMAP_SUMMARY_UNAVAILABLE", "message": "当前 PSD 全段汇总没有可用结果。",
+            })
+        try:
+            spatial_input = adapter.build_input(
+                recording_id=run.recording_id, payload=psd_summary_topomap_payload(summary),
+                window_start_s=max(0.0, start_s), window_end_s=max(0.0, end_s), field_ids=field_ids,
+            )
         except ResultProjectionUnavailable as exc:
             return TopomapResponse(**base, fields=[], failure={
                 "code": exc.code, "message": exc.message, "detail": exc.detail,

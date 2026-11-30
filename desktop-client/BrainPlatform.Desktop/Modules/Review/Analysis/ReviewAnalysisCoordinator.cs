@@ -34,6 +34,7 @@ public sealed class ReviewAnalysisCoordinator
     public string AlgorithmDisplayName => provider?.DisplayName ?? "分析";
     public string AlgorithmId => provider?.AlgorithmId ?? "unknown";
     public bool SupportsOnDemandWindows => provider?.SupportsOnDemandWindows == true;
+    public bool SupportsFullRunReview => provider?.SupportsFullRunReview == true;
 
     public Task<AlgorithmCatalogItem> GetAlgorithmAsync(CancellationToken cancellationToken) =>
         (provider ?? throw new InvalidOperationException("未配置分析 provider。")) .GetAlgorithmAsync(cancellationToken);
@@ -96,6 +97,25 @@ public sealed class ReviewAnalysisCoordinator
         if (provider is null)
             throw new InvalidOperationException("当前协调器未配置可执行 provider。");
         return provider.EnsureRunAsync(request, onStatusChanged, cancellationToken);
+    }
+
+    public Task<StructuredPreviewResponse> LoadStructuredPreviewAsync(
+        string runId, int maxCells, CancellationToken cancellationToken,
+        IProgress<(int LoadedWindows, int TotalWindows)>? progress = null)
+    {
+        if (provider is null)
+            throw new InvalidOperationException("当前协调器未配置可执行 provider。");
+        return progress is null
+            ? provider.LoadStructuredPreviewAsync(runId, maxCells, cancellationToken)
+            : provider.LoadStructuredPreviewAsync(runId, maxCells, cancellationToken, progress);
+    }
+
+    public Task<PsdRunSummaryResponse> LoadPsdSummaryAsync(
+        string runId, CancellationToken cancellationToken)
+    {
+        if (provider is null)
+            throw new InvalidOperationException("当前协调器未配置可执行 provider。");
+        return provider.LoadPsdSummaryAsync(runId, cancellationToken);
     }
 
     public async Task<WindowPreviewResponse?> LoadAtSampleAsync(string recordingId, string runId, long cursorSample, CancellationToken cancellationToken)

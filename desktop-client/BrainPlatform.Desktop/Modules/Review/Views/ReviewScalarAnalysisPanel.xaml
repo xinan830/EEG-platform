@@ -86,8 +86,20 @@
                 IapfDisplayMode="{Binding ActiveScalarAnalysis.IapfDisplayMode}"
                 Points="{Binding ActiveScalarAnalysis.Points}"
                 Unit="{Binding ActiveScalarAnalysis.Unit}"
-                StartSeconds="{Binding AnalysisPanelStartSeconds}"
-                EndSeconds="{Binding PositionSeconds}" />
+                CursorSeconds="{Binding PositionSeconds}">
+                <review:ReviewScalarTrendChart.Style>
+                    <Style TargetType="review:ReviewScalarTrendChart">
+                        <Setter Property="StartSeconds" Value="{Binding AnalysisPanelStartSeconds}" />
+                        <Setter Property="EndSeconds" Value="{Binding PositionSeconds}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ActiveScalarAnalysis.IsFullRunLoaded}" Value="True">
+                                <Setter Property="StartSeconds" Value="{Binding ActiveScalarAnalysis.FullRunStartSeconds}" />
+                                <Setter Property="EndSeconds" Value="{Binding ActiveScalarAnalysis.FullRunEndSeconds}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </review:ReviewScalarTrendChart.Style>
+            </review:ReviewScalarTrendChart>
             <Border Grid.Row="2" Margin="0,4,0,0" Padding="2,4,2,0" BorderBrush="#F1F5F9" BorderThickness="0,1,0,0">
                 <Grid>
                     <Grid.ColumnDefinitions>

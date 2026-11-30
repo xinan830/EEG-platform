@@ -19,11 +19,25 @@ public sealed partial class RecordingReviewViewModel
     {
         if (GetOpenSlot("psd") is not { } psdSlot) return;
         if (e.PropertyName == nameof(PsdReviewAnalysisViewModel.SelectedChannel))
-            PsdAnalysis.Apply(psdSlot.CurrentWindow);
+            PsdAnalysis.RefreshDisplayedSpectrum();
+        if (e.PropertyName == nameof(PsdReviewAnalysisViewModel.SelectedScope))
+        {
+            if (PsdAnalysis.IsWindowScopeSelected && psdSlot.Binding is not null &&
+                (psdSlot.CurrentWindow is null || psdSlot.Binding.RunId is not null))
+                _ = psdSlot.Binding.LoadAtSecondsAsync(PositionSeconds);
+            if (PsdAnalysis.IsTopomapSelected)
+                _ = RefreshPsdTopomapAsync(psdSlot);
+        }
         if (e.PropertyName is nameof(PsdReviewAnalysisViewModel.SelectedView) or
             nameof(PsdReviewAnalysisViewModel.SelectedTopomapBandId))
         {
-            if (PsdAnalysis.IsTopomapSelected) _ = RefreshPsdTopomapAsync(psdSlot);
+            if (PsdAnalysis.IsTopomapSelected)
+            {
+                if (PsdAnalysis.IsWindowScopeSelected && psdSlot.CurrentWindow is null && psdSlot.Binding?.RunId is not null)
+                    _ = psdSlot.Binding.LoadAtSecondsAsync(PositionSeconds);
+                else
+                    _ = RefreshPsdTopomapAsync(psdSlot);
+            }
             else CancelTopomapRequest(psdSlot);
         }
     }

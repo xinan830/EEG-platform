@@ -17,6 +17,8 @@ from app.models.result_window import SavedResultWindow, WindowSelection
 from app.services.analysis.results.result_window_index import SavedWindowIndex
 from app.services.analysis.results.analysis_provenance import serialize_analysis_run
 from app.services.analysis.results.current_algorithm_result import require_current_result
+from app.services.analysis.results.psd_summary import build_psd_run_summary_streaming
+from app.services.analysis.results.structured_pages import structured_preview_page
 from app.services.analysis.runs.run_queue import PersistentRunQueue
 from app.services.workspace.validations import ValidationService
 
@@ -101,6 +103,9 @@ class ResultService:
             "implementation_version": run.implementation_version,
         }
 
+    def structured_preview_page(self, run_id: str, *, start_window: int = 0, max_cells: int = 100_000):
+        return structured_preview_page(self, run_id, start_window=start_window, max_cells=max_cells)
+
     def window_preview(
         self,
         run_id: str,
@@ -144,11 +149,27 @@ class ResultService:
         response["arrays"] = {name: self._json_values(value) for name, value in arrays.items()}
         response["array_metadata"] = structured.get("arrays", {})
         response["axis_metadata"] = structured.get("axes", {})
-        if "window_evidence_json" in arrays:
-            evidence_items = json.loads(str(np.asarray(arrays["window_evidence_json"]).item()))
+        evidence_blob = arrays.get("window_evidence_json")
+        if evidence_blob is None:
+            evidence_blob = axes.get("window_evidence_json")
+        if evidence_blob is not None:
+            evidence_items = json.loads(str(np.asarray(evidence_blob).item()))
             if isinstance(evidence_items, list) and selection.window.window_index < len(evidence_items):
                 response["evidence"] = evidence_items[selection.window.window_index]
         return response
+
+    def psd_summary(self, run_id: str) -> dict[str, object]:
+        """Return a backend-aggregated PSD spectrum across all valid windows of a saved Run."""
+        run = self.runs.get(run_id)
+        summary = run.result_summary or {}
+        require_current_result(run)
+        structured = summary.get("structured")
+        if not isinstance(structured, dict):
+            raise ValueError("run does not contain a structured result")
+        artifacts = self.runs.list_artifacts(run_id)
+        if not artifacts:
+            raise KeyError(run_id)
+        return build_psd_run_summary_streaming(run, artifacts[0], self.runs.base.artifacts, structured)
 
     @staticmethod
     def _saved_window(raw: object, index: int) -> SavedResultWindow:
@@ -178,6 +199,8 @@ class ResultService:
         sampling_rate_hz: float,
     ) -> dict[str, object]:
         window = selection.window
+        window_start_s = window.start_sample / sampling_rate_hz if window is not None else None
+        window_end_s = window.end_sample / sampling_rate_hz if window is not None else None
         return {
             "run_id": run.run_id,
             "recording_id": run.recording_id,
@@ -186,6 +209,9 @@ class ResultService:
             "status": selection.status,
             "reason_codes": list(selection.reason_codes),
             "window": window.model_dump(mode="json") if window else None,
+            "window_start_s": window_start_s,
+            "window_end_s": window_end_s,
+            "channel_order": structured.get("channel_order", []),
             "has_uncovered_tail": selection.has_uncovered_tail,
             "output": structured.get("output"),
             "quality": structured.get("quality"),

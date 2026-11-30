@@ -3,7 +3,7 @@ using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 
 namespace BrainPlatform.Desktop.Modules.Review.Analysis;
 
-public sealed class PsdReviewAnalysisAdapter : ReviewWindowAnalysisAdapter, IReviewTopomapProvider,
+public sealed class PsdReviewAnalysisAdapter : ReviewFullRunAnalysisAdapter, IReviewTopomapProvider,
     IReviewScalarProvider, IReviewCustomFrequencyProvider
 {
     private readonly IAlgorithmClient client;
@@ -16,9 +16,17 @@ public sealed class PsdReviewAnalysisAdapter : ReviewWindowAnalysisAdapter, IRev
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(fieldIds);
-        if (window.DynamicResponse is not { } dynamic)
-            throw new InvalidOperationException("PSD 地形图需要当前动态 PSD 窗口结果。");
-        return client.GetDynamicTopomapAsync(dynamic.WindowId, null, cancellationToken, fieldIds);
+        if (window.DynamicResponse is { } dynamic)
+            return client.GetDynamicTopomapAsync(dynamic.WindowId, null, cancellationToken, fieldIds);
+        return client.GetRunTopomapAsync(window.RunId, window.CursorSample, cancellationToken, fieldIds);
+    }
+
+    public Task<TopomapResponse> LoadSummaryTopomapAsync(string runId,
+        CancellationToken cancellationToken, IReadOnlyList<string> fieldIds)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentNullException.ThrowIfNull(fieldIds);
+        return client.GetRunSummaryTopomapAsync(runId, cancellationToken, fieldIds);
     }
 
     public Task<ResultScalarsResponse> LoadScalarsAsync(WindowPreviewResponse window,

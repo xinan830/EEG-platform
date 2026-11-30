@@ -122,6 +122,21 @@ class ArtifactStore:
         except (KeyError, TypeError) as exc:
             raise WindowIndexUnavailable("window axis index is malformed") from exc
 
+    def iter_windows(self, artifact: RunArtifact, start: int, stop: int):
+        """Read a bounded sequence using one verified sidecar index."""
+        index = self._read_window_index(artifact)
+        try:
+            windows = index["windows"]
+            if not isinstance(windows, list) or not 0 <= start < stop <= len(windows):
+                raise WindowIndexUnavailable("result page bounds do not match the window index")
+            for position in range(start, stop):
+                entry = windows[position]
+                if entry["window_index"] != position:
+                    raise WindowIndexUnavailable("result window row identity does not match")
+                yield self._read_derived_npz(entry["path"], entry["sha256"], self.MAX_WINDOW_CHUNK_BYTES)
+        except (KeyError, TypeError) as exc:
+            raise WindowIndexUnavailable("window index is malformed") from exc
+
     def _read_window_index(self, artifact: RunArtifact) -> dict[str, object]:
         index_path = self._window_index_path(artifact)
         try:

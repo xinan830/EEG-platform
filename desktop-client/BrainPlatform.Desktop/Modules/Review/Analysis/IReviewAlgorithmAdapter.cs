@@ -16,6 +16,9 @@ public interface IReviewAlgorithmAdapter
     /// <summary>Explicit opt-in for backend-planned dynamic review windows.</summary>
     bool SupportsOnDemandWindows => false;
 
+    /// <summary>Explicit opt-in for full-recording precomputed Review runs.</summary>
+    bool SupportsFullRunReview => false;
+
     Task<RegisteredRecording> RegisterAsync(string directory, CancellationToken cancellationToken,
         IReadOnlyList<MontageProfile>? montageProfiles = null);
 
@@ -31,6 +34,24 @@ public interface IReviewAlgorithmAdapter
         string runId,
         long cursorSample,
         CancellationToken cancellationToken);
+
+    Task<StructuredPreviewResponse> LoadStructuredPreviewAsync(
+        string runId,
+        int maxCells,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException($"算法 {AlgorithmId} 不支持全量结构化预览读取。");
+
+    Task<StructuredPreviewResponse> LoadStructuredPreviewAsync(
+        string runId,
+        int maxCells,
+        CancellationToken cancellationToken,
+        IProgress<(int LoadedWindows, int TotalWindows)>? progress) =>
+        LoadStructuredPreviewAsync(runId, maxCells, cancellationToken);
+
+    Task<PsdRunSummaryResponse> LoadPsdSummaryAsync(
+        string runId,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException($"算法 {AlgorithmId} 不支持全段汇总读取。");
 
     Task<WindowPreviewResponse> LoadOnDemandAsync(
         string recordingId,

@@ -43,16 +43,25 @@ def rbp_topomap(
     request: Request,
     cursor_sample: int | None = Query(default=None, ge=0),
     cursor_s: float | None = Query(default=None, ge=0),
+    scope: Literal["window", "summary"] = Query(default="window"),
     field_ids: list[str] = Query(..., min_length=1),
 ):
-    if (cursor_sample is None) == (cursor_s is None):
+    if scope == "summary":
+        if cursor_sample is not None or cursor_s is not None:
+            return error_response(request, 422, "TOPOMAP_CURSOR_INVALID", "汇总地形图不能同时提供游标坐标。")
+    elif (cursor_sample is None) == (cursor_s is None):
         return error_response(request, 422, "TOPOMAP_CURSOR_INVALID", "地形图必须且只能提供一种游标坐标。")
     try:
         started = perf_counter()
-        response = request.app.state.topomap_service.build_rbp_window(
-            run_id, cursor_sample=cursor_sample, cursor_s=cursor_s, field_ids=field_ids,
-            request_id=_request_id(request),
-        )
+        if scope == "summary":
+            response = request.app.state.topomap_service.build_run_summary(
+                run_id, field_ids=field_ids, request_id=_request_id(request),
+            )
+        else:
+            response = request.app.state.topomap_service.build_rbp_window(
+                run_id, cursor_sample=cursor_sample, cursor_s=cursor_s, field_ids=field_ids,
+                request_id=_request_id(request),
+            )
         return _json_response(request, response, result_id=run_id, field_ids=field_ids, started=started)
     except KeyError:
         return error_response(request, 404, "RUN_NOT_FOUND", "分析运行不存在")

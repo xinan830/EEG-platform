@@ -30,7 +30,10 @@
         </shared:AnalysisPanelShell.HeaderContent>
         <Grid>
             <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-            <stft:StftHeatmap Grid.Row="0" MinHeight="180" RetainHistory="True" Preview="{Binding StftAnalysis.Preview}" />
+            <stft:StftHeatmap Grid.Row="0" MinHeight="180"
+                              RetainHistory="{Binding StftAnalysis.RetainHistory}"
+                              CursorSeconds="{Binding PositionSeconds}"
+                              Preview="{Binding StftAnalysis.Preview}" />
             <Border Grid.Row="1" Margin="0,4,0,0" Padding="2,4,2,0" BorderBrush="#F1F5F9" BorderThickness="0,1,0,0">
                 <Grid>
                     <Grid.ColumnDefinitions>

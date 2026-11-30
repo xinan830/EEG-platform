@@ -7,6 +7,7 @@ using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Rbp;
 using SciChart.Charting.ChartModifiers;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Visuals;
+using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
 using SciChart.Charting.Visuals.Axes.LabelProviders;
 using SciChart.Charting.Visuals.RenderableSeries;
@@ -19,6 +20,15 @@ public sealed class RbpChart : UserControl
     private readonly SciChartSurface surface = new();
     private readonly List<XyDataSeries<double, double>> stackedSeries = [];
     private INotifyCollectionChanged? stackedWindowsSource;
+    private readonly VerticalLineAnnotation cursorAnnotation = new()
+    {
+        Stroke = new SolidColorBrush(Color.FromRgb(15, 118, 110)),
+        StrokeThickness = 1.5,
+        StrokeDashArray = new DoubleCollection([4, 3]),
+        IsEditable = false,
+        IsHitTestVisible = false,
+        IsHidden = true,
+    };
     private readonly NumericAxis xAxis = new()
     {
         FontSize = 13, DrawMajorBands = false, DrawMajorGridLines = false,
@@ -44,6 +54,8 @@ public sealed class RbpChart : UserControl
         nameof(VisibleStartSeconds), typeof(double?), typeof(RbpChart), new PropertyMetadata(null, OnDataChanged));
     public static readonly DependencyProperty ShowAxisTitlesProperty = DependencyProperty.Register(
         nameof(ShowAxisTitles), typeof(bool), typeof(RbpChart), new PropertyMetadata(true, OnDataChanged));
+    public static readonly DependencyProperty CursorSecondsProperty = DependencyProperty.Register(
+        nameof(CursorSeconds), typeof(double?), typeof(RbpChart), new PropertyMetadata(null, OnCursorChanged));
 
     public IReadOnlyList<RbpBandPoint>? Bands { get => (IReadOnlyList<RbpBandPoint>?)GetValue(BandsProperty); set => SetValue(BandsProperty, value); }
     public IReadOnlyList<RbpWindowPoint>? Windows { get => (IReadOnlyList<RbpWindowPoint>?)GetValue(WindowsProperty); set => SetValue(WindowsProperty, value); }
@@ -51,6 +63,7 @@ public sealed class RbpChart : UserControl
     public bool IsStackedHistory { get => (bool)GetValue(IsStackedHistoryProperty); set => SetValue(IsStackedHistoryProperty, value); }
     public double? VisibleStartSeconds { get => (double?)GetValue(VisibleStartSecondsProperty); set => SetValue(VisibleStartSecondsProperty, value); }
     public bool ShowAxisTitles { get => (bool)GetValue(ShowAxisTitlesProperty); set => SetValue(ShowAxisTitlesProperty, value); }
+    public double? CursorSeconds { get => (double?)GetValue(CursorSecondsProperty); set => SetValue(CursorSecondsProperty, value); }
 
     public RbpChart()
     {
@@ -58,6 +71,7 @@ public sealed class RbpChart : UserControl
         surface.ShowLicensingWarnings = false;
         surface.XAxes.Add(xAxis);
         surface.YAxes.Add(yAxis);
+        surface.Annotations.Add(cursorAnnotation);
         surface.ChartModifier = new RolloverModifier
         {
             IsEnabled = true, DrawVerticalLine = true,
@@ -72,6 +86,24 @@ public sealed class RbpChart : UserControl
     {
         var chart = (RbpChart)sender;
         if (chart.IsLoaded) chart.Rebuild();
+    }
+
+    private static void OnCursorChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+    {
+        ((RbpChart)sender).UpdateCursorAnnotation();
+    }
+
+    private void UpdateCursorAnnotation()
+    {
+        if ((IsStackedHistory || IsTrend) && CursorSeconds is double seconds && double.IsFinite(seconds) && seconds >= 0)
+        {
+            cursorAnnotation.X1 = seconds;
+            cursorAnnotation.IsHidden = false;
+        }
+        else
+        {
+            cursorAnnotation.IsHidden = true;
+        }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs args) => Rebuild();
@@ -95,14 +127,17 @@ public sealed class RbpChart : UserControl
         if (IsStackedHistory)
         {
             BuildStackedHistory();
+            UpdateCursorAnnotation();
             return;
         }
         if (IsTrend)
         {
             BuildTrend();
+            UpdateCursorAnnotation();
             return;
         }
         BuildBars();
+        UpdateCursorAnnotation();
     }
 
     private void BuildStackedHistory()

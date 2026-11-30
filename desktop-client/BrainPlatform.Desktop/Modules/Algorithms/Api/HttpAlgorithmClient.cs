@@ -112,10 +112,28 @@ public sealed partial class HttpAlgorithmClient : IAlgorithmClient, IRecordingRe
             cancellationToken);
     }
 
+    public Task<PsdRunSummaryResponse> GetPsdSummaryAsync(
+        string runId,
+        CancellationToken cancellationToken) =>
+        SendAsync<PsdRunSummaryResponse>(
+            HttpMethod.Get,
+            $"api/runs/{Uri.EscapeDataString(RequireId(runId))}/psd-summary",
+            null,
+            cancellationToken);
+
     public Task<TopomapResponse> GetRunTopomapAsync(string runId, long cursorSample,
         CancellationToken cancellationToken, IReadOnlyList<string> fieldIds)
     {
         var query = $"cursor_sample={cursorSample}" + FieldQuery(fieldIds);
+        return SendAsync<TopomapResponse>(HttpMethod.Get,
+            $"api/runs/{Uri.EscapeDataString(RequireId(runId))}/topomap?{query}",
+            null, cancellationToken);
+    }
+
+    public Task<TopomapResponse> GetRunSummaryTopomapAsync(string runId,
+        CancellationToken cancellationToken, IReadOnlyList<string> fieldIds)
+    {
+        var query = "scope=summary" + FieldQuery(fieldIds);
         return SendAsync<TopomapResponse>(HttpMethod.Get,
             $"api/runs/{Uri.EscapeDataString(RequireId(runId))}/topomap?{query}",
             null, cancellationToken);

@@ -139,7 +139,9 @@ public sealed partial class RecordingReviewViewModel
         }
         if (e.PropertyName == nameof(ReviewAnalysisBinding.StatusText))
         {
-            slot.AnalysisPreparationText = slot.CurrentWindow is null ? slot.AnalysisStatusText : "";
+            slot.AnalysisPreparationText = slot.CurrentWindow is null && !HasFullRunPresentation(slot)
+                ? slot.AnalysisStatusText
+                : "";
             RaiseActiveSlotPreparationIfSame(slot);
         }
         slot.RaiseWindowStateChanged();
@@ -203,7 +205,13 @@ public sealed partial class RecordingReviewViewModel
                 nameof(RbpReviewAnalysisViewModel.SelectedTopomapPowerType) or
                 nameof(RbpReviewAnalysisViewModel.SelectedTopomapBandId))
         {
-            if (RbpAnalysis.IsTopomapSelected) _ = RefreshRbpTopomapAsync(rbpSlot);
+            if (RbpAnalysis.IsTopomapSelected)
+            {
+                if (rbpSlot.CurrentWindow is null && rbpSlot.Binding?.RunId is not null)
+                    _ = rbpSlot.Binding.LoadAtSecondsAsync(PositionSeconds);
+                else
+                    _ = RefreshRbpTopomapAsync(rbpSlot);
+            }
             else
             {
                 Interlocked.Increment(ref rbpSlot.TopomapRequestRevision);
@@ -222,7 +230,8 @@ public sealed partial class RecordingReviewViewModel
         var coordinator = slot.Coordinator;
         var window = slot.CurrentWindow;
         var provider = coordinator.GetCapability<IReviewTopomapProvider>();
-        if (window is null || provider is null)
+        var useSummary = PsdAnalysis.IsSummaryScopeSelected && slot.Binding?.RunId is { Length: > 0 };
+        if (provider is null || (!useSummary && window is null))
         {
             PsdAnalysis.ClearTopomap();
             return;
@@ -230,9 +239,11 @@ public sealed partial class RecordingReviewViewModel
         try
         {
             var fieldIds = PsdAnalysis.SelectedTopomapFieldIds;
-            var result = await provider.LoadTopomapAsync(window, token, fieldIds);
+            var result = useSummary
+                ? await provider.LoadSummaryTopomapAsync(slot.Binding!.RunId!, token, fieldIds)
+                : await provider.LoadTopomapAsync(window!, token, fieldIds);
             if (!token.IsCancellationRequested && requestRevision == Volatile.Read(ref slot.TopomapRequestRevision) &&
-                ReferenceEquals(window, slot.CurrentWindow))
+                (useSummary ? PsdAnalysis.IsSummaryScopeSelected : ReferenceEquals(window, slot.CurrentWindow)))
                 PsdAnalysis.ApplyTopomap(result);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

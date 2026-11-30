@@ -6,6 +6,7 @@ using SciChart.Charting;
 using SciChart.Charting.ChartModifiers;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Model.DataSeries.Heatmap2DArrayDataSeries;
+using SciChart.Charting.Visuals.Annotations;
 using SciChart.Charting.Visuals.Axes;
 using SciChart.Charting.Visuals.RenderableSeries;
 using SciChart.Data.Model;
@@ -20,6 +21,15 @@ public partial class StftHeatmap : UserControl
     private readonly List<FastNonUniformHeatmapRenderableSeries> heatmapSegments = [];
     private readonly HashSet<double> renderedTimes = [];
     private readonly CursorModifier cursor;
+    private readonly VerticalLineAnnotation cursorAnnotation = new()
+    {
+        Stroke = new SolidColorBrush(Color.FromRgb(248, 250, 252)),
+        StrokeThickness = 1.8,
+        StrokeDashArray = new DoubleCollection([4, 3]),
+        IsEditable = false,
+        IsHitTestVisible = false,
+        IsHidden = true,
+    };
     private double renderedThroughSeconds = double.NegativeInfinity;
     private double historyStartSeconds = double.NaN;
     private double[]? renderedFrequencies;
@@ -43,6 +53,10 @@ public partial class StftHeatmap : UserControl
         nameof(VisibleStartSeconds), typeof(double?), typeof(StftHeatmap), new PropertyMetadata(null,
             (sender, _) => { var chart = (StftHeatmap)sender; chart.ClearSegments(); chart.UpdatePreview(chart.Preview); }));
 
+    public static readonly DependencyProperty CursorSecondsProperty = DependencyProperty.Register(
+        nameof(CursorSeconds), typeof(double?), typeof(StftHeatmap), new PropertyMetadata(null,
+            (sender, _) => ((StftHeatmap)sender).UpdateCursorAnnotation()));
+
     public bool RetainHistory
     {
         get => (bool)GetValue(RetainHistoryProperty);
@@ -53,6 +67,12 @@ public partial class StftHeatmap : UserControl
     {
         get => (double?)GetValue(VisibleStartSecondsProperty);
         set => SetValue(VisibleStartSecondsProperty, value);
+    }
+
+    public double? CursorSeconds
+    {
+        get => (double?)GetValue(CursorSecondsProperty);
+        set => SetValue(CursorSecondsProperty, value);
     }
 
     public StftHeatmap()
@@ -89,6 +109,7 @@ public partial class StftHeatmap : UserControl
         Surface.XAxes.Add(xAxis);
         RecordingTimeAxisPresentation.SetAxis(this, xAxis);
         Surface.YAxes.Add(yAxis);
+        Surface.Annotations.Add(cursorAnnotation);
         Surface.ChartModifier = cursor;
     }
 
@@ -148,6 +169,20 @@ public partial class StftHeatmap : UserControl
         var chartStart = Math.Max(visibleStart, dataStart);
         xAxis.VisibleRange = new DoubleRange(chartStart, Math.Max(chartStart + 1, dataEnd));
         yAxis.VisibleRange = new DoubleRange(preview.FrequenciesHz[0], preview.FrequenciesHz[^1]);
+        UpdateCursorAnnotation();
+    }
+
+    private void UpdateCursorAnnotation()
+    {
+        if (Preview is not null && CursorSeconds is double seconds && double.IsFinite(seconds) && seconds >= 0)
+        {
+            cursorAnnotation.X1 = seconds;
+            cursorAnnotation.IsHidden = false;
+        }
+        else
+        {
+            cursorAnnotation.IsHidden = true;
+        }
     }
 
     private void AppendColumns(StftPreview preview, int[] columnIndexes)
@@ -235,5 +270,6 @@ public partial class StftHeatmap : UserControl
         maximumDb = double.NegativeInfinity;
         ColourBar.Minimum = double.NaN;
         ColourBar.Maximum = double.NaN;
+        cursorAnnotation.IsHidden = true;
     }
 }

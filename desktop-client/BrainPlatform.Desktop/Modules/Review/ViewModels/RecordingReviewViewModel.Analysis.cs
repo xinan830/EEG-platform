@@ -226,13 +226,19 @@ public sealed partial class RecordingReviewViewModel
                     RaiseAnalysisPropertiesChanged();
                     await RequestSpectralWindowAsync(slot, PositionSeconds, cancellationToken: token);
                 }
+                else if (slot.Coordinator.SupportsFullRunReview)
+                {
+                    await AttachFullRunSlotAsync(slot, request, token);
+                }
                 else
                 {
                     await AttachOnDemandSlotAsync(slot, request, token);
                 }
 
                 token.ThrowIfCancellationRequested();
-                slot.AnalysisPreparationText = slot.CurrentWindow is null ? slot.AnalysisStatusText : "";
+                slot.AnalysisPreparationText = slot.CurrentWindow is null && !HasFullRunPresentation(slot)
+                    ? slot.AnalysisStatusText
+                    : "";
                 RaiseActiveSlotPreparationIfSame(slot);
             }
             finally { slot.PreparationGate.Release(); }

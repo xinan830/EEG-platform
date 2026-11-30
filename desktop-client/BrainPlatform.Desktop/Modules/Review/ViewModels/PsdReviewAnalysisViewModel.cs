@@ -1,22 +1,29 @@
 using System.Collections.ObjectModel;
+using System.Text.Json;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Psd;
 using BrainPlatform.Desktop.Shared.Controls.Topomap;
 
 namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
 
-/// <summary>PSD-only result projection for the Review panel.</summary>
+/// <summary>PSD-only result projection for the Review panel (supports full-run summary and single-window modes).</summary>
 public sealed class PsdReviewAnalysisViewModel : ObservableObject
 {
+    public const string ScopeSummary = "全段汇总";
+    public const string ScopeWindow = "当前窗口";
+
     private readonly PsdPreviewState preview = new();
     private string statusText = "PSD 尚未准备。";
     private IReadOnlyList<string> channels = [];
     private string? selectedChannel;
     private string selectedTopomapBandId = "delta";
     private string selectedView = "频谱";
+    private string selectedScope = ScopeSummary;
     private TopomapResponse? topomap;
     private string analysisRangeText = "分析范围不可用";
     private string topomapRangeText = "分析范围不可用";
+    private PsdRunSummaryResponse? fullRunSummary;
+    private WindowPreviewResponse? lastWindowResponse;
 
     public ObservableCollection<PsdPreviewPoint?> Points => preview.Points;
     public ObservableCollection<TopomapBandDisplayItem> TopomapBands { get; } = [];
@@ -48,6 +55,23 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
     }
     public string SelectedView { get => selectedView; set { if (SetProperty(ref selectedView, value)) { RaisePropertyChanged(nameof(IsTopomapSelected)); RaisePropertyChanged(nameof(IsSpectrumSelected)); RaisePropertyChanged(nameof(CurrentRangeText)); } } }
     public IReadOnlyList<string> ViewOptions { get; } = ["频谱", "脑电地形图"];
+    public IReadOnlyList<string> ScopeOptions { get; } = [ScopeSummary, ScopeWindow];
+    public string SelectedScope
+    {
+        get => selectedScope;
+        set
+        {
+            if (value is not (ScopeSummary or ScopeWindow)) return;
+            if (!SetProperty(ref selectedScope, value)) return;
+            RaisePropertyChanged(nameof(IsSummaryScopeSelected));
+            RaisePropertyChanged(nameof(IsWindowScopeSelected));
+            RefreshDisplayedSpectrum();
+        }
+    }
+    public bool IsFullRunSummaryLoaded => fullRunSummary is not null;
+    public bool IsSummaryScopeSelected => IsFullRunSummaryLoaded && selectedScope == ScopeSummary;
+    public bool IsWindowScopeSelected => !IsSummaryScopeSelected;
+    public string? FullRunId => fullRunSummary?.RunId;
     public bool IsTopomapSelected => SelectedView == "脑电地形图";
     public bool IsSpectrumSelected => !IsTopomapSelected;
     public TopomapResponse? Topomap { get => topomap; private set { if (SetProperty(ref topomap, value)) RaisePropertyChanged(nameof(TopomapField)); } }
@@ -73,36 +97,139 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
     }
     public string StatusText { get => statusText; private set => SetProperty(ref statusText, value); }
 
+    public void ApplyFullRunSummary(PsdRunSummaryResponse summary)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+        fullRunSummary = summary;
+        if (summary.ChannelOrder.Count > 0 && !Channels.SequenceEqual(summary.ChannelOrder, StringComparer.OrdinalIgnoreCase))
+            SetChannels(summary.ChannelOrder);
+        RaisePropertyChanged(nameof(IsFullRunSummaryLoaded));
+        RaisePropertyChanged(nameof(IsSummaryScopeSelected));
+        RaisePropertyChanged(nameof(IsWindowScopeSelected));
+        if (selectedScope == ScopeSummary)
+            ProjectFullRunSummary();
+    }
+
+    public void RefreshDisplayedSpectrum()
+    {
+        if (IsSummaryScopeSelected)
+        {
+            ProjectFullRunSummary();
+            return;
+        }
+        if (lastWindowResponse is not null)
+            ProjectWindow(lastWindowResponse);
+    }
+
     public void Apply(WindowPreviewResponse? response)
     {
-        preview.Clear();
-        analysisRangeText = response is null ? "分析范围不可用" : FormatRange(response);
-        RaisePropertyChanged(nameof(CurrentRangeText));
         if (response is null)
         {
+            fullRunSummary = null;
+            lastWindowResponse = null;
+            preview.Clear();
+            analysisRangeText = "分析范围不可用";
             StatusText = "PSD 尚未准备。";
+            RaisePropertyChanged(nameof(IsFullRunSummaryLoaded));
+            RaisePropertyChanged(nameof(IsSummaryScopeSelected));
+            RaisePropertyChanged(nameof(IsWindowScopeSelected));
+            RaisePropertyChanged(nameof(CurrentRangeText));
             RaiseResultChanged();
             return;
         }
 
-        if (response.Status != "available")
+        lastWindowResponse = response;
+        if (IsSummaryScopeSelected)
+            return;
+
+        ProjectWindow(response);
+    }
+
+    private void ProjectFullRunSummary()
+    {
+        preview.Clear();
+        if (fullRunSummary is not { } summary)
         {
-            StatusText = $"{response.Status} · {string.Join("、", response.ReasonCodes)} · " +
-                FormatRange(response);
+            analysisRangeText = "分析范围不可用";
+            StatusText = "PSD 尚未准备。";
+            RaisePropertyChanged(nameof(CurrentRangeText));
+            RaiseResultChanged();
+            return;
+        }
+
+        var range = summary.ActualRange ?? summary.RequestedRange;
+        var baseRange = FormatRange(range?.StartSeconds, range?.EndSeconds);
+        analysisRangeText = summary.TotalWindows > 0
+            ? $"全段汇总 {baseRange}（{summary.ValidWindows}/{summary.TotalWindows} 有效窗）"
+            : $"全段汇总 {baseRange}";
+        RaisePropertyChanged(nameof(CurrentRangeText));
+
+        if (summary.Status != "available")
+        {
+            StatusText = "PSD 全段汇总没有可用窗口结果。";
             RaiseResultChanged();
             return;
         }
 
         try
         {
-            var dynamic = response.DynamicResponse ??
-                throw new InvalidOperationException("缺少当前按需窗口响应。");
-            var resultChannels = ReadChannels(dynamic);
-            if (resultChannels.Count == 0) throw new InvalidOperationException("PSD 结果缺少有序通道列表。");
-            if (!Channels.SequenceEqual(resultChannels, StringComparer.OrdinalIgnoreCase)) SetChannels(resultChannels);
-            var channelIndex = resultChannels.ToList().FindIndex(item => string.Equals(item, SelectedChannel, StringComparison.OrdinalIgnoreCase));
-            if (channelIndex < 0) throw new InvalidOperationException("显示通道不属于当前 PSD 结果。");
-            PsdWindowPresenter.Apply(preview, dynamic, channelIndex);
+            if (summary.ChannelOrder.Count == 0) throw new InvalidOperationException("PSD 全段汇总缺少有序通道列表。");
+            if (!Channels.SequenceEqual(summary.ChannelOrder, StringComparer.OrdinalIgnoreCase))
+                SetChannels(summary.ChannelOrder);
+            var channelIndex = summary.ChannelOrder.ToList().FindIndex(item =>
+                string.Equals(item, SelectedChannel, StringComparison.OrdinalIgnoreCase));
+            if (channelIndex < 0) throw new InvalidOperationException("显示通道不属于当前 PSD 全段汇总结果。");
+            ProjectMatrix(
+                summary.Axes, summary.AxisUnits,
+                summary.Arrays, summary.ArrayUnits,
+                channelIndex);
+            var channelName = summary.ChannelOrder[channelIndex];
+            var channelValid = summary.ValidWindowsByChannel.TryGetValue(channelName, out var count) ? count : summary.ValidWindows;
+            StatusText = preview.HasPreview
+                ? string.Empty
+                : $"通道 {channelName} 在当前录音中没有可用的 PSD 窗口（{channelValid}/{summary.TotalWindows}）。";
+        }
+        catch (InvalidOperationException exception)
+        {
+            preview.Clear();
+            StatusText = $"PSD 全段汇总无法展示：{exception.Message}";
+        }
+        RaiseResultChanged();
+    }
+
+    private void ProjectWindow(WindowPreviewResponse response)
+    {
+        preview.Clear();
+        analysisRangeText = FormatRange(response);
+        RaisePropertyChanged(nameof(CurrentRangeText));
+
+        if (response.Status != "available")
+        {
+            StatusText = $"{response.Status} · {string.Join("、", response.ReasonCodes)} · {FormatRange(response)}";
+            RaiseResultChanged();
+            return;
+        }
+
+        try
+        {
+            if (response.DynamicResponse is { } dynamic)
+            {
+                var resultChannels = ReadChannels(dynamic);
+                if (resultChannels.Count == 0) throw new InvalidOperationException("PSD 结果缺少有序通道列表。");
+                if (!Channels.SequenceEqual(resultChannels, StringComparer.OrdinalIgnoreCase)) SetChannels(resultChannels);
+                var channelIndex = resultChannels.ToList().FindIndex(item => string.Equals(item, SelectedChannel, StringComparison.OrdinalIgnoreCase));
+                if (channelIndex < 0) throw new InvalidOperationException("显示通道不属于当前 PSD 结果。");
+                PsdWindowPresenter.Apply(preview, dynamic, channelIndex);
+            }
+            else
+            {
+                var resultChannels = response.ChannelOrder ?? Channels;
+                if (resultChannels.Count == 0) throw new InvalidOperationException("PSD 窗口缺少有序通道列表。");
+                if (!Channels.SequenceEqual(resultChannels, StringComparer.OrdinalIgnoreCase)) SetChannels(resultChannels);
+                var channelIndex = resultChannels.ToList().FindIndex(item => string.Equals(item, SelectedChannel, StringComparison.OrdinalIgnoreCase));
+                if (channelIndex < 0) throw new InvalidOperationException("显示通道不属于当前 PSD 结果。");
+                ProjectSavedWindow(response, channelIndex);
+            }
             StatusText = preview.HasPreview
                 ? string.Empty
                 : "当前 PSD 窗口没有可显示的有限频谱值。";
@@ -113,6 +240,55 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
             StatusText = $"PSD 结果无法展示：{exception.Message}";
         }
         RaiseResultChanged();
+    }
+
+    private void ProjectSavedWindow(WindowPreviewResponse response, int channelIndex)
+    {
+        if (response.Axes is null || response.Arrays is null || response.AxisMetadata is null || response.ArrayMetadata is null)
+            throw new InvalidOperationException("PSD 全量窗口结果缺少轴或功率矩阵。");
+        var axes = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var (name, meta) in response.AxisMetadata)
+        {
+            var arrayKey = meta.ValueKind == JsonValueKind.Object &&
+                meta.TryGetProperty("array_key", out var keyEl) && keyEl.ValueKind == JsonValueKind.String
+                ? keyEl.GetString() : null;
+            if (arrayKey is not null && response.Axes.TryGetValue(arrayKey, out var value))
+                axes[name] = value;
+            else if (response.Axes.TryGetValue(name, out var direct))
+                axes[name] = direct;
+        }
+        var axisUnits = response.AxisMetadata.ToDictionary(
+            item => item.Key,
+            item => item.Value.ValueKind == JsonValueKind.Object && item.Value.TryGetProperty("unit", out var u) && u.ValueKind == JsonValueKind.String
+                ? u.GetString() ?? "" : "");
+        var arrayUnits = response.ArrayMetadata.ToDictionary(
+            item => item.Key,
+            item => item.Value.ValueKind == JsonValueKind.Object && item.Value.TryGetProperty("unit", out var u) && u.ValueKind == JsonValueKind.String
+                ? u.GetString() ?? "" : "");
+        ProjectMatrix(axes, axisUnits, response.Arrays, arrayUnits, channelIndex);
+    }
+
+    private void ProjectMatrix(
+        IReadOnlyDictionary<string, JsonElement> axes,
+        IReadOnlyDictionary<string, string> axisUnits,
+        IReadOnlyDictionary<string, JsonElement> arrays,
+        IReadOnlyDictionary<string, string> arrayUnits,
+        int channelIndex)
+    {
+        if (!axes.TryGetValue("frequency_hz", out var frequencies) ||
+            !arrays.TryGetValue("psd", out var values) ||
+            frequencies.ValueKind != JsonValueKind.Array || values.ValueKind != JsonValueKind.Array ||
+            channelIndex < 0 || channelIndex >= values.GetArrayLength() ||
+            values[channelIndex].ValueKind != JsonValueKind.Array ||
+            frequencies.GetArrayLength() != values[channelIndex].GetArrayLength() ||
+            !arrayUnits.TryGetValue("psd", out var unit) || unit is not ("V^2/Hz" or "uV^2/Hz"))
+            throw new InvalidOperationException("PSD 数组、轴或单位不符合展示契约。");
+        if (axisUnits.GetValueOrDefault("frequency_hz") != "Hz")
+            throw new InvalidOperationException("PSD 频率轴必须显式声明 Hz。");
+        preview.FrequencyUnit = "Hz";
+        preview.ValueUnit = "µV²/Hz";
+        PsdPointProjection.Apply(preview, frequencies.EnumerateArray().ToArray(),
+            values[channelIndex].EnumerateArray().ToArray(), unit == "V^2/Hz");
     }
 
     public void ApplyTopomap(TopomapResponse response)

@@ -33,6 +33,15 @@ public partial class ReviewScalarTrendChart : UserControl
         CursorTextFormatting = "0.##",
     };
     private readonly BoxAnnotation classicAlphaBand = ScalarTrendChartStyle.CreateClassicAlphaBand();
+    private readonly VerticalLineAnnotation cursorAnnotation = new()
+    {
+        Stroke = new SolidColorBrush(Color.FromRgb(15, 118, 110)),
+        StrokeThickness = 1.5,
+        StrokeDashArray = new DoubleCollection([4, 3]),
+        IsEditable = false,
+        IsHitTestVisible = false,
+        IsHidden = true,
+    };
     private readonly XyDataSeries<double, double> values = new();
     private readonly XyDataSeries<double, double> cogSeries = new() { SeriesName = "COG 重心 (Hz)" };
     private readonly XyDataSeries<double, double> peakMarkerSeries = new();
@@ -50,12 +59,14 @@ public partial class ReviewScalarTrendChart : UserControl
     public static readonly DependencyProperty UnitProperty = DependencyProperty.Register(nameof(Unit), typeof(string), typeof(ReviewScalarTrendChart), new PropertyMetadata("", OnDataChanged));
     public static readonly DependencyProperty AlgorithmIdProperty = DependencyProperty.Register(nameof(AlgorithmId), typeof(string), typeof(ReviewScalarTrendChart), new PropertyMetadata("", OnDataChanged));
     public static readonly DependencyProperty IapfDisplayModeProperty = DependencyProperty.Register(nameof(IapfDisplayMode), typeof(string), typeof(ReviewScalarTrendChart), new PropertyMetadata(ScalarTrendChartStyle.IapfDisplayModeCog, OnDataChanged));
+    public static readonly DependencyProperty CursorSecondsProperty = DependencyProperty.Register(nameof(CursorSeconds), typeof(double?), typeof(ReviewScalarTrendChart), new PropertyMetadata(null, OnCursorChanged));
     public IEnumerable? Points { get => (IEnumerable?)GetValue(PointsProperty); set => SetValue(PointsProperty, value); }
     public double StartSeconds { get => (double)GetValue(StartSecondsProperty); set => SetValue(StartSecondsProperty, value); }
     public double EndSeconds { get => (double)GetValue(EndSecondsProperty); set => SetValue(EndSecondsProperty, value); }
     public string Unit { get => (string)GetValue(UnitProperty); set => SetValue(UnitProperty, value); }
     public string AlgorithmId { get => (string)GetValue(AlgorithmIdProperty); set => SetValue(AlgorithmIdProperty, value); }
     public string IapfDisplayMode { get => (string)GetValue(IapfDisplayModeProperty); set => SetValue(IapfDisplayModeProperty, value); }
+    public double? CursorSeconds { get => (double?)GetValue(CursorSecondsProperty); set => SetValue(CursorSecondsProperty, value); }
 
     public ReviewScalarTrendChart()
     {
@@ -73,6 +84,7 @@ public partial class ReviewScalarTrendChart : UserControl
         ScalarTrendChartStyle.ApplyAxisStyle(xAxis);
         ScalarTrendChartStyle.ApplyAxisStyle(yAxis);
         surface.Annotations.Add(classicAlphaBand);
+        surface.Annotations.Add(cursorAnnotation);
         surface.RenderableSeries.Add(cogLineSeries);
         surface.RenderableSeries.Add(mainLineSeries);
         surface.RenderableSeries.Add(iapfPeakMarkers);
@@ -90,6 +102,23 @@ public partial class ReviewScalarTrendChart : UserControl
 
     private static void OnDataChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) =>
         ((ReviewScalarTrendChart)sender).UpdateSeries();
+
+    private static void OnCursorChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) =>
+        ((ReviewScalarTrendChart)sender).UpdateCursorAnnotation();
+
+    private void UpdateCursorAnnotation()
+    {
+        if (CursorSeconds is double seconds && double.IsFinite(seconds) && seconds >= 0 &&
+            Points is not null && Points.Cast<object>().Any())
+        {
+            cursorAnnotation.X1 = seconds;
+            cursorAnnotation.IsHidden = false;
+        }
+        else
+        {
+            cursorAnnotation.IsHidden = true;
+        }
+    }
 
     private void UpdateSeries()
     {
@@ -191,6 +220,7 @@ public partial class ReviewScalarTrendChart : UserControl
         }
 
         xAxis.VisibleRange = new DoubleRange(StartSeconds, Math.Max(StartSeconds + 1, EndSeconds));
+        UpdateCursorAnnotation();
         EmptyState.Visibility = items.Any(point => point.State is "Complete" or "Partial" && (point.Value is not null || point.CogHz is not null))
             ? Visibility.Collapsed : Visibility.Visible;
     }

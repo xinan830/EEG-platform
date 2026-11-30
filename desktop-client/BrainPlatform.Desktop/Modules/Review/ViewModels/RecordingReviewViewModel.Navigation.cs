@@ -227,7 +227,8 @@ public sealed partial class RecordingReviewViewModel
         foreach (var slot in OpenAnalysisSlots)
         {
             if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);
-            else slot.Binding?.OnCursorDragCompleted(PositionSeconds, generation);
+            else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnCursorDragCompleted(s, g)))
+                slot.Binding?.OnCursorDragCompleted(PositionSeconds, generation);
         }
     }
 
@@ -237,7 +238,8 @@ public sealed partial class RecordingReviewViewModel
         foreach (var slot in OpenAnalysisSlots)
         {
             if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds, playbackAdvance: true);
-            else slot.Binding?.OnPlaybackCursorAdvanced(PositionSeconds, generation);
+            else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnPlaybackCursorAdvanced(s, g)))
+                slot.Binding?.OnPlaybackCursorAdvanced(PositionSeconds, generation);
         }
     }
 
@@ -247,7 +249,8 @@ public sealed partial class RecordingReviewViewModel
         foreach (var slot in OpenAnalysisSlots)
         {
             if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);
-            else slot.Binding?.OnCursorPositionSelected(PositionSeconds, generation);
+            else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnCursorPositionSelected(s, g)))
+                slot.Binding?.OnCursorPositionSelected(PositionSeconds, generation);
         }
     }
 

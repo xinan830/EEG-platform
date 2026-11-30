@@ -29,6 +29,7 @@ public class ReviewWindowAnalysisAdapter : IReviewAlgorithmAdapter
     public string DisplayName { get; }
     public bool SupportsOnDemandWindows =>
         enableOnDemand ?? OfflineAnalysisAvailability.IsOnDemandEnabled(AlgorithmId, enabledByDefault: true);
+    public virtual bool SupportsFullRunReview => false;
 
     public async Task<AlgorithmCatalogItem> GetAlgorithmAsync(CancellationToken cancellationToken)
     {
@@ -44,13 +45,26 @@ public class ReviewWindowAnalysisAdapter : IReviewAlgorithmAdapter
         (client as IRecordingRegistrationClient ?? throw new InvalidOperationException("算法客户端不支持记录注册。"))
         .RegisterWpfRecordingAsync(directory, cancellationToken, montageProfiles);
 
-    public Task<AnalysisRunResponse> EnsureRunAsync(AnalysisRunRequest request,
+    public virtual Task<AnalysisRunResponse> EnsureRunAsync(AnalysisRunRequest request,
         Action<AnalysisRunResponse>? onStatusChanged, CancellationToken cancellationToken) =>
         throw new NotSupportedException("Review 算法面板只使用按需窗口，不为游标创建完整 Run。");
 
-    public Task<WindowPreviewResponse> LoadAsync(string recordingId, string runId, long cursorSample,
+    public virtual Task<WindowPreviewResponse> LoadAsync(string recordingId, string runId, long cursorSample,
         CancellationToken cancellationToken) =>
         throw new NotSupportedException("Review 算法面板只使用按需窗口。");
+
+    public virtual Task<StructuredPreviewResponse> LoadStructuredPreviewAsync(
+        string runId, int maxCells, CancellationToken cancellationToken) =>
+        throw new NotSupportedException($"算法 {AlgorithmId} 不支持全量结构化预览读取。");
+
+    public virtual Task<StructuredPreviewResponse> LoadStructuredPreviewAsync(
+        string runId, int maxCells, CancellationToken cancellationToken,
+        IProgress<(int LoadedWindows, int TotalWindows)>? progress) =>
+        LoadStructuredPreviewAsync(runId, maxCells, cancellationToken);
+
+    public virtual Task<PsdRunSummaryResponse> LoadPsdSummaryAsync(
+        string runId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException($"算法 {AlgorithmId} 不支持全段汇总读取。");
 
     public Task<WindowPreviewResponse> LoadOnDemandAsync(string recordingId, AnalysisRunRequest request,
         long cursorSample, CancellationToken cancellationToken) =>

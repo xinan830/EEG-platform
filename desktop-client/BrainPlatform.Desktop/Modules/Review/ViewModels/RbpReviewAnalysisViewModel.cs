@@ -15,6 +15,8 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
     private string currentWindowRangeText = "分析范围不可用";
     private double cursorSeconds;
     private string? windowSession;
+    private bool isFullRunLoaded;
+    private TimeRange? fullRunRange;
     private WindowPreviewResponse? appliedResponse;
     private TopomapResponse? topomap;
     private string selectedChart = "堆叠历史图";
@@ -27,7 +29,9 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
     public IReadOnlyList<RbpChannelHistory> ChannelHistories => channelHistories;
     public ObservableCollection<TopomapBandDisplayItem> TopomapBands { get; } = [];
     public TopomapColorScaleState TopomapColorScales { get; } = new();
-    public bool HasResult => Bands.Any(band => band.Share is not null);
+    public bool HasResult => Bands.Any(band => band.Share is not null) || (isFullRunLoaded && preview.Windows.Length > 0);
+    public bool IsFullRunLoaded => isFullRunLoaded;
+    public double? FullRunVisibleStartSeconds => isFullRunLoaded ? 0d : null;
     public IReadOnlyList<string> ChartOptions { get; } = ["堆叠历史图", "脑电地形图"];
     public string SelectedChart
     {
@@ -137,6 +141,42 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
             TopomapBands.RemoveAt(TopomapBands.Count - 1);
     }
 
+    public void ApplyFullRun(string runId, StructuredPreviewResponse structured, double cursorSeconds)
+    {
+        TopomapColorScales.Reset();
+        preview = RbpResultPreview.FromStructured(structured);
+        appliedResponse = null;
+        windowSession = runId;
+        isFullRunLoaded = true;
+        fullRunRange = structured.ActualRange ?? structured.RequestedRange ??
+            (preview.Windows.Length > 0
+                ? new TimeRange(preview.Windows[0].StartSeconds, preview.Windows[^1].EndSeconds)
+                : null);
+        channelHistories = RbpHistoryProjection.FromFull(preview.ChannelWindows);
+        RaisePropertyChanged(nameof(ChannelHistories));
+        RaisePropertyChanged(nameof(IsFullRunLoaded));
+        RaisePropertyChanged(nameof(FullRunVisibleStartSeconds));
+        UpdateCursor(cursorSeconds);
+        StatusText = "";
+    }
+
+    public void UpdateCursor(double cursorSeconds)
+    {
+        this.cursorSeconds = cursorSeconds;
+        var latest = preview.Windows.LastOrDefault(window => window.EndSeconds <= cursorSeconds + 1e-9);
+        WindowText = latest is null
+            ? "尚未到达分析窗口"
+            : $"{latest.StartSeconds:0.###}–{latest.EndSeconds:0.###} s · {latest.State}";
+        if (isFullRunLoaded && fullRunRange is { } range)
+        {
+            var fullText = $"全段 {FormatRange(range.StartSeconds, range.EndSeconds)}";
+            CurrentWindowRangeText = latest is not null
+                ? $"{fullText} · 当前窗 {FormatRange(latest.StartSeconds, latest.EndSeconds)}"
+                : fullText;
+        }
+        RaiseChanged();
+    }
+
     public void Apply(WindowPreviewResponse? response, double cursorSeconds)
     {
         if (ReferenceEquals(response, appliedResponse) && this.cursorSeconds == cursorSeconds) return;
@@ -147,7 +187,11 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
             preview = RbpResultPreview.Parse(null);
             appliedResponse = null;
             channelHistories = [];
+            isFullRunLoaded = false;
+            fullRunRange = null;
             RaisePropertyChanged(nameof(ChannelHistories));
+            RaisePropertyChanged(nameof(IsFullRunLoaded));
+            RaisePropertyChanged(nameof(FullRunVisibleStartSeconds));
             windowSession = null;
             WindowText = "尚未到达分析窗口";
             CurrentWindowRangeText = "分析范围不可用";
@@ -156,9 +200,20 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
             return;
         }
 
+        if (isFullRunLoaded && string.Equals(windowSession, response.RunId, StringComparison.Ordinal))
+        {
+            appliedResponse = response;
+            UpdateCursor(cursorSeconds);
+            return;
+        }
+
         if (!string.Equals(windowSession, response.RunId, StringComparison.Ordinal))
         {
             TopomapColorScales.Reset();
+            isFullRunLoaded = false;
+            fullRunRange = null;
+            RaisePropertyChanged(nameof(IsFullRunLoaded));
+            RaisePropertyChanged(nameof(FullRunVisibleStartSeconds));
         }
         var previous = windowSession == response.RunId && appliedResponse?.RecordingId == response.RecordingId ? preview : null;
         preview = RbpResultPreview.FromReviewWindow(response, previous);

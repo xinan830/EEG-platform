@@ -49,6 +49,100 @@ public sealed class StftPreview
     public static StftPreview ParseDynamic(StructuredPreviewResponse preview, int windowIndex) =>
         ParseCore(preview, windowIndex);
 
+    /// <summary>
+    /// Merges all windows of a dynamic STFT full Run onto one continuous absolute-time heatmap.
+    /// Rejected or unavailable windows remain explicit null gaps rather than fabricated power values.
+    /// </summary>
+    public static StftPreview ParseDynamicFull(StructuredPreviewResponse preview)
+    {
+        if (preview.Output is not { } output || output.ValueKind != JsonValueKind.Object ||
+            !output.TryGetProperty("kind", out var kind) || kind.GetString() != "time_frequency" ||
+            preview.ChannelOrder.Count != 1)
+            throw new InvalidOperationException("STFT 全量结果不是单通道时频结果。");
+        if (preview.Windows.Count == 0)
+            throw new InvalidOperationException("STFT 全量结果没有可用动态窗口。");
+
+        RequireUnit(preview.AxisMetadata, "time_center_s", "s");
+        RequireUnit(preview.AxisMetadata, "frequency_hz", "Hz");
+        RequireUnit(preview.ArrayMetadata, "power_db", "dB re 1 uV^2/Hz");
+        var innerTimes = ReadAxis(preview.Axes, "time_center_s");
+        var frequencies = ReadAxis(preview.Axes, "frequency_hz");
+        if (!preview.Arrays.TryGetValue("power_db", out var matrix) || matrix.ValueKind != JsonValueKind.Array ||
+            matrix.GetArrayLength() != preview.Windows.Count)
+            throw new InvalidOperationException("STFT 动态矩阵的窗口维度不一致。");
+
+        var columnsByKey = new Dictionary<double, (double Time, double?[] Row, bool HasFinite)>();
+        var rangeStart = double.PositiveInfinity;
+        var rangeEnd = double.NegativeInfinity;
+
+        for (var windowIndex = 0; windowIndex < preview.Windows.Count; windowIndex++)
+        {
+            var window = preview.Windows[windowIndex];
+            if (window.ValueKind != JsonValueKind.Object ||
+                !window.TryGetProperty("start_s", out var startEl) || !startEl.TryGetDouble(out var startSeconds) ||
+                !window.TryGetProperty("end_s", out var endEl) || !endEl.TryGetDouble(out var endSeconds))
+                continue;
+            if (!double.IsFinite(startSeconds) || !double.IsFinite(endSeconds) || endSeconds <= startSeconds)
+                continue;
+            rangeStart = Math.Min(rangeStart, startSeconds);
+            rangeEnd = Math.Max(rangeEnd, endSeconds);
+
+            var windowMatrix = matrix[windowIndex];
+            if (windowMatrix.ValueKind != JsonValueKind.Array || windowMatrix.GetArrayLength() != innerTimes.Length)
+                throw new InvalidOperationException("STFT 窗口功率矩阵的时间维度与后端时间轴不一致。");
+
+            var state = Text(window, "state");
+            var windowUsable = state is "Complete" or "Partial";
+            var windowDuration = endSeconds - startSeconds;
+
+            for (var timeIndex = 0; timeIndex < innerTimes.Length; timeIndex++)
+            {
+                var relTime = innerTimes[timeIndex];
+                if (relTime > windowDuration + 1e-6) continue;
+                var absTime = startSeconds + relTime;
+                var key = Math.Round(absTime, 9);
+                var rowEl = windowMatrix[timeIndex];
+                if (rowEl.ValueKind != JsonValueKind.Array || rowEl.GetArrayLength() != frequencies.Length)
+                    throw new InvalidOperationException("STFT 功率矩阵的频率维度与后端频率轴不一致。");
+
+                var row = new double?[frequencies.Length];
+                var hasFinite = false;
+                if (windowUsable)
+                {
+                    var freqIndex = 0;
+                    foreach (var cell in rowEl.EnumerateArray())
+                    {
+                        if (cell.ValueKind == JsonValueKind.Number && cell.TryGetDouble(out var value) && double.IsFinite(value))
+                        {
+                            row[freqIndex] = value;
+                            hasFinite = true;
+                        }
+                        else if (cell.ValueKind != JsonValueKind.Null)
+                            throw new InvalidOperationException("STFT 功率矩阵包含非数值单元。");
+                        freqIndex++;
+                    }
+                }
+
+                if (!columnsByKey.TryGetValue(key, out var existing) || (!existing.HasFinite && hasFinite))
+                    columnsByKey[key] = (absTime, row, hasFinite);
+            }
+        }
+
+        if (columnsByKey.Count == 0)
+            throw new InvalidOperationException("STFT 全量结果没有可显示的时间列。");
+
+        var ordered = columnsByKey.Values.OrderBy(item => item.Time).ToArray();
+        var fullRange = preview.ActualRange ?? preview.RequestedRange ??
+            (double.IsFinite(rangeStart) && double.IsFinite(rangeEnd) && rangeEnd > rangeStart
+                ? new TimeRange(rangeStart, rangeEnd)
+                : new TimeRange(ordered[0].Time, ordered[^1].Time));
+        return BuildPreview(
+            ordered.Select(item => item.Time).ToArray(),
+            frequencies,
+            ordered.Select(item => item.Row).ToArray(),
+            fullRange);
+    }
+
     public static StftPreview FromWindow(DynamicWindowResponse response)
     {
         if (response.State != "ready" || response.Result is not { } result ||

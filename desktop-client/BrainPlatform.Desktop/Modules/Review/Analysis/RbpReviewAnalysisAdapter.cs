@@ -3,7 +3,7 @@ using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 
 namespace BrainPlatform.Desktop.Modules.Review.Analysis;
 
-public sealed class RbpReviewAnalysisAdapter : ReviewWindowAnalysisAdapter, IReviewTopomapProvider, IReviewScalarProvider
+public sealed class RbpReviewAnalysisAdapter : ReviewFullRunAnalysisAdapter, IReviewTopomapProvider, IReviewScalarProvider
 {
     private readonly IAlgorithmClient client;
 

@@ -36,8 +36,13 @@ public sealed class ReviewScalarAnalysisViewModelTests
                 Assert.False(axis.DrawMinorTicks);
                 Assert.Equal(8d, Convert.ToDouble(axis.VisibleRange.Min));
                 Assert.Equal(13d, Convert.ToDouble(axis.VisibleRange.Max));
-                var band = Assert.IsType<SciChart.Charting.Visuals.Annotations.BoxAnnotation>(Assert.Single(iapfSurface.Annotations));
+                var band = Assert.Single(iapfSurface.Annotations.OfType<SciChart.Charting.Visuals.Annotations.BoxAnnotation>());
                 Assert.False(band.IsHidden);
+                var cursorLine = Assert.Single(iapfSurface.Annotations.OfType<SciChart.Charting.Visuals.Annotations.VerticalLineAnnotation>());
+                Assert.True(cursorLine.IsHidden);
+                iapf.CursorSeconds = 41.4;
+                Assert.False(cursorLine.IsHidden);
+                Assert.Equal(41.4, Convert.ToDouble(cursorLine.X1));
                 Assert.True(iapfSurface.RenderableSeries[0].IsVisible);
                 Assert.Equal(2, iapfSurface.RenderableSeries[0].DataSeries.Count);
                 Assert.Equal(7.5, Convert.ToDouble(iapfSurface.RenderableSeries[0].DataSeries.YValues[1]));
@@ -60,7 +65,7 @@ public sealed class ReviewScalarAnalysisViewModelTests
                 var thetaBeta = new ReviewScalarTrendChart { AlgorithmId = "theta_beta", Unit = "dimensionless" };
                 var tbSurface = Chart(thetaBeta);
                 Assert.Equal(AutoRange.Always, Assert.Single(tbSurface.YAxes).AutoRange);
-                Assert.True(Assert.IsType<SciChart.Charting.Visuals.Annotations.BoxAnnotation>(Assert.Single(tbSurface.Annotations)).IsHidden);
+                Assert.True(Assert.Single(tbSurface.Annotations.OfType<SciChart.Charting.Visuals.Annotations.BoxAnnotation>()).IsHidden);
             }
             catch (Exception exception) { failure = exception; }
         });

@@ -21,6 +21,10 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
     private string latestValueText = "--";
     private string detailText = "";
     private string iapfDisplayMode = ScalarTrendChartStyle.IapfDisplayModeCog;
+    private bool isFullRunLoaded;
+    private string? fullRunId;
+    private TimeRange? fullRunRange;
+    private double cursorSeconds;
 
     public IReadOnlyList<ReviewScalarPoint> Points { get => points; private set => SetProperty(ref points, value); }
     public string StatusText { get => statusText; private set => SetProperty(ref statusText, value); }
@@ -29,6 +33,12 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
     public string DetailText { get => detailText; private set => SetProperty(ref detailText, value); }
     public string Unit { get; } = unit;
     public bool IsIapf => string.Equals(algorithmId, "iapf", StringComparison.OrdinalIgnoreCase);
+    public bool IsFullRunLoaded => isFullRunLoaded;
+    public double FullRunStartSeconds => fullRunRange?.StartSeconds ?? 0d;
+    public double FullRunEndSeconds => fullRunRange?.EndSeconds ??
+        Math.Max(FullRunStartSeconds + 1d, Points.LastOrDefault()?.EndSeconds ?? 1d);
+
+    public void SetStatus(string value) => StatusText = value;
 
     public string IapfDisplayMode
     {
@@ -49,10 +59,47 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
     public bool IsIapfCompareMode => IsIapf && iapfDisplayMode == ScalarTrendChartStyle.IapfDisplayModeCompare;
     public bool IsIapfPeakMode => IsIapf && iapfDisplayMode == ScalarTrendChartStyle.IapfDisplayModePeak;
 
+    public void ApplyFullRun(AnalysisRunResponse run, double cursorSeconds)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        var projected = ReviewScalarProjectors.FromFullRun(algorithmId, run);
+        fullRunId = run.RunId;
+        isFullRunLoaded = true;
+        fullRunRange = run.ActualRange ?? run.RequestedRange ??
+            (projected.Count > 0 ? new TimeRange(projected[0].StartSeconds, projected[^1].EndSeconds) : null);
+        Points = projected;
+        RaiseFullRunPropertiesChanged();
+        UpdateCursor(cursorSeconds);
+    }
+
+    public void UpdateCursor(double cursorSeconds)
+    {
+        this.cursorSeconds = cursorSeconds;
+        if (!isFullRunLoaded) return;
+
+        var active = Points.LastOrDefault(point => point.EndSeconds <= cursorSeconds + 1e-9);
+        var fullText = fullRunRange is { } range && double.IsFinite(range.StartSeconds) && double.IsFinite(range.EndSeconds)
+            ? $"全段 {range.StartSeconds:0.###}–{range.EndSeconds:0.###} s"
+            : "全段结果";
+        CurrentWindowRangeText = active is not null
+            ? $"{fullText} · 当前窗 {active.StartSeconds:0.###}–{active.EndSeconds:0.###} s"
+            : Points.Count > 0
+                ? $"{fullText} · 尚未到达首窗"
+                : fullText;
+        RefreshSummary();
+        if (Points.Count == 0)
+            StatusText = "当前录音区间没有可计算的动态窗口。";
+        else if (active is not null && active.State is not ("Complete" or "Partial") && !string.IsNullOrWhiteSpace(active.Failure))
+            StatusText = active.Failure;
+        else
+            StatusText = "";
+    }
+
     public void Apply(WindowPreviewResponse? response, string? primaryChannel, string? secondaryChannel)
     {
         if (response is null)
         {
+            ClearFullRunState();
             Points = [];
             StatusText = "尚未准备。";
             CurrentWindowRangeText = "分析范围不可用";
@@ -60,7 +107,13 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
             DetailText = "";
             return;
         }
+        if (isFullRunLoaded && string.Equals(fullRunId, response.RunId, StringComparison.Ordinal))
+        {
+            UpdateCursor(response.CursorSeconds);
+            return;
+        }
 
+        ClearFullRunState();
         var startSeconds = response.WindowStartSeconds ?? response.DynamicResponse?.Range?.StartSeconds;
         var endSeconds = response.WindowEndSeconds ?? response.DynamicResponse?.Range?.EndSeconds;
         CurrentWindowRangeText = startSeconds is double start && endSeconds is double end &&
@@ -96,9 +149,28 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
         }
     }
 
+    private void ClearFullRunState()
+    {
+        if (!isFullRunLoaded && fullRunId is null && fullRunRange is null) return;
+        isFullRunLoaded = false;
+        fullRunId = null;
+        fullRunRange = null;
+        RaiseFullRunPropertiesChanged();
+    }
+
+    private void RaiseFullRunPropertiesChanged()
+    {
+        RaisePropertyChanged(nameof(IsFullRunLoaded));
+        RaisePropertyChanged(nameof(FullRunStartSeconds));
+        RaisePropertyChanged(nameof(FullRunEndSeconds));
+    }
+
     private void RefreshSummary()
     {
-        var latestValid = Points.LastOrDefault(point =>
+        var activeScope = isFullRunLoaded
+            ? Points.Where(point => point.EndSeconds <= cursorSeconds + 1e-9)
+            : Points;
+        var latestValid = activeScope.LastOrDefault(point =>
             point.State is "Complete" or "Partial" &&
             ((point.Value is { } v && double.IsFinite(v)) || (point.CogHz is { } c && double.IsFinite(c))));
         if (IsIapf)
@@ -106,7 +178,7 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
             LatestValueText = latestValid is not null
                 ? ScalarTrendChartStyle.FormatIapfLatestValue(iapfDisplayMode, latestValid.Value, latestValid.CogHz, Unit)
                 : "--";
-            var latestPoint = Points.LastOrDefault();
+            var latestPoint = activeScope.LastOrDefault();
             DetailText = latestPoint is not null
                 ? ScalarTrendChartStyle.FormatIapfSummaryForMode(
                     iapfDisplayMode, latestPoint.EstimateSource, latestPoint.Value, latestPoint.PeakHz, latestPoint.CogHz, latestPoint.SplitPeak) ?? ""

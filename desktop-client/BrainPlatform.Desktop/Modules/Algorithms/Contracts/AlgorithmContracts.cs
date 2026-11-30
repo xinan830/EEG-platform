@@ -239,10 +239,11 @@ public sealed record WindowPreviewResponse(
     [property: JsonPropertyName("implementation_version")] string? ImplementationVersion,
     [property: JsonIgnore] JsonElement? BackendIdentity = null,
     [property: JsonIgnore] string? ScientificConfigurationJson = null,
-    [property: JsonIgnore] JsonElement? Evidence = null,
+    [property: JsonPropertyName("evidence")] JsonElement? Evidence = null,
     [property: JsonIgnore] JsonElement? Provenance = null,
-    [property: JsonIgnore] double? WindowStartSeconds = null,
-    [property: JsonIgnore] double? WindowEndSeconds = null)
+    [property: JsonPropertyName("window_start_s")] double? WindowStartSeconds = null,
+    [property: JsonPropertyName("window_end_s")] double? WindowEndSeconds = null,
+    [property: JsonPropertyName("channel_order")] IReadOnlyList<string>? ChannelOrder = null)
 {
     [JsonIgnore]
     public DynamicWindowResponse? DynamicResponse { get; init; }
