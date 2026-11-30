@@ -98,3 +98,76 @@ def test_missing_canonical_artifact_fails_full_preview_verification(saved):
     (store.root / artifact.relative_path).unlink()
     with pytest.raises(ArtifactIntegrityError):
         store.read_npz(artifact)
+
+
+def test_large_window_evidence_json_is_compressed_below_axis_limit(tmp_path: Path):
+    import zipfile
+
+    repository = RunRepository(tmp_path / "runs.sqlite3")
+    now = utc_now()
+    repository.create(AnalysisRun(
+        run_id="run-big", recording_id="recording", analysis_type="official_algorithm",
+        status=RunStatus.QUEUED, scientific_version="test-v1", implementation_version="test",
+        config={}, config_sha256="config", cache_key="cache", requested_range={"start_s": 0, "end_s": 8},
+        channel_mapping={"channels": ["Fz"]}, reference={}, filters={}, window={}, quality_rules={},
+        environment={}, created_at=now, updated_at=now,
+    ))
+    store = ArtifactStore(repository, tmp_path / "artifacts")
+    large_json = json.dumps([{"i": i, "text": "artifact_segment_valid_payload_" * 1000} for i in range(160)])
+    evidence_array = np.asarray(large_json)
+    assert evidence_array.nbytes > store.MAX_AXIS_BYTES
+    artifact = store.write_npz("run-big", "official_algorithm", {
+        "axis_frequency_hz": np.array([1.0, 2.0]),
+        "psd": np.array([[1.0, 2.0], [3.0, 4.0]]),
+        "window_evidence_json": evidence_array,
+    }, "V^2/Hz", window_ranges=[
+        {"start_sample": 0, "end_sample": 400}, {"start_sample": 200, "end_sample": 600},
+    ])
+    with zipfile.ZipFile(store.root / artifact.relative_path) as archive:
+        info_by_name = {item.filename: item for item in archive.infolist()}
+        assert info_by_name["psd.npy"].compress_type == zipfile.ZIP_STORED
+        assert info_by_name["window_evidence_json.npy"].compress_type == zipfile.ZIP_DEFLATED
+    index = json.loads(store._window_index_path(artifact).read_text(encoding="utf-8"))
+    axes_path = store.root / index["static_path"]
+    assert axes_path.stat().st_size < 1024 * 1024
+    loaded = store.read_window_axes(artifact)
+    assert str(np.asarray(loaded["window_evidence_json"]).item()) == large_json
+
+
+def test_legacy_uncompressed_axes_sidecar_auto_compacts_when_verified_and_rejects_corrupt(tmp_path: Path):
+    repository = RunRepository(tmp_path / "runs.sqlite3")
+    now = utc_now()
+    repository.create(AnalysisRun(
+        run_id="run-legacy", recording_id="recording", analysis_type="official_algorithm",
+        status=RunStatus.QUEUED, scientific_version="test-v1", implementation_version="test",
+        config={}, config_sha256="config", cache_key="cache", requested_range={"start_s": 0, "end_s": 8},
+        channel_mapping={"channels": ["Fz"]}, reference={}, filters={}, window={}, quality_rules={},
+        environment={}, created_at=now, updated_at=now,
+    ))
+    store = ArtifactStore(repository, tmp_path / "artifacts")
+    large_json = json.dumps([{"i": i, "text": "legacy_uncompressed_evidence_" * 1000} for i in range(160)])
+    artifact = store.write_npz("run-legacy", "official_algorithm", {
+        "axis_frequency_hz": np.array([1.0, 2.0]),
+        "psd": np.array([[1.0, 2.0], [3.0, 4.0]]),
+        "window_evidence_json": np.asarray(large_json),
+    }, "V^2/Hz", window_ranges=[
+        {"start_sample": 0, "end_sample": 400}, {"start_sample": 200, "end_sample": 600},
+    ])
+    index_path = store._window_index_path(artifact)
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    axes_path = store.root / index["static_path"]
+
+    # Overwrite axes.npz with uncompressed np.savez (>16 MB) and update static_sha256 to simulate pre-fix cache.
+    np.savez(axes_path, axis_frequency_hz=np.array([1.0, 2.0]), window_evidence_json=np.asarray(large_json))
+    assert axes_path.stat().st_size > store.MAX_AXIS_BYTES
+    index["static_sha256"] = store._sha256_file(axes_path)
+    index_path.write_text(json.dumps(index), encoding="utf-8")
+
+    healed = store.read_window_axes(artifact)
+    assert str(np.asarray(healed["window_evidence_json"]).item()) == large_json
+    assert axes_path.stat().st_size < store.MAX_AXIS_BYTES
+
+    # Corrupt a >16 MB axes.npz (wrong SHA-256) and ensure integrity check still rejects it.
+    np.savez(axes_path, axis_frequency_hz=np.array([1.0, 2.0]), window_evidence_json=np.asarray(large_json))
+    with pytest.raises(ArtifactIntegrityError):
+        store.read_window_axes(artifact)

@@ -351,6 +351,10 @@ class OfflineScientificPreprocessingService:
                 self._window_inflight.pop(key, None)
             return len(removed)
 
+    def clear_caches(self) -> None:
+        self.prepared_cache.clear()
+        self.clear_window_cache()
+
     def clear_window_cache(self) -> None:
         with self._lock:
             self._global_epoch += 1

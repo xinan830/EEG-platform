@@ -111,10 +111,22 @@ def execute_stft_frame(
 
 def _validate_preprocessing(evidence: dict[str, Any], inputs: AlgorithmInputs,
                             config: StftConfig, start_s: float, duration_s: float) -> None:
-    context_s = stft_context_s(float(ANALYSIS_CONTRACT["bandpass_hz"][0]))
-    context_samples = int(np.ceil(context_s * inputs.sfreq_hz))
     start = int(round(start_s * inputs.sfreq_hz))
     end = start + int(round(duration_s * inputs.sfreq_hz))
+    if evidence.get("scope") == "whole_recording_before_window_slice":
+        expected = {
+            "algorithm_version": STFT_PREPROCESSING_VERSION,
+            "scope": "whole_recording_before_window_slice",
+            "target_range_samples": {"start": start, "end": end},
+            "filter_phase": "zero_phase",
+            "unit": "V",
+            "channel_order": [inputs.channel],
+        }
+        if evidence.get("artifact_removal") is None or any(evidence.get(key) != value for key, value in expected.items()):
+            raise ValueError("STFT 连续去伪迹预处理证据与请求不一致")
+        return
+    context_s = stft_context_s(float(ANALYSIS_CONTRACT["bandpass_hz"][0]))
+    context_samples = int(np.ceil(context_s * inputs.sfreq_hz))
     expected = {
         "algorithm_version": STFT_PREPROCESSING_VERSION, "scope": STFT_PREPROCESSING_SCOPE,
         "context_s": context_s, "context_samples": context_samples,

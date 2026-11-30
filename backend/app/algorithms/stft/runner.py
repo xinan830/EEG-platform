@@ -25,6 +25,14 @@ from .manifest import MANIFEST
 from .window import StftWindowCapability
 
 
+def _has_active_artifact_removal(config: Any) -> bool:
+    if isinstance(config, dict):
+        removal = (config.get("preprocessing") or {}).get("artifact_removal") or {}
+        return str(removal.get("method") or "none").strip().lower() not in {"", "none"}
+    preproc = getattr(config, "preprocessing", None)
+    return bool(preproc is not None and preproc.artifact_removal.to_spec().is_active)
+
+
 class StftAlgorithm(StftWindowCapability):
     manifest = MANIFEST
     on_demand_default_enabled = True
@@ -39,7 +47,12 @@ class StftAlgorithm(StftWindowCapability):
         provenance = result.provenance
         if provenance.get("analysis_state") != "Complete" or provenance.get("inner_time_axis") != "relative_window_time_center_s":
             return False
-        if (provenance.get("preprocessing_scope") != "bounded_window_with_finite_context"
+        expected_scope = (
+            "whole_recording_before_window_slice"
+            if _has_active_artifact_removal(config)
+            else "bounded_window_with_finite_context"
+        )
+        if (provenance.get("preprocessing_scope") != expected_scope
                 or provenance.get("spectrogram_contract_version") != MANIFEST.scientific_version):
             return False
         if config is None:
@@ -78,11 +91,14 @@ class StftAlgorithm(StftWindowCapability):
         snapshot = spectral_execution_snapshot(config, low_hz=ANALYSIS_CONTRACT["bandpass_hz"][0],
                                                high_hz=ANALYSIS_CONTRACT["bandpass_hz"][1], notch_hz=config.notch_hz)
         snapshot.window.update({"segment_s": 4.0, "step_s": 1.0, "time_axis": "window_center"})
-        snapshot.filters.update({
-            "preprocessing_scope": "bounded_window_with_finite_context",
-            "context_s": stft_context_s(float(ANALYSIS_CONTRACT["bandpass_hz"][0])),
-            "boundary_policy": "clamp_to_recording",
-        })
+        if _has_active_artifact_removal(config):
+            snapshot.filters.update({"preprocessing_scope": "whole_recording_before_window_slice"})
+        else:
+            snapshot.filters.update({
+                "preprocessing_scope": "bounded_window_with_finite_context",
+                "context_s": stft_context_s(float(ANALYSIS_CONTRACT["bandpass_hz"][0])),
+                "boundary_policy": "clamp_to_recording",
+            })
         snapshot.quality_rules["spectrogram_contract_version"] = MANIFEST.scientific_version
         snapshot.quality_rules["frequency_range_hz"] = [float(config.low_hz), float(config.high_hz)]
         snapshot.quality_rules["notch_hz"] = config.notch_hz

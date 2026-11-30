@@ -17,11 +17,11 @@ public sealed class CacheMaintenanceService(
             try { localResult = await local.ClearAsync().ConfigureAwait(false); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                throw new IOException("后端缓存及索引已清除，本地回放缓存未清完；请关闭占用文件的程序后重试。", exception);
+                throw new IOException("后端缓存及结果复用已重置，本地回放缓存未清完；请关闭占用文件的程序后重试。", exception);
             }
             var total = new CacheClearResult(result.DeletedWindows,
-                result.DeletedFiles + localResult.DeletedFiles, result.FreedBytes + localResult.FreedBytes);
-            DesktopLog.Info($"cache_cleared deleted_windows={total.DeletedWindows} deleted_files={total.DeletedFiles} freed_bytes={total.FreedBytes}");
+                result.DeletedFiles + localResult.DeletedFiles, result.FreedBytes + localResult.FreedBytes, result.InvalidatedRuns);
+            DesktopLog.Info($"cache_cleared deleted_windows={total.DeletedWindows} deleted_files={total.DeletedFiles} freed_bytes={total.FreedBytes} invalidated_runs={total.InvalidatedRuns}");
             return total;
         }, cancellationToken);
 }

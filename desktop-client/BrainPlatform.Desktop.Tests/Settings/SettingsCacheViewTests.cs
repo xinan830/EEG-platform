@@ -34,7 +34,7 @@ public sealed class SettingsCacheViewTests
                 Pump();
                 Assert.False(button.IsEnabled);
                 Assert.Equal("正在清理…", button.Content);
-                pending.SetResult(new CacheClearResult(2, 4, 1024 * 1024));
+                pending.SetResult(new CacheClearResult(2, 4, 1024 * 1024, 3));
                 Pump();
                 Assert.True(button.IsEnabled);
                 Assert.Equal("清除缓存", button.Content);

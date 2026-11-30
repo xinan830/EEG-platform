@@ -13,6 +13,9 @@ from app.api.live_filters import router as live_filters_router
 from app.api.live_recordings import router as live_recordings_router
 from app.core.cache_maintenance_gate import CacheMaintenanceGate, CacheMaintenanceMiddleware
 from app.services.analysis.windows.cache_maintenance import CacheMaintenanceService
+from app.models.run import RunCreateRequest
+from app.persistence.repositories.run import RunRepository
+from app.persistence.migrations import migrate_database
 from app.services.viewer.live_filter import LiveFilterService
 from app.services.live_analysis.live_recording_access import LiveRecordingAccessService
 from app.services.live_analysis.live_analysis_contracts import LiveAnalysisAlgorithmRegistry
@@ -30,7 +33,9 @@ DYNAMIC = {"dynamic_analysis_sessions", "dynamic_analysis_windows",
 def setup(tmp_path):
     client, recording, windows, runs, source = configure_api(tmp_path)
     gate = CacheMaintenanceGate()
-    service = CacheMaintenanceService(windows, runs._offline_window_reuse.artifacts)
+    windows._planner.spectral_analysis = runs.spectral_analysis
+    service = CacheMaintenanceService(windows, runs._offline_window_reuse.artifacts,
+                                      runs.offline_scientific_preprocessing.clear_caches)
     client.app.state.cache_maintenance_service = service
     client.app.add_middleware(CacheMaintenanceMiddleware, gate=gate)
     client.app.include_router(router)
@@ -54,7 +59,73 @@ def protected_rows(database):
     with sqlite3.connect(database) as connection:
         names = [r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")]
         return {t: connection.execute(f'SELECT * FROM "{t}" ORDER BY rowid').fetchall()
-                for t in names if t not in DYNAMIC and t != "audit_events"}
+                for t in names if t not in DYNAMIC | {"audit_events", "analysis_run_cache_invalidations"}}
+
+
+def test_clear_invalidates_full_run_reuse_without_deleting_history(setup, monkeypatch):
+    client, recording, windows, runs, source, _, _ = setup
+    request = RunCreateRequest(recording_id=recording.id, analysis_type="official_algorithm",
+                               config=psd_config(recording))
+    old = runs.enqueue(request)
+    assert runs.process_next().status.value == "completed"
+    assert runs.enqueue(request, reuse_completed=True).run_id == old.run_id
+    before, hashes = protected_rows(windows.repository.database_path), source_hashes(source)
+    artifacts = {p: p.read_bytes() for p in runs.base.artifacts.root.rglob("*")
+                 if p.is_file() and windows.artifacts_dir not in p.parents}
+    response = client.post(ENDPOINT, json={})
+    assert response.status_code == 200, response.text
+    assert response.json()["invalidated_runs"] == 1
+    assert protected_rows(windows.repository.database_path) == before
+    assert source_hashes(source) == hashes
+    assert all(path.read_bytes() == content for path, content in artifacts.items())
+    assert client.get(f"/api/runs/{old.run_id}/artifacts").status_code == 200
+    # A new repository must observe invalidation too (including after restart).
+    migrate_database(windows.repository.database_path)
+    assert RunRepository(windows.repository.database_path).find_completed_cache(old.cache_key) is None
+    assert client.post(ENDPOINT, json={}).json()["invalidated_runs"] == 0
+    ensured = client.post("/api/runs/ensure", json=request.model_dump(mode="json"))
+    assert ensured.status_code == 202, ensured.text
+    assert ensured.json()["run_id"] != old.run_id
+    calls = []
+    execute = runs.base.executor.execute
+    def counted(*args, **kwargs):
+        calls.append(True)
+        return execute(*args, **kwargs)
+    monkeypatch.setattr(runs.base.executor, "execute", counted)
+    completed = runs.process_next()
+    assert completed.status.value == "completed" and calls == [True]
+    assert completed.reused_from_run_id is None
+    assert completed.result_summary["execution_provenance"]["served_from"] == "full_computation"
+    assert runs.enqueue(request, reuse_completed=True).run_id == completed.run_id
+
+
+def test_clear_resets_prepared_sources_but_preserves_reviewed_ica(setup):
+    client, recording, _, runs, _, _, _ = setup
+    request = RunCreateRequest(recording_id=recording.id, analysis_type="official_algorithm",
+                               config=psd_config(recording))
+    old = runs.base.create(request)
+    assert old.status.value == "completed"
+    preprocessing = runs.offline_scientific_preprocessing
+    sources = list(preprocessing.prepared_cache._entries.values())
+    assert sources
+    before = runs.spectral_analysis.load_spectrogram(recording, 0, 5, ["F3-REF"],
+                                                   high_hz=30, notch_hz=None)
+    assert preprocessing.window_cache_stats()["entries"] > 0
+    model = object()
+    ica = preprocessing.ica_review_cache
+    ica.put("reviewed", model, recording_id=recording.id, token=ica.publication_token(recording.id))
+    assert client.post(ENDPOINT, json={}).status_code == 200
+    assert not preprocessing.prepared_cache._entries
+    assert preprocessing.window_cache_stats()["entries"] == 0
+    assert ica.get("reviewed") is model
+    fresh = runs.base.create(request)
+    assert fresh.status.value == "completed" and fresh.reused_from_run_id is None
+    assert preprocessing.prepared_cache._entries
+    assert all(new is not old_source for new in preprocessing.prepared_cache._entries.values() for old_source in sources)
+    after = runs.spectral_analysis.load_spectrogram(recording, 0, 5, ["F3-REF"],
+                                                  high_hz=30, notch_hz=None)
+    assert after["power_linear"] == before["power_linear"]
+    assert preprocessing.window_cache_stats()["entries"] > 0
 
 
 @pytest.mark.parametrize("missing_files", [False, True])
@@ -96,7 +167,9 @@ def test_clear_preserves_sources_history_schema_and_can_recompute(setup, missing
 
 
 def test_pending_executor_refuses_cleanup_without_mutating_files(setup):
-    client, recording, windows, _, _, _, _ = setup
+    client, recording, windows, runs, _, _, _ = setup
+    completed = runs.base.create(RunCreateRequest(recording_id=recording.id,
+        analysis_type="official_algorithm", config=psd_config(recording)))
     old = ready_window(client, recording)
     windows._pending["injected-finishing-job"] = object()
     try:
@@ -104,12 +177,15 @@ def test_pending_executor_refuses_cleanup_without_mutating_files(setup):
         assert response.status_code == 409 and response.json()["code"] == "CACHE_BUSY"
         assert windows.get(old["window_id"])["state"] == "ready"
         assert len(list(windows.artifacts_dir.iterdir())) == 2
+        assert runs.repository.find_completed_cache(completed.cache_key).run_id == completed.run_id
     finally:
         windows._pending.pop("injected-finishing-job")
 
 
 def test_file_failure_is_partial_and_retry_removes_orphans(setup, monkeypatch):
-    client, recording, windows, _, _, service, _ = setup
+    client, recording, windows, runs, _, service, _ = setup
+    completed = runs.base.create(RunCreateRequest(recording_id=recording.id,
+        analysis_type="official_algorithm", config=psd_config(recording)))
     ready_window(client, recording)
     original = Path.unlink
     with monkeypatch.context() as patch:
@@ -124,6 +200,7 @@ def test_file_failure_is_partial_and_retry_removes_orphans(setup, monkeypatch):
         assert not windows.repository.published_artifact_ids()
         assert len(list(windows.artifacts_dir.iterdir())) == 2
         assert not service.reuse_artifacts._read_cache
+        assert runs.repository.find_completed_cache(completed.cache_key) is None
     assert client.post(ENDPOINT, json={}).json()["deleted_files"] == 2
 
 
@@ -135,6 +212,8 @@ def test_no_path_argument_is_accepted(setup):
 
 def test_queued_attempt_and_full_run_block_cleanup(setup):
     client, recording, windows, runs, _, _, _ = setup
+    completed = runs.base.create(RunCreateRequest(recording_id=recording.id,
+        analysis_type="official_algorithm", config=psd_config(recording)))
     old = ready_window(client, recording)
     queued = windows.repository.ensure_window(old["session_id"], start_sample=1000, end_sample=2000,
                                               start_s=5, end_s=10)
@@ -142,6 +221,7 @@ def test_queued_attempt_and_full_run_block_cleanup(setup):
     response = client.post(ENDPOINT, json={})
     assert response.status_code == 409 and response.json()["code"] == "CACHE_BUSY"
     assert windows.repository.get_window(old["window_id"]).state == "ready"
+    assert runs.repository.find_completed_cache(completed.cache_key).run_id == completed.run_id
     with windows.repository._connect() as connection:
         connection.execute("UPDATE dynamic_analysis_attempts SET state='cancelled' WHERE attempt_id=?", (attempt.attempt_id,))
     created = client.post("/api/runs", json={"recording_id": recording.id,
@@ -149,6 +229,7 @@ def test_queued_attempt_and_full_run_block_cleanup(setup):
     assert created.status_code == 202, created.text
     response = client.post(ENDPOINT, json={})
     assert response.status_code == 409 and response.json()["code"] == "CACHE_BUSY"
+    assert runs.repository.find_completed_cache(completed.cache_key).run_id == completed.run_id
     assert runs.process_next().status.value == "completed"
     before = protected_rows(windows.repository.database_path)
     artifacts = {p.name: p.read_bytes() for p in runs.base.artifacts.root.glob("*.npz")}

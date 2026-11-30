@@ -34,7 +34,7 @@ public sealed class HttpCacheMaintenanceClient(HttpClient httpClient) : ICacheMa
         var result = await response.Content.ReadFromJsonAsync<BackendCacheClearResult>(cancellationToken).ConfigureAwait(false);
         if (result is null || result.Status != "cleared" || result.DeletedWindows < 0 ||
             result.DeletedSessions < 0 || result.DeletedAttempts < 0 || result.DeletedSubscriptions < 0 ||
-            result.DeletedFiles < 0 || result.FreedBytes < 0)
+            result.DeletedFiles < 0 || result.FreedBytes < 0 || result.InvalidatedRuns < 0)
             throw new InvalidOperationException("缓存服务返回了无效的清理结果。");
         return result;
     }

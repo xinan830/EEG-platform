@@ -111,7 +111,8 @@ class RunRepository:
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM analysis_runs WHERE cache_key = ? AND status = 'completed' "
-                "AND project_id IS ? ORDER BY completed_at DESC LIMIT 1",
+                "AND project_id IS ? AND NOT EXISTS (SELECT 1 FROM analysis_run_cache_invalidations i "
+                "WHERE i.run_id = analysis_runs.run_id) ORDER BY completed_at DESC LIMIT 1",
                 (cache_key, project_id),
             ).fetchone()
         return self._run(row) if row else None

@@ -49,7 +49,7 @@ def test_shared_inspection_helper_preserves_gaps_input_and_frequency_response():
 
 
 @pytest.mark.parametrize("algorithm_id,supported", [("psd", True), ("rbp", True),
-    ("faa", True), ("stft", False), ("tnk_biofeedback", False)])
+    ("faa", True), ("stft", True), ("tnk_biofeedback", False)])
 def test_registry_owns_artifact_removal_support_and_validation(algorithm_id, supported):
     requirements = build_builtin_registry().get_current(algorithm_id).manifest.signal_requirements
     assert requirements.supports_artifact_removal is supported
@@ -69,7 +69,8 @@ def test_catalogue_exposes_the_registry_capability_contract(tmp_path):
     assert response.status_code == 200
     catalogue = {item["id"]: item for item in response.json()["algorithms"]}
     assert catalogue["psd"]["signal_requirements"]["supports_artifact_removal"] is True
-    assert catalogue["stft"]["signal_requirements"]["supports_artifact_removal"] is False
+    assert catalogue["stft"]["signal_requirements"]["supports_artifact_removal"] is True
+    assert catalogue["tnk_biofeedback"]["signal_requirements"]["supports_artifact_removal"] is False
 
 
 def test_official_entry_points_reject_unsupported_removal_before_computing(tmp_path):
@@ -82,8 +83,8 @@ def test_official_entry_points_reject_unsupported_removal_before_computing(tmp_p
 
     from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
     _, recordings, _ = _client(tmp_path)
-    values = np.random.default_rng(9).normal(0, 10, (3000, 2))
-    payload = _write_multi_channel_edf(tmp_path / "capability.edf", ("F3", "O1"), values, sfreq=200)
+    values = np.random.default_rng(9).normal(0, 10, (3000, 5))
+    payload = _write_multi_channel_edf(tmp_path / "capability.edf", ("Fz", "Pz", "Oz", "F3", "F4"), values, sfreq=200)
     recording = recordings.create_imported_recording("capability.edf", ".edf", payload)
     offline_prep = OfflineScientificPreprocessingService.for_recordings(recordings)
     prepared = offline_prep.prepare_continuous(
@@ -97,15 +98,20 @@ def test_official_entry_points_reject_unsupported_removal_before_computing(tmp_p
     runs = RunService(recordings, recordings.database_path, tmp_path / "artifacts", algorithm_registry=build_builtin_registry())
     dynamic = DynamicWindowService(recordings, runs.algorithm_runtime_registry,
         database_path=recordings.database_path, artifacts_dir=tmp_path / "artifacts")
-    config = {"algorithm_id": "stft", "mode": "dynamic", "channel": "F3",
+    run_config = {"algorithm_id": "tnk_biofeedback", "mode": "dynamic",
+        "tnk_role_mapping": {"Fz": "Fz", "Pz": "Pz", "Oz": "Oz", "F3": "F3", "F4": "F4"},
+        "time": {"start_s": 0, "end_s": 15}, "dynamic_window_s": 5, "refresh_step_s": 1,
+        "preprocessing": {"artifact_removal": {"method": "ssp_eog"}}}
+    window_config = {"algorithm_id": "tnk_biofeedback", "mode": "dynamic", "channel": "Fz",
+        "tnk_role_mapping": {"Fz": "Fz", "Pz": "Pz", "Oz": "Oz", "F3": "F3", "F4": "F4"},
         "time": {"start_s": 0, "end_s": 15}, "dynamic_window_s": 5, "refresh_step_s": 1,
         "preprocessing": {"artifact_removal": {"method": "ssp_eog"}}}
     try:
         with pytest.raises(ValueError, match="ARTIFACT_REMOVAL_REQUIRES_CONTINUOUS_SCOPE"):
             runs._resolve_request(RunCreateRequest(recording_id=recording.id,
-                analysis_type="official_algorithm", config=config), recording)
+                analysis_type="official_algorithm", config=run_config), recording)
         with pytest.raises(ValueError, match="ARTIFACT_REMOVAL_REQUIRES_CONTINUOUS_SCOPE"):
             dynamic._planner.prepare(DynamicWindowRequest(recording_id=recording.id,
-                algorithm_id="stft", config=config, cursor_sample=2000))
+                algorithm_id="tnk_biofeedback", config=window_config, cursor_sample=2000))
     finally:
         dynamic.close()

@@ -108,8 +108,12 @@ class SpectralSourceRequest:
             "configured_continuous_before_slice", "tnk_window_scoped_v1", "bounded_window_with_finite_context",
         }:
             raise ValueError("spectral source preprocessing scope is unsupported")
-        if (self.representation == "spectrogram") != (self.preprocessing_scope == "bounded_window_with_finite_context"):
-            raise ValueError("spectrogram source requires bounded finite-context preprocessing")
+        if self.representation != "spectrogram" and self.preprocessing_scope == "bounded_window_with_finite_context":
+            raise ValueError("bounded finite-context preprocessing is only valid for spectrogram sources")
+        if self.representation == "spectrogram" and self.preprocessing_scope not in {
+            "bounded_window_with_finite_context", "configured_continuous_before_slice",
+        }:
+            raise ValueError("spectrogram source requires bounded finite-context or continuous preprocessing")
 
 
 @dataclass(frozen=True)

@@ -11,7 +11,7 @@ MANIFEST = AlgorithmManifest(
     is_current_version=True,
     implementation_identity="stft-runtime-v8-bounded-notch",
     supported_modes=["static", "dynamic"],
-    signal_requirements=SignalRequirements(input_roles=["channel"], representation="spectrogram", source_shape="single", preprocessing_scope="bounded_window_with_finite_context"),
+    signal_requirements=SignalRequirements(input_roles=["channel"], representation="spectrogram", source_shape="single", preprocessing_scope="bounded_window_with_finite_context", supports_artifact_removal=True),
     dynamic_capabilities=official_dynamic_capabilities(
         full_to_preview=True,
         combined_evidence=["backend/tests/test_official_combined_strategies.py", "desktop-client/BrainPlatform.Desktop.Tests/Algorithms/OfficialCombinedStrategyTests.cs"],

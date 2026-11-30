@@ -137,7 +137,7 @@ def test_formal_api_runs_official_rbp_spectrum_full_bad_segment_evidence_and_ica
     assert 0.0 < art_ev["clean_ratio"] < 1.0
     assert spec_result["filter_contract"]["preprocessing"]["artifact_removal"]["ica_model_reused"] is True
 
-    # 4. Formal POST /api/runs -> spectrogram preserves preprocessing and fails cleanly if ICA is requested.
+    # 4. Formal POST /api/runs -> spectrogram and official dynamic STFT support continuous ICA artifact removal.
     stft_ica_run = client.post(
         "/api/runs",
         json={
@@ -151,9 +151,43 @@ def test_formal_api_runs_official_rbp_spectrum_full_bad_segment_evidence_and_ica
             },
         },
     )
-    assert stft_ica_run.status_code == 202
-    assert stft_ica_run.json()["status"] == "failed"
-    assert "ARTIFACT_REMOVAL_REQUIRES_CONTINUOUS_SCOPE" in stft_ica_run.json()["error"]["message"]
+    assert stft_ica_run.status_code == 202, stft_ica_run.text
+    assert stft_ica_run.json()["status"] == "completed", stft_ica_run.json().get("error")
+    stft_summary = stft_ica_run.json()["result_summary"]
+    assert stft_summary["preprocessing"]["scope"] == "whole_recording_before_window_slice"
+    assert stft_summary["preprocessing"]["artifact_removal"]["applied"] is True
+    assert stft_summary["preprocessing"]["artifact_removal"]["method"] == "ica_infomax"
+
+    stft_official_run = client.post(
+        "/api/runs",
+        json={
+            "recording_id": rec_id,
+            "analysis_type": "official_algorithm",
+            "config": {
+                "algorithm_id": "stft",
+                "mode": "dynamic",
+                "channel": "F3",
+                "time": {"start_s": 0.0, "end_s": 15.0},
+                "dynamic_window_s": 5.0,
+                "refresh_step_s": 2.0,
+                "preprocessing": {"artifact_removal": {"method": "ica_infomax", "allow_frontal_eog_proxy": True}},
+            },
+        },
+    )
+    assert stft_official_run.status_code == 202, stft_official_run.text
+    official_json = stft_official_run.json()
+    assert official_json["status"] == "completed", official_json.get("error")
+    assert official_json["filters"]["offline_preprocessing"]["artifact_removal"]["method"] == "ica_infomax"
+    assert official_json["result_summary"]["structured"]["windows"]
+    assert official_json["result_summary"]["structured"]["quality"]["status"] == "clean"
+    run_svc = client.app.state.run_service
+    axes = run_svc.artifacts.read_window_axes(run_svc.list_artifacts(official_json["run_id"])[0])
+    import json as _json, numpy as _np
+    win_ev = _json.loads(str(_np.asarray(axes["window_evidence_json"]).item()))
+    first_preproc = win_ev[0]["calculation_trace"]["preprocessing"]
+    assert first_preproc["scope"] == "whole_recording_before_window_slice"
+    assert first_preproc["artifact_removal"]["applied"] is True
+    assert first_preproc["artifact_removal"]["method"] == "ica_infomax"
 
     # 5. Deleting the recording invalidates its cached fitted ICA models.
     rec = recordings.require_recording(rec_id)

@@ -17,3 +17,4 @@ class CacheClearResponse(BaseModel):
     deleted_subscriptions: int = Field(default=0, ge=0)
     deleted_files: int = Field(default=0, ge=0)
     freed_bytes: int = Field(default=0, ge=0)
+    invalidated_runs: int = Field(default=0, ge=0)

@@ -199,7 +199,7 @@ def test_step3_end_to_end_ica_api_continuous_pipeline_composition_and_bounded_wi
     )
     assert stft_clean.status_code == 200, stft_clean.text
 
-    stft_ica_reject = client.post(
+    stft_ica = client.post(
         f"/api/recordings/{rec_id}/spectrogram/configured",
         json={
             "mode": "spectrogram",
@@ -208,8 +208,11 @@ def test_step3_end_to_end_ica_api_continuous_pipeline_composition_and_bounded_wi
             "preprocessing": {"artifact_removal": {"method": "ica_infomax", "allow_frontal_eog_proxy": True}},
         },
     )
-    assert stft_ica_reject.status_code == 422
-    assert "ARTIFACT_REMOVAL_REQUIRES_CONTINUOUS_SCOPE" in stft_ica_reject.text
+    assert stft_ica.status_code == 200, stft_ica.text
+    stft_ica_payload = stft_ica.json()
+    assert stft_ica_payload["preprocessing"]["scope"] == "whole_recording_before_window_slice"
+    assert stft_ica_payload["preprocessing"]["artifact_removal"]["method"] == "ica_infomax"
+    assert stft_ica_payload["preprocessing"]["artifact_removal"]["applied"] is True
 
     offline = client.app.state.offline_scientific_preprocessing_service
     recording = recordings.require_recording(rec_id)

@@ -53,7 +53,8 @@ def test_published_source_samples_are_read_only():
         cached.data[0, 0] = 9.0
 
 
-def test_invalidation_detaches_inflight_source_and_prevents_old_writeback():
+@pytest.mark.parametrize("invalidate_all", [False, True])
+def test_invalidation_detaches_inflight_source_and_prevents_old_writeback(invalidate_all):
     cache = AnalysisPreprocessCache()
     started, release = Event(), Event()
     old = PreprocessedRecording(np.ones((4, 1)), 200.0, ("F3",))
@@ -68,7 +69,10 @@ def test_invalidation_detaches_inflight_source_and_prevents_old_writeback():
         pending = pool.submit(cache.get_or_create, "recording", "identity", create_old)
         try:
             assert started.wait(5)
-            cache.clear_recording("recording")
+            if invalidate_all:
+                cache.clear()
+            else:
+                cache.clear_recording("recording")
             current = cache.get_or_create("recording", "identity", lambda: new)
             assert current is new
         finally:

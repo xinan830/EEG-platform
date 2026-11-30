@@ -187,6 +187,7 @@ app.state.topomap_service = TopomapService(
 )
 app.state.cache_maintenance_service = CacheMaintenanceService(
     app.state.dynamic_window_service, app.state.run_service._offline_window_reuse.artifacts,
+    app.state.offline_scientific_preprocessing_service.clear_caches,
 )
 app.state.result_scalars_service = ResultScalarsService(app.state.dynamic_window_service)
 app.state.custom_frequency_inspection_service = CustomFrequencyInspectionService(app.state.dynamic_window_service)

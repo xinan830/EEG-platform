@@ -9,9 +9,10 @@ public sealed record BackendCacheClearResult(
     [property: JsonPropertyName("deleted_attempts"), JsonRequired] int DeletedAttempts,
     [property: JsonPropertyName("deleted_subscriptions"), JsonRequired] int DeletedSubscriptions,
     [property: JsonPropertyName("deleted_files"), JsonRequired] int DeletedFiles,
-    [property: JsonPropertyName("freed_bytes"), JsonRequired] long FreedBytes);
+    [property: JsonPropertyName("freed_bytes"), JsonRequired] long FreedBytes,
+    [property: JsonPropertyName("invalidated_runs"), JsonRequired] int InvalidatedRuns);
 
-public sealed record CacheClearResult(int DeletedWindows, int DeletedFiles, long FreedBytes);
+public sealed record CacheClearResult(int DeletedWindows, int DeletedFiles, long FreedBytes, int InvalidatedRuns);
 
 public interface ICacheMaintenanceClient
 {

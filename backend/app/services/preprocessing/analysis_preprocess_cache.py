@@ -148,6 +148,12 @@ class AnalysisPreprocessCache:
                 if self._inflight.get(key) is pending:
                     self._inflight.pop(key, None)
 
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            # Detach old work so it cannot repopulate the cleared cache.
+            self._inflight.clear()
+
     def clear_recording(self, recording_id: str) -> None:
         with self._lock:
             for key in [key for key in self._entries if key[0] == recording_id]:

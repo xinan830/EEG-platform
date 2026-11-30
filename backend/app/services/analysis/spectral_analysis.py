@@ -57,7 +57,7 @@ def _configured_provenance(payload: dict[str, object], *, mode: str, requested_t
         filter_contract = {
             "bandpass_hz": [bounds["low_hz"], bounds["high_hz"]],
             "preprocessing_phase": "zero_phase", "notch_hz": payload["notch_hz"],
-            "preprocessing_scope": "bounded_window_with_finite_context",
+            "preprocessing_scope": (payload["preprocessing"].get("scope", "bounded_window_with_finite_context") if isinstance(payload.get("preprocessing"), dict) else "bounded_window_with_finite_context"),
             "preprocessing": payload["preprocessing"],
         }
     return {

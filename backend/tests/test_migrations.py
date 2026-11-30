@@ -71,6 +71,19 @@ def test_migration_22_to_23_adds_nullable_import_binding_columns(tmp_path: Path)
     assert columns["import_channel_column_mapping_json"][3] == 0
 
 
+def test_migration_26_to_27_adds_durable_cache_ledger(tmp_path: Path):
+    database = tmp_path / "cache-ledger.sqlite3"
+    migrate_database(database, MIGRATIONS[:26])
+    assert migrate_database(database) == CURRENT_SCHEMA_VERSION
+    assert migrate_database(database) == CURRENT_SCHEMA_VERSION
+    with connect_database(database, foreign_keys=True) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM analysis_run_cache_invalidations").fetchone()[0] == 0
+        foreign_key = connection.execute("PRAGMA foreign_key_list(analysis_run_cache_invalidations)").fetchone()
+        assert foreign_key[2:5] == ("analysis_runs", "run_id", "run_id")
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute("INSERT INTO analysis_run_cache_invalidations VALUES ('missing-run')")
+
+
 def test_shared_connection_policy_preserves_row_access_and_opt_in_foreign_keys(tmp_path: Path):
     database = tmp_path / "connections.sqlite3"
     with connect_database(database, foreign_keys=True) as connection:

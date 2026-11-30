@@ -32,11 +32,11 @@ public sealed class CacheMaintenanceViewModel : ObservableObject
     {
         if (IsClearing) return;
         IsClearing = true;
-        StatusText = "正在清理回放缓存和动态算法结果…";
+        StatusText = "正在清理回放缓存并重置分析结果复用…";
         try
         {
             var result = await clear();
-            StatusText = $"已清除 {result.DeletedWindows} 个动态窗口、{result.DeletedFiles} 个缓存文件，释放 {result.FreedBytes / (1024d * 1024):F2} MB。";
+            StatusText = $"已清除 {result.DeletedWindows} 个动态窗口、{result.DeletedFiles} 个缓存文件，释放 {result.FreedBytes / (1024d * 1024):F2} MB；已重置 {result.InvalidatedRuns} 个完整分析结果的复用，历史结果保留。";
         }
         catch (Exception exception) { ReportError(exception); }
         finally { IsClearing = false; }

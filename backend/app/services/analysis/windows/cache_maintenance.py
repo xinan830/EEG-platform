@@ -1,6 +1,7 @@
-"""Reset only rebuildable dynamic windows while preserving scientific history."""
+"""Reset rebuildable analysis caches while preserving scientific history."""
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 from app.models.cache_maintenance import CacheClearResponse
@@ -22,9 +23,11 @@ class CacheMaintenanceError(RuntimeError):
 class CacheMaintenanceService:
     """Called only inside the exclusive HTTP maintenance gate in the local backend."""
 
-    def __init__(self, windows: DynamicWindowService, reuse_artifacts: DynamicWindowArtifactStore):
+    def __init__(self, windows: DynamicWindowService, reuse_artifacts: DynamicWindowArtifactStore,
+                 clear_preprocessing: Callable[[], None]):
         self.windows = windows
         self.reuse_artifacts = reuse_artifacts
+        self.clear_preprocessing = clear_preprocessing
 
     def clear(self) -> CacheClearResponse:
         # Recovery and admission share this owner lock; finishing cancelled jobs
@@ -38,6 +41,7 @@ class CacheMaintenanceService:
             for store in stores:
                 store.clear_cache()
             self.windows.playback_delivery.clear()
+            self.clear_preprocessing()
             deleted_files = freed_bytes = 0
             try:
                 self.windows.artifacts_dir.mkdir(parents=True, exist_ok=True)
@@ -47,16 +51,16 @@ class CacheMaintenanceService:
                     deleted_files += 1
                     freed_bytes += size
             except OSError as exc:
-                logger.exception("cache_clear_partial deleted_windows=%d deleted_files=%d freed_bytes=%d",
-                                 counts[2], deleted_files, freed_bytes)
+                logger.exception("cache_clear_partial deleted_windows=%d invalidated_runs=%d deleted_files=%d freed_bytes=%d",
+                                 counts[2], counts[4], deleted_files, freed_bytes)
                 raise CacheMaintenanceError("CACHE_FILES_REMAIN",
-                    "动态窗口索引已清除，但部分缓存文件未能删除。请关闭占用文件的程序后重试。", 500) from exc
+                    "分析结果复用与动态窗口索引已重置，但部分缓存文件未能删除。请关闭占用文件的程序后重试。", 500) from exc
             finally:
                 for store in stores:
                     store.refresh_directory_usage()
             return CacheClearResponse(deleted_subscriptions=counts[0], deleted_attempts=counts[1],
                 deleted_windows=counts[2], deleted_sessions=counts[3],
-                deleted_files=deleted_files, freed_bytes=freed_bytes)
+                deleted_files=deleted_files, freed_bytes=freed_bytes, invalidated_runs=counts[4])
 
     def _cache_files(self) -> list[Path]:
         directory = self.windows.artifacts_dir.absolute()
@@ -80,4 +84,7 @@ class CacheMaintenanceService:
             counts = [connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in TABLES]
             for table in TABLES:
                 connection.execute(f"DELETE FROM {table}")
+            invalidated = connection.execute("""INSERT OR IGNORE INTO analysis_run_cache_invalidations (run_id)
+                SELECT run_id FROM analysis_runs WHERE status = 'completed'""").rowcount
+            counts.append(invalidated)
         return counts

@@ -111,11 +111,13 @@ public sealed class CacheMaintenanceTests
     [Fact]
     public async Task ViewModelDisplaysWindowCountAndFreedBytes()
     {
-        var viewModel = new CacheMaintenanceViewModel(() => Task.FromResult(new CacheClearResult(339, 678, 1024 * 1024)));
+        var viewModel = new CacheMaintenanceViewModel(() => Task.FromResult(new CacheClearResult(339, 678, 1024 * 1024, 12)));
         await viewModel.ClearAsync();
         Assert.Contains("339", viewModel.StatusText);
         Assert.Contains("678", viewModel.StatusText);
         Assert.Contains("1.00 MB", viewModel.StatusText);
+        Assert.Contains("已重置 12 个完整分析结果的复用", viewModel.StatusText);
+        Assert.Contains("历史结果保留", viewModel.StatusText);
         Assert.False(viewModel.IsClearing);
     }
 
@@ -130,12 +132,42 @@ public sealed class CacheMaintenanceTests
             Assert.True(request.Headers.Contains("X-Request-ID"));
             return Json(HttpStatusCode.OK, """
                 {"status":"cleared","deleted_sessions":1,"deleted_windows":2,"deleted_attempts":2,
-                 "deleted_subscriptions":3,"deleted_files":4,"freed_bytes":512}
+                 "deleted_subscriptions":3,"deleted_files":4,"freed_bytes":512,"invalidated_runs":5}
                 """);
         })) { BaseAddress = new Uri("http://localhost:9876/") };
         var result = await new HttpCacheMaintenanceClient(http).ClearAsync(CancellationToken.None);
         Assert.Equal(2, result.DeletedWindows);
         Assert.Equal(512, result.FreedBytes);
+        Assert.Equal(5, result.InvalidatedRuns);
+    }
+
+    [Fact]
+    public async Task ServiceCombinesBackendAndLocalCountsIncludingInvalidatedRuns()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "brain-cache-clean-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "review-cache"));
+        try
+        {
+            await File.WriteAllBytesAsync(Path.Combine(root, "review-cache", "chunk.bin"), new byte[23]);
+            using var http = new HttpClient(new Handler(_ => Task.FromResult(Json(HttpStatusCode.OK,
+                """{"status":"cleared","deleted_sessions":1,"deleted_windows":2,"deleted_attempts":2,"deleted_subscriptions":3,"deleted_files":4,"freed_bytes":512,"invalidated_runs":5}"""))))
+                { BaseAddress = new Uri("http://localhost/") };
+            await using var sessions = new BrainPlatform.Desktop.Modules.Recordings.Access.RecordingSessionManager();
+            var service = new CacheMaintenanceService(new HttpCacheMaintenanceClient(http), new ReviewCacheCleaner(root), sessions);
+            Assert.Equal(new CacheClearResult(2, 5, 535, 5), await service.ClearAsync());
+            Assert.False(Directory.Exists(Path.Combine(root, "review-cache")));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task HttpClientRejectsNegativeInvalidationCount()
+    {
+        using var http = new HttpClient(new Handler(_ => Task.FromResult(Json(HttpStatusCode.OK,
+            """{"status":"cleared","deleted_sessions":0,"deleted_windows":0,"deleted_attempts":0,"deleted_subscriptions":0,"deleted_files":0,"freed_bytes":0,"invalidated_runs":-1}"""))))
+            { BaseAddress = new Uri("http://localhost/") };
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new HttpCacheMaintenanceClient(http).ClearAsync(CancellationToken.None));
     }
 
     [Fact]

@@ -349,12 +349,22 @@ class RunService:
         )}
         if request.analysis_type == "spectrogram":
             from app.scientific.contracts.spectrogram import STFT_PREPROCESSING_VERSION, stft_context_s
-            filters.update({
-                "bandpass_hz": [1.0, 50.0],
-                "preprocessing_version": STFT_PREPROCESSING_VERSION,
-                "preprocessing_scope": "bounded_window_with_finite_context",
-                "context_s": stft_context_s(1.0), "boundary_policy": "clamp_to_recording",
-            })
+            preproc = raw.get("preprocessing") if isinstance(raw.get("preprocessing"), dict) else None
+            removal = preproc.get("artifact_removal") if isinstance(preproc, dict) and isinstance(preproc.get("artifact_removal"), dict) else {}
+            removal_active = str(removal.get("method") or "none").strip().lower() not in {"", "none"}
+            if removal_active:
+                filters.update({
+                    "bandpass_hz": [1.0, 50.0],
+                    "preprocessing_version": STFT_PREPROCESSING_VERSION,
+                    "preprocessing_scope": "whole_recording_before_window_slice",
+                })
+            else:
+                filters.update({
+                    "bandpass_hz": [1.0, 50.0],
+                    "preprocessing_version": STFT_PREPROCESSING_VERSION,
+                    "preprocessing_scope": "bounded_window_with_finite_context",
+                    "context_s": stft_context_s(1.0), "boundary_policy": "clamp_to_recording",
+                })
         return {
             "config": config,
             "channels": channels,

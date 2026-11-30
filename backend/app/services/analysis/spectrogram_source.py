@@ -19,6 +19,102 @@ FREQUENCY_BANDS = {
 }
 
 
+def _prepare_continuous_spectrogram_window(
+    offline_prep: Any,
+    recording: RecordingSummary,
+    *,
+    start_s: float,
+    window_s: float,
+    channels: list[str] | None,
+    low_hz: float,
+    high_hz: float,
+    output_high: float,
+    notch_hz: float | None,
+    execution_context: Any,
+    norm_bad: Any,
+    norm_art: Any,
+    norm_rem: Any,
+) -> tuple[np.ndarray, float, list[str], int, int, dict[str, object]]:
+    from app.scientific.artifact_removal_validity import project_application_validity
+
+    cached = offline_prep.prepare_continuous(
+        recording,
+        low_hz=float(low_hz),
+        high_hz=float(high_hz),
+        notch_hz=notch_hz,
+        execution_context=execution_context,
+        channels=None,
+        bad_channel_spec=norm_bad if norm_bad.is_active else None,
+        artifact_rejection_spec=norm_art if norm_art.is_active else None,
+        artifact_removal_spec=norm_rem,
+    )
+    sfreq = float(cached.sfreq)
+    all_names = list(cached.channel_names)
+    available = {name.casefold(): name for name in all_names}
+    requested_names = all_names if channels is None else [available.get(item.casefold()) for item in channels]
+    if any(item is None for item in requested_names):
+        raise ValueError("时频分析请求包含不存在或已排除的通道")
+    ordered_names = [item for item in requested_names if item is not None]
+    if not ordered_names:
+        raise ValueError("时频分析至少需要一个通道")
+    validate_recording_analysis_input(
+        len(cached.data) / sfreq, sfreq, all_names,
+        float(start_s), float(start_s + window_s), ordered_names,
+        frequency_range=(float(low_hz), max(float(high_hz), output_high)),
+    )
+    if notch_hz is not None and notch_hz >= sfreq / 2:
+        raise ValueError("陷波频率必须低于奈奎斯特频率")
+    start_index = int(np.floor(float(start_s) * sfreq))
+    stop_index = min(len(cached.data), start_index + int(round(float(window_s) * sfreq)))
+    if stop_index - start_index < int(round(4.0 * sfreq)):
+        raise ValueError("频谱分析窗口至少需要 4 秒")
+    indexes = [all_names.index(item) for item in ordered_names]
+    window_data = (
+        cached.data[start_index:stop_index, :]
+        if indexes == list(range(len(all_names)))
+        else cached.data[start_index:stop_index, :][:, indexes]
+    )
+    artifact_rejection_ev: dict[str, object] | None = None
+    if norm_art.is_active:
+        total_samples = int(len(cached.data))
+        rejected_mask = np.zeros(total_samples, dtype=bool)
+        for seg in cached.artifact_intervals:
+            s = max(0, int(seg.start_sample))
+            e = min(total_samples, int(seg.end_sample))
+            if e > s:
+                rejected_mask[s:e] = True
+        rejected_samples = int(np.count_nonzero(rejected_mask))
+        clean_ratio = 1.0 if total_samples == 0 else round(float(1.0 - rejected_samples / total_samples), 6)
+        artifact_rejection_ev = {
+            **norm_art.to_evidence(),
+            "detected_interval_count": len(cached.artifact_intervals),
+            "rejected_sample_count": rejected_samples,
+            "clean_ratio": clean_ratio,
+            "segments": [seg.to_dict(sfreq) for seg in cached.artifact_intervals],
+        }
+    removal_ev: dict[str, object] | None = None
+    if cached.artifact_removal_evidence is not None:
+        removal_ev = {
+            **cached.artifact_removal_evidence,
+            "application_validity": project_application_validity(
+                cached.artifact_removal_evidence.get("application_validity"),
+                start_index, stop_index, ordered_names,
+            ),
+        }
+    evidence: dict[str, object] = {
+        "scope": "whole_recording_before_window_slice",
+        "algorithm_version": STFT_PREPROCESSING_VERSION,
+        "filter_phase": "zero_phase",
+        "unit": "V",
+        "channel_order": list(ordered_names),
+        "target_range_samples": {"start": start_index, "end": stop_index},
+        "bad_channels": norm_bad.to_evidence() if norm_bad.is_active else None,
+        "artifact_rejection": artifact_rejection_ev,
+        "artifact_removal": removal_ev,
+    }
+    return window_data, sfreq, ordered_names, start_index, stop_index, evidence
+
+
 def load_spectrogram(
     recordings: Any,
     gateway: ScientificSpectralGateway,
@@ -60,49 +156,59 @@ def load_spectrogram(
     norm_rem = artifact_removal_spec.normalized() if artifact_removal_spec is not None else ArtifactRemovalSpec()
     if execution_context is not None:
         execution_context.check_cancelled()
-    open_kwargs: dict[str, Any] = {"verify_content_hash": False}
-    if norm_bad.is_active:
-        open_kwargs["bad_channel_spec"] = norm_bad
-    with recordings.open_access_session(recording, **open_kwargs) as session:
-        sfreq = float(session.sampling_rate_hz)
-        selected = list(session.channel_names) if channels is None else channels
-        validate_recording_analysis_input(
-            session.sample_count / sfreq, sfreq, session.channel_names,
-            float(start_s), float(start_s + window_s), selected,
-            frequency_range=(float(low_hz), max(float(high_hz), output_high)),
+    if offline_preprocessing is None:
+        from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
+        offline_preprocessing = OfflineScientificPreprocessingService.for_recordings(recordings)
+    if norm_rem.is_active:
+        prepared_data, sfreq, names, start_index, stop_index, prepared_evidence = _prepare_continuous_spectrogram_window(
+            offline_preprocessing, recording,
+            start_s=start_s, window_s=window_s, channels=channels,
+            low_hz=low_hz, high_hz=high_hz, output_high=output_high,
+            notch_hz=notch_hz, execution_context=execution_context,
+            norm_bad=norm_bad, norm_art=norm_art, norm_rem=norm_rem,
         )
-        if notch_hz is not None and notch_hz >= sfreq / 2:
-            raise ValueError("陷波频率必须低于奈奎斯特频率")
-        start_index = int(np.floor(float(start_s) * sfreq))
-        stop_index = min(session.sample_count, start_index + int(round(float(window_s) * sfreq)))
-        if stop_index - start_index < int(round(4.0 * sfreq)):
-            raise ValueError("频谱分析窗口至少需要 4 秒")
-        if offline_preprocessing is None:
-            from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
-            offline_preprocessing = OfflineScientificPreprocessingService.for_recordings(recordings)
-        offline_prep = offline_preprocessing
-        full_spec = OfflinePreprocessingSpec(
-            filter_spec=ScientificFilterSpec(
-                low_hz=float(low_hz), high_hz=float(high_hz),
-                notch_hz=None if notch_hz is None else float(notch_hz),
-                filter_phase="zero_phase", scope="bounded_window_with_finite_context",
-            ),
-                bad_channels=norm_bad,
-                artifact_rejection=norm_art,
-                artifact_removal=norm_rem,
-        )
-        prepared = offline_prep.prepare_bounded_window(
-            session, start_sample=start_index, end_sample=stop_index,
-            channels=channels, low_hz=low_hz, high_hz=high_hz, notch_hz=notch_hz,
-            context_s=context_s, algorithm_version=STFT_PREPROCESSING_VERSION,
-            execution_context=execution_context,
-            preprocessing_spec=full_spec,
-            recording=recording,
-        )
-    names = list(prepared.channel_names)
+    else:
+        open_kwargs: dict[str, Any] = {"verify_content_hash": False}
+        if norm_bad.is_active:
+            open_kwargs["bad_channel_spec"] = norm_bad
+        with recordings.open_access_session(recording, **open_kwargs) as session:
+            sfreq = float(session.sampling_rate_hz)
+            selected = list(session.channel_names) if channels is None else channels
+            validate_recording_analysis_input(
+                session.sample_count / sfreq, sfreq, session.channel_names,
+                float(start_s), float(start_s + window_s), selected,
+                frequency_range=(float(low_hz), max(float(high_hz), output_high)),
+            )
+            if notch_hz is not None and notch_hz >= sfreq / 2:
+                raise ValueError("陷波频率必须低于奈奎斯特频率")
+            start_index = int(np.floor(float(start_s) * sfreq))
+            stop_index = min(session.sample_count, start_index + int(round(float(window_s) * sfreq)))
+            if stop_index - start_index < int(round(4.0 * sfreq)):
+                raise ValueError("频谱分析窗口至少需要 4 秒")
+            full_spec = OfflinePreprocessingSpec(
+                filter_spec=ScientificFilterSpec(
+                    low_hz=float(low_hz), high_hz=float(high_hz),
+                    notch_hz=None if notch_hz is None else float(notch_hz),
+                    filter_phase="zero_phase", scope="bounded_window_with_finite_context",
+                ),
+                    bad_channels=norm_bad,
+                    artifact_rejection=norm_art,
+                    artifact_removal=norm_rem,
+            )
+            prepared = offline_preprocessing.prepare_bounded_window(
+                session, start_sample=start_index, end_sample=stop_index,
+                channels=channels, low_hz=low_hz, high_hz=high_hz, notch_hz=notch_hz,
+                context_s=context_s, algorithm_version=STFT_PREPROCESSING_VERSION,
+                execution_context=execution_context,
+                preprocessing_spec=full_spec,
+                recording=recording,
+            )
+        prepared_data = prepared.data
+        names = list(prepared.channel_names)
+        prepared_evidence = prepared.evidence
     actual_start = start_index / sfreq
     # Preserve the existing aggregate Welch gate before per-row STFT quality.
-    spectrum = gateway.welch(prepared.data, sfreq, low_hz=low_hz,
+    spectrum = gateway.welch(prepared_data, sfreq, low_hz=low_hz,
                              high_hz=min(max(high_hz, output_high, 30.0),
                                          np.nextafter(sfreq / 2.0, 0.0)))
     if spectrum.gate_failed:
@@ -110,11 +216,11 @@ def load_spectrogram(
             "clean_segments": spectrum.clean_epochs, "total_segments": spectrum.total_epochs,
             "clean_ratio": spectrum.signal_quality, "gate_failed": spectrum.gate_failed,
             "rejected_reasons": list(spectrum.rejected_reasons),
-            "evidence": {**spectrum.evidence, "preprocessing": prepared.evidence},
+            "evidence": {**spectrum.evidence, "preprocessing": prepared_evidence},
         })
     # Integrate standard bands before cropping the returned frequency axis.
     times, freqs, values, quality = gateway.spectrogram(
-        prepared.data, sfreq,
+        prepared_data, sfreq,
         low_hz=min(output_low, min(edges[0] for edges in FREQUENCY_BANDS.values())),
         high_hz=min(max(output_high, max(edges[1] for edges in FREQUENCY_BANDS.values())),
                     np.nextafter(sfreq / 2.0, 0.0)),
@@ -169,7 +275,7 @@ def load_spectrogram(
         "frequency_range_hz": {"low_hz": output_low, "high_hz": output_high},
         "filter_frequency_range_hz": {"low_hz": float(low_hz), "high_hz": float(high_hz)},
         "notch_hz": notch_hz,
-        "preprocessing": prepared.evidence,
+        "preprocessing": prepared_evidence,
         "segment_s": 4.0,
         "step_s": 1.0,
         "quality": {

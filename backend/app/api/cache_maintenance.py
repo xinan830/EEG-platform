@@ -28,8 +28,9 @@ def clear_cache(_payload: CacheClearRequest, request: Request) -> CacheClearResp
         return error_response(request, exc.status_code, exc.code, str(exc))
     request.app.state.audit_service.record("cache.clear", request_id, parameters=value.model_dump())
     logger.info("cache_cleared request_id=%s deleted_windows=%d deleted_sessions=%d deleted_attempts=%d "
-                "deleted_subscriptions=%d deleted_files=%d freed_bytes=%d elapsed_ms=%.1f",
+                "deleted_subscriptions=%d deleted_files=%d freed_bytes=%d invalidated_runs=%d elapsed_ms=%.1f",
                 request_id, value.deleted_windows, value.deleted_sessions, value.deleted_attempts,
                 value.deleted_subscriptions, value.deleted_files, value.freed_bytes,
+                value.invalidated_runs,
                 (perf_counter() - started) * 1000)
     return value

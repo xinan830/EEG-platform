@@ -78,8 +78,9 @@ def source_channel_identities(storage_dir, recording):
     """Return raw labels and recorded/user identity without guessing physiological role from names."""
     recording = attach_recording_identities(storage_dir, recording)
     if recording.extension == ".wpf":
-        root = Path(recording.stored_name.split(":", 1)[1]).resolve()
-        manifest_path = root / "manifest.json"
+        from app.services.recordings.acquisition_analysis_signals import _resolve_manifest_path
+
+        manifest_path = _resolve_manifest_path(recording.stored_name.split(":", 1)[1])
         stat = manifest_path.stat()
         signature = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
         roles = _cached_wpf_source_identities(

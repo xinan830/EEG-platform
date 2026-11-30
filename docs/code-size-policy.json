@@ -253,7 +253,7 @@
     "backend/app/persistence/migrations.py": {
       "decision": "keep",
       "max_lines": 450,
-      "reason": "顺序迁移是单一、可审计的历史数据库升级入口，438 行。此次仅注册独立模块中的迁移 26，新增可空受试者性别与记录年龄；历史升级、重复执行、外键与数据保留有显式测试。保持 450 行上限，暂不打散历史顺序。"
+      "reason": "顺序迁移是单一、可审计的历史数据库升级入口，440 行。迁移 26 与 27 的实现均在独立职责模块，新增缓存复用失效账本不改写历史 Run；历史升级、重复执行、外键与数据保留有显式测试。保持 450 行上限，暂不打散历史顺序。"
     },
     "backend/app/persistence/repositories/dynamic_attempt.py": {
       "decision": "keep",
@@ -370,7 +370,7 @@
     "backend/app/services/preprocessing/offline_scientific_preprocessing.py": {
       "decision": "keep",
       "max_lines": 420,
-      "reason": "410 physical lines. Single orchestration owner for offline continuous/bounded preprocessing, reviewed ICA preparation, and recording-delete cache invalidation (for_recordings + load_preprocessed_signals moved off RecordingService during Stage 4 decoupling). No formula logic; keep preparation cache and invalidation lifecycle in one owner and reassess before adding a new preprocessing stage."
+      "reason": "414 physical lines. Single orchestration owner for offline continuous/bounded preprocessing, reviewed ICA preparation, and cache invalidation. Settings resets both preparation caches through this owner without deleting reviewed ICA models. No formula logic; retain the 420-line cap and reassess before adding a new preprocessing stage."
     },
     "desktop-client/BrainPlatform.Desktop/Shared/Controls/Analysis/MultiAnalysisDockHost.cs": {
       "decision": "split",

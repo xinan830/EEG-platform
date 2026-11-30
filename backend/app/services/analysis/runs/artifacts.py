@@ -56,7 +56,7 @@ class ArtifactStore:
         try:
             with tempfile.NamedTemporaryFile(dir=run_dir, suffix=".tmp", delete=False) as handle:
                 temp_path = Path(handle.name)
-                np.savez(handle, **{name: np.asarray(value) for name, value in arrays.items()})
+                self._write_smart_npz(handle, {name: np.asarray(value) for name, value in arrays.items()})
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temp_path, final_path)
@@ -120,8 +120,52 @@ class ArtifactStore:
         index = self._read_window_index(artifact)
         try:
             return self._read_derived_npz(index["static_path"], index["static_sha256"], self.MAX_AXIS_BYTES)
+        except WindowIndexUnavailable:
+            return self._compact_legacy_axes_if_eligible(artifact, index)
         except (KeyError, TypeError) as exc:
             raise WindowIndexUnavailable("window axis index is malformed") from exc
+
+    def _compact_legacy_axes_if_eligible(self, artifact: RunArtifact, index: dict[str, object]) -> dict[str, np.ndarray]:
+        """Auto-compact verified legacy uncompressed axes.npz sidecars exceeding MAX_AXIS_BYTES."""
+        relative_path = index.get("static_path")
+        expected_sha = index.get("static_sha256")
+        if not isinstance(relative_path, str) or not isinstance(expected_sha, str):
+            raise WindowIndexUnavailable("window axis index is malformed")
+        path = (self.root / relative_path).resolve()
+        self._require_confined(path)
+        if not path.is_file():
+            raise WindowIndexUnavailable("derived result is missing or unreadable")
+        size = path.stat().st_size
+        if not (self.MAX_AXIS_BYTES < size <= 256 * 1024 * 1024):
+            raise WindowIndexUnavailable("derived result exceeds the resource limit")
+        if self._sha256_file(path) != expected_sha:
+            raise ArtifactIntegrityError("derived result integrity verification failed")
+        with zipfile.ZipFile(path) as archive:
+            has_uncompressed_evidence = any(
+                item.filename == "window_evidence_json.npy" and item.compress_type == zipfile.ZIP_STORED
+                for item in archive.infolist()
+            )
+        if not has_uncompressed_evidence:
+            raise WindowIndexUnavailable("derived result exceeds the resource limit")
+        with np.load(path, allow_pickle=False) as loaded:
+            arrays = {name: np.asarray(loaded[name]) for name in loaded.files}
+        temp_axes = path.with_suffix(".tmp.npz")
+        try:
+            with temp_axes.open("wb") as handle:
+                self._write_smart_npz(handle, arrays)
+                handle.flush()
+            if temp_axes.stat().st_size > self.MAX_AXIS_BYTES:
+                raise WindowIndexUnavailable("derived result exceeds the resource limit")
+            new_sha = self._sha256_file(temp_axes)
+            os.replace(temp_axes, path)
+        finally:
+            temp_axes.unlink(missing_ok=True)
+        index["static_sha256"] = new_sha
+        index_path = self._window_index_path(artifact)
+        temp_index = index_path.with_suffix(".tmp")
+        temp_index.write_text(json.dumps(index, ensure_ascii=True, sort_keys=True), encoding="utf-8")
+        os.replace(temp_index, index_path)
+        return arrays
 
     def iter_windows(self, artifact: RunArtifact, start: int, stop: int):
         """Read a bounded sequence using one verified sidecar index."""
@@ -223,9 +267,20 @@ class ArtifactStore:
         os.replace(temp_path, index_path)
 
     @staticmethod
+    def _write_smart_npz(stream: Any, arrays: dict[str, np.ndarray]) -> None:
+        """Store numeric arrays uncompressed for speed and compress string/JSON blobs."""
+        with zipfile.ZipFile(stream, mode="w", compression=zipfile.ZIP_STORED, allowZip64=True, compresslevel=1) as archive:
+            for name, value in arrays.items():
+                arr = np.asarray(value)
+                info = zipfile.ZipInfo(f"{name}.npy")
+                info.compress_type = zipfile.ZIP_DEFLATED if arr.dtype.kind in ("U", "S", "O") else zipfile.ZIP_STORED
+                with archive.open(info, "w", force_zip64=True) as member:
+                    np.save(member, arr, allow_pickle=False)
+
+    @staticmethod
     def _write_derived_npz(path: Path, arrays: dict[str, np.ndarray]) -> str:
         buffer = io.BytesIO()
-        np.savez(buffer, **arrays)
+        ArtifactStore._write_smart_npz(buffer, arrays)
         payload = buffer.getvalue()
         path.write_bytes(payload)
         return hashlib.sha256(payload).hexdigest()

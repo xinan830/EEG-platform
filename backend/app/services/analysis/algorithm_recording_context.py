@@ -244,7 +244,7 @@ class _RecordingAlgorithmContext:
             output_low_hz=float(output_low_hz if output_low_hz is not None else low_hz),
             output_high_hz=float(output_high_hz if output_high_hz is not None else high_hz),
             notch_hz=notch_hz, representation="spectrogram",
-            preprocessing_scope="bounded_window_with_finite_context",
+            preprocessing_scope=("configured_continuous_before_slice" if self._artifact_removal_spec is not None and self._artifact_removal_spec.normalized().is_active else "bounded_window_with_finite_context"),
         )
         return self.load_spectrogram_source(request, role_to_channel=dict(zip(channels, channels)))
 

@@ -34,7 +34,7 @@ def window_provenance(
 ) -> dict[str, Any]:
     """Return the immutable coordinate/preprocessing contract for one window."""
     return {
-        "preprocessing_scope": "bounded_window_with_finite_context",
+        "preprocessing_scope": str((payload.get("preprocessing") or {}).get("scope") or "bounded_window_with_finite_context"),
         "preprocessing": payload["preprocessing"],
         "spectrogram_contract_version": payload["spectrogram_contract_version"],
         "segment_s": float(payload["segment_s"]),
