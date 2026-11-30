@@ -70,6 +70,7 @@ class PersistentRunQueue:
         self.repository: RunRepository = self.base.repository
         self._offline_window_reuse = OfflineWindowReuse(database_path, artifacts_dir)
         self.compute_coordinator = compute_coordinator or ScientificComputeCoordinator()
+        self._cancelled_runs: set[str] = set()
         self.repository.recover_interrupted()
         self._offline_window_reuse.repository.recover_orphaned_full_producers()
 
@@ -160,6 +161,7 @@ class PersistentRunQueue:
                     run=run, resolved=resolved, registry=self.base.algorithm_runtime_registry,
                     source_sha256=recording.source_sha256 or ""),
                 compute_coordinator=self.compute_coordinator,
+                fast_is_cancelled=lambda: run.run_id in self._cancelled_runs,
             )
             resolved["execution_context"] = execution_context
             cached = self.repository.find_completed_cache(run.cache_key, run.project_id)
@@ -206,7 +208,7 @@ class PersistentRunQueue:
                 result["execution_provenance"] = execution_provenance(
                     "full", cache_key=run.cache_key, served_from="full_computation",
                 )
-            execution_context.check_cancelled()
+            execution_context.check_cancelled(force=True)
             if total is not None:
                 self.repository.update_progress(run.run_id, total, total, stage="persisting", message="正在保存结果")
             if self._is_cancelled(run.run_id):
@@ -261,6 +263,7 @@ class PersistentRunQueue:
             # A failed or cancelled full Run must not leave queued producer
             # markers blocking later on-demand ownership takeover.
             self._offline_window_reuse.repository.release_producers(run.run_id)
+            self._cancelled_runs.discard(run.run_id)
             if execution_context is not None:
                 execution_context.close()
 
@@ -274,7 +277,15 @@ class PersistentRunQueue:
         return self.repository.list(recording_id, limit)
 
     def cancel(self, run_id: str) -> AnalysisRun:
-        return self.repository.request_cancel(run_id)
+        self._cancelled_runs.add(run_id)
+        try:
+            requested = self.repository.request_cancel(run_id)
+        except Exception:
+            self._cancelled_runs.discard(run_id)
+            raise
+        if requested.status is not RunStatus.RUNNING:
+            self._cancelled_runs.discard(run_id)
+        return requested
 
     def retry(self, run_id: str) -> AnalysisRun:
         previous = self.get(run_id)
@@ -295,10 +306,8 @@ class PersistentRunQueue:
     def _record_progress(self, run: AnalysisRun, completed: int, total: int | None) -> None:
         message = f"已完成 {completed}/{total}" if total else "分析中"
         self.repository.update_progress(run.run_id, completed, total, stage="analysis", message=message)
-        logger.info(
-            "run_progress run_id=%s recording_id=%s analysis_type=%s completed=%s total=%s",
-            run.run_id, run.recording_id, run.analysis_type, completed, total,
-        )
+        logger.info("run_progress run_id=%s recording_id=%s analysis_type=%s completed=%s total=%s",
+                    run.run_id, run.recording_id, run.analysis_type, completed, total)
 
     def _cache_artifacts_are_valid(self, run: AnalysisRun) -> bool:
         artifacts = self.repository.list_artifacts(self.base.resolve_artifact_source_run_id(run.run_id))

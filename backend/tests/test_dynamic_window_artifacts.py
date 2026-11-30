@@ -25,7 +25,30 @@ def test_directory_usage_tracks_published_and_removed_files(tmp_path):
     store.check_admission_budget(reservation, 1)
 
 
-def _saved(store):
+def test_non_durable_write_atomically_publishes_and_caches_manifest_digest(store, monkeypatch):
+    replacements = []
+    original_replace = os.replace
+
+    def track_replace(source, target):
+        replacements.append((os.fspath(source), os.fspath(target)))
+        return original_replace(source, target)
+
+    monkeypatch.setattr(os, "replace", track_replace)
+    monkeypatch.setattr(os, "fsync", lambda *_: pytest.fail("non-durable write must skip fsync"))
+    monkeypatch.setattr(store, "read", lambda *_, **__: pytest.fail("readback was disabled"))
+    artifact = store.write("w", _result(), projection_fields=("frequency_hz", "spectral_psd"),
+                           durable_fsync=False, verify_readback=False)
+
+    assert len(replacements) == 2
+    assert all(".tmp." in source for source, _ in replacements)
+    assert (store.directory / f"{artifact}.npz").is_file()
+    assert (store.directory / f"{artifact}.json").is_file()
+    assert not list(store.directory.glob("*.tmp.*"))
+    digest = store.written_manifest_digest(artifact)
+    assert digest == store.manifest_digest(artifact)
+
+
+def _result():
     identity = DynamicWindowIdentity(recording_id="r", source_sha256="s", algorithm_id="rbp",
         definition_id="rbp", definition_version="1", scientific_version="v",
         implementation_identity="impl", configuration_sha256="config",
@@ -36,7 +59,11 @@ def _saved(store):
         arrays={"alpha": np.array([.2]), "spectral_psd": np.ones((1, 50)) * 1e-12},
         array_units={"alpha": "ratio", "spectral_psd": "V^2/Hz"},
         quality="clean", provenance={"source": "saved"})
-    return store.write("w", result, projection_fields=("frequency_hz", "spectral_psd"))
+    return result
+
+
+def _saved(store):
+    return store.write("w", _result(), projection_fields=("frequency_hz", "spectral_psd"))
 
 
 @pytest.fixture

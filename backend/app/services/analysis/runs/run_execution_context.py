@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import time
 from typing import Any
 
 
@@ -13,8 +14,17 @@ class RunCancelledError(RuntimeError):
 class RunExecutionContext:
     def __init__(self, is_cancel_requested: Callable[[], bool], report_progress: Callable[[int], None], total: int | None,
                  cached_window_provider: Callable[..., Any] | None = None,
-                 compute_coordinator: Any | None = None):
+                 compute_coordinator: Any | None = None,
+                 *,
+                 fast_is_cancelled: Callable[[], bool] | None = None,
+                 cancel_poll_interval_s: float = 0.1,
+                 progress_interval_s: float = 0.25):
         self._is_cancel_requested = is_cancel_requested
+        self._fast_is_cancelled = fast_is_cancelled
+        self._cancel_poll_interval_s = max(0.0, float(cancel_poll_interval_s))
+        self._progress_interval_s = max(0.0, float(progress_interval_s))
+        self._last_cancel_poll = 0.0
+        self._last_progress_report = 0.0
         self._report_progress = report_progress
         self.total = total
         self.completed = 0
@@ -22,6 +32,15 @@ class RunExecutionContext:
         self.reused_window_count = 0
         self._compute_coordinator = compute_coordinator
         self._compute_lease: Any | None = None
+        self._welch_segment_cache: Any | None = None
+
+    @property
+    def welch_segment_cache(self) -> Any:
+        if self._welch_segment_cache is None:
+            from app.scientific.primitives import WelchSegmentCache
+
+            self._welch_segment_cache = WelchSegmentCache()
+        return self._welch_segment_cache
 
     @property
     def cache_miss_reasons(self) -> dict[str, int]:
@@ -50,7 +69,13 @@ class RunExecutionContext:
                 self._compute_lease = self._compute_coordinator.acquire("batch", self.check_cancelled)
         return result
 
-    def check_cancelled(self) -> None:
+    def check_cancelled(self, *, force: bool = False) -> None:
+        if self._fast_is_cancelled is not None and self._fast_is_cancelled():
+            raise RunCancelledError("分析已取消")
+        now = time.monotonic()
+        if not force and self._last_cancel_poll > 0.0 and (now - self._last_cancel_poll) < self._cancel_poll_interval_s:
+            return
+        self._last_cancel_poll = now
         if self._is_cancel_requested():
             raise RunCancelledError("分析已取消")
 
@@ -64,13 +89,20 @@ class RunExecutionContext:
     def window_completed(self) -> None:
         try:
             self.completed += 1
-            self._report_progress(self.completed)
+            now = time.monotonic()
+            is_boundary = self.completed <= 1 or (self.total is not None and self.completed >= self.total)
+            if is_boundary or (now - self._last_progress_report) >= self._progress_interval_s:
+                self._last_progress_report = now
+                self._report_progress(self.completed)
             self.check_cancelled()
         finally:
             self._release_compute_lease()
 
     def close(self) -> None:
-        """Release a lease if a numerical frame failed before completion."""
+        """Release a lease and any Run-scoped segment cache if present."""
+        if self._welch_segment_cache is not None:
+            self._welch_segment_cache.clear()
+            self._welch_segment_cache = None
         self._release_compute_lease()
 
     def _release_compute_lease(self) -> None:

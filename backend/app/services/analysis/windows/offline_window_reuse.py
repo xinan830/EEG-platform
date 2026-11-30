@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import json
 from datetime import datetime, timedelta, timezone
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,12 @@ from app.algorithm_runtime.on_demand import DynamicSessionIdentity, DynamicWindo
 from app.algorithm_runtime.on_demand_result_validation import validate_window_result
 from app.persistence.repositories.dynamic_window import DynamicWindowRepository
 from app.services.analysis.windows.dynamic_window_artifacts import DynamicWindowArtifactStore
+from app.services.analysis.windows.full_window_batch_publish import (
+    claim_full_windows_batch,
+    commit_full_windows_batch,
+    fail_claimed_full_windows,
+    heartbeat_full_windows_batch,
+)
 
 
 class OfflineWindowReuse:
@@ -81,27 +88,13 @@ class OfflineWindowReuse:
                 check_cancelled()
             row = windows.get((start_sample, end_sample))
             if row is None:
-                sfreq = float(resolved["scientific_context"]["sampling_rate_hz"])
-                row = self.repository.ensure_window(
+                row = self.repository.latest_window(
                     session.session_id, start_sample=start_sample, end_sample=end_sample,
-                    start_s=float(start_sample) / sfreq, end_s=float(end_sample) / sfreq,
                 )
+                if row is None:
+                    miss("not_cached")
+                    return None
                 windows[(start_sample, end_sample)] = row
-                if row.state == "queued" and self.repository.get_active_attempt(row.window_id) is None:
-                    try:
-                        attempt = self.repository.create_attempt(
-                            row.window_id, f"full:{run.run_id}:{row.window_id}",
-                            producer_mode="full", producer_owner_id=run.run_id, priority=10,
-                        )
-                    except ValueError:
-                        # An interactive producer may finish after ensure_window.
-                        row = self.repository.get_window(row.window_id)
-                        if row is None or row.state not in {"ready", "rejected", "unavailable", "failed", "cancelled"}:
-                            raise
-                    else:
-                        if attempt.producer_mode == "full" and attempt.producer_owner_id == run.run_id:
-                            miss("full_producer_claimed")
-                            return None
             # When the combined strategy starts full analysis immediately
             # after the preview request, let the existing on-demand producer
             # finish this exact window before deciding to recompute it.  The
@@ -238,22 +231,54 @@ class OfflineWindowReuse:
                     evidence_values = [item for item in decoded if isinstance(item, dict)]
             except (IndexError, TypeError, ValueError, json.JSONDecodeError):
                 evidence_values = []
-        published = 0
         worker_id = f"full-publisher-{run.run_id}"
         expiry = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
-        for index, item in enumerate(window_items):
-            start_sample, end_sample = int(item["start_sample"]), int(item["end_sample"])
-            window = self.repository.latest_window(session.session_id, start_sample=start_sample, end_sample=end_sample)
-            if window is None or window.state == "ready":
-                continue
-            attempt = self.repository.get_active_attempt(window.window_id)
-            if attempt is None or attempt.producer_mode != "full" or attempt.producer_owner_id != run.run_id:
-                continue
-            claimed = self.repository.claim_attempt(window.window_id, worker_id, expiry)
-            if claimed is None:
-                continue
+        sfreq = float(resolved["scientific_context"]["sampling_rate_hz"])
+        window_bounds = [
+            (
+                index,
+                int(item["start_sample"]),
+                int(item["end_sample"]),
+                float(item.get("start_s", int(item["start_sample"]) / sfreq)),
+                float(item.get("end_s", int(item["end_sample"]) / sfreq)),
+            )
+            for index, item in enumerate(window_items)
+        ]
+        claimed_windows = claim_full_windows_batch(
+            self.repository,
+            session_id=session.session_id,
+            run_id=run.run_id,
+            worker_id=worker_id,
+            expiry_text=expiry,
+            window_bounds=window_bounds,
+        )
+        if not claimed_windows:
+            return 0
+
+        publications = []
+        written_artifacts: list[str] = []
+        axis_units = {name: str((structured.get("axes") or {}).get(name, {}).get("unit", "")) for name in axis_values}
+        array_units_map = {
+            name: str((structured.get("arrays") or {}).get(name, {}).get("unit", ""))
+            for name in arrays
+            if not name.startswith("axis_") and name != "window_evidence_json"
+        }
+        output_kind = str(structured.get("output", {}).get("kind", "series"))
+        identity_dict = identity.model_dump()
+        last_heartbeat = time.monotonic()
+
+        for pos, claimed in enumerate(claimed_windows):
+            item = window_items[claimed.index]
             artifact_id: str | None = None
             try:
+                if time.monotonic() - last_heartbeat >= 60:
+                    pending = claimed_windows[pos:]
+                    renewed_expiry = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+                    if heartbeat_full_windows_batch(
+                        self.repository, worker_id=worker_id, leases=pending, expiry_text=renewed_expiry,
+                    ) != len(pending):
+                        raise RuntimeError("full-window publisher lost an active lease")
+                    last_heartbeat = time.monotonic()
                 dynamic_state = str(item.get("state") or "Complete")
                 failure = item.get("failure")
                 if isinstance(failure, dict) and "detail" in failure and "details" not in failure:
@@ -262,7 +287,7 @@ class OfflineWindowReuse:
                 if dynamic_state in {"Rejected", "Unavailable"}:
                     state = "rejected" if dynamic_state == "Rejected" else "unavailable"
                     quality = str(item.get("quality") or state)
-                    payload_axes = {}
+                    payload_axes: dict[str, Any] = {}
                     payload_arrays: dict[str, Any] = {}
                 else:
                     state, quality = "ready", str(item.get("quality") or "clean")
@@ -275,7 +300,7 @@ class OfflineWindowReuse:
                         if matrix.ndim == 0:
                             payload_arrays[name] = matrix
                         elif matrix.shape[0] == len(window_items):
-                            payload_arrays[name] = matrix[index]
+                            payload_arrays[name] = matrix[claimed.index]
                         else:
                             payload_arrays[name] = matrix
                     if any(not np.isfinite(np.asarray(value, dtype=float)).all() for value in payload_arrays.values()):
@@ -283,52 +308,51 @@ class OfflineWindowReuse:
                         payload_axes = {}
                         payload_arrays = {}
                         failure = {"code": "FULL_WINDOW_NONFINITE", "message": "完整结果窗口包含不可复用的非有限值"}
-                evidence: dict[str, Any] = {}
-                if index < len(evidence_values):
-                    evidence = dict(evidence_values[index])
-                provenance_id = sha256_json({"run_id": run.run_id, "window_id": window.window_id, "producer_mode": "full"})
+                evidence = dict(evidence_values[claimed.index]) if claimed.index < len(evidence_values) else {}
+                provenance_id = sha256_json({"run_id": run.run_id, "window_id": claimed.window_id, "producer_mode": "full"})
                 window_identity = DynamicWindowIdentity(
-                    **identity.model_dump(), generation=window.generation,
-                    start_sample=start_sample, end_sample=end_sample,
+                    **identity_dict, generation=claimed.generation,
+                    start_sample=claimed.start_sample, end_sample=claimed.end_sample,
                 )
                 dynamic_result = DynamicWindowResult(
-                    identity=window_identity, state=state, output_kind=str(structured.get("output", {}).get("kind", "series")),
-                    axes=payload_axes, axis_units={name: str((structured.get("axes") or {}).get(name, {}).get("unit", "")) for name in payload_axes},
+                    identity=window_identity, state=state, output_kind=output_kind,
+                    axes=payload_axes,
+                    axis_units={name: axis_units[name] for name in payload_axes},
                     arrays=payload_arrays,
-                    array_units={name: str((structured.get("arrays") or {}).get(name, {}).get("unit", "")) for name in payload_arrays},
+                    array_units={name: array_units_map[name] for name in payload_arrays},
                     quality=quality, failure=failure, evidence=evidence,
-                    # Keep algorithm-owned scientific provenance from the
-                    # full result when publishing its windows. The transport
-                    # fields below describe who produced this reusable copy.
                     provenance={**dict(item.get("provenance") or {}),
                                 "execution_mode": "full", "producer_mode": "full", "result_scope": "window",
                                 "served_from": "full_computation", "scientific_cache_key": run.cache_key,
                                 "provenance_id": provenance_id},
                 )
                 dynamic_result = validate_window_result(dynamic_result, module.manifest)
-                artifact_id = self.artifacts.write(window.window_id, dynamic_result)
-                self.repository.update_attempt_window(
-                    claimed.attempt_id, worker_id, claimed.lease_token or "", "preparing_source",
+                # shortcut: derived windows can be rebuilt from the durable full-run artifact; use durable writes if they become authoritative.
+                artifact_id = self.artifacts.write(
+                    claimed.window_id, dynamic_result, durable_fsync=False, verify_readback=False,
                 )
-                self.repository.update_attempt_window(
-                    claimed.attempt_id, worker_id, claimed.lease_token or "", "computing_window",
-                )
-                self.repository.update_attempt_window(
-                    claimed.attempt_id, worker_id, claimed.lease_token or "", state,
-                    quality=quality, failure=failure, artifact_id=artifact_id,
-                    manifest_sha256=self.artifacts.manifest_digest(artifact_id) if state == "ready" else None,
-                )
-                published += 1
+                written_artifacts.append(artifact_id)
+                manifest_sha = self.artifacts.written_manifest_digest(artifact_id) if state == "ready" else None
+                publications.append((claimed, state, quality, failure, artifact_id, manifest_sha))
             except Exception as exc:
                 failure = {"code": "FULL_WINDOW_PUBLICATION_FAILED", "message": str(exc) or type(exc).__name__}
                 try:
-                    self.repository.update_attempt_window(
-                        claimed.attempt_id, worker_id, claimed.lease_token or "", "failed",
-                        quality="failed", failure=failure,
+                    fail_claimed_full_windows(
+                        self.repository,
+                        worker_id=worker_id,
+                        failed_item=claimed,
+                        failure=failure,
+                        remaining_items=claimed_windows[pos:],
                     )
                 except (ValueError, KeyError):
                     pass
-                if artifact_id is not None:
-                    self.artifacts.remove_unreferenced(artifact_id)
+                for stale_artifact in written_artifacts:
+                    self.artifacts.remove_unreferenced(stale_artifact)
                 raise
+
+        published = commit_full_windows_batch(self.repository, worker_id=worker_id, publications=publications)
+        if published != len(publications):
+            for stale_artifact in written_artifacts:
+                self.artifacts.remove_unreferenced(stale_artifact)
+            raise RuntimeError("full-window publisher lost a lease before batch commit")
         return published

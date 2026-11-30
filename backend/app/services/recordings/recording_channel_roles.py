@@ -3,6 +3,7 @@ from dataclasses import replace
 import hashlib
 import json
 import os
+from functools import lru_cache
 from pathlib import Path
 from threading import RLock
 from uuid import uuid4
@@ -76,34 +77,33 @@ def attach_recording_identities(storage_dir, recording):
 def source_channel_identities(storage_dir, recording):
     """Return raw labels and recorded/user identity without guessing physiological role from names."""
     recording = attach_recording_identities(storage_dir, recording)
+    if recording.extension == ".wpf":
+        root = Path(recording.stored_name.split(":", 1)[1]).resolve()
+        manifest_path = root / "manifest.json"
+        stat = manifest_path.stat()
+        signature = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        roles = _cached_wpf_source_identities(
+            str(manifest_path), signature, tuple(getattr(recording, "channel_identities", ())),
+        )
+        current = manifest_path.stat()
+        if signature != (current.st_dev, current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns):
+            raise ValueError("CHANNEL_IDENTITY_CHANGED: 采集记录清单已变化，请重新开始分析")
+        return {name: (role, source) for name, role, source in roles}
     roles = {name.casefold(): role for name, role in getattr(recording, "channel_identities", ())}
     sources = {}
-    if recording.extension == ".wpf":
-        root = Path(recording.stored_name.split(":", 1)[1])
-        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8-sig"))
-        for row in sorted(manifest["Channels"], key=lambda row: row["StreamIndex"]):
-            name = str(row.get("Label") or "").strip()
-            if row.get("Unit") != "V" or not name:
-                continue
-            kind = str(row["Kind"]).casefold()
-            role = str(row.get("PhysiologicalIdentity", "")).casefold()
-            if role not in VALID_IDENTITIES:
-                role = "eeg" if kind in {"1", "2", "reference", "bipolar"} else "unconfirmed"
-            sources[name] = role
-    else:
-        sources = dict(zip(recording.raw_channel_labels or recording.channels, recording.channel_types))
-        if not sources:
-            sources = {name: "eeg" for name in recording.channels}
-        sources = {name: kind.casefold() if kind.casefold() in {"eeg", "eog", "ecg"} else "unconfirmed"
-                   for name, kind in sources.items()}
-        for name, unit in zip(sources, recording.channel_units):
-            if unit not in VOLTAGE_UNITS:
-                sources[name] = "unconfirmed"
-        snapshot = json.loads(recording.import_channel_configuration_snapshot_json or "{}")
-        entries = validated_import_identities(snapshot, recording.raw_channel_labels, recording.channel_units)
-        for row in entries:
-            column, role = row.get("SourceColumn"), row.get("Identity")
-            sources[recording.raw_channel_labels[column]] = role
+    sources = dict(zip(recording.raw_channel_labels or recording.channels, recording.channel_types))
+    if not sources:
+        sources = {name: "eeg" for name in recording.channels}
+    sources = {name: kind.casefold() if kind.casefold() in {"eeg", "eog", "ecg"} else "unconfirmed"
+               for name, kind in sources.items()}
+    for name, unit in zip(sources, recording.channel_units):
+        if unit not in VOLTAGE_UNITS:
+            sources[name] = "unconfirmed"
+    snapshot = json.loads(recording.import_channel_configuration_snapshot_json or "{}")
+    entries = validated_import_identities(snapshot, recording.raw_channel_labels, recording.channel_units)
+    for row in entries:
+        column, role = row.get("SourceColumn"), row.get("Identity")
+        sources[recording.raw_channel_labels[column]] = role
     if len({name.casefold() for name in sources}) != len(sources):
         raise ValueError("CHANNEL_IDENTITY_INVALID: 原始电压源通道名称重复")
     if any(name.casefold() not in {label.casefold() for label in sources} for name, _ in getattr(recording, "channel_identities", ())):
@@ -111,6 +111,32 @@ def source_channel_identities(storage_dir, recording):
     return {name: (roles.get(name.casefold(), role), "user_confirmed" if name.casefold() in roles else
                    "recorded_metadata" if role != "unconfirmed" else "unconfirmed")
             for name, role in sources.items()}
+
+
+@lru_cache(maxsize=32)
+def _cached_wpf_source_identities(manifest_path: str, signature: tuple, identities: tuple) -> tuple:
+    from app.services.recordings.acquisition_analysis_signals import read_acquisition_manifest
+
+    manifest = read_acquisition_manifest(Path(manifest_path).parent)
+    sources = {}
+    for row in sorted(manifest["Channels"], key=lambda item: item["StreamIndex"]):
+        name = str(row.get("Label") or "").strip()
+        if row.get("Unit") != "V" or not name:
+            continue
+        kind = str(row["Kind"]).casefold()
+        role = str(row.get("PhysiologicalIdentity", "")).casefold()
+        if role not in VALID_IDENTITIES:
+            role = "eeg" if kind in {"1", "2", "reference", "bipolar"} else "unconfirmed"
+        sources[name] = role
+    if len({name.casefold() for name in sources}) != len(sources):
+        raise ValueError("CHANNEL_IDENTITY_INVALID: 原始电压源通道名称重复")
+    overrides = {name.casefold(): role for name, role in identities}
+    if any(name.casefold() not in {label.casefold() for label in sources} for name, _ in identities):
+        raise ValueError("CHANNEL_IDENTITY_INVALID: 已保存通道身份与源列不匹配")
+    return tuple((name, overrides.get(name.casefold(), role),
+                  "user_confirmed" if name.casefold() in overrides else
+                  "recorded_metadata" if role != "unconfirmed" else "unconfirmed")
+                 for name, role in sources.items())
 
 
 def role_fingerprint(storage_dir, recording):

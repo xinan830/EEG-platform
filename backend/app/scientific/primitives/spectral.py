@@ -111,6 +111,26 @@ def preprocess_offline(
         raise ValueError("记录太短，无法完成离线零相位滤波") from exc
 
 
+def welch_segments_psd(segments: np.ndarray, sfreq: float) -> tuple[np.ndarray, np.ndarray]:
+    """Compute one-sided Welch PSD for a batch of segments with shape (S, N, C) -> (freqs, (S, C, F))."""
+    seg = np.asarray(segments, dtype=np.float64)
+    if seg.ndim != 3:
+        raise ValueError("Batch Welch expects shape (segments, samples, channels)")
+    segment_samples = seg.shape[1]
+    contiguous = np.ascontiguousarray(np.transpose(seg, (0, 2, 1)), dtype=np.float64)
+    freqs, psd = signal.welch(
+        contiguous,
+        fs=float(sfreq),
+        window=str(ANALYSIS_CONTRACT["welch_window"]),
+        nperseg=segment_samples,
+        noverlap=0,
+        detrend="constant",
+        scaling=str(ANALYSIS_CONTRACT["welch_scaling"]),
+        axis=-1,
+    )
+    return freqs, psd
+
+
 def estimate_welch_psd(
     data: np.ndarray,
     sfreq: float,
@@ -155,20 +175,12 @@ def estimate_welch_psd(
             len(clean), len(segments), "low_quality", rejected_reasons,
             evidence=evidence,
         )
-    spectra = []
-    freqs = np.array([])
-    for item in accepted:
-        freqs, segment_psd = signal.welch(
-            item, fs=sfreq, window=str(ANALYSIS_CONTRACT["welch_window"]),
-            nperseg=segment_samples, noverlap=overlap_samples, detrend="constant",
-            scaling=str(ANALYSIS_CONTRACT["welch_scaling"]), axis=0,
-        )
-        spectra.append(segment_psd.T)
+    freqs, stacked_spectra = welch_segments_psd(np.stack(accepted, axis=0), sfreq)
     default_low, default_high = (float(value) for value in ANALYSIS_CONTRACT["bandpass_hz"])
     low = default_low if low_hz is None else float(low_hz)
     high = default_high if high_hz is None else float(high_hz)
     mask = (freqs >= low) & (freqs <= high)
-    averaged = np.mean(np.stack(spectra), axis=0)[:, mask]
+    averaged = np.mean(stacked_spectra, axis=0)[:, mask]
     evidence = _spectral_evidence(
         checks,
         transform_padding=TransformPaddingEvidence(),
@@ -180,7 +192,7 @@ def estimate_welch_psd(
     if annotate_artifacts:
         # A zero signal must not acquire synthetic power from the numerical floor.
         density[np.all(averaged == 0, axis=1)] = 0.0
-    segment_psd = np.stack(spectra)[:, :, mask] if include_segments else None
+    segment_psd = stacked_spectra[:, :, mask] if include_segments else None
     return SpectralEstimate(
         freqs[mask], density, quality,
         len(clean), len(segments), None, rejected_reasons,
@@ -201,6 +213,11 @@ def band_power(freqs: np.ndarray, psd: np.ndarray, low: float, high: float) -> n
         raise ValueError("PSD 与频率轴形状不匹配")
     if not np.all(np.diff(x) > 0) or low >= high or low < x[0] or high > x[-1]:
         raise ValueError("频段边界无效或超出频率轴")
+    i0 = int(np.searchsorted(x, low, side="left"))
+    i1 = int(np.searchsorted(x, high, side="left"))
+    if i0 < len(x) and i1 < len(x) and x[i0] == low and x[i1] == high:
+        result = np.trapezoid(values[..., i0:i1 + 1], x[i0:i1 + 1], axis=-1)
+        return float(result) if np.ndim(result) == 0 else result
     interior = (x > low) & (x < high)
     integration_freqs = np.concatenate(([low], x[interior], [high]))
     flat = values.reshape((-1, len(x)))

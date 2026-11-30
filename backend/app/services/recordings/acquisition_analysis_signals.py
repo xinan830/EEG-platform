@@ -7,8 +7,10 @@ import json
 import logging
 import math
 import time
+from copy import deepcopy
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -87,7 +89,7 @@ def historical_montage_catalogue(directory: str | Path, view: AcquisitionSignalV
     The manifest is the source of truth.  This function only describes the
     captured projection; it never derives a new profile from current settings.
     """
-    manifest = json.loads((Path(directory) / "manifest.json").read_text(encoding="utf-8"))
+    manifest = read_acquisition_manifest(directory)
     hardware = _field(manifest, "HardwareConfiguration", {})
     acquisition_default_id = _field(hardware, "montage_configuration_id")
     raw_catalogue = _field(hardware, "montage_catalogue_snapshot_json")
@@ -178,10 +180,56 @@ def read_acquisition_signal_view(
     directory: str | Path, montage_id: str | None = None, *, profile_snapshot: dict | None = None,
 ) -> AcquisitionSignalView:
     try:
-        manifest = json.loads((Path(directory) / "manifest.json").read_text(encoding="utf-8"))
-        return _read_acquisition_signal_view(manifest, montage_id, profile_snapshot=profile_snapshot)
+        path = (Path(directory) / "manifest.json").resolve()
+        signature = _manifest_file_signature(path)
+        profile_json = json.dumps(profile_snapshot, sort_keys=True, ensure_ascii=False, separators=(",", ":")) if profile_snapshot is not None else None
+        view = _cached_acquisition_signal_view(str(path), signature, montage_id, profile_json)
+        if signature != _manifest_file_signature(path):
+            raise ValueError("manifest changed while resolving acquisition signal view")
+        return AcquisitionSignalView(view.signals, deepcopy(view.provenance))
     except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
         raise WpfRecordingError("ACQUISITION_MONTAGE_UNVERIFIABLE", f"采集导联快照无法验证，不能用于分析：{exc}") from exc
+
+
+def _manifest_file_signature(path: Path) -> tuple[int, int, int, int, int]:
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+@lru_cache(maxsize=32)
+def _cached_acquisition_signal_view(
+    path_text: str, signature: tuple[int, int, int, int, int], montage_id: str | None, profile_json: str | None,
+) -> AcquisitionSignalView:
+    path = Path(path_text)
+    if _manifest_file_signature(path) != signature:
+        raise ValueError("manifest changed before resolving acquisition signal view")
+    manifest = json.loads(path.read_text(encoding="utf-8-sig"))
+    profile = json.loads(profile_json) if profile_json is not None else None
+    view = _read_acquisition_signal_view(manifest, montage_id, profile_snapshot=profile)
+    if _manifest_file_signature(path) != signature:
+        raise ValueError("manifest changed while resolving acquisition signal view")
+    return view
+
+
+def read_acquisition_manifest(directory: str | Path) -> dict:
+    """Read a signature-validated manifest through the bounded process cache."""
+    path = (Path(directory) / "manifest.json").resolve()
+    signature = _manifest_file_signature(path)
+    manifest = _cached_acquisition_manifest(str(path), signature)
+    if signature != _manifest_file_signature(path):
+        raise ValueError("manifest changed while reading acquisition metadata")
+    return deepcopy(manifest)
+
+
+@lru_cache(maxsize=16)
+def _cached_acquisition_manifest(path_text: str, signature: tuple[int, int, int, int, int]) -> dict:
+    path = Path(path_text)
+    if _manifest_file_signature(path) != signature:
+        raise ValueError("manifest changed before reading acquisition metadata")
+    manifest = json.loads(path.read_text(encoding="utf-8-sig"))
+    if _manifest_file_signature(path) != signature:
+        raise ValueError("manifest changed while reading acquisition metadata")
+    return manifest
 
 
 def _read_acquisition_signal_view(

@@ -353,8 +353,8 @@
     },
     "backend/app/services/analysis/runs/run_queue.py": {
       "decision": "keep",
-      "max_lines": 450,
-      "reason": "持久队列仍是 Run 状态、完整窗口覆盖门禁、幂等复用和 artifact manifest 校验的单一事务边界；worker 执行、科学模块和 repository 已分离。结果边界整理复核：当前 435 行，本章仅增加输出契约错误码的持久化映射；验证器和结果序列化已归专属模块，不机械拆分事务状态。",
+      "max_lines": 475,
+      "reason": "持久队列仍是 Run 状态、完整窗口覆盖门禁、幂等复用和 artifact manifest 校验的单一事务边界；worker 执行、科学模块和 repository 已分离。当前约 457 行，增加了取消轮询/进度节流与批量窗口发布的生命周期协调；这些状态必须在同一运行事务中收口，暂不为行数拆散。",
       "follow_up": "在 durable single-flight 与受控公平调度单独实现时，抽取队列策略和覆盖校验协作者，保持状态迁移唯一。"
     },
     "backend/app/services/recordings/recording_import.py": {
@@ -397,6 +397,11 @@
       "decision": "keep",
       "max_lines": 560,
       "reason": "549 lines. Single local raw WPF recording reader owning manifest/index verification and bounded binary batch reads."
+    },
+    "backend/app/services/recordings/acquisition_analysis_signals.py": {
+      "decision": "keep",
+      "max_lines": 460,
+      "reason": "438 lines. Owns WPF acquisition montage snapshot validation and its projection into ordered source signals and provenance; these steps form one trust-boundary conversion, so keep together and reassess only if a separate consumer or responsibility appears."
     }
   }
 }

@@ -100,6 +100,50 @@ def test_registration_exposes_only_saved_outputs_and_preserves_raw(tmp_path):
         np.testing.assert_array_equal(data, values[:, [1, 0]])
 
 
+def test_acquisition_signal_view_cache_is_signature_bound_and_returns_isolated_provenance(tmp_path, monkeypatch):
+    import app.services.recordings.acquisition_analysis_signals as module
+
+    root = tmp_path / "recording"
+    fixture_recording(root)
+    calls = 0
+    original = module._read_acquisition_signal_view
+
+    def counted(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(module, "_read_acquisition_signal_view", counted)
+    first = read_acquisition_signal_view(root)
+    first.provenance["formulas"].clear()
+    second = read_acquisition_signal_view(root)
+    assert calls == 1
+    assert second.provenance["formulas"]
+
+    manifest_path = root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["HardwareConfiguration"]["montage_configuration_snapshot_json"] = json.dumps({
+        **json.loads(manifest["HardwareConfiguration"]["montage_configuration_snapshot_json"]),
+        "Label": "changed-signature",
+    })
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    read_acquisition_signal_view(root)
+    assert calls == 2
+
+
+def test_acquisition_manifest_cache_returns_isolated_data(tmp_path):
+    from app.services.recordings.acquisition_analysis_signals import read_acquisition_manifest
+
+    root = tmp_path / "recording"
+    _, original = fixture_recording(root)
+    first = read_acquisition_manifest(root)
+    first["HardwareConfiguration"]["montage_configuration_snapshot_json"] = "corrupted by caller"
+
+    second = read_acquisition_manifest(root)
+    assert second["HardwareConfiguration"]["montage_configuration_snapshot_json"] == original[
+        "HardwareConfiguration"]["montage_configuration_snapshot_json"]
+
+
 def test_signal_provenance_contains_one_saved_map_position_per_channel(tmp_path):
     root = tmp_path / "recording"
     _, manifest = fixture_recording(root)

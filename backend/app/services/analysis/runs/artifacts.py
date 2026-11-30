@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import tempfile
@@ -55,7 +56,7 @@ class ArtifactStore:
         try:
             with tempfile.NamedTemporaryFile(dir=run_dir, suffix=".tmp", delete=False) as handle:
                 temp_path = Path(handle.name)
-                np.savez_compressed(handle, **{name: np.asarray(value) for name, value in arrays.items()})
+                np.savez(handle, **{name: np.asarray(value) for name, value in arrays.items()})
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temp_path, final_path)
@@ -196,23 +197,23 @@ class ArtifactStore:
         sidecar_dir = artifact_dir / f"{artifact.artifact_id}.windows"
         sidecar_dir.mkdir(parents=True, exist_ok=True)
         static_path = sidecar_dir / "axes.npz"
-        self._atomic_npz(static_path, {name: np.asarray(arrays[name]) for name in static_names})
+        static_sha = self._write_derived_npz(static_path, {name: np.asarray(arrays[name]) for name in static_names})
         entries: list[dict[str, object]] = []
         for index, window in enumerate(window_ranges):
             chunk_path = sidecar_dir / f"{index:08d}.npz"
-            self._atomic_npz(chunk_path, {name: np.asarray(arrays[name])[index] for name in matrix_names})
+            chunk_sha = self._write_derived_npz(chunk_path, {name: np.asarray(arrays[name])[index] for name in matrix_names})
             entries.append({
                 "window_index": index,
                 "start_sample": window.get("start_sample"),
                 "end_sample": window.get("end_sample"),
                 "path": chunk_path.relative_to(self.root).as_posix(),
-                "sha256": self._sha256_file(chunk_path),
+                "sha256": chunk_sha,
             })
         index = {
             "format": "result-window-index-v1",
             "artifact_sha256": artifact.sha256,
             "static_path": static_path.relative_to(self.root).as_posix(),
-            "static_sha256": self._sha256_file(static_path),
+            "static_sha256": static_sha,
             "matrix_names": matrix_names,
             "windows": entries,
         }
@@ -222,14 +223,26 @@ class ArtifactStore:
         os.replace(temp_path, index_path)
 
     @staticmethod
-    def _atomic_npz(path: Path, arrays: dict[str, np.ndarray]) -> None:
+    def _write_derived_npz(path: Path, arrays: dict[str, np.ndarray]) -> str:
+        buffer = io.BytesIO()
+        np.savez(buffer, **arrays)
+        payload = buffer.getvalue()
+        path.write_bytes(payload)
+        return hashlib.sha256(payload).hexdigest()
+
+    @staticmethod
+    def _atomic_npz(path: Path, arrays: dict[str, np.ndarray], *, compress: bool = True, fsync: bool = True) -> None:
         temp_path: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as handle:
                 temp_path = Path(handle.name)
-                np.savez_compressed(handle, **arrays)
+                if compress:
+                    np.savez_compressed(handle, **arrays)
+                else:
+                    np.savez(handle, **arrays)
                 handle.flush()
-                os.fsync(handle.fileno())
+                if fsync:
+                    os.fsync(handle.fileno())
             os.replace(temp_path, path)
         finally:
             if temp_path is not None:

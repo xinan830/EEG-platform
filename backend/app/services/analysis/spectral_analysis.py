@@ -18,7 +18,7 @@ from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
 from app.scientific.contracts.spectrogram import STFT_PREPROCESSING_VERSION
 from app.core.provenance import implementation_version
 from app.scientific.quality import SpectralQualityGateError
-from app.scientific.primitives import DEFAULT_SPECTRAL_GATEWAY, ScientificSpectralGateway
+from app.scientific.primitives import DEFAULT_SPECTRAL_GATEWAY, ScientificSpectralGateway, call_spectrum_estimator
 from app.models.analysis_config import AnalysisConfigRequest
 from app.models.recording import RecordingSummary
 from app.services.preprocessing.analysis_preprocess_cache import PreprocessedRecording
@@ -245,7 +245,7 @@ class SpectralAnalysisService:
         stop_index = len(filtered_all) if bounded else min(
             len(filtered_all), start_index + int(round(float(window_s) * sfreq)),
         )
-        window = filtered_all[start_index:stop_index, :][:, indexes]
+        window = filtered_all[start_index:stop_index, :] if indexes == list(range(len(names))) else filtered_all[start_index:stop_index, :][:, indexes]
         if bounded_evidence and bounded_evidence.get("artifact_removal"):
             from app.scientific.artifact_removal_validity import project_application_validity
 
@@ -287,15 +287,22 @@ class SpectralAnalysisService:
                 "evidence": {**spectrum.evidence, "preprocessing": bounded_evidence},
             })
         psd_uv = spectrum.psd * 1e12
+        finite_channels = np.isfinite(spectrum.psd).all(axis=1)
+        band_vectors: dict[str, np.ndarray | None] = {}
+        for band, edges in FREQUENCY_BANDS.items():
+            if edges[0] >= spectrum.freqs[0] and edges[1] <= spectrum.freqs[-1] and np.any(finite_channels):
+                integrated = np.full(len(requested_names), np.nan, dtype=np.float64)
+                integrated[finite_channels] = np.asarray(
+                    self.spectral_gateway.integrate_band(spectrum.freqs, spectrum.psd[finite_channels], *edges),
+                    dtype=np.float64,
+                ) * 1e12
+                band_vectors[band] = integrated
+            else:
+                band_vectors[band] = None
         absolute = {
             name: {
-                band: (
-                    float(self.spectral_gateway.integrate_band(spectrum.freqs, spectrum.psd[index], *edges) * 1e12)
-                    if (edges[0] >= spectrum.freqs[0] and edges[1] <= spectrum.freqs[-1]
-                        and np.isfinite(spectrum.psd[index]).all())
-                    else None
-                )
-                for band, edges in FREQUENCY_BANDS.items()
+                band: (float(vec[index]) if vec is not None and finite_channels[index] else None)
+                for band, vec in band_vectors.items()
             }
             for index, name in enumerate(requested_names)
         }
@@ -337,8 +344,11 @@ class SpectralAnalysisService:
             )},
             "units": {"psd": "uV^2/Hz", "absolute_power": "uV^2", "relative_power": "ratio"},
             "frequencies_hz": frequencies.tolist(),
-            "psd": {name: [float(value) if np.isfinite(value) else None for value in psd_values[index]]
-                    for index, name in enumerate(requested_names)},
+            "psd": {
+                name: (psd_values[index].tolist() if finite_channels[index]
+                       else [float(value) if np.isfinite(value) else None for value in psd_values[index]])
+                for index, name in enumerate(requested_names)
+            },
             "frequency_range_hz": {"low_hz": output_low_hz, "high_hz": output_high_hz},
             "filter_frequency_range_hz": {"low_hz": filter_low_hz, "high_hz": filter_high_hz},
             "band_power": absolute,
@@ -409,12 +419,13 @@ class SpectralAnalysisService:
         band_floor = min(edge[0] for edge in FREQUENCY_BANDS.values())
         band_ceiling = max(edge[1] for edge in FREQUENCY_BANDS.values())
         estimator_args = {"low_hz": min(filter_low, out_low, band_floor), "high_hz": max(filter_high, out_high, band_ceiling)}
-        if include_welch_segments and quality_policy == "strict":
-            spectrum = self.spectral_gateway.welch(window, sfreq, **estimator_args, include_segments=True)
-        else:
-            estimator = (self.spectral_gateway.welch_annotated_channels
-                         if quality_policy == "per_channel_annotation" else self.spectral_gateway.welch)
-            spectrum = estimator(window, sfreq, **estimator_args)
+        seg_cache = None if bounded else getattr(execution_context, "welch_segment_cache", None)
+        spectrum = call_spectrum_estimator(
+            self.spectral_gateway, window, sfreq, quality_policy=quality_policy,
+            include_welch_segments=include_welch_segments, segment_cache=seg_cache,
+            source_array=filtered_all, channel_names=requested_names,
+            window_start_sample=int(np.floor(actual_start * sfreq)), **estimator_args,
+        )
         return self._build_spectrum_response(
             recording, window=window, sfreq=sfreq, actual_start=actual_start,
             requested_names=requested_names, spectrum=spectrum,

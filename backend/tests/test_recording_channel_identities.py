@@ -27,6 +27,19 @@ def save(service, recording, **roles):
         channels=[ChannelIdentitySelection(name=name, identity=role) for name, role in roles.items()]))
 
 
+def test_wpf_source_identity_view_reuses_signature_bound_metadata(tmp_path):
+    from app.services.recordings.recording_channel_roles import _cached_wpf_source_identities
+
+    service, recording, _ = make_recording(tmp_path)
+    before = _cached_wpf_source_identities.cache_info()
+    first = source_channel_identities(service.storage_dir, recording)
+    second = source_channel_identities(service.storage_dir, recording)
+    after = _cached_wpf_source_identities.cache_info()
+    assert first == second
+    assert after.misses == before.misses + 1
+    assert after.hits == before.hits + 1
+
+
 def test_automatic_ecg_requires_explicit_choice_when_multiple_identities_exist(tmp_path):
     from app.services.recordings.recording_channel_roles import resolve_removal_references
     service, recording, _ = make_recording(tmp_path)

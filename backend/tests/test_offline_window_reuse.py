@@ -171,6 +171,74 @@ def test_full_first_publishes_windows_for_later_on_demand_reuse(tmp_path):
         client.close()
 
 
+def test_full_window_publisher_heartbeats_long_batches(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import itertools
+    import app.services.analysis.windows.offline_window_reuse as module
+
+    client, recording, windows, runs, _ = configure_api(tmp_path)
+    config = psd_config(recording)
+    clock = itertools.count()
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: next(clock) * 61.0))
+    heartbeat_calls = 0
+    original_heartbeat = module.heartbeat_full_windows_batch
+
+    def counted_heartbeat(*args, **kwargs):
+        nonlocal heartbeat_calls
+        heartbeat_calls += 1
+        return original_heartbeat(*args, **kwargs)
+
+    monkeypatch.setattr(module, "heartbeat_full_windows_batch", counted_heartbeat)
+    try:
+        created = client.post("/api/runs", json={
+            "recording_id": recording.id, "analysis_type": "official_algorithm", "config": config,
+        })
+        assert created.status_code == 202, created.text
+        run = runs.process_next()
+        assert run is not None and run.status.value == "completed", run.error
+        assert heartbeat_calls >= 1
+    finally:
+        windows.close()
+        client.close()
+
+
+def test_full_window_publication_removes_artifacts_when_batch_commit_loses_lease(tmp_path, monkeypatch):
+    import app.services.analysis.windows.offline_window_reuse as module
+
+    client, recording, windows, runs, _ = configure_api(tmp_path)
+    config = psd_config(recording)
+    written = []
+    store = runs._offline_window_reuse.artifacts
+    original_write = store.write
+    original_commit = module.commit_full_windows_batch
+
+    def track_write(*args, **kwargs):
+        artifact_id = original_write(*args, **kwargs)
+        written.append(artifact_id)
+        return artifact_id
+
+    def lose_all_leases(*args, **kwargs):
+        with sqlite3.connect(windows.repository.database_path) as connection:
+            connection.execute("UPDATE dynamic_analysis_attempts SET state='succeeded' WHERE state='running'")
+        return original_commit(*args, **kwargs)
+
+    monkeypatch.setattr(store, "write", track_write)
+    monkeypatch.setattr(module, "commit_full_windows_batch", lose_all_leases)
+    try:
+        created = client.post("/api/runs", json={
+            "recording_id": recording.id, "analysis_type": "official_algorithm", "config": config,
+        })
+        assert created.status_code == 202, created.text
+        run = runs.process_next()
+        assert run is not None and run.status.value == "failed"
+        assert written
+        assert all(not (store.directory / f"{artifact_id}{suffix}").exists()
+                   for artifact_id in written for suffix in (".npz", ".json"))
+    finally:
+        windows.close()
+        client.close()
+
+
 def test_full_dynamic_run_cannot_complete_with_missing_window(tmp_path, monkeypatch):
     client, recording, windows, runs, _ = configure_api(tmp_path)
     config = psd_config(recording)
@@ -221,6 +289,44 @@ def test_full_window_publication_failure_releases_producer_lease(tmp_path, monke
             assert connection.execute(
                 "SELECT COUNT(*) FROM dynamic_analysis_windows WHERE state = 'failed'"
             ).fetchone()[0] >= 1
+    finally:
+        windows.close()
+        client.close()
+
+
+def test_full_window_publication_failure_does_not_overwrite_a_reclaimed_window(tmp_path, monkeypatch):
+    client, recording, windows, runs, _ = configure_api(tmp_path)
+    config = psd_config(recording)
+    reclaimed_window_ids = []
+    try:
+        created = client.post("/api/runs", json={
+            "recording_id": recording.id, "analysis_type": "official_algorithm", "config": config,
+        })
+        assert created.status_code == 202, created.text
+
+        def lose_lease_then_fail(*_args, **_kwargs):
+            with sqlite3.connect(windows.repository.database_path) as connection:
+                row = connection.execute(
+                    "SELECT window_id, attempt_id FROM dynamic_analysis_attempts "
+                    "JOIN dynamic_analysis_windows USING(window_id) WHERE dynamic_analysis_attempts.state='running' LIMIT 1"
+                ).fetchone()
+                assert row is not None
+                reclaimed_window_ids.append(row[0])
+                connection.execute(
+                    "UPDATE dynamic_analysis_attempts SET state='succeeded' WHERE attempt_id=?", (row[1],)
+                )
+                connection.execute(
+                    "UPDATE dynamic_analysis_windows SET state='ready' WHERE window_id=?", (row[0],)
+                )
+            raise OSError("simulated publication failure after lease loss")
+
+        monkeypatch.setattr(runs._offline_window_reuse.artifacts, "write", lose_lease_then_fail)
+        failed = runs.process_next()
+        assert failed is not None and failed.status.value == "failed"
+        with sqlite3.connect(windows.repository.database_path) as connection:
+            assert connection.execute(
+                "SELECT state FROM dynamic_analysis_windows WHERE window_id=?", (reclaimed_window_ids[0],)
+            ).fetchone()[0] == "ready"
     finally:
         windows.close()
         client.close()

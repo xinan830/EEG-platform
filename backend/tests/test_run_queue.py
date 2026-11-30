@@ -127,6 +127,7 @@ def test_queue_cancel_recovery_and_retry_keep_provenance(tmp_path: Path):
     queue, recording_id = _queue(tmp_path)
     cancelled = queue.enqueue(_request(recording_id))
     assert queue.cancel(cancelled.run_id).status is RunStatus.CANCELLED
+    assert cancelled.run_id not in queue._cancelled_runs
     retry = queue.retry(cancelled.run_id)
     assert retry.parent_run_id == cancelled.run_id
 

@@ -38,6 +38,7 @@ class DynamicWindowArtifactStore:
         self._read_lock = threading.RLock()
         self._decode_locks = tuple(threading.Lock() for _ in range(16))
         self._read_cache = OrderedDict()
+        self._recent_manifest_digests: OrderedDict[str, str] = OrderedDict()
         self._cache_bytes = 0
         self._cache_closed = False
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -78,7 +79,8 @@ class DynamicWindowArtifactStore:
         for artifact_id in stems - referenced:
             self.remove_unreferenced(artifact_id)
 
-    def write(self, window_id: str, result: DynamicWindowResult, *, projection_fields: tuple[str, ...] = ()) -> str:
+    def write(self, window_id: str, result: DynamicWindowResult, *, projection_fields: tuple[str, ...] = (),
+              durable_fsync: bool = True, verify_readback: bool = True) -> str:
         artifact_id = f"{window_id}-{uuid4().hex}"
         target = self.directory / f"{artifact_id}.npz"
         temporary = target.with_suffix(".tmp.npz")
@@ -89,28 +91,51 @@ class DynamicWindowArtifactStore:
             arrays.update({f"array_{key}": np.asarray(value) for key, value in result.arrays.items()})
             if sum(value.nbytes for value in arrays.values()) > self.MAX_PAYLOAD_BYTES:
                 raise ValueError("dynamic window numeric payload exceeds the single-window budget")
-            with temporary.open("wb") as stream:
-                np.savez_compressed(stream, **arrays)
-                stream.flush()
-                os.fsync(stream.fileno())
             metadata = result.model_dump(exclude={"axes", "arrays"}, mode="json")
-            metadata["sha256"] = hashlib.sha256(temporary.read_bytes()).hexdigest()
             metadata["axis_shapes"] = {key: list(np.asarray(value).shape) for key, value in result.axes.items()}
             metadata["array_shapes"] = {key: list(np.asarray(value).shape) for key, value in result.arrays.items()}
             if not set(projection_fields) <= (result.axes.keys() | result.arrays.keys()):
                 raise ValueError("projection fields must belong to the saved window")
             metadata["projection_fields"] = list(projection_fields)
-            with metadata_temp.open("w", encoding="utf-8") as stream:
-                json.dump(metadata, stream, ensure_ascii=False, allow_nan=False)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, target)
-            self._track_file(target)
-            os.replace(metadata_temp, metadata_path)
-            self._track_file(metadata_path)
-            # Verify the actual bytes that the repository will later reference.
-            self.read(artifact_id, manifest_sha256=self.manifest_digest(artifact_id),
-                      include_projection_source=True)
+            if durable_fsync:
+                with temporary.open("wb") as stream:
+                    np.savez_compressed(stream, **arrays)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                metadata["sha256"] = hashlib.sha256(temporary.read_bytes()).hexdigest()
+                with metadata_temp.open("w", encoding="utf-8") as stream:
+                    json.dump(metadata, stream, ensure_ascii=False, allow_nan=False)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, target)
+                self._track_file(target)
+                os.replace(metadata_temp, metadata_path)
+                self._track_file(metadata_path)
+            else:
+                import io
+                buf = io.BytesIO()
+                np.savez(buf, **arrays)
+                npz_bytes = buf.getvalue()
+                metadata["sha256"] = hashlib.sha256(npz_bytes).hexdigest()
+                json_bytes = json.dumps(
+                    metadata, ensure_ascii=False, allow_nan=False, separators=(",", ":"),
+                ).encode("utf-8")
+                manifest_sha = hashlib.sha256(json_bytes).hexdigest()
+                temporary.write_bytes(npz_bytes)
+                os.replace(temporary, target)
+                self._track_file(target)
+                metadata_temp.write_bytes(json_bytes)
+                os.replace(metadata_temp, metadata_path)
+                self._track_file(metadata_path)
+                with self._read_lock:
+                    self._recent_manifest_digests[artifact_id] = manifest_sha
+                    self._recent_manifest_digests.move_to_end(artifact_id)
+                    while len(self._recent_manifest_digests) > 2048:
+                        self._recent_manifest_digests.popitem(last=False)
+            if verify_readback:
+                # Verify the actual bytes that the repository will later reference.
+                self.read(artifact_id, manifest_sha256=self.manifest_digest(artifact_id),
+                          include_projection_source=True)
             return artifact_id
         except Exception:
             self.remove_unreferenced(artifact_id)
@@ -131,9 +156,17 @@ class DynamicWindowArtifactStore:
     def manifest_digest(self, artifact_id: str) -> str:
         return hashlib.sha256((self.directory / f"{artifact_id}.json").read_bytes()).hexdigest()
 
+    def written_manifest_digest(self, artifact_id: str) -> str:
+        with self._read_lock:
+            cached = self._recent_manifest_digests.get(artifact_id)
+        if cached is not None:
+            return cached
+        return self.manifest_digest(artifact_id)
+
     def clear_cache(self) -> None:
         with self._read_lock:
             self._read_cache.clear()
+            self._recent_manifest_digests.clear()
             self._cache_bytes = 0
 
     def refresh_directory_usage(self) -> None:
@@ -275,6 +308,7 @@ class DynamicWindowArtifactStore:
         if artifact_id in self.repository.published_artifact_ids():
             return
         with self._read_lock:
+            self._recent_manifest_digests.pop(artifact_id, None)
             for key in list(self._read_cache):
                 if key[0] == artifact_id:
                     self._cache_bytes -= self._read_cache.pop(key)[2]

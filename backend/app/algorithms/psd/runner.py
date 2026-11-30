@@ -167,24 +167,25 @@ class PsdAlgorithm:
     def _band_shares(cls, frequencies: np.ndarray, values: np.ndarray) -> np.ndarray:
         frequencies = np.asarray(frequencies, dtype=float)
         values = np.asarray(values, dtype=float)
-        powers = np.full(5, np.nan, dtype=float)
-        full_range_available = (
+        is_1d = values.ndim == 1
+        matrix = values[None, :] if is_1d else values
+        powers = np.full((matrix.shape[0], 5), np.nan, dtype=float)
+        if (
             frequencies.size >= 2
             and frequencies[0] <= cls.BAND_SHARE_RANGES[0][0]
             and frequencies[-1] >= cls.BAND_SHARE_RANGES[-1][1]
-        )
-        if not full_range_available:
-            return powers
-        for index, (low_hz, high_hz) in enumerate(cls.BAND_SHARE_RANGES):
-            try:
-                powers[index] = float(band_power(frequencies, values, low_hz, high_hz))
-            except ValueError:
-                return np.full(5, np.nan, dtype=float)
-        finite = np.isfinite(powers)
-        total = float(np.sum(powers[finite]))
-        if total <= 0:
-            return np.full(5, np.nan, dtype=float)
-        return powers / total
+        ):
+            for index, (low_hz, high_hz) in enumerate(cls.BAND_SHARE_RANGES):
+                try:
+                    powers[:, index] = np.asarray(band_power(frequencies, matrix, low_hz, high_hz), dtype=float)
+                except ValueError:
+                    powers.fill(np.nan)
+                    break
+            totals = np.nansum(powers, axis=1)
+            valid = np.all(np.isfinite(powers), axis=1) & (totals > 0)
+            powers[valid] = powers[valid] / totals[valid, None]
+            powers[~valid] = np.nan
+        return powers[0] if is_1d else powers
 
     @classmethod
     def _band_share_trace(cls) -> dict[str, Any]:
@@ -200,6 +201,7 @@ class PsdAlgorithm:
             raise ValueError("PSD channel quality must align with channel_order")
         rows = values.copy()
         shares = np.full((len(channels), 5), np.nan, dtype=float)
+        valid_mask = np.zeros(len(channels), dtype=bool)
         normalized: list[dict[str, Any]] = []
         for index, channel in enumerate(channels):
             item = raw_quality[channel]
@@ -211,8 +213,10 @@ class PsdAlgorithm:
                 quality["status"] = "unavailable"
                 quality.setdefault("reasons", ["non_finite"])
             else:
-                shares[index] = cls._band_shares(frequencies, rows[index])
+                valid_mask[index] = True
             normalized.append(quality)
+        if np.any(valid_mask):
+            shares[valid_mask] = cls._band_shares(frequencies, rows[valid_mask])
         return rows, shares, normalized
 
     def parameter_schema(self) -> ParameterSchema:

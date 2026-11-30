@@ -90,37 +90,67 @@ def execute_rbp_frame(
     band_check_count = 0
     band_formula_ms = 0.0
     band_started = perf_counter()
-    for index, channel in enumerate(inputs.channels):
-        if check:
-            check_started = perf_counter()
-            check()
-            band_check_ms += (perf_counter() - check_started) * 1000
-            band_check_count += 1
-        if gate_quality is not None:
-            failures[channel] = {
-                "code": "PSD_QUALITY_GATE_FAILED", "message": "当前窗口未通过 PSD 质量门",
-                "details": gate_quality,
-            }
-            continue
-        if channel_quality.get(channel, {}).get("status") == "unavailable":
-            failures[channel] = {"code": "RBP_CHANNEL_UNAVAILABLE", "message": "当前导联存在缺失或非有限样本",
-                                 "details": channel_quality[channel]}
-            continue
-        try:
+    if gate_quality is None and official.five_band_shares is official._DEFAULT_FIVE_BAND_SHARES:
+        candidates: list[tuple[int, str]] = []
+        for index, channel in enumerate(inputs.channels):
+            if channel_quality.get(channel, {}).get("status") == "unavailable":
+                failures[channel] = {
+                    "code": "RBP_CHANNEL_UNAVAILABLE",
+                    "message": "当前导联存在缺失或非有限样本",
+                    "details": channel_quality[channel],
+                }
+            else:
+                candidates.append((index, channel))
+        if candidates:
             formula_started = perf_counter()
-            powers, shares = official.five_band_shares(
-                SimpleNamespace(freqs=spectrum.freqs, psd=psd[index:index + 1]),
+            cand_indices = [idx for idx, _ in candidates]
+            batch_powers, batch_shares, _, batch_errors = official.five_band_shares_batch(
+                frequencies, psd[cand_indices],
             )
-        except ValueError as exc:
-            failures[channel] = {"code": "RBP_CHANNEL_UNAVAILABLE", "message": str(exc)}
-            continue
-        finally:
             band_formula_ms += (perf_counter() - formula_started) * 1000
-        band_powers[channel] = powers
-        for name, value in powers.items():
-            arrays[f"{name}_absolute_power"][index] = value
-        for name, value in shares.items():
-            arrays[name][index] = value
+            band_names = [name for name, *_ in official.RBP_BANDS]
+            for row_pos, (index, channel) in enumerate(candidates):
+                err = batch_errors[row_pos]
+                if err is not None:
+                    failures[channel] = {"code": "RBP_CHANNEL_UNAVAILABLE", "message": err}
+                    continue
+                powers_dict = {name: float(batch_powers[row_pos, b]) for b, name in enumerate(band_names)}
+                band_powers[channel] = powers_dict
+                for b, name in enumerate(band_names):
+                    arrays[f"{name}_absolute_power"][index] = batch_powers[row_pos, b]
+                    arrays[name][index] = batch_shares[row_pos, b]
+    else:
+        for index, channel in enumerate(inputs.channels):
+            if check:
+                check_started = perf_counter()
+                check()
+                band_check_ms += (perf_counter() - check_started) * 1000
+                band_check_count += 1
+            if gate_quality is not None:
+                failures[channel] = {
+                    "code": "PSD_QUALITY_GATE_FAILED", "message": "当前窗口未通过 PSD 质量门",
+                    "details": gate_quality,
+                }
+                continue
+            if channel_quality.get(channel, {}).get("status") == "unavailable":
+                failures[channel] = {"code": "RBP_CHANNEL_UNAVAILABLE", "message": "当前导联存在缺失或非有限样本",
+                                     "details": channel_quality[channel]}
+                continue
+            try:
+                formula_started = perf_counter()
+                powers, shares = official.five_band_shares(
+                    SimpleNamespace(freqs=spectrum.freqs, psd=psd[index:index + 1]),
+                )
+            except ValueError as exc:
+                failures[channel] = {"code": "RBP_CHANNEL_UNAVAILABLE", "message": str(exc)}
+                continue
+            finally:
+                band_formula_ms += (perf_counter() - formula_started) * 1000
+            band_powers[channel] = powers
+            for name, value in powers.items():
+                arrays[f"{name}_absolute_power"][index] = value
+            for name, value in shares.items():
+                arrays[name][index] = value
     if check:
         check_started = perf_counter()
         check()
