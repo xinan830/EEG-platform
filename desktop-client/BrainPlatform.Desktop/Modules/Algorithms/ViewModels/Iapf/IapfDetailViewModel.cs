@@ -7,9 +7,12 @@ public sealed class IapfDetailViewModel : AlgorithmSpecificDetailViewModel, IAlg
     private IapfResultPreview? preview;
     private bool isFailureDetailsExpanded;
     private string? windowSession;
+    public IapfFitViewModel Fit { get; } = new();
 
     internal IapfDetailViewModel(AlgorithmListViewModel catalog) : base(catalog, "iapf")
     {
+        catalog.Disposing += Fit.Dispose;
+        catalog.FitInvalidated += () => Fit.Clear();
         RefreshPreview();
     }
 
@@ -129,6 +132,13 @@ public sealed class IapfDetailViewModel : AlgorithmSpecificDetailViewModel, IAlg
 
     private void RaiseResultProperties()
     {
+        var run = CompletedBackgroundFullRun ?? Catalog.LastRun;
+        if (Algorithm?.Id == "iapf" && run is { Status: "completed", ResultSummary: not null } &&
+            Catalog.IsCurrentFitRun(run))
+            _ = Fit.LoadAsync(Catalog.Client, run, IsDynamicResult ? Catalog.DynamicPreviewCursorSeconds : null,
+                ChannelText, CurrentPoint?.EndSeconds);
+        else if (Algorithm?.Id == "iapf") Fit.ApplyWindow(Catalog.DisplayedAnalysisWindow, ChannelText);
+        else Fit.Clear();
         RaisePropertyChanged(nameof(CurrentPoint));
         RaisePropertyChanged(nameof(TrendPoints));
         RaisePropertyChanged(nameof(ValueText));

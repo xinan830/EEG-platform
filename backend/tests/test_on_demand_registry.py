@@ -10,14 +10,14 @@ def test_registry_only_exposes_declared_validated_capabilities():
     assert [(item.manifest.algorithm_id, item.manifest.scientific_version) for item in registry.list()] == [
         ("band_ratio", "official-band-ratio-v2"),
         ("brainbeat", "official-brainbeat-v6-classic-absolute"),
-        ("brainbeat_individualized", "official-brainbeat-individualized-v1-relative"),
+        ("brainbeat_individualized", "official-brainbeat-individualized-v2-specparam-relative"),
         ("faa", "official-faa-v2"),
-        ("iapf", "official-iapf-v6"),
+        ("iapf", "official-iapf-v7-specparam"),
         ("peak_frequency", "official-peak-frequency-v2"),
         ("psd", "offline-spectral-v6-shared-1-50-notch"),
         ("rbp", "official-rbp-v4"),
         ("stft", "spectrogram-v4-bounded-notch"),
-        ("theta_beta", "official-theta-beta-v5"),
+        ("theta_beta", "official-theta-beta-v6-specparam"),
         ("tnk_biofeedback", "tnk-biofeedback-group-v3"),
     ]
     assert registry.get("psd", "offline-spectral-v6-shared-1-50-notch").window_policy_version == "psd-dynamic-window-v1"

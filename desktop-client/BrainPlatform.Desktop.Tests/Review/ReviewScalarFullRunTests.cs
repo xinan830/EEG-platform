@@ -55,15 +55,13 @@ public sealed class ReviewScalarFullRunTests
 
         model.UpdateCursor(20.0);
         Assert.Contains("当前窗 0–20 s", model.CurrentWindowRangeText);
-        Assert.Equal("COG 10 Hz", model.LatestValueText);
+        Assert.Equal("10.2 Hz", model.LatestValueText);
+        Assert.Contains("Gaussian 峰值", model.DetailText);
 
         model.UpdateCursor(22.0);
         Assert.Contains("当前窗 2–22 s", model.CurrentWindowRangeText);
-        Assert.Equal("COG 9.8 Hz", model.LatestValueText);
-        Assert.True(model.Points[1].SplitPeak);
-
-        model.IapfDisplayMode = ScalarTrendChartStyle.IapfDisplayModePeak;
-        Assert.Contains("双峰", model.DetailText);
+        Assert.Equal("9.8 Hz", model.LatestValueText);
+        Assert.Contains("重心回退", model.DetailText);
     }
 
     [Theory]

@@ -89,7 +89,7 @@ def test_rbp_window_logs_request_and_window_correlated_stage_timings(backend_cap
         and "band_integration_ms=" in record.getMessage()
         and "band_formula_ms=" in record.getMessage()
         and "band_check_ms=" in record.getMessage()
-        and "band_check_count=2" in record.getMessage()
+        and "band_check_count=1" in record.getMessage()
         for record in backend_caplog.records
     )
 

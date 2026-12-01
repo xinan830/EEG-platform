@@ -11,6 +11,7 @@ from app.algorithm_runtime.windows import build_dynamic_analysis_frames, control
 from app.scientific.quality import SpectralQualityGateError
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
 from app.algorithms.spectral_snapshot import spectral_execution_snapshot
+from app.algorithms.iapf.official import model_evidence
 
 from .compute import compute_brainbeat
 from .config import BrainbeatConfig
@@ -46,6 +47,8 @@ class BrainbeatAlgorithm(BrainbeatWindowCapability):
         snapshot.window.update({"brainbeat_windows_are_independent": True, "cross_window_ema": False})
         snapshot.quality_rules.update({"required_channels": ["Fz", "Pz"], "iapf_required": self.individualized})
         snapshot.window["brainbeat_variant"] = "individualized" if self.individualized else "classic"
+        if self.individualized:
+            snapshot.quality_rules["iapf_model"] = model_evidence()
         return snapshot
 
     def resolve_inputs(self, recording: Any, config: BrainbeatConfig) -> AlgorithmInputs:
@@ -70,10 +73,22 @@ class BrainbeatAlgorithm(BrainbeatWindowCapability):
             start_s=config.start_s, end_s=config.end_s,
             notch_hz=config.notch_hz,
         )
+        iapf_spectrum, iapf_roi_info = self._load_iapf_roi(inputs, config, config.start_s, config.end_s)
         return compute_brainbeat(spectrum, fz_channel=inputs.channel, pz_channel=config.pz_channel,
             requested_range={"start_s": config.start_s, "end_s": config.end_s},
             actual_range={"start_s": config.start_s, "end_s": config.end_s},
-            individualized=self.individualized)
+            individualized=self.individualized,
+            iapf_spectrum=iapf_spectrum, iapf_roi_info=iapf_roi_info)
+
+    def _load_iapf_roi(self, inputs: AlgorithmInputs, config: BrainbeatConfig,
+                       start_s: float, end_s: float) -> tuple[Any, dict[str, Any] | None]:
+        if not self.individualized or not hasattr(inputs.payload, "load_posterior_roi_spectrum"):
+            return None, None
+        spectrum, plan = inputs.payload.load_posterior_roi_spectrum(
+            start_s=start_s, window_s=end_s - start_s,
+            preferred_channel=config.pz_channel, notch_hz=config.notch_hz,
+        )
+        return spectrum, plan.to_evidence()
 
     def execute_dynamic(self, inputs: AlgorithmInputs, config: BrainbeatConfig) -> AlgorithmSeriesResult:
         window_s = config.window_s or self.manifest.dynamic_policy.default_window_s
@@ -90,9 +105,13 @@ class BrainbeatAlgorithm(BrainbeatWindowCapability):
                     start_s=frame.window_start_s, end_s=frame.window_end_s,
                     notch_hz=config.notch_hz,
                 )
+                iapf_spectrum, iapf_roi_info = self._load_iapf_roi(
+                    inputs, config, frame.window_start_s, frame.window_end_s,
+                )
                 results.append(compute_brainbeat(spectrum, fz_channel=inputs.channel, pz_channel=config.pz_channel,
                     requested_range=requested_range, actual_range=requested_range,
-                    individualized=self.individualized))
+                    individualized=self.individualized,
+                    iapf_spectrum=iapf_spectrum, iapf_roi_info=iapf_roi_info))
             except SpectralQualityGateError as exc:
                 quality = dict(exc.quality)
                 results.append(AlgorithmResult(value=None, unit="ratio", channel=f"{inputs.channel}/{config.pz_channel}",

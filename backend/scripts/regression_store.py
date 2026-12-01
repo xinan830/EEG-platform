@@ -118,6 +118,10 @@ def compare_snapshots(actual, arrays, expected, expected_arrays):
     differences.exact("arrays.keys", sorted(arrays), sorted(expected_arrays))
     for key in sorted(arrays.keys() & expected_arrays.keys()):
         differences.exact(key + ".dtype", str(arrays[key].dtype), str(expected_arrays[key].dtype))
+        if arrays[key].dtype.kind in "US" or expected_arrays[key].dtype.kind in "US":
+            differences.exact(key + ".shape", arrays[key].shape, expected_arrays[key].shape)
+            differences.exact(key, arrays[key].tolist(), expected_arrays[key].tolist())
+            continue
         atol = array_atol(key)
         differences.numeric(key, arrays[key], expected_arrays[key], atol=atol, rtol=0 if atol == 0 else None)
     return differences.report()

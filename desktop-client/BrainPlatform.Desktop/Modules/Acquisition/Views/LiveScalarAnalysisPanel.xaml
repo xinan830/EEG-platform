@@ -25,9 +25,25 @@
                 <ComboBox x:Name="PrimaryChannelSelector"
                           ItemsSource="{Binding Channels}"
                           SelectedItem="{Binding SelectedChannel, UpdateSourceTrigger=PropertyChanged}"
-                          Style="{StaticResource AnalysisHeaderComboBoxStyle}"
                           MinWidth="86" MaxWidth="150" HorizontalAlignment="Left"
-                          VerticalAlignment="Center" ToolTip="{Binding PrimaryChannelToolTip}" />
+                          VerticalAlignment="Center" ToolTip="{Binding PrimaryChannelToolTip}">
+                    <ComboBox.Style>
+                        <Style TargetType="ComboBox" BasedOn="{StaticResource AnalysisHeaderComboBoxStyle}">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ScalarAnalysis.IsIapf}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ComboBox.Style>
+                </ComboBox>
+                <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="4"
+                        Padding="8,3" VerticalAlignment="Center"
+                        Visibility="{Binding ScalarAnalysis.IsIapf, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="{Binding ScalarAnalysis.RoiBadgeText}"
+                               Foreground="#334155" FontSize="11" FontWeight="Medium" />
+                </Border>
                 <ComboBox x:Name="SecondaryChannelSelector"
                           Margin="5,0,0,0"
                           ItemsSource="{Binding SecondaryChannels}"
@@ -45,17 +61,6 @@
                           Visibility="{Binding ScalarAnalysis.IsThetaBeta, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ComboBoxItem Content="标准频段 (4–8 / 13–30 Hz)" Tag="standard" />
                     <ComboBoxItem Content="IAF 相对频段" Tag="individualized" />
-                </ComboBox>
-                <ComboBox x:Name="IapfDisplayModeSelector"
-                          Margin="5,0,0,0"
-                          Style="{StaticResource AnalysisHeaderComboBoxStyle}"
-                          MinWidth="112" MaxWidth="148" HorizontalAlignment="Left"
-                          SelectedValuePath="Tag"
-                          SelectedValue="{Binding ScalarAnalysis.IapfDisplayMode, Mode=TwoWay}"
-                          Visibility="{Binding ScalarAnalysis.IsIapf, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <ComboBoxItem Content="重心 (COG)" Tag="cog" />
-                    <ComboBoxItem Content="对比视图" Tag="compare" />
-                    <ComboBoxItem Content="峰值 (PAF)" Tag="peak" />
                 </ComboBox>
             </StackPanel>
         </shared:AnalysisPanelShell.HeaderContent>

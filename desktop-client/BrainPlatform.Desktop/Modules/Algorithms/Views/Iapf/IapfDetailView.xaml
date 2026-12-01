@@ -7,7 +7,7 @@
             <Grid Margin="0,0,0,16">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <TextBlock Text="个体 Alpha 峰频率" FontSize="16" FontWeight="SemiBold" Foreground="#0F172A" />
-                <TextBlock Grid.Column="1" Text="{Binding ChannelText, StringFormat=通道：{0}}"
+                <TextBlock Grid.Column="1" Text="{Binding Fit.RoiBadgeText}"
                            FontSize="12" Foreground="#475569" VerticalAlignment="Center" />
             </Grid>
 
@@ -27,7 +27,7 @@
                     <TextBlock Grid.Column="1" Text="{Binding WindowText}" Foreground="#0F172A" />
                     <TextBlock Grid.Row="1" Text="选峰方式" Foreground="#64748B" Margin="0,0,16,7" />
                     <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding MethodText}" Foreground="#0F172A" />
-                    <TextBlock Grid.Row="2" Text="Alpha 残差峰值 / 重心" Foreground="#64748B" Margin="0,0,16,7" />
+                    <TextBlock Grid.Row="2" Text="Gaussian 峰值 / 重心" Foreground="#64748B" Margin="0,0,16,7" />
                     <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
                         <TextBlock Text="{Binding PeakText}" Foreground="#0F172A" />
                         <TextBlock Text=" / " Foreground="#94A3B8" />
@@ -38,21 +38,7 @@
                 </Grid>
             </Grid>
 
-            <Grid Margin="0,20,0,0" Height="520" MinHeight="520">
-                <Grid.Style>
-                    <Style TargetType="Grid">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsDynamicResult}" Value="True">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Grid.Style>
-                <local:IapfTrendChart Points="{Binding TrendPoints}"
-                                      StartSeconds="{Binding TimelineStartSeconds}"
-                                      EndSeconds="{Binding TimelineEndSeconds}" />
-            </Grid>
+            <local:IapfFitView DataContext="{Binding Fit}" Margin="0,16,0,0" Height="500" MinHeight="320" />
         </StackPanel>
     </Border>
 </UserControl>

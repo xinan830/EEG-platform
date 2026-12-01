@@ -46,9 +46,9 @@ def test_dynamic_faa_defaults_to_manifest_window_and_preserves_explicit_override
 
 
 @pytest.mark.parametrize("overrides,window_s,step_s", [
-    ({}, 20.0, 2.0),
-    ({"refresh_step_s": 1.0}, 20.0, 1.0),
-    ({"dynamic_window_s": 30.0, "refresh_step_s": 5.0}, 30.0, 5.0),
+    ({}, 30.0, 5.0),
+    ({"refresh_step_s": 1.0}, 30.0, 1.0),
+    ({"dynamic_window_s": 20.0, "refresh_step_s": 2.0}, 20.0, 2.0),
 ])
 def test_dynamic_iapf_defaults_preserve_explicit_overrides(overrides, window_s, step_s):
     config = OfficialAlgorithmRunConfig.model_validate({

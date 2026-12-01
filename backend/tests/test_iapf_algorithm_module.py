@@ -29,7 +29,7 @@ def _fake_recording(duration_s: float = 40.0):
 def _runtime(monkeypatch) -> AlgorithmRuntime:
     monkeypatch.setattr(
         "app.algorithms.iapf.compute.estimate_iapf",
-        lambda spectrum: IAPFEstimate(10.0, "peak", None, 0.9, 0.1, 10.0, 10.0),
+        lambda spectrum, **_: IAPFEstimate(10.0, "peak", None, 0.9, 0.1, 10.0, 10.0),
     )
     registry = AlgorithmRegistry()
     registry.register(IapfAlgorithm())
@@ -79,14 +79,14 @@ def test_iapf_dynamic_uses_manifest_20_second_sliding_windows(monkeypatch) -> No
         {"start_s": 2.0, "end_s": 22.0},
     ]
     assert result.states == ["Complete"] * 3
-    assert calls == [(0.0, 20.0, True), (1.0, 20.0, True), (2.0, 20.0, True)]
+    assert calls == [(0.0, 20.0, False), (1.0, 20.0, False), (2.0, 20.0, False)]
 
 
 def test_iapf_dynamic_manifest_defaults_to_20_seconds_and_one_second(monkeypatch) -> None:
     from app.algorithms.iapf.manifest import MANIFEST
 
-    assert MANIFEST.dynamic_policy.default_window_s == 20.0
-    assert MANIFEST.dynamic_policy.refresh_step_s == 2.0
+    assert MANIFEST.dynamic_policy.default_window_s == 30.0
+    assert MANIFEST.dynamic_policy.refresh_step_s == 5.0
     assert 1.0 in MANIFEST.dynamic_policy.refresh_step_options_s
     assert MANIFEST.dynamic_policy.allow_warmup is False
     result = _runtime(monkeypatch).execute(

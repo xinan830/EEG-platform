@@ -1,5 +1,6 @@
 from app.algorithm_runtime.contracts import AlgorithmManifest, DynamicAnalysisPolicy, SignalRequirements
 from app.algorithms.capabilities import declared_output_contract, official_dynamic_capabilities, official_result_graph
+from app.algorithms.iapf.official import model_evidence
 
 
 _WINDOW_POLICY = DynamicAnalysisPolicy(
@@ -43,6 +44,7 @@ def _manifest(*, algorithm_id: str, display_name: str, abbreviation: str,
             "graph": official_result_graph(["brainbeat"]),
             "definition_metadata": {
                 "inputs": ["Fz", "Pz", "IAPF"] if iapf_required else ["Fz", "Pz"],
+                **({"iapf_dependency": model_evidence()} if iapf_required else {}),
                 "formula": formula,
                 "bands_hz": {"theta_fz": ["IAPF-relative"] if iapf_required else [4.0, 8.0],
                              "alpha_pz": ["IAPF-relative"] if iapf_required else [8.0, 12.0]},
@@ -79,8 +81,8 @@ MANIFEST = _manifest(
 INDIVIDUALIZED_MANIFEST = _manifest(
     algorithm_id="brainbeat_individualized", display_name="个体化 BrainBeat（IAPF 相对功率）",
     abbreviation="BrainBeat IAPF",
-    scientific_version="official-brainbeat-individualized-v1-relative",
-    implementation_identity="brainbeat-individualized-runtime-v1-iapf-relative",
+    scientific_version="official-brainbeat-individualized-v2-specparam-relative",
+    implementation_identity="brainbeat-individualized-runtime-v3-specparam-roi",
     meaning="Fz IAPF-relative theta share / Pz IAPF-relative alpha share",
     formula="relative_theta_Fz/relative_alpha_Pz", iapf_required=True,
 )

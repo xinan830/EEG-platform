@@ -11,10 +11,10 @@
 | RBP | 固定预处理、五频带及分母 | 支持 | 不支持 |
 | Band Ratio | 分子/分母功率、正分母门 | 支持 | 不支持 |
 | Peak Frequency | 声明频段与频率网格 | 支持 | 不支持 |
-| IAPF | 峰/COG、残差与失败证据 | 支持 | 不支持 |
+| IAPF | 后枕 ROI specparam 峰/CoG、拟合诊断与失败证据；默认 30 s / 5 s | 支持 | 不支持 |
 | Theta/Beta | IAPF 驱动频段及功率 | 支持 | 不支持 |
 | FAA | F3/F4 paired-epoch 与连续处理范围 | 不支持 | 不支持 |
-| Brainbeat / BrainBeat Individualized | Fz/Pz 成对频谱；经典固定绝对功率比不依赖 IAPF，个体化版本独立逐窗估计 IAPF；均无跨窗 EMA | 不支持 | 不支持 |
+| Brainbeat / BrainBeat Individualized | Fz/Pz 成对频谱；经典固定绝对功率比不依赖 IAPF，个体化版本逐窗用共享后枕 ROI 估计 IAPF；均无跨窗 EMA | 不支持 | 不支持 |
 | TNK 指标组 | 五角色映射；组内按子模块窗口和状态执行 | 不支持 | 不支持 |
 
 冻结策略矩阵记录九个原有独立算法及 TNK 组的当时声明，不含个体化 BrainBeat；新增个体化 BrainBeat 的 on-demand/combined 行为有独立的后端数值对照与 WPF 请求契约测试，但不改写旧冻结基线。TNK 指标组的 full、on-demand 和 combined 路径已实现但尚未验证，不能视为已验收。上表不支持的反向复用方向仍不提供。不能据此宣称所有真实记录和配置均验证过。最小窗口、Partial、尾窗、角色与滤波以各模块动态策略和 config 为准。

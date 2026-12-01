@@ -14,6 +14,11 @@ public sealed partial class AlgorithmListViewModel
     private string? backgroundFullObservationMessage;
     private bool disposed;
     private bool detailSuspended;
+    private long lastRunRevision;
+
+    internal bool IsCurrentFitRun(AnalysisRunResponse run) => !disposed && !detailSuspended &&
+        (ReferenceEquals(run, LastRun) && lastRunRevision == configurationRevision ||
+         ReferenceEquals(run, BackgroundFullRun) && backgroundFullRevision == configurationRevision);
     private Task detailReleaseTask = Task.CompletedTask;
 
     public AnalysisRunResponse? BackgroundFullRun
@@ -301,6 +306,7 @@ public sealed partial class AlgorithmListViewModel
     public async Task SuspendDetailAsync()
     {
         if (disposed) return;
+        FitInvalidated?.Invoke();
         detailSuspended = true;
         StopBackgroundObservation();
         var release = ReleaseWindowAnalysisAsync();
@@ -342,6 +348,7 @@ public sealed partial class AlgorithmListViewModel
     public async ValueTask DisposeAsync()
     {
         if (disposed) return;
+        Disposing?.Invoke();
         disposed = true;
         configurationRevision++;
         ClearAlgorithmMontageSelection();

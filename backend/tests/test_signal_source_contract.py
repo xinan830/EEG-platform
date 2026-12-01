@@ -45,10 +45,11 @@ def test_spectral_source_request_rejects_non_finite_frequency_ranges():
 
 @pytest.mark.parametrize("representation,scope,valid", [
     ("spectrogram", "bounded_window_with_finite_context", True),
-    ("spectrogram", "configured_continuous_before_slice", False),
+    ("spectrogram", "configured_continuous_before_slice", True),
+    ("spectrogram", "tnk_window_scoped_v1", False),
     ("spectrum", "bounded_window_with_finite_context", False),
 ])
-def test_stft_source_requires_bounded_scope_without_changing_psd(representation, scope, valid):
+def test_stft_source_accepts_explicit_bounded_or_continuous_scope_without_changing_psd(representation, scope, valid):
     arguments = dict(
         roles=("channel",), start_sample=0, end_sample=1024,
         expected_sfreq_hz=256.0, montage_id="montage-a", montage_fingerprint="sha256:a",

@@ -1,6 +1,7 @@
 from app.algorithm_runtime.contracts import AlgorithmManifest, DynamicAnalysisPolicy, SignalRequirements
 from app.algorithms.capabilities import declared_output_contract, official_dynamic_capabilities, official_result_graph
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
+from app.algorithms.iapf.official import model_evidence
 
 
 MANIFEST = AlgorithmManifest(
@@ -8,9 +9,9 @@ MANIFEST = AlgorithmManifest(
     display_name_zh="Theta/Beta 比值",
     abbreviation="Theta/Beta",
     purpose_zh="根据同一选定通道计算标准或 IAPF 相对 Theta/Beta 功率比值。",
-    scientific_version="official-theta-beta-v5",
+    scientific_version="official-theta-beta-v6-specparam",
     is_current_version=True,
-    implementation_identity="theta-beta-runtime-v5-iapf-v6-frequency-modes",
+    implementation_identity="theta-beta-runtime-v7-iapf-roi",
     supported_modes=["static", "dynamic"],
     dynamic_policy=DynamicAnalysisPolicy(
         minimum_window_s=20.0,
@@ -44,3 +45,4 @@ MANIFEST.output_contract = declared_output_contract(
     MANIFEST, static_result_type="scalar", dynamic_result_type="series",
     evidence_fields=["theta_beta_evidence", "frequency_mode", "iapf_hz", "theta_range_hz", "beta_range_hz"],
 )
+MANIFEST.definition_persistence.definition_metadata["individualized_iapf_dependency"] = model_evidence()

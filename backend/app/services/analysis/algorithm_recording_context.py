@@ -43,8 +43,7 @@ class _RecordingAlgorithmContext:
 
     def validate_source_identity(self) -> None:
         from app.services.recordings.recording_channel_roles import identity_signature
-        if identity_signature(
-                getattr(self._recordings, "storage_dir", None), self._recording) != self._channel_role_identity:
+        if identity_signature(getattr(self._recordings, "storage_dir", None), self._recording) != self._channel_role_identity:
             raise ValueError("CHANNEL_IDENTITY_CHANGED: 通道身份已变化，请重新开始分析")
 
     def close(self) -> None:
@@ -165,10 +164,7 @@ class _RecordingAlgorithmContext:
     def load_spectrum(self, *, start_s: float, window_s: float, channels: list[str], low_hz: float = 1.0, high_hz: float = 50.0, notch_hz: float | None = 50.0, filter_low_hz: float | None = None, filter_high_hz: float | None = None, output_low_hz: float | None = None, output_high_hz: float | None = None, preprocessing_scope: str = "configured_continuous_before_slice", quality_policy: str = "strict", include_welch_segments: bool = False) -> SpectralEstimate:
         sfreq = self.sfreq_hz
         start_sample = max(0, int(np.floor(start_s * sfreq)))
-        end_sample = min(
-            int(round(self.duration_s * sfreq)),
-            start_sample + int(round(window_s * sfreq)),
-        )
+        end_sample = min(int(round(self.duration_s * sfreq)), start_sample + int(round(window_s * sfreq)))
         filter_low = low_hz if filter_low_hz is None else filter_low_hz
         filter_high = high_hz if filter_high_hz is None else filter_high_hz
         output_low = filter_low if output_low_hz is None else output_low_hz
@@ -182,8 +178,11 @@ class _RecordingAlgorithmContext:
             output_low_hz=float(output_low), output_high_hz=float(output_high),
             notch_hz=notch_hz, preprocessing_scope=preprocessing_scope, quality_policy=quality_policy,
         )
-        return self.load_spectral_source(request, role_to_channel=dict(zip(channels, channels)),
-                                         include_welch_segments=include_welch_segments)
+        return self.load_spectral_source(request, role_to_channel=dict(zip(channels, channels)), include_welch_segments=include_welch_segments)
+
+    def load_posterior_roi_spectrum(self, **kwargs: Any) -> Any:
+        from app.services.analysis.posterior_roi_source import load_posterior_roi_spectrum
+        return load_posterior_roi_spectrum(self, **kwargs)
 
     @staticmethod
     def _spectral_estimate(payload: dict[str, Any]) -> SpectralEstimate:
@@ -231,10 +230,7 @@ class _RecordingAlgorithmContext:
         """Build a typed finite-context request for the current STFT service."""
         sfreq = self.sfreq_hz
         start_sample = max(0, int(np.floor(start_s * sfreq)))
-        end_sample = min(
-            int(round(self.duration_s * sfreq)),
-            start_sample + int(round(window_s * sfreq)),
-        )
+        end_sample = min(int(round(self.duration_s * sfreq)), start_sample + int(round(window_s * sfreq)))
         montage_id, montage_fingerprint = self.signal_source_identity()
         request = SpectralSourceRequest(
             roles=tuple(channels), start_sample=start_sample, end_sample=end_sample,

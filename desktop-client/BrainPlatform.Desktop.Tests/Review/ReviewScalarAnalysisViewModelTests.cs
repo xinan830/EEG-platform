@@ -100,10 +100,8 @@ public sealed class ReviewScalarAnalysisViewModelTests
         Assert.Equal("1–6 s", viewModel.CurrentWindowRangeText);
         if (algorithmId == "iapf")
         {
-            Assert.Equal("cog", viewModel.IapfDisplayMode);
-            Assert.Equal("COG 9.9 Hz", viewModel.LatestValueText);
-            viewModel.IapfDisplayMode = "peak";
             Assert.Equal("0.5 Hz", viewModel.LatestValueText);
+            Assert.Contains("Gaussian 峰值", viewModel.DetailText);
         }
         else
         {

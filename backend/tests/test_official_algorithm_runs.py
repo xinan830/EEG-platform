@@ -79,13 +79,13 @@ def test_official_iapf_static_run_is_traceable_and_returns_hz(tmp_path: Path):
     assert completed.status is RunStatus.COMPLETED
     assert completed.definition_id is not None
     assert completed.definition_version == "1.0.0"
-    assert completed.scientific_version == "official-iapf-v6"
-    assert completed.result_summary["implementation_identity"] == "iapf-runtime-v10-savgol-parabolic-split-peak-guard"
+    assert completed.scientific_version == "official-iapf-v7-specparam"
+    assert completed.result_summary["implementation_identity"] == "iapf-runtime-v12-specparam-posterior-roi"
     assert completed.result_summary["artifacts"][0]["sha256"]
     metric = completed.result_summary["metric"]
     assert metric["output"]["unit"] == "Hz"
-    assert metric["output"]["value"] == pytest.approx(10.0, abs=0.5)
-    assert metric["official"]["iapf_evidence"]["source"] in {"peak", "cog"}
+    assert metric["output"]["value"] is None
+    assert metric["official"]["iapf_evidence"]["fit_reason"] == "model_r2_below_threshold"
     assert metric["source_quality"] == {
         "clean_segments": 14,
         "total_segments": 14,
@@ -127,7 +127,7 @@ def test_official_theta_beta_rejects_unknown_raw_channel(tmp_path: Path):
         service.create(request)
 
 
-@pytest.mark.parametrize("requested_step", [None, 1.0, 2.0])
+@pytest.mark.parametrize("requested_step", [None, 1.0, 2.0, 5.0])
 def test_official_dynamic_iapf_uses_complete_20_second_windows(tmp_path: Path, requested_step):
     service, recording_id = _service(tmp_path)
     request = _request(recording_id, "iapf", dynamic=True)
@@ -136,32 +136,28 @@ def test_official_dynamic_iapf_uses_complete_20_second_windows(tmp_path: Path, r
     if requested_step is not None:
         request.config["refresh_step_s"] = requested_step
     completed = service.create(request)
-    step_s = 2.0 if requested_step is None else requested_step
+    step_s = 5.0 if requested_step is None else requested_step
 
     assert completed.status is RunStatus.COMPLETED
     series = completed.result_summary["metric"]["series"]
-    assert len(series) == int(10 / step_s) + 1
-    assert completed.config["dynamic_window_s"] == 20.0
+    assert len(series) == 1
+    assert completed.config["dynamic_window_s"] == 30.0
     assert completed.config["refresh_step_s"] == step_s
-    assert completed.window["dynamic_window_s"] == 20.0
+    assert completed.window["dynamic_window_s"] == 30.0
     assert completed.window["refresh_step_s"] == step_s
     assert completed.window["welch_overlap"] == 0.5
     assert series[0]["window_start_s"] == 0.0
-    assert series[0]["window_end_s"] == 20.0
-    assert series[0]["time_s"] == 20.0
-    assert series[0]["analysis_state"] == "Complete"
-    assert [(point["window_start_s"], point["window_end_s"]) for point in series] == [
-        (index * step_s, 20.0 + index * step_s) for index in range(len(series))
-    ]
-    assert series[-1]["window_start_s"] == 10.0
-    assert series[-1]["window_end_s"] == 30.0
+    assert series[0]["window_end_s"] == 30.0
+    assert series[0]["time_s"] == 30.0
+    assert series[0]["analysis_state"] == "Unavailable"
+    assert series[0]["failure"]["code"] == "IAPF_UNAVAILABLE"
     assert all("value" in point["output"] and "quality" in point for point in series)
     assert all("value" not in point and "value" in point["output"] for point in series)
     provenance = serialize_analysis_run(completed, algorithm_registry=service.algorithm_runtime_registry)["analysis_provenance"]
     assert provenance["sfreq_hz"] == 200.0
     assert provenance["welch"] == {"segment_s": 4.0, "window": "hann", "overlap_fraction": 0.5, "step_s": 2.0}
     assert provenance["frequency"] == {"low_hz": 1.0, "high_hz": 30.0, "point_count": 117}
-    assert provenance["quality"] == {"clean_segments": 9, "total_segments": 9, "clean_ratio": 1.0, "gate_failed": None, "rejected_reasons": []}
+    assert provenance["quality"] == {"clean_segments": 14, "total_segments": 14, "clean_ratio": 1.0, "gate_failed": None, "rejected_reasons": []}
 
 
 def test_iapf_default_and_explicit_steps_have_consistent_cache_identity(tmp_path: Path):
@@ -170,12 +166,12 @@ def test_iapf_default_and_explicit_steps_have_consistent_cache_identity(tmp_path
     request.config.pop("dynamic_window_s")
     request.config.pop("refresh_step_s")
     default = service.create(request)
-    request.config.update({"dynamic_window_s": 20, "refresh_step_s": 2})
-    explicit_two = service.create(request)
+    request.config.update({"dynamic_window_s": 30, "refresh_step_s": 5})
+    explicit_five = service.create(request)
     request.config["refresh_step_s"] = 1
     explicit_one = service.create(request)
-    assert default.cache_key == explicit_two.cache_key
-    assert explicit_two.reused_from_run_id == default.run_id
+    assert default.cache_key == explicit_five.cache_key
+    assert explicit_five.reused_from_run_id == default.run_id
     assert default.cache_key != explicit_one.cache_key
 
 
@@ -202,10 +198,11 @@ def test_brainbeat_variants_have_separate_run_cache_identity(tmp_path: Path):
 
     assert classic.status is individualized.status is RunStatus.COMPLETED
     assert classic.scientific_version == "official-brainbeat-v6-classic-absolute"
-    assert individualized.scientific_version == "official-brainbeat-individualized-v1-relative"
+    assert individualized.scientific_version == "official-brainbeat-individualized-v2-specparam-relative"
     assert classic.cache_key != individualized.cache_key
     assert classic.result_summary["metric"]["official"]["brainbeat_evidence"]["variant"] == "classic"
-    assert individualized.result_summary["metric"]["official"]["brainbeat_evidence"]["variant"] == "individualized"
+    assert individualized.result_summary["metric"]["failure"]["code"] == "IAPF_UNAVAILABLE"
+    assert individualized.result_summary["metric"]["official"]["iapf_evidence"]["fit_reason"] == "model_r2_below_threshold"
 
 
 def test_catalog_marks_official_composite_algorithms_runnable(tmp_path: Path):

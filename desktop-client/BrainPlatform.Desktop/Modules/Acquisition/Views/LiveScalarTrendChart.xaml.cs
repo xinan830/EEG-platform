@@ -68,7 +68,7 @@ public partial class LiveScalarTrendChart : UserControl
 
     public static readonly DependencyProperty IapfDisplayModeProperty = DependencyProperty.Register(
         nameof(IapfDisplayMode), typeof(string), typeof(LiveScalarTrendChart),
-        new PropertyMetadata(ScalarTrendChartStyle.IapfDisplayModeCog, OnDataChanged));
+        new PropertyMetadata(ScalarTrendChartStyle.IapfDisplayModePeak, OnDataChanged));
 
     public IEnumerable? Points
     {
@@ -182,8 +182,9 @@ public partial class LiveScalarTrendChart : UserControl
             var ordered = items.OrderBy(p => p.TimeSeconds).ToArray();
             peakMarkerSeries.SeriesName = "瞬时峰值 (Hz)";
             double? ResolveCog(LiveScalarPoint p) =>
-                p.CogHz is { } c && double.IsFinite(c) ? c
-                : (p.State == "Complete" && string.Equals(p.EstimateSource, "cog", StringComparison.OrdinalIgnoreCase) && p.Value is { } v && double.IsFinite(v) ? v : null);
+                p.State != "Complete" || p.Value is not { } accepted || !double.IsFinite(accepted) ? null
+                : p.CogHz is { } c && double.IsFinite(c) ? c
+                : string.Equals(p.EstimateSource, "cog", StringComparison.OrdinalIgnoreCase) ? accepted : null;
             var hasCog = ordered.Any(p => ResolveCog(p) is not null);
             ScalarTrendChartStyle.RebuildSeries(cogSeries, ordered.Select(p =>
                 (p.TimeSeconds, ResolveCog(p) ?? double.NaN)));

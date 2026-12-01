@@ -7,6 +7,7 @@ only NumPy operations and the declared scientific formulas.
 from __future__ import annotations
 
 import numpy as np
+from iapf_reference_support import reference_iapf
 
 from app.algorithms.faa.official import compute_faa
 from app.algorithms.rbp.official import five_band_shares
@@ -49,27 +50,6 @@ def test_current_rbp_rejects_missing_gamma_frequency_coverage():
         five_band_shares(spectrum)
 
 
-def _reference_iapf(frequencies: np.ndarray, psd: np.ndarray) -> float:
-    from scipy.signal import savgol_filter
-
-    mean_psd = np.mean(psd, axis=0)
-    fit = (frequencies >= 3.0) & (frequencies <= 30.0) & ~((frequencies >= 7.0) & (frequencies <= 13.0))
-    slope, intercept = np.polyfit(np.log10(frequencies[fit]), np.log10(mean_psd[fit]), 1)
-    alpha = (frequencies >= 7.0) & (frequencies <= 13.0)
-    alpha_frequencies = frequencies[alpha]
-    residual = np.clip(mean_psd[alpha] - 10.0 ** (intercept + slope * np.log10(alpha_frequencies)), 0.0, None)
-    smoothed = np.clip(savgol_filter(residual, window_length=5, polyorder=2), 0.0, None)
-    index = int(np.argmax(smoothed))
-    if 0 < index < len(alpha_frequencies) - 1:
-        y_l, y_c, y_r = float(smoothed[index - 1]), float(smoothed[index]), float(smoothed[index + 1])
-        denom = y_l - 2.0 * y_c + y_r
-        if denom < -1e-30:
-            delta = float(np.clip(0.5 * (y_l - y_r) / denom, -0.5, 0.5))
-            step_hz = 0.5 * float(alpha_frequencies[index + 1] - alpha_frequencies[index - 1])
-            return float(np.clip(float(alpha_frequencies[index]) + delta * step_hz, alpha_frequencies[0], alpha_frequencies[-1]))
-    return float(alpha_frequencies[index])
-
-
 def _reference_faa(left: np.ndarray, right: np.ndarray, sfreq: float) -> float:
     epoch_samples = int(round(2.0 * sfreq))
     step = int(round(epoch_samples * 0.5))
@@ -101,7 +81,7 @@ def test_iapf_matches_independent_log_spectral_reference():
     peak = baseline + 8e-12 * np.exp(-0.5 * ((frequencies - 10.0) / 0.5) ** 2)
     spectrum = SpectralEstimate(frequencies, np.vstack((peak, peak)), 1.0, 14, 14, None)
     result = estimate_iapf(spectrum)
-    assert result.value == _reference_iapf(frequencies, spectrum.psd)
+    assert result.value == reference_iapf(frequencies, spectrum.psd)["value"]
     assert result.source == "peak"
 
 

@@ -24,6 +24,75 @@ def _public_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _iapf_fit_metadata(diagnostic: Any) -> dict[str, object]:
+    return diagnostic.metadata.model_dump(mode="json")
+
+
+def _iapf_static_fit_artifact(diagnostic: Any) -> tuple[dict[str, object], dict[str, np.ndarray]]:
+    prefix = "iapf_fit_"
+    arrays = {f"axis_{prefix}{name}": np.asarray(value) for name, value in diagnostic.axes.items()}
+    arrays.update({f"{prefix}{name}": np.asarray(value) for name, value in diagnostic.arrays.items()})
+    arrays[f"{prefix}metadata_json"] = np.asarray(json.dumps(
+        _iapf_fit_metadata(diagnostic), ensure_ascii=False, sort_keys=True, allow_nan=False,
+    ))
+    axes = {name: {"array_key": f"axis_{prefix}{name}", "unit": diagnostic.axis_units[name],
+                   "length": int(np.asarray(value).size)} for name, value in diagnostic.axes.items()}
+    curves = {name: {"array_key": f"{prefix}{name}", "unit": diagnostic.array_units[name],
+                     "shape": list(np.asarray(value).shape)}
+              for name, value in diagnostic.arrays.items()}
+    return {"schema": diagnostic.metadata.schema_id, "axes": axes, "arrays": curves,
+            "metadata_array_key": f"{prefix}metadata_json"}, arrays
+
+
+def _iapf_series_fit_artifact(diagnostics: list[Any]) -> tuple[dict[str, object], dict[str, np.ndarray]]:
+    available = [item for item in diagnostics if item is not None]
+    axes_source = next((item for item in available if "observed_frequency_hz" in item.axes), None)
+    fit_source = next((item for item in available if "fit_frequency_hz" in item.axes), None)
+    arrays: dict[str, np.ndarray] = {}
+    axis_meta: dict[str, object] = {}
+    for name, source in (("observed_frequency_hz", axes_source), ("fit_frequency_hz", fit_source)):
+        if source is None:
+            continue
+        axis = np.asarray(source.axes[name])
+        if any(name in item.axes and not np.array_equal(axis, item.axes[name]) for item in available):
+            raise ValueError("IAPF diagnostic frequency axis changed within one Run")
+        key = f"axis_iapf_fit_{name}"
+        arrays[key] = axis
+        axis_meta[name] = {"array_key": key, "unit": source.axis_units[name], "length": int(axis.size)}
+
+    array_meta: dict[str, object] = {}
+    curve_names = sorted({name for item in available for name in item.arrays})
+    for name in curve_names:
+        source = next(item for item in available if name in item.arrays)
+        axis_name = "observed_frequency_hz" if name in {"psd_v2_per_hz", "observed_log10_psd"} else "fit_frequency_hz"
+        axis = arrays.get(f"axis_iapf_fit_{axis_name}")
+        if axis is None:
+            continue
+        values = np.full((len(diagnostics), len(axis)), np.nan, dtype=np.float64)
+        for index, item in enumerate(diagnostics):
+            if item is not None and name in item.arrays:
+                values[index] = np.asarray(item.arrays[name], dtype=np.float64)
+        key = f"iapf_fit_{name}"
+        arrays[key] = values
+        array_meta[name] = {"array_key": key, "unit": source.array_units[name],
+                            "shape": list(values.shape)}
+    arrays["iapf_fit_observed_available"] = np.asarray(
+        [item is not None and item.metadata.observed_available for item in diagnostics], dtype=bool,
+    )
+    arrays["iapf_fit_curves_available"] = np.asarray(
+        [item is not None and "model_fit_log10" in item.arrays for item in diagnostics], dtype=bool,
+    )
+    arrays["iapf_fit_metadata_json"] = np.asarray([
+        json.dumps(_iapf_fit_metadata(item), ensure_ascii=False, sort_keys=True, allow_nan=False)
+        if item is not None else "null" for item in diagnostics
+    ])
+    return {"schema": "iapf-fit-v1", "axes": axis_meta, "arrays": array_meta,
+            "observed_available_key": "iapf_fit_observed_available",
+            "curves_available_key": "iapf_fit_curves_available",
+            "metadata_array_key": "iapf_fit_metadata_json",
+            "window_count": len(diagnostics)}, arrays
+
+
 def _serialize_algorithm_result(result: AlgorithmResult, algorithm_id: str, label: str) -> dict[str, object]:
     evidence = _public_evidence(result.evidence)
     quality = {"status": result.quality, "reasons": [result.failure.code] if result.failure else []}
@@ -43,6 +112,10 @@ def _serialize_algorithm_result(result: AlgorithmResult, algorithm_id: str, labe
     if result.output_values is not None:
         payload["band_values"] = result.output_values
         payload["chart"] = {"kind": "band_share", "values": result.output_values, "unit": result.unit}
+    diagnostic = getattr(result, "fit_diagnostics", None)
+    if diagnostic is not None:
+        fit_metadata, _ = _iapf_static_fit_artifact(diagnostic)
+        payload["iapf_fit"] = fit_metadata
     return payload
 
 
@@ -166,4 +239,9 @@ def _serialize_algorithm_series(
     }
     arrays = {"metric_time_s": np.asarray(result.time_s, dtype=float),
               "metric_values": np.asarray(values, dtype=float)}
+    fit_diagnostics = getattr(result, "fit_diagnostics", None)
+    if fit_diagnostics:
+        fit_metadata, fit_arrays = _iapf_series_fit_artifact(fit_diagnostics)
+        metric["iapf_fit"] = fit_metadata
+        arrays.update(fit_arrays)
     return {"metric": metric}, arrays, result.unit

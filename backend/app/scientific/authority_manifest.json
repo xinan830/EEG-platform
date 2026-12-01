@@ -72,8 +72,8 @@
       "kind": "algorithm",
       "canonical_import": "app.algorithms.iapf.official.estimate_iapf",
       "owner": "algorithms",
-      "scientific_version": "official-iapf-v6",
-      "implementation_identity": "iapf-runtime-v10-savgol-parabolic-split-peak-guard",
+      "scientific_version": "official-iapf-v7-specparam",
+      "implementation_identity": "iapf-runtime-v12-specparam-posterior-roi",
       "authority": true,
       "executable": true,
       "reference_only": false
@@ -94,8 +94,8 @@
       "kind": "algorithm",
       "canonical_import": "app.algorithms.theta_beta.compute.compute_theta_beta",
       "owner": "algorithms",
-      "scientific_version": "official-theta-beta-v5",
-      "implementation_identity": "theta-beta-runtime-v5-iapf-v6-frequency-modes",
+      "scientific_version": "official-theta-beta-v6-specparam",
+      "implementation_identity": "theta-beta-runtime-v7-iapf-roi",
       "authority": true,
       "executable": true,
       "reference_only": false

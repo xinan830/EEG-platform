@@ -26,9 +26,9 @@
       ]
     },
     "brainbeat_individualized": {
-      "scientific_version": "official-brainbeat-individualized-v1-relative",
-      "implementation_identity": "brainbeat-individualized-runtime-v1-iapf-relative",
-      "manifest_sha256": "5bd680d1b1149b96b3c040a0e4cc3848d4ec2a0b2592ed5bf136c12f10558fa9",
+      "scientific_version": "official-brainbeat-individualized-v2-specparam-relative",
+      "implementation_identity": "brainbeat-individualized-runtime-v3-specparam-roi",
+      "manifest_sha256": "7bee543171db573ff6247f9f469e0dc6e420c9b6f8e196883eab234c440bd347",
       "parameter_schema_sha256": "fd8f31da823f0e0330c894c67d6aedbcbcc06b4319f3a7ac098a161436730559",
       "output_schema_sha256": "46391fc69cfde363de5b63cbc16226719f8526f411a2fdfc0e319e9ade7f285e",
       "supported_modes": [
@@ -48,9 +48,9 @@
       ]
     },
     "iapf": {
-      "scientific_version": "official-iapf-v6",
-      "implementation_identity": "iapf-runtime-v10-savgol-parabolic-split-peak-guard",
-      "manifest_sha256": "215e81210c6ca08b44f9f84b8eac68f8797e7f5f5a5f9994b4c68f29bbba6a97",
+      "scientific_version": "official-iapf-v7-specparam",
+      "implementation_identity": "iapf-runtime-v12-specparam-posterior-roi",
+      "manifest_sha256": "40432a92d8038a79edb5d2152870df5caee97864b7b055449d9912c0ca454274",
       "parameter_schema_sha256": "225dae1352a22e3023c86d72094d91f103e465e8d348f659e7bdfa08b54f9462",
       "output_schema_sha256": "7255731ece9fdd7acbc59321b99efb0a22c47ad99ed89d1c6dd2689753591e6f",
       "supported_modes": [
@@ -94,7 +94,7 @@
     "stft": {
       "scientific_version": "spectrogram-v4-bounded-notch",
       "implementation_identity": "stft-runtime-v8-bounded-notch",
-      "manifest_sha256": "55c50e5b5e1c6cd3e77acf35c0ecb26f211e459987162db0b8de08fd1df57bc2",
+      "manifest_sha256": "39a04857a8dd55416a971b55fd39ff329401d9de0f4ef8427696ba5ef750c64b",
       "parameter_schema_sha256": "6c633b8e08bf0d1bbc706b593927d3eb87ed1be4b7afa5eac23e336666ca01be",
       "output_schema_sha256": "0bc3780ab29d3e15cbf895a089a0299a2bc63b2ab797aade33bd6ffd33921624",
       "supported_modes": [
@@ -103,9 +103,9 @@
       ]
     },
     "theta_beta": {
-      "scientific_version": "official-theta-beta-v5",
-      "implementation_identity": "theta-beta-runtime-v5-iapf-v6-frequency-modes",
-      "manifest_sha256": "4aa0cbe61f75b42703b7c58b367a31762f174ddc51075cbc109df6b36624ee41",
+      "scientific_version": "official-theta-beta-v6-specparam",
+      "implementation_identity": "theta-beta-runtime-v7-iapf-roi",
+      "manifest_sha256": "bc8d39c53b31297204169320e4bb520a874c3fb79fb0db22e7112b2e6c1c6cd6",
       "parameter_schema_sha256": "1fc2eac09f034fd30eb4cd6f06fedb93d55ad7c1d6334e6f9f028f67466533cc",
       "output_schema_sha256": "47d783a280a398fa3d7aeda0d376517fb12e6f23337eac5b29a6bb1e8a42bdc1",
       "supported_modes": [
@@ -529,7 +529,7 @@
           "tests": [
             "backend/tests/test_tnk_group.py"
           ],
-          "reason": "\u7ec4\u7ea7\u6267\u884c\u56fe\u4e0e\u7ed3\u679c\u5951\u7ea6\u5df2\u6709\u6d4b\u8bd5\uff1b\u5b8c\u6574\u771f\u5b9e\u5f55\u97f3\u9a8c\u6536\u5c1a\u672a\u5b8c\u6210\u3002"
+          "reason": "组级执行图与结果契约已有测试；完整真实录音验收尚未完成。"
         },
         "on_demand": {
           "status": "unvalidated",
@@ -537,25 +537,25 @@
           "tests": [
             "backend/tests/test_tnk_group.py"
           ],
-          "reason": "\u76ee\u6807\u7a97\u56de\u653e\u4f7f\u7528\u76f8\u540c\u7ec4\u5e27\u6267\u884c\u5668\uff1b\u771f\u5b9e\u5f55\u97f3\u9a8c\u6536\u5c1a\u672a\u5b8c\u6210\u3002"
+          "reason": "目标窗回放使用相同组帧执行器；真实录音验收尚未完成。"
         },
         "combined_preview_background_full": {
           "status": "unvalidated",
           "implementation": "implemented",
           "tests": [],
-          "reason": "\u7ec4\u7ea7 combined parity \u5c1a\u5f85\u9a8c\u6536\u3002"
+          "reason": "组级 combined parity 尚待验收。"
         },
         "full_result_to_preview": {
           "status": "unsupported",
           "implementation": "unsupported",
           "tests": [],
-          "reason": "\u7ec4\u7ed3\u679c\u4e0d\u80fd\u4ece\u5355\u4e2a\u6807\u91cf\u9884\u89c8\u4e2d\u53cd\u5411\u6295\u5f71\u3002"
+          "reason": "组结果不能从单个标量预览中反向投影。"
         },
         "on_demand_result_to_full": {
           "status": "unsupported",
           "implementation": "unsupported",
           "tests": [],
-          "reason": "\u7ec4\u7ea7\u7cbe\u786e\u7a97\u53e3\u53cd\u5411\u590d\u7528\u672a\u58f0\u660e\u3002"
+          "reason": "组级精确窗口反向复用未声明。"
         }
       }
     },

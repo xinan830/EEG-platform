@@ -117,7 +117,12 @@ def test_scalar_window_matches_full_dynamic_point(algorithm_id, algorithm_type, 
         np.testing.assert_allclose(result.arrays[field], [full.values[index]],
                                    rtol=1e-12, atol=1e-12)
         assert result.array_units[field] == unit
-        assert result.evidence == full.point_evidence[index]
+        scalar_evidence = {**result.evidence, "extensions": {
+            key: value for key, value in result.evidence.get("extensions", {}).items()
+            if key != "iapf_fit"}}
+        assert scalar_evidence == full.point_evidence[index]
+        if algorithm_id == "iapf":
+            assert result.evidence["extensions"]["iapf_fit"] == full.fit_diagnostics[index].window_payload()
         expected_state = "Partial" if frame["end_s"] - frame["start_s"] < config.window_s else "Complete"
         assert result.provenance["analysis_state"] == expected_state
         assert result.provenance["preprocessing_scope"] == "whole_recording_before_window_slice"
@@ -206,6 +211,7 @@ def test_iapf_unavailable_is_not_a_numeric_zero():
     session = _session(algorithm)
     plan = algorithm.plan_window(inputs, config, int(20 * SFREQ), session)
     result = algorithm.execute_window(inputs, config, plan, _identity(session, plan))
-    assert result.state == "rejected"
-    assert result.failure["code"] == "no_peak_no_cog"
+    assert result.state == "unavailable"
+    assert result.failure["code"] == "IAPF_UNAVAILABLE"
+    assert result.failure["details"]["reason"] is not None
     assert np.isnan(result.arrays["iapf_hz"][0])

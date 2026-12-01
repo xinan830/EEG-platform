@@ -27,17 +27,9 @@ internal static class WpfTestApplication
         {
             try
             {
-                var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary
-                {
-                    Source = new Uri("/BrainPlatform.Desktop;component/Shared/Styles/BrandColors.xaml",
-                        UriKind.RelativeOrAbsolute),
-                });
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary
-                {
-                    Source = new Uri("/BrainPlatform.Desktop;component/Shared/Styles/ControlStyles.xaml",
-                        UriKind.RelativeOrAbsolute),
-                });
+                var app = new BrainPlatform.Desktop.App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                // Load production resources without running application startup or device services.
+                app.InitializeComponent();
                 ready.SetResult(app);
                 Dispatcher.Run();
             }

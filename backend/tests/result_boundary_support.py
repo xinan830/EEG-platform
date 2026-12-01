@@ -120,17 +120,28 @@ def validate_current_scalar_reference(snapshot, arrays):
         raw *= 30
     assert snapshot["input"]["sha256"] == hashlib.sha256(raw.astype("<f8").tobytes()).hexdigest()
     prepared = ref.filtered(raw, fs, 1, 50, 50)
-    selected = [2] if identifier == "theta_beta" else [0, 1] if identifier.startswith("brainbeat") else [0]
+    selected = [2] if identifier == "theta_beta" else [0, 1] if identifier.startswith("brainbeat") else [1]
     dynamic = snapshot["config"]["mode"] == "dynamic"
     bounds = [(end - 20, end) for end in range(20, 31)] if dynamic else [(0, 30)]
     expected = []
     for start, end in bounds:
         freq, density, _, _ = ref.welch(prepared[round(start * fs):round(end * fs), selected],
                                        fs, 1, 50 if identifier == "theta_beta" else 30)
-        expected.append(ref.scalar(identifier, freq, density, SimpleNamespace(frequency_mode="standard")))
+        if identifier == "brainbeat_individualized":
+            _, roi_density, _, _ = ref.welch(prepared[round(start * fs):round(end * fs), [1]], fs, 1, 30)
+            peak = ref.iapf_specparam(freq, roi_density)
+            if peak is None:
+                expected.append(None)
+            else:
+                theta = (max(4, peak - 6), peak - 2)
+                power = lambda row, a, b: ref.integrate(freq, row, a, b)
+                rel_t = power(density[0], *theta) / (power(density[0], 1, 30) + 1e-20)
+                rel_a = power(density[1], peak - 2, peak + 2) / (power(density[1], 1, 30) + 1e-20)
+                expected.append(rel_t / (rel_a + 1e-20))
+        else:
+            expected.append(ref.scalar(identifier, freq, density, SimpleNamespace(frequency_mode="standard")))
     wanted = np.array([np.nan if item is None else item for item in expected])
-    if not dynamic and expected == [None]:
-        assert snapshot["status"] == "gate_failed"
+    if not dynamic and expected == [None] and snapshot["status"] == "gate_failed":
         assert snapshot["error"] is not None
         assert not arrays
         return

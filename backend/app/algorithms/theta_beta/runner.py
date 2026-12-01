@@ -9,6 +9,7 @@ from app.algorithm_runtime.windows import build_dynamic_analysis_frames, control
 from app.algorithm_runtime.scalar_window import ScalarDynamicWindowCapability
 from app.scientific.quality import SpectralQualityGateError
 from app.algorithms.spectral_snapshot import spectral_execution_snapshot
+from app.algorithms.iapf.official import model_evidence
 
 from .compute import compute_theta_beta
 from .config import ThetaBetaConfig
@@ -23,6 +24,11 @@ class ThetaBetaAlgorithm(ScalarDynamicWindowCapability):
 
     def _execute_frame(self, inputs: AlgorithmInputs, config: ThetaBetaConfig,
                        start_s: float, end_s: float) -> AlgorithmResult:
+        iapf_spectrum, iapf_roi_info = self._load_iapf_roi(
+            inputs.payload, channel=inputs.channel, start_s=start_s,
+            window_s=end_s - start_s, notch_hz=config.notch_hz,
+            frequency_mode=config.frequency_mode,
+        )
         return compute_theta_beta(
             self._load(inputs.payload, channel=inputs.channel, start_s=start_s,
                        window_s=end_s - start_s, notch_hz=config.notch_hz),
@@ -30,6 +36,7 @@ class ThetaBetaAlgorithm(ScalarDynamicWindowCapability):
             requested_range={"start_s": start_s, "end_s": end_s},
             actual_range={"start_s": start_s, "end_s": end_s},
             frequency_mode=config.frequency_mode,
+            iapf_spectrum=iapf_spectrum, iapf_roi_info=iapf_roi_info,
         )
 
     def parameter_schema(self) -> ParameterSchema:
@@ -47,7 +54,10 @@ class ThetaBetaAlgorithm(ScalarDynamicWindowCapability):
         return [config.channel]
 
     def execution_snapshot(self, config: AlgorithmConfigBase) -> AlgorithmExecutionSnapshot:
-        return spectral_execution_snapshot(config)
+        snapshot = spectral_execution_snapshot(config)
+        if isinstance(config, ThetaBetaConfig) and config.frequency_mode == "individualized":
+            snapshot.quality_rules["iapf_model"] = model_evidence()
+        return snapshot
 
     def resolve_inputs(self, recording: Any, config: ThetaBetaConfig) -> AlgorithmInputs:
         labels = list(getattr(recording, "channel_names", getattr(recording, "channels", [])))
@@ -67,14 +77,29 @@ class ThetaBetaAlgorithm(ScalarDynamicWindowCapability):
         loader: Callable[..., Any] = getattr(recording, "load_spectrum")
         return loader(start_s=start_s, window_s=window_s, channels=[channel], notch_hz=notch_hz)
 
+    @staticmethod
+    def _load_iapf_roi(recording: Any, *, channel: str, start_s: float, window_s: float,
+                       notch_hz: float | None, frequency_mode: str) -> tuple[Any, dict[str, Any] | None]:
+        if frequency_mode != "individualized" or not hasattr(recording, "load_posterior_roi_spectrum"):
+            return None, None
+        spectrum, plan = recording.load_posterior_roi_spectrum(
+            start_s=start_s, window_s=window_s, preferred_channel=channel, notch_hz=notch_hz,
+        )
+        return spectrum, plan.to_evidence()
+
     def execute_static(self, inputs: AlgorithmInputs, config: ThetaBetaConfig) -> AlgorithmResult:
         duration = config.end_s - config.start_s
+        iapf_spectrum, iapf_roi_info = self._load_iapf_roi(
+            inputs.payload, channel=inputs.channel, start_s=config.start_s,
+            window_s=duration, notch_hz=config.notch_hz, frequency_mode=config.frequency_mode,
+        )
         return compute_theta_beta(
             self._load(inputs.payload, channel=inputs.channel, start_s=config.start_s, window_s=duration, notch_hz=config.notch_hz),
             channel=inputs.channel,
             requested_range={"start_s": config.start_s, "end_s": config.end_s},
             actual_range={"start_s": config.start_s, "end_s": config.end_s},
             frequency_mode=config.frequency_mode,
+            iapf_spectrum=iapf_spectrum, iapf_roi_info=iapf_roi_info,
         )
 
     def execute_dynamic(self, inputs: AlgorithmInputs, config: ThetaBetaConfig) -> AlgorithmSeriesResult:
@@ -92,10 +117,16 @@ class ThetaBetaAlgorithm(ScalarDynamicWindowCapability):
                     inputs.payload, channel=inputs.channel,
                     start_s=frame.window_start_s, window_s=frame.actual_window_s, notch_hz=config.notch_hz,
                 )
+                iapf_spectrum, iapf_roi_info = self._load_iapf_roi(
+                    inputs.payload, channel=inputs.channel,
+                    start_s=frame.window_start_s, window_s=frame.actual_window_s,
+                    notch_hz=config.notch_hz, frequency_mode=config.frequency_mode,
+                )
                 results.append(compute_theta_beta(
                     spectrum, channel=inputs.channel,
                     requested_range=requested_range, actual_range=requested_range,
                     frequency_mode=config.frequency_mode,
+                    iapf_spectrum=iapf_spectrum, iapf_roi_info=iapf_roi_info,
                 ))
             except SpectralQualityGateError as exc:
                 # Preserve the rejected point and continue with later windows.

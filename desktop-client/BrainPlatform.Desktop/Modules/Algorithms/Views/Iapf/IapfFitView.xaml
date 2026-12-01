@@ -1,0 +1,20 @@
+<UserControl x:Class="BrainPlatform.Desktop.Modules.Algorithms.Views.Iapf.IapfFitView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel Margin="4">
+            <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Foreground="#475569" FontSize="11" />
+            <TextBlock Text="观测谱（蓝） · 模型拟合（灰） · 1/f 背景（虚线灰） · 峰值（绿） · 重心（橙） · 拟合 3–30 Hz / Alpha 7–13 Hz"
+                       TextWrapping="Wrap" Foreground="#64748B" FontSize="10" />
+        </StackPanel>
+        <Grid x:Name="SpectrumHost" Grid.Row="1" MinHeight="100" />
+        <Grid x:Name="FlattenedHost" Grid.Row="2" MinHeight="100" />
+        <TextBlock Grid.Row="3" Text="{Binding DiagnosticText}" TextWrapping="Wrap" Foreground="#475569" FontSize="10" Margin="5,3" />
+    </Grid>
+</UserControl>

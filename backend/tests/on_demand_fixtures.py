@@ -27,7 +27,8 @@ from app.services.analysis.scientific_compute_coordinator import ScientificCompu
 def write_recording(root: Path, *, first_counter: int = 700, gap: bool = False,
                     rejected: bool = False, duration_s: float = 22.35,
                     labels: list[str] | None = None,
-                    montage_pairs: list[tuple[str, str]] | None = None) -> None:
+                    montage_pairs: list[tuple[str, str]] | None = None,
+                    realistic_alpha: bool = False) -> None:
     root.mkdir()
     if montage_pairs is not None:
         labels = labels or ["Fp1", "Fp2", "F7", "F3", "Fz", "F4", "F8", "T3", "C3", "Cz",
@@ -48,7 +49,19 @@ def write_recording(root: Path, *, first_counter: int = 700, gap: bool = False,
     sfreq = 200
     count = int(round(duration_s * sfreq))
     t = np.arange(count) / sfreq
-    if montage_pairs is None:
+    if realistic_alpha:
+        rng = np.random.default_rng(42)
+        frequencies = np.fft.rfftfreq(count, 1.0 / sfreq)
+        log_power = -1.5 * np.log10(np.maximum(frequencies, 1.0))
+        log_power += 1.2 * np.exp(-0.5 * ((frequencies - 10.0) / 0.7) ** 2)
+        eeg = []
+        for index in range(len(labels)):
+            phases = rng.uniform(0.0, 2.0 * np.pi, len(frequencies))
+            coeffs = np.sqrt(10.0 ** log_power) * np.exp(1j * phases)
+            coeffs[0] = 0.0
+            sig = np.fft.irfft(coeffs, n=count)
+            eeg.append(sig / np.std(sig) * 25e-6)
+    elif montage_pairs is None:
         eeg = [20e-6 * np.sin(2 * np.pi * 10 * t) + 2e-6 * np.sin(2 * np.pi * 6 * t),
                5e-6 * np.sin(2 * np.pi * 6 * t)]
     else:
@@ -56,7 +69,10 @@ def write_recording(root: Path, *, first_counter: int = 700, gap: bool = False,
                for index in range(len(labels))]
     signals = np.column_stack([*eeg, first_counter + np.arange(count)])
     if rejected:
-        signals[:, 0] *= 30
+        if realistic_alpha:
+            signals[:, :len(labels)] *= 30
+        else:
+            signals[:, 0] *= 30
     ranges = [(0, 1800), (2000, count)] if gap else [(0, count)]
     manifest = {
         "SessionId": "11111111-1111-1111-1111-111111111111",
@@ -87,10 +103,11 @@ def source_hashes(root: Path) -> dict[str, str]:
 
 def configure_api(tmp_path: Path, *, gap: bool = False, rejected: bool = False,
                   duration_s: float = 22.35, labels: list[str] | None = None,
-                  montage_pairs: list[tuple[str, str]] | None = None):
+                  montage_pairs: list[tuple[str, str]] | None = None,
+                  realistic_alpha: bool = False):
     root = tmp_path / "recording"
     write_recording(root, gap=gap, rejected=rejected, duration_s=duration_s, labels=labels,
-                    montage_pairs=montage_pairs)
+                    montage_pairs=montage_pairs, realistic_alpha=realistic_alpha)
     recordings = RecordingService(tmp_path / "stored", tmp_path / "catalog.sqlite3")
     recording = recordings.register_wpf_recording(str(root), signal_mode="acquisition_montage")
     compute_coordinator = ScientificComputeCoordinator()

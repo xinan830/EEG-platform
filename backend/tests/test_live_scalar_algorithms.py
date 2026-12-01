@@ -45,9 +45,17 @@ def _synthetic_eeg(
         # Realistic microvolt-scale EEG in Volts (15-25 uV oscillations)
         if ch.casefold() == "fz":
             sig = 22e-6 * np.sin(2 * math.pi * 6.0 * t) + 12e-6 * np.sin(2 * math.pi * 10.0 * t) + 6e-6 * np.sin(2 * math.pi * 20.0 * t)
+            cols.append(sig + 1.5e-6 * rng.standard_normal(n_samples))
         else:
-            sig = 8e-6 * np.sin(2 * math.pi * 6.0 * t) + 25e-6 * np.sin(2 * math.pi * 10.0 * t) + 7e-6 * np.sin(2 * math.pi * 20.0 * t)
-        cols.append(sig + 1.5e-6 * rng.standard_normal(n_samples))
+            # A smooth stochastic Alpha spectrum exercises the Gaussian fit, unlike a spectral line.
+            frequencies = np.fft.rfftfreq(n_samples, 1 / sfreq_hz)
+            log_power = -1.5 * np.log10(np.maximum(frequencies, 1.0))
+            log_power += 1.2 * np.exp(-0.5 * ((frequencies - 10.0) / 0.7) ** 2)
+            phases = rng.uniform(0, 2 * math.pi, len(frequencies))
+            coefficients = np.sqrt(10 ** log_power) * np.exp(1j * phases)
+            coefficients[0] = 0
+            sig = np.fft.irfft(coefficients, n=n_samples)
+            cols.append(sig / np.std(sig) * 25e-6)
     return np.column_stack(cols)
 
 
@@ -137,7 +145,18 @@ def test_brainbeat_rejects_montage_positive_electrode_mismatch() -> None:
     assert error.value.code == "LIVE_CONFIG_INVALID"
 
 
-def test_live_scalar_algorithms_compute_and_skip_iapf_segment_diagnostics(caplog: pytest.LogCaptureFixture) -> None:
+def test_live_scalar_algorithms_compute_and_skip_iapf_segment_diagnostics(caplog: pytest.LogCaptureFixture, monkeypatch) -> None:
+    from app.algorithms.iapf import compute as iapf_compute
+    original_estimate = iapf_compute.estimate_iapf
+    fits = []
+
+    def counted(spectrum, **kwargs):
+        fits.append(kwargs)
+        result = original_estimate(spectrum, **kwargs)
+        assert result.fit_diagnostics is None
+        return result
+
+    monkeypatch.setattr(iapf_compute, "estimate_iapf", counted)
     caplog.set_level(logging.INFO, logger="brain_platform.iapf")
     preprocessor = LiveScientificPreprocessingService()
     session = _session()
@@ -149,13 +168,13 @@ def test_live_scalar_algorithms_compute_and_skip_iapf_segment_diagnostics(caplog
     bb = LiveScalarAlgorithm("brainbeat", preprocessor=preprocessor)
 
     iapf_cfg, iapf_plan = iapf.configure(session, {"channels": ["Pz"], "window_s": 20.0})
-    assert iapf_cfg.step_s == 2.0
-    assert iapf_plan.step_samples == 500
+    assert iapf_cfg.step_s == 5.0
+    assert iapf_plan.step_samples == 1250
     _, iapf_1s_plan = iapf.configure(session, {"channels": ["Pz"], "window_s": 20.0, "step_s": 1.0})
     assert iapf_1s_plan.step_samples == 250
     tb_std_cfg, _ = tb.configure(session, {"channels": ["Fz"], "window_s": 20.0, "frequency_mode": "standard"})
     tb_ind_cfg, _ = tb.configure(session, {"channels": ["Pz"], "window_s": 20.0, "frequency_mode": "individualized"})
-    bb_cfg, _ = bb.configure(session, {"channels": ["Fz", "Pz"], "window_s": 20.0})
+    bb_cfg, _ = bb.configure(_session(), {"channels": ["Fz", "Pz"], "window_s": 20.0})
 
     pz_block = session.read_samples(0, 5000, ("Pz",))
     fz_block = session.read_samples(0, 5000, ("Fz",))
@@ -170,6 +189,7 @@ def test_live_scalar_algorithms_compute_and_skip_iapf_segment_diagnostics(caplog
     assert iapf_res.provenance["welch_segment_overlap"] == 0.5
     assert iapf_res.provenance["welch_step_s"] == 2.0
     assert "iapf_welch_segment_diagnostics" not in caplog.text
+    assert len(fits) == 1 and fits[0]["include_diagnostics"] is False
 
     tb_std_res = tb.calculate("live-scalar-session", fz_block, tb_std_cfg, 0)
     assert tb_std_res.state == "ready"
@@ -194,14 +214,14 @@ def test_live_scalar_algorithms_compute_and_skip_iapf_segment_diagnostics(caplog
 
 def test_live_scalar_quality_gates_and_gap_handling() -> None:
     preprocessor = LiveScientificPreprocessingService()
-    session = _session()
+    session = _session(channels=("Fz",))
     tb = LiveScalarAlgorithm("theta_beta", preprocessor=preprocessor)
     iapf = LiveScalarAlgorithm("iapf", preprocessor=preprocessor)
     bb = LiveScalarAlgorithm("brainbeat", preprocessor=preprocessor)
 
     tb_ind_cfg, _ = tb.configure(session, {"channels": ["Fz"], "window_s": 20.0, "frequency_mode": "individualized"})
     iapf_cfg, _ = iapf.configure(session, {"channels": ["Fz"], "window_s": 20.0})
-    bb_cfg, _ = bb.configure(session, {"channels": ["Fz", "Pz"], "window_s": 20.0})
+    bb_cfg, _ = bb.configure(_session(), {"channels": ["Fz", "Pz"], "window_s": 20.0})
 
     # 1. Flatline / artifact-free-check failure -> PSD_QUALITY_GATE_FAILED
     flat_block = SampleBlock(
@@ -358,8 +378,14 @@ def test_six_cards_seven_tasks_under_four_workers_overload_and_recover() -> None
         coordinator.shutdown()
 
 
-def test_live_scalar_api_end_to_end() -> None:
-    with TestClient(app) as client:
+def test_live_scalar_api_end_to_end(monkeypatch) -> None:
+    preprocessor = LiveScientificPreprocessingService()
+    coordinator = LiveAnalysisCoordinator(LiveAnalysisAlgorithmRegistry(tuple(
+        LiveScalarAlgorithm(name, preprocessor=preprocessor) for name in ("iapf", "theta_beta", "brainbeat")
+    )), preprocessor=preprocessor)
+    monkeypatch.setattr(app.state, "live_analysis_coordinator", coordinator)
+    client = TestClient(app)
+    try:
         sid = "live-scalar-api-test"
         create = client.post("/api/live-recordings/sessions", json={
             "session_id": sid,
@@ -374,7 +400,7 @@ def test_live_scalar_api_end_to_end() -> None:
 
         for alg, cfg in (
             ("iapf", {"channels": ["Pz"], "window_s": 20.0, "step_s": 1.0}),
-            ("theta_beta", {"channels": ["Fz"], "window_s": 20.0, "step_s": 1.0, "frequency_mode": "individualized"}),
+                ("theta_beta", {"channels": ["Pz"], "window_s": 20.0, "step_s": 1.0, "frequency_mode": "individualized"}),
             ("brainbeat", {"channels": ["Fz", "Pz"], "window_s": 20.0, "step_s": 1.0}),
         ):
             started = client.post(
@@ -423,9 +449,13 @@ def test_live_scalar_api_end_to_end() -> None:
         assert rejected.status_code == 422
         assert rejected.json()["code"] == "LIVE_CONFIG_INVALID"
         client.delete(f"/api/live-recordings/sessions/{sid}")
+    finally:
+        client.delete("/api/live-recordings/sessions/live-scalar-api-test")
+        coordinator.shutdown()
+        client.close()
 
 
-def test_live_iapf_split_peak_falls_back_to_cog_with_evidence() -> None:
+def test_live_iapf_rejects_poorly_modeled_spectral_lines_with_evidence() -> None:
     preprocessor = LiveScientificPreprocessingService()
     session = _session()
     sfreq = 250.0
@@ -442,9 +472,10 @@ def test_live_iapf_split_peak_falls_back_to_cog_with_evidence() -> None:
     block = session.read_samples(0, values.shape[0], ("Pz",))
     res = iapf.calculate("live-scalar-session", block, cfg, 0)
 
-    assert res.state == "ready"
-    assert res.scientific_identity == "iapf-live-v2"
+    assert res.state == "unavailable"
+    assert res.value is None
     iapf_ev = res.evidence["extensions"]["iapf_evidence"]
-    assert iapf_ev["source"] == "cog"
-    assert iapf_ev["split_peak"] is True
-    assert iapf_ev["peak_dominance_ratio"] < 1.20
+    assert iapf_ev["source"] is None
+    assert iapf_ev["fit_reason"] == "model_r2_below_threshold"
+    assert iapf_ev["model_r2"] < 0.80
+    assert "split_peak" not in iapf_ev

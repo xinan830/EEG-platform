@@ -5,11 +5,27 @@ from fastapi.responses import Response
 
 from app.core.api_contract import error_response
 from app.models.result_preview import StructuredPreviewPage
+from app.models.iapf_fit import IapfFitResponse
+from app.services.analysis.results.iapf_fit import IapfFitParameterError, read_iapf_fit
 from app.services.analysis.runs.artifacts import ArtifactIntegrityError, WindowIndexUnavailable
 from app.services.analysis.results.results import ResultExportUnavailable
 
 
 router = APIRouter(prefix="/api/runs", tags=["results"])
+
+
+@router.get("/{run_id}/iapf-fit", response_model=IapfFitResponse)
+def iapf_fit(run_id: str, request: Request, cursor_s: float | None = Query(default=None, ge=0, allow_inf_nan=False)):
+    try:
+        return read_iapf_fit(request.app.state.result_service, run_id, cursor_s=cursor_s)
+    except KeyError:
+        return error_response(request, 404, "RUN_NOT_FOUND", "分析运行不存在")
+    except ArtifactIntegrityError:
+        return error_response(request, 409, "ARTIFACT_INTEGRITY_FAILED", "IAPF 诊断产物校验失败")
+    except IapfFitParameterError as exc:
+        return error_response(request, 422, "IAPF_FIT_PARAMETER_INVALID", str(exc))
+    except (IndexError, ValueError, WindowIndexUnavailable) as exc:
+        return error_response(request, 409, "IAPF_FIT_UNAVAILABLE", str(exc))
 
 
 @router.get("/{run_id}/result")

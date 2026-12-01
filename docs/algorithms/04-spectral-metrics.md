@@ -25,13 +25,21 @@
 ## 当前指标
 
 - Peak Frequency：在声明频段内选择峰值频率，单位 Hz。
-- IAPF：在 3–30 Hz 的对数频谱拟合中排除 7–13 Hz，依据残差峰值与 COG 规则返回个体 Alpha 频率；质量和失败原因一并保存。
+- IAPF（`official-iapf-v7-specparam`）：共享 1–50 Hz 零相位与陷波、4 s Hann / 50% Welch；默认完整 30 s 窗 / 5 s 步长，显式 20 s 窗与 1/2 s 步长仍可选。后枕 ROI 优先同后缀 Pz+Oz，缺 Oz 时滤波后在时域合成 virtualOz=0.5*(O1+O2)，再 Welch 并在线性 PSD 域平均；缺源可退 Oz、virtualOz、Pz 或合法首选单通道。导联公式必须正输入角色相符，硬件参考无负标签或 Mean 至少两标签；否定来源不可经回退重入，实时窗口缺已验证来源则不可用。后缀一致不证明 AVG 的完整参考公式相同。3–30 Hz specparam fixed+Gaussian 联合拟合，搜索含端点 7–13 Hz；R²>=0.80、MAE<=0.20 log10，最高 Gaussian 高度>=0.20 采用峰中心，否则 CoG 要求正线性残差、最大 log10 超额>=0.05 且残差/背景和>=0.02。两项 CoG 门为项目策略；无有效证据返回 null，不能用 10 Hz 或上次值代替。独立详情/回顾只显示后端保存的双谱拟合与实际 ROI；采集默认 Peak 采用值趋势、CoG 回退分轨，拒绝窗全部断线，轴固定 8–13 Hz，7–8 Hz 数值仍可读。
 - Band Ratio：按配置的分子、分母频段功率计算比值，实际积分范围与中间功率写入 evidence。
-- Theta/Beta：当前为一个明确原始通道的 IAPF 相对频段比值，`theta=[max(4,IAPF-6),IAPF-2]`、`beta=[IAPF+2,30]`，不要求 Fz/Pz/Oz 三通道组合。
+- Theta/Beta（`official-theta-beta-v6-specparam`）：指标功率仍来自所选单通道；标准模式 theta=4–8 Hz、beta=13–30 Hz，不依赖 IAPF。个体化模式通过共享后枕 ROI 估计 IAPF，theta=[IAPF-6,IAPF-4]、beta=[IAPF+2,30]；依赖拒绝返回 `IAPF_UNAVAILABLE`。自身默认仍为 20 s / 1 s，不要求与独立 IAPF 使用相同总窗。
 - 独立 RBP（`official-rbp-v4`）：结构化结果输出 Delta、Theta、Alpha、Beta、Gamma 五频段相对比例（`ratio`）及绝对功率（`uV^2`）；绝对功率与比例来自同一 PSD 积分，地形图可切换显示类型而不重跑算法。频段边界和相对功率总分母由 RBP 模块声明。质量按通道独立评估，幅值超限、疑似削顶和低幅值等保留有限数据的计算值并标注警告，不再受 75% 干净片段比例限制。缺失/非有限样本、无效五频段总功率仍令该通道不可用；不插值、不补零。保留伪迹会改变数值含义，不能解释成经过伪迹剔除的干净脑电。TNK 和其他指标的质量策略不随之改变。
 - FAA：F3/F4 明确选择来源，使用请求绝对范围内的成对 2 s epoch、50% overlap 和质量门，默认至少十个 clean paired epochs；计算 `ln(P_F4_alpha)-ln(P_F3_alpha)`。不再保留历史起始丢弃或最长时长常量。
 - 经典风格 BrainBeat（`official-brainbeat-v6-classic-absolute`）：共享 4 s Hann Welch / 50% overlap；指标为 Fz 4–8 Hz 绝对功率除以 Pz 8–12 Hz 绝对功率，V²/V² 为无量纲 ratio，不依赖 IAPF。研究背景见 [Holm et al. (2009)](https://pmc.ncbi.nlm.nih.gov/articles/PMC5823228/)；当前工程尚未依据论文全文逐项核实频带、功率定义和频谱估计细节，因此不宣称精确复现。
-- 个体化 BrainBeat（`official-brainbeat-individualized-v1-relative`）：每窗独立计算 Fz/Pz 频谱及 IAPF；指标为 `relative_theta(Fz)/relative_alpha(Pz)`，各自分母为 1–30 Hz，不跨窗进行 IAPF 锁定、warm-up 累积或 EMA。
+- 个体化 BrainBeat（`official-brainbeat-individualized-v2-specparam-relative`）：每窗用共享后枕 ROI 核心估计 IAPF；指标仍为 `relative_theta(Fz)/relative_alpha(Pz)`，各通道分母为 1–30 Hz。theta=[max(4,IAPF-6),IAPF-2]、alpha=[IAPF-2,IAPF+2]；拒绝依赖则不可用，不跨窗锁定或 EMA。
+
+### IAPF 拟合诊断与版本
+
+模型参数固定为 fixed aperiodic、Gaussian、width limits 1–8 Hz、max peaks=4、peak threshold=1.5。Gaussian 第三列明确为 sigma，非 converted bandwidth；MAE 是 log10 PSD 误差，R² 不是临床准确率。上图显示 1–30 Hz 观测 log10 PSD（V²/Hz 为基准）及 3–30 Hz 模型/背景，下图是 log10(P/background)；CoG 权重是正线性残差，不用下图数值计算。
+
+`GET /api/runs/{run_id}/iapf-fit` 读取已保存的 `iapf-fit-v1` 数组，单窗最多 2048 cells；动态 `cursor_s` 为文件绝对秒，首窗前 `not_reached`，不借未来窗。无当前诊断为 409 `IAPF_FIT_UNAVAILABLE`，损坏为 409 `ARTIFACT_INTEGRITY_FAILED`，不改写有效标量 Run；读取不重新拟合、不读 EEG，但仍需解析 Run JSON 和窗口边界。实时只推紧凑证据，实时窗口滤波与离线连续滤波非等价。
+
+实现身份：`iapf-runtime-v12-specparam-posterior-roi`、`theta-beta-runtime-v7-iapf-roi`、`brainbeat-individualized-runtime-v3-specparam-roi`；live IAPF 为 `iapf-live-window-v6-specparam-roi`，live Theta/Beta 为 `theta-beta-live-window-v3-specparam-roi`。本轮在 specparam 2.0.0rc7 验证；历史 v6/OLS 与 TNK 冻结证据保留，不重写历史 Run。验证与部署限制见 [收口记录](../validation/2026-12-01-iapf-specparam-closeout.md)。
 
 ## 时间、质量与追溯
 

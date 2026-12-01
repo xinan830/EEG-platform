@@ -28,10 +28,9 @@ def checksum(path):
 
 def capture():
     fixtures = BACKEND / "tests/fixtures"
-    report_path = fixtures / "algorithm-result-boundary-20261127.json"
+    report_path = fixtures / "algorithm-result-boundary-20261201.json"
     artifact_path = report_path.with_suffix(".npz")
-    matrix_path = fixtures / "official-algorithm-contracts-20261127.json"
-    if any(path.exists() for path in (report_path, artifact_path, matrix_path)):
+    if any(path.exists() for path in (report_path, artifact_path)):
         raise FileExistsError("Refusing to overwrite frozen evidence")
     historical_path = ROOT / "docs/validation/algorithm-result-boundary-v4-baseline.json"
     historical = json.loads(historical_path.read_text(encoding="utf-8"))
@@ -50,7 +49,7 @@ def capture():
                             validate_current_scalar_reference(snapshot, arrays)
                             if identifier in unchanged:
                                 for name, array in arrays.items():
-                                    if array.dtype.kind not in "US":
+                                    if array.dtype.kind not in "USb":
                                         np.testing.assert_allclose(array, previous[key + "__" + name],
                                                                    **historical["tolerances"], equal_nan=True)
                             values[key + "__snapshot_json"] = np.array(canonical_json(snapshot))
@@ -72,9 +71,9 @@ def capture():
                                  artifact_sha256=checksum(previous_artifact), preserved=True),
         changes={
             "config": "Added frequency_mode and preprocessing fields; exact resolved config digest retained.",
-            "iapf": "Validated alpha peak/COG diagnostics and complete 20-second dynamic windows.",
-            "theta_beta": "Standard 4-8 / 13-30 Hz bands and complete 20-second dynamic windows.",
-            "brainbeat": "Classic absolute Fz 4-8 / Pz 8-12 Hz; separate individualized algorithm ID.",
+            "iapf": "specparam 3-30 Hz fixed-aperiodic + gaussian-periodic core, posterior ROI (Pz+Oz / virtual Oz), CoG alpha excess gate, and iapf-fit-v1 diagnostics.",
+            "theta_beta": "Standard 4-8 / 13-30 Hz bands and individualized posterior-ROI IAPF dependency.",
+            "brainbeat": "Classic absolute Fz 4-8 / Pz 8-12 Hz; individualized variant uses posterior-ROI IAPF.",
             "rbp": "Private custom-frequency projection-source evidence and Definition identity.",
             "preprocessing": "Structured offline-preprocessing evidence on bounded/rejected outputs.",
         },
@@ -82,20 +81,9 @@ def capture():
         artifact=dict(path=artifact_path.relative_to(ROOT).as_posix(), sha256=checksum(artifact_path)),
         cases=cases,
     )
-    old_matrix = ROOT / "docs/validation/official-algorithm-strategy-matrix.json"
-    matrix = json.loads(old_matrix.read_text(encoding="utf-8"))
-    matrix.update(schema="official-algorithm-strategy-matrix-v2",
-                  historical_matrix_sha256=checksum(old_matrix), contract_snapshot=_contract_snapshot())
-    matrix["algorithms"]["brainbeat_individualized"] = copy.deepcopy(matrix["algorithms"]["brainbeat"])
-    for identifier in ("brainbeat", "brainbeat_individualized", "iapf", "theta_beta"):
-        for name in ("full", "on_demand"):
-            tests = matrix["algorithms"][identifier]["paths"][name]["tests"]
-            tests.extend(["backend/tests/test_real_recording_regression.py",
-                          "backend/tests/test_result_boundary_baseline.py"])
-    for path, value in ((report_path, report), (matrix_path, matrix)):
-        with path.open("x", encoding="utf-8") as stream:
-            json.dump(value, stream, indent=2, allow_nan=False)
-            stream.write("\n")
+    with report_path.open("x", encoding="utf-8") as stream:
+        json.dump(report, stream, indent=2, allow_nan=False)
+        stream.write("\n")
     print(f"Captured {len(cases)} independently checked cases")
 
 

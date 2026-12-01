@@ -26,6 +26,7 @@ from app.algorithm_runtime.contracts import OFFICIAL_ALGORITHM_RESULT_CONTRACT_V
 from app.algorithm_runtime.registry import AlgorithmRegistry
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT, ANALYSIS_ALGORITHM_VERSION
 from app.scientific.quality import SpectralQualityGateError
+from app.scientific.contracts.types import SampleRange
 from app.services.analysis.official_algorithm_catalog import ensure_official_definitions, official_definition_identity
 from app.models.analysis_config import AnalysisConfigRequest
 from app.models.official_algorithm_run import OfficialAlgorithmRunConfig
@@ -132,6 +133,16 @@ class RunService:
             result, arrays, unit = self.executor.execute(request.analysis_type, recording, resolved)
             structured = result.get("structured") if isinstance(result, dict) else None
             window_ranges = structured.get("windows") if isinstance(structured, dict) else None
+            metric = result.get("metric") if isinstance(result, dict) else None
+            if isinstance(metric, dict) and metric.get("mode") == "dynamic":
+                window_ranges = []
+                for point in metric["series"]:
+                    samples = SampleRange.from_seconds(point["window_start_s"],
+                                                       point["window_end_s"], recording.sfreq)
+                    window_ranges.append({"start_sample": samples.start_sample,
+                                          "end_sample": samples.end_sample,
+                                          "start_s": point["window_start_s"],
+                                          "end_s": point["window_end_s"]})
             artifact = self.artifacts.write_npz(
                 run.run_id, request.analysis_type, arrays, unit,
                 window_ranges=window_ranges if isinstance(window_ranges, list) else None,

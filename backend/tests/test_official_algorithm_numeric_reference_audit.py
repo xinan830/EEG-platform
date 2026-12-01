@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from iapf_reference_support import reference_iapf as _reference_iapf
 import pytest
 from scipy import signal
 
@@ -101,43 +102,6 @@ def _reference_stft(source: np.ndarray, sfreq: float) -> tuple[np.ndarray, np.nd
         frames.append(density.T[:, selected])
         centers.append((start + n / 2) / sfreq)
     return np.asarray(centers), frequencies[selected], np.stack(frames)
-
-
-def _reference_iapf(freqs: np.ndarray, psd: np.ndarray) -> dict[str, float | str | None]:
-    from scipy.signal import savgol_filter
-
-    mean_psd = np.mean(psd, axis=0)
-    fit = (freqs >= 3) & (freqs <= 30) & ~((freqs >= 7) & (freqs <= 13))
-    slope, intercept = np.polyfit(np.log10(freqs[fit]), np.log10(mean_psd[fit]), 1)
-    log_residual = np.log10(mean_psd[fit]) - (intercept + slope * np.log10(freqs[fit]))
-    error = float(np.mean(np.abs(log_residual)))
-    total = float(np.sum((np.log10(mean_psd[fit]) - np.mean(np.log10(mean_psd[fit]))) ** 2))
-    r2 = float(1 - np.sum(log_residual**2) / total) if total > 0 else None
-    alpha = (freqs >= 7) & (freqs <= 13)
-    alpha_f = freqs[alpha]
-    baseline = 10 ** (intercept + slope * np.log10(alpha_f))
-    residual = np.maximum(mean_psd[alpha] - baseline, 0)
-    cog = float(np.sum(alpha_f * residual) / np.sum(residual)) if np.sum(residual) > 0 else None
-    smoothed = np.clip(savgol_filter(residual, window_length=5, polyorder=2), 0.0, None)
-    index = int(np.argmax(smoothed))
-    peak = float(alpha_f[index])
-    if 0 < index < len(alpha_f) - 1:
-        y_l, y_c, y_r = float(smoothed[index - 1]), float(smoothed[index]), float(smoothed[index + 1])
-        denom = y_l - 2.0 * y_c + y_r
-        if denom < -1e-30:
-            delta = float(np.clip(0.5 * (y_l - y_r) / denom, -0.5, 0.5))
-            step_hz = 0.5 * float(alpha_f[index + 1] - alpha_f[index - 1])
-            peak = float(np.clip(float(alpha_f[index]) + delta * step_hz, alpha_f[0], alpha_f[-1]))
-    prominence = float(smoothed[index] / max(baseline[index], 1e-20))
-    value = peak if prominence >= 0.20 else cog
-    return {
-        "value": value,
-        "source": "peak" if prominence >= 0.20 else ("cog" if cog is not None else None),
-        "peak_hz": peak,
-        "cog_hz": cog,
-        "model_error": error,
-        "model_r2": r2,
-    }
 
 
 def _reference_brainbeat(freqs: np.ndarray, fz: np.ndarray, pz: np.ndarray, iapf: float) -> float:

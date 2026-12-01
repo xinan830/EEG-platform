@@ -27,6 +27,7 @@ from app.models.current_algorithm_result import CurrentAlgorithmResultSummary
 from app.services.analysis.runs.run_result_serialization import (
     _serialize_algorithm_result, _serialize_algorithm_series,
     _serialize_structured_result, _serialize_structured_series_result,
+    _iapf_static_fit_artifact,
 )
 
 
@@ -120,5 +121,8 @@ class RunAnalysisExecutor:
             arrays = {"metric_value": np.asarray([np.nan if result.value is None else result.value], dtype=float)}
             if result.output_values is not None:
                 arrays["band_share_values"] = np.asarray(list(result.output_values.values()), dtype=float)
+            if (diagnostic := getattr(result, "fit_diagnostics", None)) is not None:
+                _, fit_arrays = _iapf_static_fit_artifact(diagnostic)
+                arrays.update(fit_arrays)
             return {"metric": point}, arrays, result.unit
         return _serialize_algorithm_series(result, config, label)

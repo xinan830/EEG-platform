@@ -86,40 +86,51 @@ def append(coordinator, samples, start, count):
     return coordinator.on_samples("acq-live", samples)
 
 
-@pytest.mark.parametrize("requested_step,expected_step", [(None, 2), (1.0, 1)])
-def test_iapf_schedules_complete_windows_at_resolved_step(make_coordinator, requested_step, expected_step):
-    samples = source(capacity=7000)
+@pytest.mark.parametrize("requested_window,requested_step,expected_window,expected_step", [(None, None, 30, 5), (20.0, 1.0, 20, 1)])
+def test_iapf_schedules_complete_windows_at_resolved_step(make_coordinator, requested_window, requested_step, expected_window, expected_step):
+    samples = source(capacity=9500)
     coordinator = make_coordinator(LiveScalarAlgorithm("iapf"))
-    config = {"channels": ["F3"]}
+    config: dict[str, object] = {"channels": ["F3"]}
+    if requested_window is not None:
+        config["window_s"] = requested_window
     if requested_step is not None:
         config["step_s"] = requested_step
     assert coordinator.start("acq-live", samples, "iapf", config).state == "warming_up"
     origin, rate = 1000, 250
-    t = np.arange(24 * rate) / rate
-    signal = np.tile((15e-6 * np.sin(2 * np.pi * 10 * t))[:, None], (1, 2))
-    samples.append(origin, signal[:19 * rate], 19 * rate)
+    total_s = expected_window + expected_step + 1
+    n_total = total_s * rate
+    rng = np.random.default_rng(42)
+    freqs = np.fft.rfftfreq(n_total, 1.0 / rate)
+    log_power = -1.5 * np.log10(np.maximum(freqs, 1.0)) + 1.2 * np.exp(-0.5 * ((freqs - 10.0) / 0.7) ** 2)
+    coeffs = np.sqrt(10.0 ** log_power) * np.exp(1j * rng.uniform(0.0, 2.0 * np.pi, len(freqs)))
+    coeffs[0] = 0.0
+    mono = np.fft.irfft(coeffs, n=n_total)
+    mono = mono / np.std(mono) * 25e-6
+    signal = np.tile(mono[:, None], (1, 2))
+    samples.append(origin, signal[: (expected_window - 1) * rate], (expected_window - 1) * rate)
     coordinator.on_samples("acq-live", samples)
     assert coordinator.latest("acq-live", "iapf").revision == 0
     windows = []
     revision = 0
-    for second in range(20, 25):
+    for second in range(expected_window, total_s):
         start = (second - 1) * rate
         samples.append(origin + start, signal[start:second * rate], rate)
         coordinator.on_samples("acq-live", samples)
-        if (second - 20) % expected_step:
+        if (second - expected_window) % expected_step:
             assert coordinator.latest("acq-live", "iapf").revision == revision
             continue
         revision += 1
         result = wait_result(coordinator, "iapf", revision)
         assert result.state == "ready"
-        assert (result.start_sample, result.end_sample) == (origin + (second - 20) * rate, origin + second * rate)
+        assert (result.start_sample, result.end_sample) == (origin + (second - expected_window) * rate, origin + second * rate)
         assert result.skipped_windows == 0
         evidence = result.payload["provenance"]
+        assert evidence["window_s"] == expected_window
         assert evidence["step_s"] == expected_step
         assert evidence["welch_segment_overlap"] == 0.5
         assert evidence["welch_step_s"] == 2.0
         windows.append((result.start_s, result.end_s))
-    assert windows == [(second - 20, second) for second in range(20, 25, expected_step)]
+    assert windows == [(second - expected_window, second) for second in range(expected_window, total_s, expected_step)]
 
 
 def test_enable_uses_latest_ten_seconds_even_after_retention_overwrites_origin(make_coordinator):

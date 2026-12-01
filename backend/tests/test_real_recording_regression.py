@@ -68,11 +68,12 @@ def test_snapshot_roundtrip_integrity_and_no_overwrite(tmp_path):
         load_baseline(path)
 
 
-@pytest.mark.parametrize("mutation", ["value", "state", "missing", "source", "axis", "density", "dtype"])
+@pytest.mark.parametrize("mutation", ["value", "state", "missing", "source", "axis", "density", "dtype", "metadata"])
 def test_comparison_detects_scientific_and_source_changes(mutation):
     expected = dict(source="abc", point=dict(state="Rejected", value=None))
     arrays = {"REF/psd/dynamic/psd": np.array([[np.nan, 1e-12]]),
-              "REF/psd/dynamic/axis_frequency_hz": np.array([1., 2.])}
+              "REF/psd/dynamic/axis_frequency_hz": np.array([1., 2.]),
+              "REF/iapf/dynamic/iapf_fit_metadata_json": np.array(['{"fit_status":"available"}'])}
     actual, changed = copy.deepcopy(expected), {key: value.copy() for key, value in arrays.items()}
     if mutation == "value":
         actual["point"]["value"] = 0.
@@ -86,6 +87,8 @@ def test_comparison_detects_scientific_and_source_changes(mutation):
         changed["REF/psd/dynamic/axis_frequency_hz"][1] += 1e-12
     elif mutation == "density":
         changed["REF/psd/dynamic/psd"][0, 1] *= 2
+    elif mutation == "metadata":
+        changed["REF/iapf/dynamic/iapf_fit_metadata_json"] = np.array(['{"fit_status":"rejected"}'])
     else:
         changed["REF/psd/dynamic/psd"] = changed["REF/psd/dynamic/psd"].astype(np.float32)
     result = compare_snapshots(actual, changed, expected, arrays)

@@ -16,6 +16,8 @@ def compute_brainbeat(
     requested_range: dict[str, float],
     actual_range: dict[str, float] | None = None,
     individualized: bool = False,
+    iapf_spectrum: Any = None,
+    iapf_roi_info: dict[str, Any] | None = None,
 ) -> AlgorithmResult:
     source_quality = {
         key: value for key, value in {
@@ -53,7 +55,20 @@ def compute_brainbeat(
     try:
         iapf_value = None
         if individualized:
-            iapf = estimate_iapf(spectrum)
+            target_iapf_spectrum = iapf_spectrum if iapf_spectrum is not None else spectrum
+            iapf = estimate_iapf(target_iapf_spectrum, channel=f"{fz_channel}/{pz_channel}",
+                                 requested_range=requested_range, actual_range=actual_range,
+                                 roi_info=iapf_roi_info)
+            roi_channels = (list(iapf_roi_info["roi_channels"]) if iapf_roi_info and iapf_roi_info.get("roi_channels")
+                            else [fz_channel, pz_channel])
+            aggregation = (str(iapf_roi_info.get("psd_aggregation")) if iapf_roi_info and iapf_roi_info.get("psd_aggregation")
+                           else "linear_psd_mean")
+            evidence["extensions"] = {"iapf_evidence": {
+                **iapf.evidence(),
+                "input_channels": roi_channels,
+                "aggregation": aggregation,
+                **({"posterior_roi": dict(iapf_roi_info)} if iapf_roi_info else {}),
+            }}
             if iapf.value is None:
                 failure = AlgorithmFailure(
                     code="IAPF_UNAVAILABLE", message="当前个体化 Brainbeat 窗口无法得到 IAPF",
@@ -102,13 +117,13 @@ def compute_brainbeat(
             quality="unavailable", failure=failure, evidence=evidence,
         )
 
-    evidence["extensions"] = {"brainbeat_evidence": {
+    evidence.setdefault("extensions", {})["brainbeat_evidence"] = {
         "variant": "individualized" if individualized else "classic",
         "fz_channel": fz_channel, "pz_channel": pz_channel, "iapf_hz": iapf_value,
         "formula": formula, "effective_bands_hz": effective_bands,
         "intermediate_power_unit": "V^2" if not individualized else None,
         **powers,
-    }}
+    }
     evidence["calculation_trace"] = {
         "formula": formula, "variant": "individualized" if individualized else "classic",
         "iapf_hz": iapf_value, "effective_bands_hz": effective_bands,

@@ -17,9 +17,10 @@ public sealed class LiveScalarAnalysisViewModel : ObservableObject
     private string statusText;
     private string detailText = "";
     private string frequencyMode = "standard";
-    private string iapfDisplayMode = ScalarTrendChartStyle.IapfDisplayModeCog;
+    private string iapfDisplayMode = ScalarTrendChartStyle.IapfDisplayModePeak;
     private LiveScalarUpdate? latestUpdate;
     private bool hasResult;
+    private string roiBadgeText = "后枕 ROI（等待数据）";
 
     public LiveScalarAnalysisViewModel(
         string algorithmId,
@@ -78,6 +79,12 @@ public sealed class LiveScalarAnalysisViewModel : ObservableObject
         private set => SetProperty(ref detailText, value);
     }
 
+    public string RoiBadgeText
+    {
+        get => roiBadgeText;
+        private set => SetProperty(ref roiBadgeText, value);
+    }
+
     public bool HasResult
     {
         get => hasResult;
@@ -126,6 +133,7 @@ public sealed class LiveScalarAnalysisViewModel : ObservableObject
         LatestValueText = "--";
         WindowText = "";
         DetailText = "";
+        RoiBadgeText = "后枕 ROI（等待数据）";
         HasResult = false;
         StatusText = message ?? DefaultWarmupMessage();
     }
@@ -182,6 +190,7 @@ public sealed class LiveScalarAnalysisViewModel : ObservableObject
         LatestValueText = "--";
         WindowText = "";
         DetailText = "";
+        RoiBadgeText = "后枕 ROI（等待数据）";
         HasResult = false;
         StatusText = message;
     }
@@ -193,6 +202,7 @@ public sealed class LiveScalarAnalysisViewModel : ObservableObject
         LatestValueText = "--";
         WindowText = "";
         DetailText = "";
+        RoiBadgeText = "后枕 ROI（等待数据）";
         HasResult = false;
         StatusText = message;
     }
@@ -206,9 +216,7 @@ public sealed class LiveScalarAnalysisViewModel : ObservableObject
         if (isReady)
         {
             HasResult = true;
-            LatestValueText = IsIapf
-                ? ScalarTrendChartStyle.FormatIapfLatestValue(iapfDisplayMode, update.Value, update.CogHz, Unit)
-                : FormatValue(update.Value!.Value);
+            LatestValueText = FormatValue(update.Value!.Value);
             StatusText = "";
         }
         else
@@ -219,8 +227,17 @@ public sealed class LiveScalarAnalysisViewModel : ObservableObject
 
         if (IsIapf)
         {
-            var modeSummary = ScalarTrendChartStyle.FormatIapfSummaryForMode(
-                iapfDisplayMode, update.EstimateSource, update.Value, update.PeakHz, update.CogHz, update.SplitPeak);
+            RoiBadgeText = !string.IsNullOrWhiteSpace(update.RoiLabel)
+                ? $"后枕 ROI：{update.RoiLabel}"
+                : "后枕 ROI（等待数据）";
+            var modeSummary = update.EstimateSource switch
+            {
+                "peak" => update.CogHz is { } cog && double.IsFinite(cog)
+                    ? $"Gaussian 峰值 · 重心 {cog.ToString("0.##", CultureInfo.InvariantCulture)} Hz"
+                    : "Gaussian 峰值",
+                "cog" => "重心回退 (CoG)",
+                _ => null,
+            };
             DetailText = string.IsNullOrWhiteSpace(update.ProcessingSummary)
                 ? modeSummary ?? ""
                 : string.IsNullOrWhiteSpace(modeSummary)

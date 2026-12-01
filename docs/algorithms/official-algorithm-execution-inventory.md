@@ -28,11 +28,11 @@ WPF 参数/导联与策略选择
 | `rbp` | `rbp/` | 所选通道 Welch spectrum，模块固定预处理 | scalar 多频带输出 / series |
 | `band_ratio` | `band_ratio/` | 单通道 Welch spectrum | scalar / series |
 | `peak_frequency` | `peak_frequency/` | 单通道 Welch spectrum | scalar / series |
-| `iapf` | `iapf/` | 单通道 Welch spectrum | scalar / series |
-| `theta_beta` | `theta_beta/` | 单通道 Welch spectrum，IAPF 相对频带 | scalar / series |
+| `iapf` | `iapf/` | 经验证的后枕 ROI Welch + specparam；附属双谱诊断 | scalar / series |
+| `theta_beta` | `theta_beta/` | 单通道指标谱；个体化依赖共享后枕 ROI IAPF | scalar / series |
 | `faa` | `faa/` | F3/F4 配对时序，paired-epoch FFT | scalar / series |
 | `brainbeat` | `brainbeat/` | Fz 4–8 Hz / Pz 8–12 Hz 绝对功率比 | scalar / series |
-| `brainbeat_individualized` | `brainbeat/` | 逐窗 IAPF 相对功率比 | scalar / series |
+| `brainbeat_individualized` | `brainbeat/` | 后枕 ROI IAPF；逐窗 Fz/Pz 相对功率比 | scalar / series |
 
 ## TNK 指标组目录项
 
@@ -44,7 +44,7 @@ WPF 参数/导联与策略选择
 
 ## 输入边界
 
-`backend/app/algorithm_runtime/signal_source.py` 定义 typed source 请求/数据；`backend/app/services/algorithm_recording_context.py` 负责校验角色顺序、采样率、绝对样本范围、单位、导联和处理身份，并适配到记录服务。
+`backend/app/algorithm_runtime/signal_source.py` 定义 typed source 请求/数据；`backend/app/services/analysis/algorithm_recording_context.py` 负责校验角色顺序、采样率、绝对样本范围、单位、导联和处理身份，并适配到记录服务。
 
 Welch、spectrogram、FAA 配对时序与 Brainbeat 配对频谱使用各自表示；连续预处理与缺样规则按模块声明执行。统一的是契约与校验，不是强行统一滤波、积分或质量阈值。
 

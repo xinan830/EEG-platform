@@ -46,7 +46,7 @@ public sealed class LiveScalarAnalysisTests
             var iapf = Assert.Single(workspace.OpenSlots, s => s.AlgorithmId == "iapf");
             Assert.Equal("O1", iapf.SelectedChannel);
             Assert.Contains(backend.Calls, c => c.AlgorithmId == "iapf" && c.Enabled &&
-                c.Config.GetProperty("step_s").GetDouble() == 2d);
+                c.Config.GetProperty("step_s").GetDouble() == 5d);
             Assert.Contains(backend.Calls, c => c.AlgorithmId == "theta_beta" && c.Enabled &&
                 c.Config.GetProperty("step_s").GetDouble() == 1d);
             Assert.Contains(backend.Calls, c => c.AlgorithmId == "brainbeat" && c.Enabled &&
@@ -58,26 +58,19 @@ public sealed class LiveScalarAnalysisTests
             FlushDispatcher(dispatcher);
 
             var tb = Assert.Single(workspace.OpenSlots, s => s.AlgorithmId == "theta_beta");
-            Assert.Equal("cog", iapf.ScalarAnalysis!.IapfDisplayMode);
-            Assert.Equal("COG 9.62 Hz", iapf.ScalarAnalysis.LatestValueText);
-            Assert.Contains("综合 IAPF 10.25 Hz", iapf.ScalarAnalysis.DetailText);
+            Assert.Equal("10.25 Hz", iapf.ScalarAnalysis!.LatestValueText);
+            Assert.Contains("Gaussian 峰值", iapf.ScalarAnalysis.DetailText);
+            Assert.Contains("重心 9.62 Hz", iapf.ScalarAnalysis.DetailText);
             Assert.Contains("实时窗内零相位 1–50 Hz", iapf.ScalarAnalysis.DetailText);
             Assert.Contains("陷波 50 Hz (Q=30)", iapf.ScalarAnalysis.DetailText);
             Assert.Contains("与回溯连续预处理不等价", iapf.ScalarAnalysis.DetailText);
             Assert.Equal(9.62, Assert.Single(iapf.ScalarAnalysis.Points).CogHz);
 
-            var callCountBeforeSwitch = backend.Calls.Count;
-            iapf.ScalarAnalysis.IapfDisplayMode = "peak";
-            Assert.Equal(callCountBeforeSwitch, backend.Calls.Count);
-            Assert.Equal("10.25 Hz", iapf.ScalarAnalysis.LatestValueText);
-            Assert.Contains("峰值估计", iapf.ScalarAnalysis.DetailText);
-            Assert.Contains("COG 9.62 Hz", iapf.ScalarAnalysis.DetailText);
-
             backend.Publish(CreateScalarUpdate(sessionId, "iapf", 2, ["O1"], 7.5, "Hz", "iapf-live-v2",
                 start: 2, end: 22,
                 evidence: new { extensions = new { iapf_evidence = new { source = "cog", peak_hz = 9.48, cog_hz = 7.5, split_peak = true } } }));
             FlushDispatcher(dispatcher);
-            Assert.Contains("双峰回退重心", iapf.ScalarAnalysis.DetailText);
+            Assert.Contains("重心回退 (CoG)", iapf.ScalarAnalysis.DetailText);
             Assert.Equal("7.5 Hz", iapf.ScalarAnalysis.LatestValueText);
             Assert.Equal("1.85", tb.ScalarAnalysis!.LatestValueText);
             Assert.Equal("1.42 ratio", brainbeat.ScalarAnalysis!.LatestValueText);
@@ -212,6 +205,44 @@ public sealed class LiveScalarAnalysisTests
         });
 
     [Fact]
+    public void Live_iapf_sends_30_5_defaults_displays_adopted_value_and_updates_roi_badge() =>
+        RunWithDispatcher(async dispatcher =>
+        {
+            var sessionId = Guid.NewGuid();
+            var backend = new FakeScalarBackend(sessionId, ["Fz", "Pz", "O1", "O2"]);
+            using var workspace = new LiveAnalysisWorkspaceViewModel(backend, dispatcher, _ => { });
+
+            await workspace.OpenOrFocusAsync("iapf");
+            FlushDispatcher(dispatcher);
+            var card = Assert.Single(workspace.OpenSlots);
+            Assert.Contains(backend.Calls, c => c.AlgorithmId == "iapf" && c.Enabled &&
+                c.Config.GetProperty("window_s").GetDouble() == 30d &&
+                c.Config.GetProperty("step_s").GetDouble() == 5d);
+
+            backend.Publish(CreateScalarUpdate(
+                sessionId, "iapf", 1, ["O1"], 10.25, "Hz", "iapf-live-v3-specparam",
+                start: 0d, end: 30d,
+                evidence: new
+                {
+                    extensions = new
+                    {
+                        iapf_evidence = new
+                        {
+                            source = "peak",
+                            peak_hz = 10.25,
+                            cog_hz = 9.62,
+                            posterior_roi = new { roi_label = "Pz + 虚拟Oz((O1+O2)/2)" },
+                        },
+                    },
+                }));
+            FlushDispatcher(dispatcher);
+            Assert.Equal("10.25 Hz", card.ScalarAnalysis!.LatestValueText);
+            Assert.Equal("peak", card.ScalarAnalysis.IapfDisplayMode);
+            Assert.Equal("后枕 ROI：Pz + 虚拟Oz((O1+O2)/2)", card.ScalarAnalysis.RoiBadgeText);
+            Assert.Contains("Gaussian 峰值", card.ScalarAnalysis.DetailText);
+        });
+
+    [Fact]
     public void Iapf_yaxis_stays_fixed_at_8_to_13_and_renders_cog_and_alpha_band()
     {
         var empty = LiveScalarTrendChart.ComputeYAxisRange("iapf");
@@ -227,6 +258,7 @@ public sealed class LiveScalarAnalysisTests
             var chart = new LiveScalarTrendChart
             {
                 AlgorithmId = "iapf",
+                IapfDisplayMode = "cog",
                 Unit = "Hz",
                 Points = new[]
                 {

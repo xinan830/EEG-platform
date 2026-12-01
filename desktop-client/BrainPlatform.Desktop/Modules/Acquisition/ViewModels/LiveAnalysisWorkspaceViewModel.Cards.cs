@@ -62,7 +62,8 @@ public sealed partial class LiveAnalysisWorkspaceViewModel
             _ => throw new ArgumentOutOfRangeException(nameof(algorithmId)),
         };
         LiveAnalysisCardViewModel? card = null;
-        var scalar = new LiveScalarAnalysisViewModel(algorithmId, unit, 20d, vm =>
+        var windowSeconds = string.Equals(algorithmId, "iapf", StringComparison.OrdinalIgnoreCase) ? 30d : 20d;
+        var scalar = new LiveScalarAnalysisViewModel(algorithmId, unit, windowSeconds, vm =>
         {
             if (card is { IsClosed: false }) _ = SafeReconfigureAsync(card);
         });
@@ -85,7 +86,7 @@ public sealed partial class LiveAnalysisWorkspaceViewModel
         card = new LiveAnalysisCardViewModel(
             this, algorithmId, displayName, headerTitle, LiveAnalysisPanelKind.Scalar,
             primaryChannels, primary, c => _ = SafeReconfigureAsync(c),
-            scalarAnalysis: scalar, windowSeconds: 20d, hasSecondaryChannel: isPaired,
+            scalarAnalysis: scalar, windowSeconds: windowSeconds, hasSecondaryChannel: isPaired,
             initialSecondaryChannel: secondary,
             primaryChannelToolTip: isPaired ? "Fz 来源通道" : "分析通道",
             secondaryChannelToolTip: "Pz 来源通道",
@@ -130,7 +131,7 @@ public sealed partial class LiveAnalysisWorkspaceViewModel
             }
             var channel = card.SelectedChannel ?? card.Channels.FirstOrDefault()
                 ?? throw new InvalidOperationException("请选择分析通道。");
-            var stepSeconds = string.Equals(card.AlgorithmId, "iapf", StringComparison.OrdinalIgnoreCase) ? 2d : 1d;
+            var stepSeconds = string.Equals(card.AlgorithmId, "iapf", StringComparison.OrdinalIgnoreCase) ? 5d : 1d;
             return [(card.AlgorithmId, LiveScalarPresentation.Config(
                 card.AlgorithmId, [channel], card.WindowSeconds, stepSeconds, 50d, scalar.FrequencyMode), false)];
         }

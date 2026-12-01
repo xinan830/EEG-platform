@@ -18,8 +18,10 @@ ATOL = 1e-20
 
 def setup_strategy(tmp_path, algorithm_id, *, rejected=False):
     is_brainbeat = algorithm_id in {"brainbeat", "brainbeat_individualized"}
-    labels = ["Fz", "Pz"] if is_brainbeat else ["F3", "F4"]
-    services = configure_api(tmp_path, duration_s=30, labels=labels, rejected=rejected)
+    uses_specparam_roi = algorithm_id in {"iapf", "brainbeat_individualized"}
+    labels = ["Fz", "Pz", "O1", "O2"] if uses_specparam_roi else (["Fz", "Pz"] if is_brainbeat else ["F3", "F4"])
+    services = configure_api(tmp_path, duration_s=30, labels=labels, rejected=rejected,
+                             realistic_alpha=uses_specparam_roi)
     _, recording, _, _, _ = services
     config = {
         "algorithm_id": algorithm_id, "mode": "dynamic",
@@ -28,6 +30,8 @@ def setup_strategy(tmp_path, algorithm_id, *, rejected=False):
     }
     if algorithm_id == "psd":
         config["channels"] = [f"{labels[0]}-REF"]
+    elif algorithm_id == "iapf":
+        config["channel"] = "Pz-REF"
     else:
         config["channel"] = f"{labels[0]}-REF"
     if algorithm_id in {"psd", "stft", "faa"}:
@@ -62,7 +66,16 @@ def compare_arrays(actual, expected):
         wanted = np.asarray(wanted)
         assert got.shape == wanted.shape, key
         if got.dtype.kind in "USO":
-            assert json.loads(str(got.item())) == json.loads(str(wanted.item())), key
+            assert [json.loads(str(x)) for x in got.ravel()] == [json.loads(str(x)) for x in wanted.ravel()], key
+            continue
+        if got.dtype.kind == "b" or wanted.dtype.kind == "b":
+            passing = got == wanted
+            failures = np.argwhere(~passing).tolist()
+            diagnostics[key] = {"max_absolute_error": 0.0 if passing.all() else 1.0,
+                                "max_relative_error": 0.0 if passing.all() else 1.0,
+                                "failed_point_count": len(failures),
+                                "failed_coordinates": failures[:10], "point_count": int(got.size)}
+            assert passing.all(), (key, diagnostics[key])
             continue
         passing = np.isclose(got, wanted, rtol=RTOL, atol=ATOL, equal_nan=True)
         finite = np.isfinite(got) & np.isfinite(wanted)
@@ -164,6 +177,12 @@ def compare_preview(preview, summary, arrays):
         for key in ("source_quality", "spectral_evidence", "calculation_trace"):
             assert result["evidence"].get(key, {}) == frame[key]
         for key, value in result["evidence"].get("extensions", {}).items():
+            if key == "iapf_fit":
+                assert "iapf_fit" not in frame["official"]
+                assert "iapf_fit" in summary["metric"]
+                index = next(i for i, point in enumerate(summary["metric"]["series"]) if point["window_end_s"] == end_s)
+                assert value["metadata"] == json.loads(str(arrays["iapf_fit_metadata_json"][index]))
+                continue
             assert value == frame["official"][key]
     if result["identity"]["algorithm_id"] != "psd":
         assert result["provenance"]["analysis_state"] == "Complete"

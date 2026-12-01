@@ -123,6 +123,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void MarkSlotClosed(ReviewAnalysisCardViewModel slot)
     {
+        if (slot.AlgorithmId == "iapf") IapfAnalysis.Fit.Clear();
         slot.IsClosed = true;
         pendingAnalysisRefreshes.Remove(slot);
         slot.PreparationCancellation?.Cancel();

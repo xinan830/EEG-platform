@@ -100,6 +100,7 @@ public sealed partial class AlgorithmListViewModel
 
     private void InvalidateAlgorithmConfiguration()
     {
+        FitInvalidated?.Invoke();
         configurationRevision++;
         runCoordinator.SupersedeForeground(configurationRevision);
         automaticRunPending = false;

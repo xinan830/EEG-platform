@@ -40,7 +40,8 @@ public sealed record LiveScalarUpdate(
     double? PeakHz = null,
     double? CogHz = null,
     bool SplitPeak = false,
-    string? ProcessingSummary = null);
+    string? ProcessingSummary = null,
+    string? RoiLabel = null);
 
 /// <summary>Owns live scalar configuration serialization, result validation, and Fz/Pz channel role mapping.</summary>
 internal static class LiveScalarPresentation
@@ -130,7 +131,7 @@ internal static class LiveScalarPresentation
             failureMessage = Text(failureEl, "message") is { Length: > 0 } msg ? msg : failureMessage;
         }
 
-        var (frequencyMode, iapfHz, estimateSource, peakHz, cogHz, splitPeak, detailSummary) =
+        var (frequencyMode, iapfHz, estimateSource, peakHz, cogHz, splitPeak, detailSummary, roiLabel) =
             ReadEvidenceSummary(payload, update.AlgorithmId, expectedChannels);
         var processingSummary = ReadProcessingSummary(payload);
         if (!string.IsNullOrWhiteSpace(processingSummary))
@@ -158,7 +159,8 @@ internal static class LiveScalarPresentation
             peakHz,
             cogHz,
             splitPeak,
-            processingSummary);
+            processingSummary,
+            roiLabel);
     }
 
     internal static (string? Primary, string? Secondary) ResolveBrainbeatChannels(
@@ -218,7 +220,7 @@ internal static class LiveScalarPresentation
     private static string? ResolveSelectedRole(IReadOnlyList<string> options, string? current) =>
         options.FirstOrDefault(name => string.Equals(name, current, StringComparison.OrdinalIgnoreCase)) ?? options.FirstOrDefault();
 
-    private static (string? FrequencyMode, double? IapfHz, string? EstimateSource, double? PeakHz, double? CogHz, bool SplitPeak, string? DetailSummary) ReadEvidenceSummary(
+    private static (string? FrequencyMode, double? IapfHz, string? EstimateSource, double? PeakHz, double? CogHz, bool SplitPeak, string? DetailSummary, string? RoiLabel) ReadEvidenceSummary(
         JsonElement payload,
         string algorithmId,
         IReadOnlyList<string> channels)
@@ -226,7 +228,7 @@ internal static class LiveScalarPresentation
         if (!payload.TryGetProperty("evidence", out var evidence) || evidence.ValueKind != JsonValueKind.Object ||
             !evidence.TryGetProperty("extensions", out var extensions) || extensions.ValueKind != JsonValueKind.Object)
         {
-            return (null, null, null, null, null, false, algorithmId == "brainbeat" && channels.Count == 2 ? $"{channels[0]} / {channels[1]}" : null);
+            return (null, null, null, null, null, false, algorithmId == "brainbeat" && channels.Count == 2 ? $"{channels[0]} / {channels[1]}" : null, null);
         }
 
         if (string.Equals(algorithmId, "theta_beta", StringComparison.OrdinalIgnoreCase) &&
@@ -238,7 +240,7 @@ internal static class LiveScalarPresentation
             var summary = mode == "individualized"
                 ? iapf is { } hz ? $"IAF 相对 · IAPF {hz.ToString("0.##", CultureInfo.InvariantCulture)} Hz" : "IAF 相对"
                 : "标准频段";
-            return (mode, iapf, null, null, null, false, summary);
+            return (mode, iapf, null, null, null, false, summary, null);
         }
 
         if (string.Equals(algorithmId, "iapf", StringComparison.OrdinalIgnoreCase) &&
@@ -248,14 +250,17 @@ internal static class LiveScalarPresentation
             double? peakHz = Number(iapfEv, "peak_hz");
             double? cogHz = Number(iapfEv, "cog_hz");
             var splitPeak = iapfEv.TryGetProperty("split_peak", out var splitEl) && splitEl.ValueKind == JsonValueKind.True;
+            var roiLabel = iapfEv.TryGetProperty("posterior_roi", out var roiEl) && roiEl.ValueKind == JsonValueKind.Object
+                ? Text(roiEl, "roi_label")
+                : null;
             var summary = Modules.Algorithms.Views.Shared.ScalarTrendChartStyle.FormatIapfSummary(source, peakHz, cogHz, splitPeak);
-            return (null, null, string.IsNullOrEmpty(source) ? null : source, peakHz, cogHz, splitPeak, summary);
+            return (null, null, string.IsNullOrEmpty(source) ? null : source, peakHz, cogHz, splitPeak, summary, string.IsNullOrWhiteSpace(roiLabel) ? null : roiLabel);
         }
 
         if (string.Equals(algorithmId, "brainbeat", StringComparison.OrdinalIgnoreCase) && channels.Count == 2)
-            return (null, null, null, null, null, false, $"{channels[0]} / {channels[1]}");
+            return (null, null, null, null, null, false, $"{channels[0]} / {channels[1]}", null);
 
-        return (null, null, null, null, null, false, null);
+        return (null, null, null, null, null, false, null, null);
     }
 
     private static double? Number(JsonElement element, string key) =>

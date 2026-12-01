@@ -2,6 +2,8 @@ using System.Globalization;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Modules.Algorithms.Views.Shared;
 using BrainPlatform.Desktop.Modules.Review.Analysis;
+using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Iapf;
+using BrainPlatform.Desktop.Modules.Algorithms.Api;
 
 namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
 
@@ -13,7 +15,7 @@ public sealed record ReviewScalarPoint(double TimeSeconds, double StartSeconds, 
 /// <summary>Review-only chart projection; all values and validation come from the algorithm module.</summary>
 public sealed class ReviewScalarAnalysisViewModel(string unit,
     Func<DynamicWindowResponse, string?, string?, IReadOnlyList<ReviewScalarPoint>> project,
-    string algorithmId = "") : ObservableObject
+    string algorithmId = "") : ObservableObject, IDisposable
 {
     private IReadOnlyList<ReviewScalarPoint> points = [];
     private string statusText = "尚未准备。";
@@ -25,6 +27,10 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
     private string? fullRunId;
     private TimeRange? fullRunRange;
     private double cursorSeconds;
+    private IAlgorithmClient? fitClient;
+    private AnalysisRunResponse? fitRun;
+    public IapfFitViewModel Fit { get; } = new();
+    public void ConfigureFitClient(IAlgorithmClient? client) => fitClient = client;
 
     public IReadOnlyList<ReviewScalarPoint> Points { get => points; private set => SetProperty(ref points, value); }
     public string StatusText { get => statusText; private set => SetProperty(ref statusText, value); }
@@ -63,6 +69,7 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
     {
         ArgumentNullException.ThrowIfNull(run);
         var projected = ReviewScalarProjectors.FromFullRun(algorithmId, run);
+        fitRun = run;
         fullRunId = run.RunId;
         isFullRunLoaded = true;
         fullRunRange = run.ActualRange ?? run.RequestedRange ??
@@ -78,6 +85,16 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
         if (!isFullRunLoaded) return;
 
         var active = Points.LastOrDefault(point => point.EndSeconds <= cursorSeconds + 1e-9);
+        if (IsIapf && fitClient is not null && fitRun is not null)
+        {
+            var channel = fitRun.ResultSummary is { } summary &&
+                summary.TryGetProperty("metric", out var metric) &&
+                metric.TryGetProperty("channel", out var channelProp)
+                ? channelProp.GetString() ?? ""
+                : "";
+            var requestCursor = active?.EndSeconds ?? cursorSeconds;
+            _ = Fit.LoadAsync(fitClient, fitRun, requestCursor, channel, active?.EndSeconds);
+        }
         var fullText = fullRunRange is { } range && double.IsFinite(range.StartSeconds) && double.IsFinite(range.EndSeconds)
             ? $"全段 {range.StartSeconds:0.###}–{range.EndSeconds:0.###} s"
             : "全段结果";
@@ -114,6 +131,7 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
         }
 
         ClearFullRunState();
+        if (IsIapf) Fit.ApplyWindow(response.DynamicResponse, primaryChannel ?? "");
         var startSeconds = response.WindowStartSeconds ?? response.DynamicResponse?.Range?.StartSeconds;
         var endSeconds = response.WindowEndSeconds ?? response.DynamicResponse?.Range?.EndSeconds;
         CurrentWindowRangeText = startSeconds is double start && endSeconds is double end &&
@@ -151,6 +169,8 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
 
     private void ClearFullRunState()
     {
+        Fit.Clear();
+        fitRun = null;
         if (!isFullRunLoaded && fullRunId is null && fullRunRange is null) return;
         isFullRunLoaded = false;
         fullRunId = null;
@@ -175,14 +195,18 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
             ((point.Value is { } v && double.IsFinite(v)) || (point.CogHz is { } c && double.IsFinite(c))));
         if (IsIapf)
         {
-            LatestValueText = latestValid is not null
-                ? ScalarTrendChartStyle.FormatIapfLatestValue(iapfDisplayMode, latestValid.Value, latestValid.CogHz, Unit)
+            LatestValueText = latestValid?.Value is { } adopted && double.IsFinite(adopted)
+                ? FormatValue(adopted)
                 : "--";
             var latestPoint = activeScope.LastOrDefault();
-            DetailText = latestPoint is not null
-                ? ScalarTrendChartStyle.FormatIapfSummaryForMode(
-                    iapfDisplayMode, latestPoint.EstimateSource, latestPoint.Value, latestPoint.PeakHz, latestPoint.CogHz, latestPoint.SplitPeak) ?? ""
-                : "";
+            DetailText = latestPoint?.EstimateSource switch
+            {
+                "peak" => latestPoint.CogHz is { } cog && double.IsFinite(cog)
+                    ? $"Gaussian 峰值 · 重心 {cog.ToString("0.##", CultureInfo.InvariantCulture)} Hz"
+                    : "Gaussian 峰值",
+                "cog" => "重心回退 (CoG)",
+                _ => "",
+            };
             return;
         }
         LatestValueText = latestValid?.Value is { } latestVal ? FormatValue(latestVal) : "--";
@@ -195,4 +219,6 @@ public sealed class ReviewScalarAnalysisViewModel(string unit,
         var displayUnit = ScalarTrendChartStyle.FormatDisplayUnit(Unit);
         return string.IsNullOrEmpty(displayUnit) ? formatted : $"{formatted} {displayUnit}";
     }
+
+    public void Dispose() => Fit.Dispose();
 }

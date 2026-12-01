@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-01",
+  "input": "seed20261201 synthetic 5-channel V/float64, 250 Hz; posterior Pz only",
+  "policy": {
+    "window_s": 30,
+    "step_s": 5,
+    "welch_segment_s": 4,
+    "welch_overlap": 0.5
+  },
+  "samples": [
+    {
+      "preprocessing_s": 0.07941169998957776,
+      "preprocessing_s_calls": 31,
+      "psd_s": 0.030800500011537224,
+      "psd_s_calls": 31,
+      "fit_s": 0.11879399995086715,
+      "fit_s_calls": 31,
+      "artifact_write_s": 0.06670409999787807,
+      "artifact_write_s_calls": 1,
+      "cold_end_to_end_s": 0.44007510000665206,
+      "peak_working_set_bytes": 198475776,
+      "peak_working_set_before_bytes": 190656512,
+      "hot_read_p50_ms": 20.21479999530129,
+      "hot_read_p95_ms": 38.5971000068821,
+      "scalar_core_and_storage_s": [
+        0.2741521999996621,
+        0.2715897000016412,
+        0.24936309999611694,
+        0.23814990000391845
+      ],
+      "diagnostic_core_and_storage_s": [
+        0.28713550000975374,
+        0.32565459999023005,
+        0.26877629999944475,
+        0.26592239999445155
+      ],
+      "diagnostic_overhead_fraction": 0.06710588754219349,
+      "duration_s": 180,
+      "windows": 31,
+      "sfreq_hz": 250,
+      "specparam_version": "2.0.0rc7"
+    },
+    {
+      "preprocessing_s": 0.6817560001800302,
+      "preprocessing_s_calls": 355,
+      "psd_s": 0.27493790004518814,
+      "psd_s_calls": 355,
+      "fit_s": 1.093807399913203,
+      "fit_s_calls": 355,
+      "artifact_write_s": 0.3781127000111155,
+      "artifact_write_s_calls": 1,
+      "cold_end_to_end_s": 2.989012299993192,
+      "peak_working_set_bytes": 299663360,
+      "peak_working_set_before_bytes": 229494784,
+      "hot_read_p50_ms": 125.28570000722539,
+      "hot_read_p95_ms": 190.90000000142027,
+      "scalar_core_and_storage_s": [
+        2.4957664999965345,
+        2.487196000001859,
+        2.4227775000035763,
+        2.4842086999997264
+      ],
+      "diagnostic_core_and_storage_s": [
+        2.5770421999914106,
+        2.7432533000101103,
+        2.6443377999967197,
+        2.7111807000037516
+      ],
+      "diagnostic_overhead_fraction": 0.0772646411181861,
+      "duration_s": 1800,
+      "windows": 355,
+      "sfreq_hz": 250,
+      "specparam_version": "2.0.0rc7"
+    }
+  ]
+}

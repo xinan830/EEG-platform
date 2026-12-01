@@ -15,6 +15,8 @@ public sealed partial class AlgorithmListViewModel : ObservableObject, IAsyncDis
 {
     private readonly IAlgorithmClient client;
     internal IAlgorithmClient Client => client;
+    internal event Action? Disposing;
+    internal event Action? FitInvalidated;
     private readonly AlgorithmRunCoordinator runCoordinator;
     private readonly OperationNotificationCenter notifications;
     private readonly MontageProfileStore montageStore;
@@ -376,7 +378,15 @@ public sealed partial class AlgorithmListViewModel : ObservableObject, IAsyncDis
     public string ProvenanceText { get => provenanceText; private set => SetProperty(ref provenanceText, value); }
     public string StructuredPreviewText { get => structuredPreviewText; private set => SetProperty(ref structuredPreviewText, value); }
     public string DynamicSeriesText { get => dynamicSeriesText; private set => SetProperty(ref dynamicSeriesText, value); }
-    public AnalysisRunResponse? LastRun { get => lastRun; private set => SetProperty(ref lastRun, value); }
+    public AnalysisRunResponse? LastRun
+    {
+        get => lastRun;
+        private set
+        {
+            lastRunRevision = configurationRevision;
+            SetProperty(ref lastRun, value);
+        }
+    }
     public bool IsRunActive => isSubmittingRun || windowLoading ||
         LastRun?.Status is "queued" or "running";
     public IReadOnlyList<string> AnalysisModes { get; } = ["静态", "动态"];

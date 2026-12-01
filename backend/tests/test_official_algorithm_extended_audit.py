@@ -68,21 +68,20 @@ class TestIapfAndThetaBetaBoundaries:
         result = estimate_iapf(_spectrum(freqs, psd))
         assert result.value is None
 
-    def test_alpha_window_without_bins_returns_no_peak_no_cog(self):
+    def test_nonuniform_axis_without_alpha_bins_is_rejected(self):
         freqs = np.array([1.0, 2.0, 3.0, 20.0, 25.0, 30.0])
         psd = np.full((1, len(freqs)), 1e-12)
         result = estimate_iapf(_spectrum(freqs, psd))
         assert result.value is None
-        assert result.gate_failed == "invalid_aperiodic_fit"
+        assert result.gate_failed == "invalid_frequency_spacing"
 
-    def test_iapf_fit_with_insufficient_non_alpha_points_is_explicitly_characterized(self):
-        # Alpha bins exist, but fewer than three positive background bins
-        # remain after excluding the search band.
+    def test_sparse_nonuniform_fit_axis_is_explicitly_rejected(self):
+        # Joint fitting requires uniform spacing even when Alpha bins exist.
         freqs = np.array([7.0, 10.0, 13.0, 20.0])
         psd = np.array([[1e-12, 4e-12, 1e-12, 1e-12]])
         result = estimate_iapf(_spectrum(freqs, psd))
         assert result.value is None
-        assert result.gate_failed == "invalid_aperiodic_fit"
+        assert result.gate_failed == "invalid_frequency_spacing"
 
     def test_flat_spectrum_has_finite_fit_diagnostics_and_no_nan_result(self):
         result = estimate_iapf(_flat_spectrum(channels=1))
@@ -95,7 +94,7 @@ class TestIapfAndThetaBetaBoundaries:
         from app.algorithms.iapf.official import IAPFEstimate
         monkeypatch.setattr(
             "app.algorithms.theta_beta.compute.estimate_iapf",
-            lambda _spectrum: IAPFEstimate(iapf, "peak", None, 0.9, 0.1, iapf, iapf),
+            lambda _spectrum, **_: IAPFEstimate(iapf, "peak", None, 0.9, 0.1, iapf, iapf),
         )
         # This frequency axis has a valid 1-30 total band, but its sparse bins
         # do not span all individualized edges; failure must remain null.
@@ -110,7 +109,7 @@ class TestIapfAndThetaBetaBoundaries:
     def test_theta_beta_band_near_boundary_returns_structured_failure(self, monkeypatch):
         from app.algorithms.iapf.official import IAPFEstimate
         monkeypatch.setattr("app.algorithms.theta_beta.compute.estimate_iapf",
-                            lambda _: IAPFEstimate(4.0, "peak", None, 0.9, 0.1, 4.0, 4.0))
+                            lambda _spectrum, **_: IAPFEstimate(4.0, "peak", None, 0.9, 0.1, 4.0, 4.0))
         spectrum = _flat_spectrum()
         result = compute_theta_beta(spectrum, channel="Fz", requested_range=REQUESTED, frequency_mode="individualized")
         assert result.value is None

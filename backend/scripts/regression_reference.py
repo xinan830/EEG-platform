@@ -30,8 +30,14 @@ def faa_reference(values, fs):
     return float(np.log(right) - np.log(left)), left, right, len(valid), len(epochs)
 
 
-def iapf_details(freq, density):
-    return ref.iapf_details(freq, density)
+def posterior_signals(values, labels):
+    pz = values[:, labels.index("Pz"):labels.index("Pz") + 1]
+    if "Oz" in labels:
+        return np.column_stack((pz, values[:, labels.index("Oz")]))
+    if "O1" in labels and "O2" in labels:
+        virtual = (values[:, labels.index("O1")] + values[:, labels.index("O2")]) / 2
+        return np.column_stack((pz, virtual))
+    return pz
 
 
 def check_quality(path, evidence, clean, total, checks):
@@ -60,10 +66,13 @@ def check_spectrum(path, evidence, freq, density, checks, *, rbp=False):
                 {name: value / total for name, value in powers.items()})
 
 
-def check_extensions(path, point, algorithm, freq, density, checks):
+def check_extensions(path, point, algorithm, freq, density, checks, *, iapf_spectrum=None):
     official = point["official"]
     if algorithm == "iapf":
-        checks.tree(path + ".iapf", official["iapf_evidence"], iapf_details(freq, density))
+        expected = ref.iapf_specparam_details(freq, density)
+        for name, value in expected.items():
+            if name != "value":
+                checks.tree(path + ".iapf." + name, official["iapf_evidence"][name], value)
     elif algorithm == "band_ratio":
         evidence = official["band_ratio_evidence"]
         for name, edges in (("numerator", (4, 8)), ("denominator", (13, 30))):
@@ -71,7 +80,7 @@ def check_extensions(path, point, algorithm, freq, density, checks):
             checks.numeric(path + f".{name}_power_v2", evidence[f"{name}_power_v2"],
                            ref.integrate(freq, density[0], *edges), atol=1e-22)
     elif algorithm in {"theta_beta", "brainbeat", "brainbeat_individualized"}:
-        peak = ref.iapf(freq, density) if algorithm == "brainbeat_individualized" else None
+        peak = ref.iapf_specparam(*iapf_spectrum) if algorithm == "brainbeat_individualized" else None
         evidence = official[("brainbeat" if algorithm.startswith("brainbeat") else algorithm) + "_evidence"]
         checks.tree(path + ".iapf_hz", evidence["iapf_hz"], peak)
         if algorithm == "theta_beta":
@@ -153,6 +162,9 @@ def validate_scenario(key, snapshot, arrays, source, labels, fs, checks, cache):
     if cache_key not in cache:
         cache[cache_key] = ref.filtered(source, fs, 1, high, notch)
     prepared = cache[cache_key][:, [labels.index(role) for role in roles]]
+    posterior = posterior_signals(cache[cache_key], labels) if algorithm in {"iapf", "brainbeat_individualized"} else None
+    if algorithm == "iapf":
+        prepared = posterior
     result = snapshot["result"]["structured" if structured else "metric"]
     points = result["windows" if structured else "series"] if dynamic else [result]
     checks.exact(key + ".point_count", len(points), len(bounds))
@@ -241,10 +253,11 @@ def validate_scenario(key, snapshot, arrays, source, labels, fs, checks, cache):
             elif gate:
                 config = SimpleNamespace(low_hz=8, high_hz=13, numerator_low_hz=4, numerator_high_hz=8,
                                          denominator_low_hz=13, denominator_high_hz=30, frequency_mode="standard")
-                scalar_value = ref.scalar(algorithm, freq, density, config)
+                roi_spectrum = ref.welch(posterior[round(start * fs):round(end * fs)], fs, 1, 30)[:2] if posterior is not None else None
+                scalar_value = ref.scalar(algorithm, freq, density, config, iapf_spectrum=roi_spectrum)
                 gate = scalar_value is not None
                 if gate:
-                    check_extensions(path, point, algorithm, freq, density, checks)
+                    check_extensions(path, point, algorithm, freq, density, checks, iapf_spectrum=roi_spectrum)
         if not structured:
             actual = point["output"]["value"]
             if scalar_value is None:
@@ -253,12 +266,15 @@ def validate_scenario(key, snapshot, arrays, source, labels, fs, checks, cache):
                 checks.numeric(path + ".value", actual, scalar_value)
             checks.numeric(path + ".artifact_value", arrays["metric_values" if dynamic else "metric_value"][index],
                            np.nan if scalar_value is None else scalar_value)
-        expected_quality = ("partial" if clean < total and algorithm in {"psd", "rbp"} else "clean") if gate else "gate_failed"
+        expected_quality = ("partial" if clean < total and algorithm in {"psd", "rbp"} else "clean") if gate else (
+            "unavailable" if algorithm in {"iapf", "brainbeat_individualized"} and freq is not None else "gate_failed")
         if algorithm != "stft":
             checks.exact(path + ".quality", point["quality"] if dynamic and structured else point["quality"]["status"], expected_quality)
         checks.exact(path + ".has_failure", point["failure"] is not None, not gate)
         if dynamic:
             state = "Rejected" if not gate else "Partial" if end - start < 5 and algorithm != "faa" else "Complete"
+            if algorithm in {"iapf", "brainbeat_individualized"} and not gate and freq is not None:
+                state = "Unavailable"
             checks.exact(path + ".state", point["state" if structured else "analysis_state"], state)
         coordinate = evidence.get("extensions", {}).get("sample_coordinate") if dynamic and structured else point["official"].get("sample_coordinate")
         checks.exact(path + ".coordinate", coordinate, dict(coordinate_system="recording_relative_sample",
@@ -275,6 +291,9 @@ def validate_scenario(key, snapshot, arrays, source, labels, fs, checks, cache):
                             quality_policy="per_channel_annotation" if algorithm in {"psd", "rbp"} else "strict",
                             signal_input_unit="V", algorithm_density_unit="V^2/Hz", service_density_unit="uV^2/Hz",
                             representation="spectrogram" if algorithm == "stft" else "spectrum")
+            if algorithm == "iapf":
+                roi_channels = point["official"]["iapf_evidence"]["posterior_roi"]["source_channels"]
+                expected.update(roles=roi_channels, channel_order=roi_channels)
             source_identity = snapshot["channels"]["signal_source"]
             expected.update(montage_id=source_identity["montage_id"],
                             montage_fingerprint=source_identity.get("montage_fingerprint") or source_identity["snapshot_sha256"])

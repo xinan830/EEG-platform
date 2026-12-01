@@ -7,12 +7,15 @@
 | 10 个独立算法身份、参数和计算 | `backend/app/algorithms/<id>/` |
 | 官方目录组合；含 TNK 指标组运行时适配器 | `backend/app/algorithms/builtin_modules.py`、`backend/app/algorithms/tnk/runtime.py` |
 | typed 输入/结果、能力及校验 | `backend/app/algorithm_runtime/` |
-| 记录到算法输入的适配 | `backend/app/services/algorithm_recording_context.py` |
-| 连续预处理与谱服务 | `backend/app/services/spectral_analysis.py` |
+| 记录到算法输入的适配 | `backend/app/services/analysis/algorithm_recording_context.py` |
+| 连续预处理与谱服务 | `backend/app/services/analysis/spectral_analysis.py` |
+| IAPF ROI 与虚拟 Oz 来源 | `backend/app/algorithms/iapf/posterior_roi.py`、`backend/app/services/analysis/posterior_roi_source.py` |
+| IAPF 单窗拟合诊断读取 | `backend/app/services/analysis/results/iapf_fit.py`、`backend/app/models/iapf_fit.py` |
+| WPF 唯一双谱拟合视图与状态 | `desktop-client/BrainPlatform.Desktop/Modules/Algorithms/Views/Iapf/IapfFitView.xaml`、`ViewModels/Iapf/IapfFitViewModel.cs`（同 Algorithms 模块） |
 | 共享谱计算及 band power | `backend/app/scientific/primitives/spectral.py` |
-| Run 入口和生命周期 | `backend/app/api/runs.py`、`backend/app/services/runs.py` |
+| Run 入口和生命周期 | `backend/app/api/runs.py`、`backend/app/services/analysis/runs/runs.py` |
 | 按需窗口 HTTP | `backend/app/api/analysis_windows.py` |
-| 通用结果序列化 | `backend/app/services/run_result_serialization.py` |
+| 通用结果序列化 | `backend/app/services/analysis/runs/run_result_serialization.py` |
 | 当前结果格式边界 | `backend/app/models/current_algorithm_result.py` |
 | WPF 算法工作区 | `desktop-client/BrainPlatform.Desktop/Modules/Algorithms/` |
 | WPF UI/detail 注册 | `desktop-client/BrainPlatform.Desktop/Modules/Algorithms/ViewModels/Shared/AlgorithmUiRegistry.cs` |

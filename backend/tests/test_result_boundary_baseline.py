@@ -12,7 +12,7 @@ from app.core.provenance import sha256_json
 
 
 ROOT = Path(__file__).resolve().parents[2]
-REPORT = json.loads((Path(__file__).parent / "fixtures/algorithm-result-boundary-20261127.json").read_text(encoding="utf-8"))
+REPORT = json.loads((Path(__file__).parent / "fixtures/algorithm-result-boundary-20261201.json").read_text(encoding="utf-8"))
 ARTIFACT = ROOT / REPORT["artifact"]["path"]
 HISTORICAL = json.loads((ROOT / "docs/validation/algorithm-result-boundary-v4-baseline.json").read_text(encoding="utf-8"))
 
@@ -33,7 +33,14 @@ def test_current_run_and_artifact_match_frozen_boundary(tmp_path, case, record_p
             wanted = baseline[prefix + name]
             assert values.shape == wanted.shape, name
             if values.dtype.kind in "US":
-                errors.extend(compare_value(json.loads(str(values.item())), json.loads(str(wanted.item())), path=name))
+                errors.extend(compare_value(
+                    [json.loads(str(x)) for x in values.ravel()],
+                    [json.loads(str(x)) for x in wanted.ravel()],
+                    path=name,
+                ))
+                continue
+            if values.dtype.kind == "b":
+                assert np.array_equal(values, wanted), name
                 continue
             passing = np.isclose(values, wanted, **REPORT["tolerances"], equal_nan=True)
             if name.startswith("axis_") or name == "metric_time_s":

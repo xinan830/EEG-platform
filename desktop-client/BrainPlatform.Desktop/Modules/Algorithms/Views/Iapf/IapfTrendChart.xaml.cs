@@ -29,7 +29,8 @@ public partial class IapfTrendChart : UserControl
     {
         AxisAlignment = AxisAlignment.Left,
         AxisTitle = "IAPF（Hz）",
-        AutoRange = AutoRange.Always,
+        AutoRange = AutoRange.Never,
+        VisibleRange = new DoubleRange(8, 13),
         GrowBy = new DoubleRange(0.12, 0.12),
         DrawMajorBands = false,
         DrawMinorGridLines = false,

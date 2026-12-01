@@ -100,6 +100,7 @@ public sealed partial class RecordingReviewViewModel
 
     private async Task DetachSlotAsync(ReviewAnalysisCardViewModel slot)
     {
+        if (slot.AlgorithmId == "iapf") IapfAnalysis.Fit.Clear();
         if (slot.IsSpectralInspection) await DetachSpectralSlotAsync(slot);
         if (slot.AlgorithmId == "tnk_biofeedback") UnsubscribeTnkPlaybackEvents(slot);
 

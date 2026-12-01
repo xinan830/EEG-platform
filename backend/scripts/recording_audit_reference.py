@@ -125,7 +125,51 @@ def iapf(freq, density):
     return detail['peak_hz'] if detail['source'] == 'peak' else detail['cog_hz'] if detail['source'] == 'cog' else None
 
 
-def scalar(algorithm, freq, density, config):
+def iapf_specparam_details(freq, density):
+    if freq is None or density is None:
+        return None
+    from specparam import SpectralModel
+
+    power = np.maximum(np.asarray(density, dtype=np.float64).mean(axis=0), 1e-20)
+    fit_mask = (freq >= 3.0) & (freq <= 30.0)
+    fit_freqs, fit_psd = freq[fit_mask], power[fit_mask]
+    model = SpectralModel(aperiodic_mode="fixed", periodic_mode="gaussian",
+                          peak_width_limits=[1.0, 8.0], max_n_peaks=4, peak_threshold=1.5, verbose=False)
+    model.fit(fit_freqs, fit_psd)
+    r2 = float(model.get_metrics("gof", "rsquared"))
+    mae = float(model.get_metrics("error", "mae"))
+    peaks = np.asarray(model.results.get_params("periodic", version="fit"), dtype=np.float64)
+    peaks = peaks.reshape((-1, 3)) if peaks.size else np.empty((0, 3), dtype=np.float64)
+    alpha_peaks = [row for row in peaks if 7.0 <= row[0] <= 13.0]
+    alpha_peaks.sort(key=lambda row: (-float(row[1]), float(row[0])))
+    ap_log = np.asarray(model.results.model.get_component("aperiodic", space="log"), dtype=np.float64)
+    alpha_mask = (fit_freqs >= 7.0) & (fit_freqs <= 13.0)
+    alpha_bg = np.power(10.0, ap_log[alpha_mask])
+    pos = np.maximum(fit_psd[alpha_mask] - alpha_bg, 0.0)
+    mass = float(pos.sum())
+    bg_sum = float(alpha_bg.sum())
+    log_excess = float(np.max(np.log10(fit_psd[alpha_mask]) - ap_log[alpha_mask]))
+    cog = (float(np.sum(fit_freqs[alpha_mask] * pos) / mass)
+           if mass > 0 and bg_sum > 0 and log_excess >= .05 and mass / bg_sum >= .02 else None)
+    candidate = alpha_peaks[0] if alpha_peaks else None
+    value = source = None
+    if np.isfinite(r2) and np.isfinite(mae) and r2 >= .8 and mae <= .2:
+        if candidate is not None and candidate[1] >= .2:
+            value, source = float(candidate[0]), "peak"
+        elif cog is not None:
+            value, source = cog, "cog"
+    return dict(value=value, source=source, cog_hz=cog, model_r2=r2, model_mae_log10=mae,
+                peak_hz=float(candidate[0]) if candidate is not None else None,
+                peak_height_log10=float(candidate[1]) if candidate is not None else None,
+                peak_sigma_hz=float(candidate[2]) if candidate is not None else None)
+
+
+def iapf_specparam(freq, density):
+    detail = iapf_specparam_details(freq, density)
+    return detail["value"] if detail is not None else None
+
+
+def scalar(algorithm, freq, density, config, *, iapf_spectrum=None):
     if freq is None:
         return None
     if algorithm == "peak_frequency":
@@ -142,7 +186,7 @@ def scalar(algorithm, freq, density, config):
         return integrate(freq, density[0], 4, 8) / integrate(freq, density[1], 8, 12)
     if algorithm == "theta_beta" and config.frequency_mode == "standard":
         return integrate(freq, density[0], 4, 8) / integrate(freq, density[0], 13, 30)
-    peak = iapf(freq, density)
+    peak = iapf_specparam(*(iapf_spectrum if iapf_spectrum is not None else (freq, density)))
     if algorithm == "iapf" or peak is None:
         return peak
     theta = (max(4, peak - 6), peak - 2)

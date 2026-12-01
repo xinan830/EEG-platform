@@ -2,7 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:shared="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis"
-             xmlns:review="clr-namespace:BrainPlatform.Desktop.Modules.Review.Views">
+             xmlns:review="clr-namespace:BrainPlatform.Desktop.Modules.Review.Views"
+             xmlns:iapf="clr-namespace:BrainPlatform.Desktop.Modules.Algorithms.Views.Iapf">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -24,8 +25,24 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ComboBox ItemsSource="{Binding ActiveScalarParameters.Channels}"
                           SelectedItem="{Binding ActiveScalarParameters.Channel}"
-                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="82"
-                          VerticalAlignment="Center" ToolTip="输入通道" />
+                          MinWidth="82" VerticalAlignment="Center" ToolTip="输入通道">
+                    <ComboBox.Style>
+                        <Style TargetType="ComboBox" BasedOn="{StaticResource AnalysisHeaderComboBoxStyle}">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ActiveScalarAnalysis.IsIapf}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ComboBox.Style>
+                </ComboBox>
+                <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="4"
+                        Padding="8,3" VerticalAlignment="Center"
+                        Visibility="{Binding ActiveScalarAnalysis.IsIapf, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="{Binding ActiveScalarAnalysis.Fit.RoiBadgeText}"
+                               Foreground="#334155" FontSize="11" FontWeight="Medium" />
+                </Border>
                 <ComboBox Margin="5,0,0,0" ItemsSource="{Binding ActiveScalarParameters.SecondaryChannels}"
                           SelectedItem="{Binding ActiveScalarParameters.SecondaryChannel}"
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="82"
@@ -37,51 +54,26 @@
                     <ComboBoxItem Content="标准频段（4–8 / 13–30 Hz）" Tag="standard" />
                     <ComboBoxItem Content="IAF 相对频段" Tag="individualized" />
                 </ComboBox>
-                <ComboBox x:Name="IapfDisplayModeSelector" Margin="5,0,0,0" Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="112"
-                          SelectedValuePath="Tag" SelectedValue="{Binding ActiveScalarAnalysis.IapfDisplayMode, Mode=TwoWay}"
-                          Visibility="{Binding ActiveScalarAnalysis.IsIapf, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <ComboBoxItem Content="重心 (COG)" Tag="cog" />
-                    <ComboBoxItem Content="对比视图" Tag="compare" />
-                    <ComboBoxItem Content="峰值 (PAF)" Tag="peak" />
-                </ComboBox>
             </StackPanel>
         </shared:AnalysisPanelShell.HeaderContent>
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,4,4"
-                        Visibility="{Binding ActiveScalarAnalysis.IsIapfCogMode, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <Line X1="0" Y1="5" X2="14" Y2="5" Stroke="#16779B" StrokeThickness="2" VerticalAlignment="Center" Margin="0,0,4,0" />
-                <TextBlock Text="COG 主趋势" Foreground="#64748B" FontSize="10" VerticalAlignment="Center" Margin="0,0,10,0" />
-                <Border Width="10" Height="7" Background="#1816779B" BorderBrush="#4016779B" BorderThickness="0,1,0,1" VerticalAlignment="Center" Margin="0,0,4,0" />
-                <TextBlock Text="8–13 Hz Alpha" Foreground="#64748B" FontSize="10" VerticalAlignment="Center" />
-            </StackPanel>
-            <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,4,4"
-                        Visibility="{Binding ActiveScalarAnalysis.IsIapfCompareMode, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <Line X1="0" Y1="5" X2="14" Y2="5" Stroke="#16779B" StrokeThickness="2" VerticalAlignment="Center" Margin="0,0,4,0" />
-                <TextBlock Text="COG 主趋势" Foreground="#64748B" FontSize="10" VerticalAlignment="Center" Margin="0,0,10,0" />
-                <Ellipse Width="7" Height="7" Fill="#8716779B" Stroke="#BE16779B" StrokeThickness="1" VerticalAlignment="Center" Margin="0,0,4,0" />
-                <TextBlock Text="瞬时峰值" Foreground="#64748B" FontSize="10" VerticalAlignment="Center" Margin="0,0,10,0" />
-                <Ellipse Width="7" Height="7" Fill="White" Stroke="#D97706" StrokeThickness="1.5" VerticalAlignment="Center" Margin="0,0,4,0" />
-                <TextBlock Text="双峰回退" Foreground="#64748B" FontSize="10" VerticalAlignment="Center" Margin="0,0,10,0" />
-                <Border Width="10" Height="7" Background="#1816779B" BorderBrush="#4016779B" BorderThickness="0,1,0,1" VerticalAlignment="Center" Margin="0,0,4,0" />
-                <TextBlock Text="8–13 Hz Alpha" Foreground="#64748B" FontSize="10" VerticalAlignment="Center" />
-            </StackPanel>
-            <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,4,4"
-                        Visibility="{Binding ActiveScalarAnalysis.IsIapfPeakMode, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <Ellipse Width="7" Height="7" Fill="#16779B" VerticalAlignment="Center" Margin="0,0,4,0" />
-                <TextBlock Text="峰值" Foreground="#64748B" FontSize="10" VerticalAlignment="Center" Margin="0,0,10,0" />
-                <Ellipse Width="7" Height="7" Fill="White" Stroke="#D97706" StrokeThickness="1.5" VerticalAlignment="Center" Margin="0,0,4,0" />
-                <TextBlock Text="重心回退" Foreground="#64748B" FontSize="10" VerticalAlignment="Center" Margin="0,0,10,0" />
-                <Line X1="0" Y1="5" X2="14" Y2="5" Stroke="#D97706" StrokeThickness="1.5" StrokeDashArray="3,2" VerticalAlignment="Center" Margin="0,0,4,0" />
-                <TextBlock Text="COG 参考" Foreground="#64748B" FontSize="10" VerticalAlignment="Center" Margin="0,0,10,0" />
-                <Border Width="10" Height="7" Background="#1816779B" BorderBrush="#4016779B" BorderThickness="0,1,0,1" VerticalAlignment="Center" Margin="0,0,4,0" />
-                <TextBlock Text="8–13 Hz Alpha" Foreground="#64748B" FontSize="10" VerticalAlignment="Center" />
-            </StackPanel>
-            <review:ReviewScalarTrendChart Grid.Row="1" MinHeight="180"
+            <iapf:IapfFitView Grid.Row="0" DataContext="{Binding ActiveScalarAnalysis.Fit}">
+                <iapf:IapfFitView.Style>
+                    <Style TargetType="iapf:IapfFitView">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding DataContext.ActiveScalarAnalysis.IsIapf, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </iapf:IapfFitView.Style>
+            </iapf:IapfFitView>
+            <review:ReviewScalarTrendChart Grid.Row="0" MinHeight="180"
                 AlgorithmId="{Binding AlgorithmId}"
                 IapfDisplayMode="{Binding ActiveScalarAnalysis.IapfDisplayMode}"
                 Points="{Binding ActiveScalarAnalysis.Points}"
@@ -89,9 +81,13 @@
                 CursorSeconds="{Binding PositionSeconds}">
                 <review:ReviewScalarTrendChart.Style>
                     <Style TargetType="review:ReviewScalarTrendChart">
+                        <Setter Property="Visibility" Value="Visible" />
                         <Setter Property="StartSeconds" Value="{Binding AnalysisPanelStartSeconds}" />
                         <Setter Property="EndSeconds" Value="{Binding PositionSeconds}" />
                         <Style.Triggers>
+                            <DataTrigger Binding="{Binding ActiveScalarAnalysis.IsIapf}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding ActiveScalarAnalysis.IsFullRunLoaded}" Value="True">
                                 <Setter Property="StartSeconds" Value="{Binding ActiveScalarAnalysis.FullRunStartSeconds}" />
                                 <Setter Property="EndSeconds" Value="{Binding ActiveScalarAnalysis.FullRunEndSeconds}" />
@@ -100,7 +96,7 @@
                     </Style>
                 </review:ReviewScalarTrendChart.Style>
             </review:ReviewScalarTrendChart>
-            <Border Grid.Row="2" Margin="0,4,0,0" Padding="2,4,2,0" BorderBrush="#F1F5F9" BorderThickness="0,1,0,0">
+            <Border Grid.Row="1" Margin="0,4,0,0" Padding="2,4,2,0" BorderBrush="#F1F5F9" BorderThickness="0,1,0,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />

@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from app.algorithm_runtime.contracts import AlgorithmConfigBase, AlgorithmExecutionSnapshot, AlgorithmInputs, AlgorithmFailure, AlgorithmResult, AlgorithmSeriesResult
+from app.algorithm_runtime.contracts import AlgorithmConfigBase, AlgorithmExecutionSnapshot, AlgorithmInputs, AlgorithmFailure, AlgorithmResult
+from app.algorithms.iapf.diagnostics import IapfAlgorithmSeriesResult
 from app.algorithm_runtime.parameter_schema import AlgorithmParameter, ParameterOption, ParameterSchema
 from app.algorithm_runtime.windows import build_dynamic_analysis_frames, controlled_frames
 from app.algorithm_runtime.scalar_window import ScalarDynamicWindowCapability
@@ -14,6 +15,7 @@ from app.algorithms.spectral_snapshot import spectral_execution_snapshot
 from .compute import compute_iapf
 from .config import IapfConfig
 from .manifest import MANIFEST
+from .official import model_evidence
 
 
 class IapfAlgorithm(ScalarDynamicWindowCapability):
@@ -24,14 +26,21 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
 
     def _execute_frame(self, inputs: AlgorithmInputs, config: IapfConfig,
                        start_s: float, end_s: float) -> AlgorithmResult:
-        return compute_iapf(
-            self._load(inputs.payload, channel=inputs.channel, start_s=start_s,
-                       window_s=end_s - start_s, notch_hz=config.notch_hz),
+        spectrum, roi_info = self._load(
+            inputs.payload, channel=inputs.channel, start_s=start_s,
+            window_s=end_s - start_s, notch_hz=config.notch_hz,
+        )
+        result = compute_iapf(
+            spectrum,
             channel=inputs.channel,
             requested_range={"start_s": start_s, "end_s": end_s},
             actual_range={"start_s": start_s, "end_s": end_s},
-            recording_id=inputs.recording_id,
+            include_diagnostics=True,
+            roi_info=roi_info,
         )
+        if result.fit_diagnostics is not None:
+            result.evidence["extensions"]["iapf_fit"] = result.fit_diagnostics.window_payload()
+        return result
 
     def parameter_schema(self) -> ParameterSchema:
         return ParameterSchema(parameters=[
@@ -48,7 +57,9 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
 
     def execution_snapshot(self, config: AlgorithmConfigBase) -> AlgorithmExecutionSnapshot:
         low_hz, high_hz = ANALYSIS_CONTRACT["bandpass_hz"]
-        return spectral_execution_snapshot(config, low_hz=low_hz, high_hz=high_hz, notch_hz=config.notch_hz)
+        snapshot = spectral_execution_snapshot(config, low_hz=low_hz, high_hz=high_hz, notch_hz=config.notch_hz)
+        snapshot.quality_rules["iapf_model"] = model_evidence()
+        return snapshot
 
     def resolve_inputs(self, recording: Any, config: IapfConfig) -> AlgorithmInputs:
         labels = list(getattr(recording, "channel_names", getattr(recording, "channels", [])))
@@ -64,27 +75,36 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
         )
 
     @staticmethod
-    def _load(recording: Any, *, channel: str, start_s: float, window_s: float, notch_hz: float | None) -> Any:
-        loader: Callable[..., Any] = getattr(recording, "load_spectrum")
+    def _load(recording: Any, *, channel: str, start_s: float, window_s: float,
+              notch_hz: float | None) -> tuple[Any, dict[str, Any] | None]:
         low_hz, high_hz = ANALYSIS_CONTRACT["bandpass_hz"]
+        if hasattr(recording, "load_posterior_roi_spectrum"):
+            spectrum, plan = recording.load_posterior_roi_spectrum(
+                start_s=start_s, window_s=window_s, preferred_channel=channel,
+                filter_low_hz=low_hz, filter_high_hz=high_hz,
+                output_low_hz=1.0, output_high_hz=30.0, notch_hz=notch_hz,
+            )
+            return spectrum, plan.to_evidence()
+        loader: Callable[..., Any] = getattr(recording, "load_spectrum")
         return loader(start_s=start_s, window_s=window_s, channels=[channel],
                       filter_low_hz=low_hz, filter_high_hz=high_hz,
-                      output_low_hz=1.0, output_high_hz=30.0, notch_hz=notch_hz,
-                      include_welch_segments=True)
+                      output_low_hz=1.0, output_high_hz=30.0, notch_hz=notch_hz), None
 
     def execute_static(self, inputs: AlgorithmInputs, config: IapfConfig) -> AlgorithmResult:
         duration = config.end_s - config.start_s
-        spectrum = self._load(inputs.payload, channel=inputs.channel, start_s=config.start_s,
-                              window_s=duration, notch_hz=config.notch_hz)
+        spectrum, roi_info = self._load(
+            inputs.payload, channel=inputs.channel, start_s=config.start_s,
+            window_s=duration, notch_hz=config.notch_hz,
+        )
         return compute_iapf(
             spectrum,
             channel=inputs.channel,
             requested_range={"start_s": config.start_s, "end_s": config.end_s},
             actual_range={"start_s": config.start_s, "end_s": config.start_s + duration},
-            recording_id=inputs.recording_id,
+            roi_info=roi_info,
         )
 
-    def execute_dynamic(self, inputs: AlgorithmInputs, config: IapfConfig) -> AlgorithmSeriesResult:
+    def execute_dynamic(self, inputs: AlgorithmInputs, config: IapfConfig) -> IapfAlgorithmSeriesResult:
         policy = self.manifest.dynamic_policy
         window_s = config.window_s or policy.default_window_s
         step_s = config.step_s or policy.refresh_step_s
@@ -101,7 +121,7 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
         for frame in controlled_frames(frames, inputs.execution_context):
             requested_range = {"start_s": frame.window_start_s, "end_s": frame.window_end_s}
             try:
-                spectrum = self._load(
+                spectrum, roi_info = self._load(
                     inputs.payload, channel=inputs.channel,
                     start_s=frame.window_start_s, window_s=frame.actual_window_s,
                     notch_hz=config.notch_hz,
@@ -109,7 +129,7 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
                 results.append(compute_iapf(
                     spectrum, channel=inputs.channel,
                     requested_range=requested_range, actual_range=requested_range,
-                    recording_id=inputs.recording_id,
+                    roi_info=roi_info,
                 ))
             except SpectralQualityGateError as exc:
                 # A rejected dynamic window is evidence for that point, not a
@@ -132,7 +152,7 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
                         "spectral_evidence": dict(quality.get("evidence", {})),
                     },
                 ))
-        return AlgorithmSeriesResult(
+        return IapfAlgorithmSeriesResult(
             values=[result.value for result in results],
             time_s=[frame.time_s for frame in frames],
             unit="Hz",
@@ -143,4 +163,5 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
             states=["Rejected" if result.failure and result.quality == "gate_failed" else "Unavailable" if result.failure else frame.state for frame, result in zip(frames, results, strict=True)],
             point_evidence=[result.evidence for result in results],
             evidence={"points": len(results)},
+            fit_diagnostics=[getattr(result, "fit_diagnostics", None) for result in results],
         )

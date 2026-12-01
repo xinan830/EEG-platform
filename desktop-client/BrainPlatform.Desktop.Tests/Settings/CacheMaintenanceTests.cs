@@ -78,7 +78,18 @@ public sealed class CacheMaintenanceTests
             var raw = Path.Combine(root, "recordings", "samples.bin");
             await File.WriteAllTextAsync(cached, "cached");
             await File.WriteAllTextAsync(raw, "original recording");
-            Directory.CreateSymbolicLink(linked, Path.Combine(root, "recordings"));
+            // A junction exercises the reparse-point guard without symbolic-link privileges.
+            var start = new System.Diagnostics.ProcessStartInfo("cmd.exe")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var argument in new[] { "/c", "mklink", "/J", linked, Path.Combine(root, "recordings") })
+                start.ArgumentList.Add(argument);
+            using var junction = System.Diagnostics.Process.Start(start)!;
+            await junction.WaitForExitAsync();
+            Assert.True(junction.ExitCode == 0, await junction.StandardError.ReadToEndAsync());
+            Assert.True((File.GetAttributes(linked) & FileAttributes.ReparsePoint) != 0);
             await Assert.ThrowsAsync<IOException>(() => new ReviewCacheCleaner(root).ClearAsync());
             Assert.Equal("cached", await File.ReadAllTextAsync(cached));
             Assert.Equal("original recording", await File.ReadAllTextAsync(raw));

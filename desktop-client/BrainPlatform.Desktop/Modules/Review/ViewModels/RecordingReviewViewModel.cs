@@ -110,6 +110,7 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
         EventDefinitionService = eventDefinitionService;
         this.notifications = notifications;
         analysisAlgorithmClient = algorithmClient;
+        IapfAnalysis.ConfigureFitClient(algorithmClient);
         analysisPanels = ReviewAlgorithmPanels.Create(this, montageSelection);
         this.analysisCoordinators = analysisCoordinators is not null
             ? analysisCoordinators.ToDictionary(item => item.AlgorithmId, StringComparer.Ordinal)
@@ -424,6 +425,7 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
         analysisLifetime.Cancel();
         foreach (var openSlot in OpenAnalysisSlots.ToArray()) openSlot.PreparationCancellation?.Cancel();
         analysisUpdater.Dispose();
+        IapfAnalysis.Dispose();
         DisposePreprocessing();
         CustomFrequencyInspection.PropertyChanged -= OnCustomFrequencyInspectionChanged;
         foreach (var parameters in analysisPanels.Values.Select(item => item.Configuration).Distinct())

@@ -77,6 +77,18 @@ class BrainbeatWindowCapability:
             )
             if check_cancelled is not None:
                 check_cancelled()
+            iapf_spectrum = None
+            iapf_roi_info = None
+            if getattr(self, "individualized", False) and hasattr(inputs.payload, "load_posterior_roi_spectrum"):
+                iapf_spectrum, roi_plan = inputs.payload.load_posterior_roi_spectrum(
+                    start_s=plan.start_s,
+                    window_s=plan.end_s - plan.start_s,
+                    preferred_channel=config.pz_channel,
+                    notch_hz=config.notch_hz,
+                )
+                iapf_roi_info = roi_plan.to_evidence()
+                if check_cancelled is not None:
+                    check_cancelled()
             result = compute_brainbeat(
                 spectrum,
                 fz_channel=inputs.channel,
@@ -84,6 +96,8 @@ class BrainbeatWindowCapability:
                 requested_range={"start_s": plan.start_s, "end_s": plan.end_s},
                 actual_range={"start_s": plan.start_s, "end_s": plan.end_s},
                 individualized=getattr(self, "individualized", False),
+                iapf_spectrum=iapf_spectrum,
+                iapf_roi_info=iapf_roi_info,
             )
         except SpectralQualityGateError as exc:
             quality = dict(exc.quality)

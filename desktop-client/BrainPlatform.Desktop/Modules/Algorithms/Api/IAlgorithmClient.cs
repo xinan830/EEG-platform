@@ -4,6 +4,8 @@ namespace BrainPlatform.Desktop.Modules.Algorithms.Api;
 
 public interface IAlgorithmClient
 {
+    Task<IapfFitResponse> GetIapfFitAsync(string runId, double? cursorSeconds, CancellationToken token) =>
+        throw new NotSupportedException("当前客户端不支持 IAPF 拟合诊断。");
     Task<TnkWorkbenchSummary> GetTnkWorkbenchSummaryAsync(string runId, double cursorSeconds, CancellationToken token) =>
         throw new NotSupportedException("当前客户端不支持 TNK 状态统计。");
     Task<BrainPlatform.Desktop.Shared.Waveform.SignalPreviewResponse> GetSignalPreviewAsync(
