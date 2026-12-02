@@ -5,7 +5,13 @@
              xmlns:metrics="clr-namespace:BrainPlatform.Desktop.Modules.Algorithms.Views.Individualized">
     <shared:AnalysisPanelShell Title="{Binding CardHeaderTitle}" CloseCommand="{Binding CloseAnalysisCommand}"
         DockCommand="{Binding DockCommand}" MaximizeCommand="{Binding MaximizeCommand}"
-        IsMaximizeVisible="{Binding CanMaximize}" IsMaximized="{Binding IsMaximized}" StatusText="{Binding StatusText}">
+        IsMaximizeVisible="{Binding CanMaximize}" IsMaximized="{Binding IsMaximized}" StatusText="{Binding IndividualizedAnalysis.ShellStatusText}">
+        <shared:AnalysisPanelShell.HeaderContent>
+            <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="4" Padding="7,2" VerticalAlignment="Center"
+                    ToolTip="{Binding IndividualizedAnalysis.RoiText}">
+                <TextBlock Text="{Binding IndividualizedAnalysis.CompactRoiText}" Foreground="#334155" FontSize="11" FontWeight="Medium" />
+            </Border>
+        </shared:AnalysisPanelShell.HeaderContent>
         <metrics:IndividualizedMetricView DataContext="{Binding IndividualizedAnalysis}" />
     </shared:AnalysisPanelShell>
 </UserControl>

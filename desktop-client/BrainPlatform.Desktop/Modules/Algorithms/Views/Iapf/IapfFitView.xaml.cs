@@ -34,14 +34,17 @@ public partial class IapfFitView : UserControl
 
     private static void Configure(SciChartSurface surface, string units, double minimumHz)
     {
-        surface.Background = Brushes.White;
-        surface.ShowLicensingWarnings = false;
-        surface.XAxes.Add(new NumericAxis { AxisTitle = "频率（Hz） · Alpha 搜索 7–13",
-            VisibleRange = new DoubleRange(minimumHz, 30), AutoRange = AutoRange.Never,
-            DrawMajorBands = false, DrawMinorGridLines = false, FontSize = 10 });
-        surface.YAxes.Add(new NumericAxis { AxisTitle = units, AxisAlignment = AxisAlignment.Left,
-            AutoRange = AutoRange.Always, GrowBy = new DoubleRange(.1, .1),
-            DrawMajorBands = false, DrawMinorGridLines = false, FontSize = 10 });
+        Shared.ScalarTrendChartStyle.ApplySurfaceChrome(surface);
+        var xAxis = new NumericAxis { AxisTitle = "频率（Hz） · Alpha 搜索 7–13",
+            VisibleRange = new DoubleRange(minimumHz, 30), AutoRange = AutoRange.Never };
+        var yAxis = new NumericAxis { AxisTitle = units, AxisAlignment = AxisAlignment.Left,
+            AutoRange = AutoRange.Always, GrowBy = new DoubleRange(.1, .1) };
+        Shared.ScalarTrendChartStyle.ApplyAxisStyle(xAxis);
+        Shared.ScalarTrendChartStyle.ApplyAxisStyle(yAxis);
+        xAxis.FontSize = 10;
+        yAxis.FontSize = 10;
+        surface.XAxes.Add(xAxis);
+        surface.YAxes.Add(yAxis);
     }
 
     private void BindModel()

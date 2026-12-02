@@ -219,7 +219,14 @@ public partial class ReviewScalarTrendChart : UserControl
             ScalarTrendChartStyle.RebuildSeries(cogMarkerSeries, []);
         }
 
-        xAxis.VisibleRange = new DoubleRange(StartSeconds, Math.Max(StartSeconds + 1, EndSeconds));
+        var firstValid = items
+            .Where(point => point.State is "Complete" or "Partial"
+                && ((point.Value is double v && double.IsFinite(v)) || (point.CogHz is double c && double.IsFinite(c))))
+            .Select(point => (double?)point.TimeSeconds)
+            .OrderBy(t => t)
+            .FirstOrDefault();
+        var visibleStart = firstValid is double first && first > StartSeconds ? first : StartSeconds;
+        xAxis.VisibleRange = new DoubleRange(visibleStart, Math.Max(visibleStart + 1, EndSeconds));
         UpdateCursorAnnotation();
         EmptyState.Visibility = items.Any(point => point.State is "Complete" or "Partial" && (point.Value is not null || point.CogHz is not null))
             ? Visibility.Collapsed : Visibility.Visible;

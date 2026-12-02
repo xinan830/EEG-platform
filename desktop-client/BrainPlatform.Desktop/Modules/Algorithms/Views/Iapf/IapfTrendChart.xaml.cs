@@ -54,8 +54,9 @@ public partial class IapfTrendChart : UserControl
     {
         InitializeComponent();
         trend = new(values, point => (point.TimeSeconds, point.HasValue ? point.ValueHz!.Value : double.NaN));
-        surface.Background = Brushes.White;
-        surface.ShowLicensingWarnings = false;
+        Shared.ScalarTrendChartStyle.ApplySurfaceChrome(surface);
+        Shared.ScalarTrendChartStyle.ApplyAxisStyle(xAxis);
+        Shared.ScalarTrendChartStyle.ApplyAxisStyle(yAxis);
         surface.XAxes.Add(xAxis);
         RecordingTimeAxisPresentation.SetAxis(this, xAxis);
         surface.YAxes.Add(yAxis);

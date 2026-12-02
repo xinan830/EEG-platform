@@ -78,13 +78,13 @@
     },
     "desktop-client/BrainPlatform.Desktop/Shared/Styles/InstrumentWorkspaceStyles.xaml": {
       "decision": "keep",
-      "max_lines": 528,
-      "reason": "当前 528 行，与本次修改前一致。资源字典集中拥有仪器工作区控件样式；本次仅将下拉弹层横向偏移从 -6 改为 0，不新增控件状态或业务逻辑。后续增加独立控件族时再按控件职责评估拆分。"
+      "max_lines": 535,
+      "reason": "资源字典集中拥有仪器工作区控件样式；本次显式合并 ControlStyles.xaml 以消除跨字典 StaticResource 依赖，不新增控件状态或业务逻辑。"
     },
     "desktop-client/BrainPlatform.Desktop/Shared/Styles/WorkspaceStyles.xaml": {
       "decision": "keep",
-      "max_lines": 474,
-      "reason": "资源字典集中拥有通用工作区样式。本次只更新品牌颜色引用，保留通用状态和中性色资源。"
+      "max_lines": 480,
+      "reason": "资源字典集中拥有通用工作区样式；本次显式合并 ControlStyles.xaml 以消除跨字典 StaticResource 依赖，不新增控件状态或业务逻辑。"
     },
     "desktop-client/BrainPlatform.Desktop/Modules/Review/Views/RecordingReviewView.xaml": {
       "decision": "split",

@@ -43,4 +43,27 @@ public sealed class WpfTestHostTests(WpfApplicationFixture fixture)
         }
         finally { fixture.Run(window.Close); }
     }
+
+    [Fact]
+    public void Application_resources_resolve_all_styles_and_construct_main_window_views()
+    {
+        fixture.Run(() =>
+        {
+            static void RealizeAll(ResourceDictionary dictionary)
+            {
+                foreach (var key in dictionary.Keys)
+                    _ = dictionary[key];
+                foreach (var merged in dictionary.MergedDictionaries)
+                    RealizeAll(merged);
+            }
+
+            RealizeAll(System.Windows.Application.Current.Resources);
+            var channelDetail = new BrainPlatform.Desktop.Modules.Channels.Views.ChannelDetailView();
+            var montageDetail = new BrainPlatform.Desktop.Modules.Montages.Views.MontageDetailView();
+            var algorithmWorkspace = new BrainPlatform.Desktop.Modules.Algorithms.Views.AlgorithmWorkspaceView();
+            Assert.NotNull(channelDetail);
+            Assert.NotNull(montageDetail);
+            Assert.NotNull(algorithmWorkspace);
+        });
+    }
 }

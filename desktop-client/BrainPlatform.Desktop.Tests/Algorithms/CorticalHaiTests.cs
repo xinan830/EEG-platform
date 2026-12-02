@@ -51,8 +51,17 @@ public sealed class CorticalHaiTests
         Assert.Single(model.Points);
         model.SetCursor(35);
         Assert.Equal(2, model.Points.Count);
+        Assert.Equal(2, model.ChartPoints.Count);
+        Assert.Equal(35d, model.CursorSeconds);
+        model.ToggleSeriesCommand.Execute("Fz");
+        Assert.DoesNotContain("Fz", model.VisibleSeries);
+        Assert.False(model.SeriesToggles.First(t => t.Key == "Fz").IsVisible);
+        model.ToggleSeriesCommand.Execute("Fz");
+        Assert.Contains("Fz", model.VisibleSeries);
         model.SetCursor(30);
         Assert.Single(model.Points);
+        Assert.Equal(2, model.ChartPoints.Count);
+        Assert.Equal(30d, model.CursorSeconds);
         model.Clear();
         Assert.False(model.IsFullRun);
         Assert.Empty(model.Points);

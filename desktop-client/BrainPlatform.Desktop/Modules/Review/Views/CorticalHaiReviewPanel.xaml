@@ -6,7 +6,13 @@
     <shared:AnalysisPanelShell Title="1/f · HAI" CloseCommand="{Binding CloseAnalysisCommand}"
                                DockCommand="{Binding DockCommand}" MaximizeCommand="{Binding MaximizeCommand}"
                                IsMaximizeVisible="{Binding CanMaximize}" IsMaximized="{Binding IsMaximized}"
-                               StatusText="{Binding AnalysisStatusText}">
+                               StatusText="{Binding CorticalHaiAnalysis.ShellStatusText}">
+        <shared:AnalysisPanelShell.HeaderContent>
+            <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="4" Padding="7,2" VerticalAlignment="Center"
+                    ToolTip="{Binding CorticalHaiAnalysis.RoiText}">
+                <TextBlock Text="{Binding CorticalHaiAnalysis.CompactRoiText}" Foreground="#334155" FontSize="11" FontWeight="Medium" />
+            </Border>
+        </shared:AnalysisPanelShell.HeaderContent>
         <cortical:CorticalHaiView DataContext="{Binding CorticalHaiAnalysis}" />
     </shared:AnalysisPanelShell>
 </UserControl>

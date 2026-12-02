@@ -63,6 +63,25 @@ public sealed class IndividualizedMetricTests
         model.Clear();
         Assert.Empty(model.Points);
         Assert.Contains("尚未锁定", model.LockText);
+
+        var fullPoints = new[] { point with { StartSeconds = 40, EndSeconds = 44 }, point with { StartSeconds = 41, EndSeconds = 45 } };
+        var fullArrays = IndividualizedMetricProjection.Fields["fatigue_index"].ToDictionary(f => f, _ => JsonSerializer.SerializeToElement(new[] { new[] { 2d }, new[] { 3d } }));
+        var fullEvidence = Evidence("fatigue_index", true);
+        var fullWindows = fullPoints.Select(p => JsonSerializer.SerializeToElement(new { start_s = p.StartSeconds, end_s = p.EndSeconds, quality = "clean", evidence = fullEvidence })).ToArray();
+        var fullArtifact = new BrainPlatform.Desktop.Modules.Algorithms.Contracts.RunArtifact("a", "r", "array", "f.npz", "application/octet-stream", 10, "sha", null, new Dictionary<string, int[]>(), DateTimeOffset.UtcNow);
+        var fullResponse = new BrainPlatform.Desktop.Modules.Algorithms.Contracts.StructuredPreviewResponse("r", fullArtifact, null, ["Fz", "Pz", "Oz"], new(40, 45), new(40, 45),
+            new Dictionary<string, JsonElement>(), new Dictionary<string, JsonElement>(), fullArrays, new Dictionary<string, JsonElement>(), fullWindows, new Dictionary<string, int>(),
+            null, IndividualizedMetricProjection.Version("fatigue_index"), "fatigue-index-runtime-v1");
+        model.LoadFull(fullResponse, 44);
+        Assert.Equal(2, model.ChartPoints.Count);
+        Assert.Equal(44d, model.CursorSeconds);
+        Assert.Single(model.Points);
+
+        model.ToggleSeriesCommand.Execute("Fz");
+        Assert.DoesNotContain("Fz", model.VisibleSeries);
+        Assert.False(model.Values.First(v => v.Key == "Fz").IsVisible);
+        model.ToggleSeriesCommand.Execute("Fz");
+        Assert.Contains("Fz", model.VisibleSeries);
     }
 
     [Theory]

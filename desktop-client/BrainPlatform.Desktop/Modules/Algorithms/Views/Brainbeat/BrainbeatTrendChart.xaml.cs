@@ -33,8 +33,9 @@ public partial class BrainbeatTrendChart : UserControl
         InitializeComponent();
         trend = new(values, point => (point.TimeSeconds,
             point.Value is double value && point.State == "Complete" ? value : double.NaN));
-        surface.Background = Brushes.White;
-        surface.ShowLicensingWarnings = false;
+        ScalarTrendChartStyle.ApplySurfaceChrome(surface);
+        ScalarTrendChartStyle.ApplyAxisStyle(xAxis);
+        ScalarTrendChartStyle.ApplyAxisStyle(yAxis);
         surface.XAxes.Add(xAxis); surface.YAxes.Add(yAxis);
         RecordingTimeAxisPresentation.SetAxis(this, xAxis);
         surface.RenderableSeries.Add(new FastLineRenderableSeries { DataSeries = values, Stroke = Color.FromRgb(37, 99, 235), StrokeThickness = 2, DrawNaNAs = LineDrawMode.Gaps });

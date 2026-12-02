@@ -32,8 +32,9 @@ public partial class ThetaBetaTrendChart : UserControl
     {
         InitializeComponent();
         trend = new(values, point => (point.TimeSeconds, point.HasValue ? point.Value!.Value : double.NaN));
-        surface.Background = Brushes.White;
-        surface.ShowLicensingWarnings = false;
+        ScalarTrendChartStyle.ApplySurfaceChrome(surface);
+        ScalarTrendChartStyle.ApplyAxisStyle(xAxis);
+        ScalarTrendChartStyle.ApplyAxisStyle(yAxis);
         surface.XAxes.Add(xAxis);
         RecordingTimeAxisPresentation.SetAxis(this, xAxis);
         surface.YAxes.Add(yAxis);
