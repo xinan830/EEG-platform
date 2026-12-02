@@ -10,6 +10,19 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <controls:EegToolButton Content="冥想反馈" Command="{Binding Acquisition.LiveAnalysis.OpenMeditationCommand}"
+                                IsEnabled="{Binding Acquisition.LiveAnalysis.IsInteractive}" ToolTip="放松度、空间分布、节律稳定性与综合分" />
+        <controls:EegToolButton Content="个体化脑负荷" Command="{Binding Acquisition.LiveAnalysis.OpenIndividualizedBrainbeatCommand}"
+                                IsEnabled="{Binding Acquisition.LiveAnalysis.IsInteractive}" ToolTip="原始谱与去 1/f 残差谱，独立预热" />
+        <controls:EegToolButton Content="疲劳度比" Command="{Binding Acquisition.LiveAnalysis.OpenFatigueCommand}"
+                                IsEnabled="{Binding Acquisition.LiveAnalysis.IsInteractive}" ToolTip="Fz / Pz / Oz 个体化 θ/β 比" />
+        <controls:EegToolButton Content="FAA" Command="{Binding Acquisition.LiveAnalysis.OpenFaaCommand}"
+                                IsEnabled="{Binding Acquisition.LiveAnalysis.IsInteractive}"
+                                ToolTip="额叶 Alpha 不对称性：滚动趋势与独立时段报告" />
+        <controls:EegToolButton Content="1/f · HAI"
+                                Command="{Binding Acquisition.LiveAnalysis.OpenCorticalHaiCommand}"
+                                IsEnabled="{Binding Acquisition.LiveAnalysis.IsInteractive}"
+                                ToolTip="打开皮质与快慢波分析（30 秒窗口 / 5 秒步进）" />
         <controls:EegToolButton Content="RBP 算法"
                                 IconSource="pack://application:,,,/Assets/AlgorithmIcons/rbp.png"
                                 Command="{Binding Acquisition.LiveAnalysis.OpenRbpCommand}"
@@ -35,7 +48,7 @@
                                 IconSource="pack://application:,,,/Assets/AlgorithmIcons/iapf.png"
                                 Command="{Binding Acquisition.LiveAnalysis.OpenIapfCommand}"
                                 IsEnabled="{Binding Acquisition.LiveAnalysis.IsInteractive}"
-                                ToolTip="打开实时个体 Alpha 峰频率趋势（20 秒窗口）">
+                                ToolTip="打开实时个体 Alpha 谱拟合（30 秒窗口 / 5 秒步进）">
             <controls:EegToolButton.Style><Style TargetType="{x:Type controls:EegToolButton}" BasedOn="{StaticResource {x:Type controls:EegToolButton}}"><Style.Triggers><DataTrigger Binding="{Binding Acquisition.LiveAnalysis.IsIapfOpen}" Value="True"><Setter Property="Background" Value="#DBEAFE" /><Setter Property="Foreground" Value="#2563EB" /><Setter Property="FontWeight" Value="SemiBold" /></DataTrigger></Style.Triggers></Style></controls:EegToolButton.Style>
         </controls:EegToolButton>
         <controls:EegToolButton Content="Theta/Beta"

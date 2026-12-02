@@ -24,7 +24,7 @@ public sealed class ImpedancePresentationTests(WpfApplicationFixture application
             Assert.Equal(AcquisitionDeviceMode.Idle, runtime.DeviceMode.Mode);
             resumed = true;
             return Task.CompletedTask;
-        }, null, resumePreviewOnClose: resumePreview);
+        }, new OperationNotificationCenter(), resumePreviewOnClose: resumePreview);
         var frame = new DispatcherFrame();
         var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         timeout.Tick += (_, _) => { timeout.Stop(); frame.Continue = false; };

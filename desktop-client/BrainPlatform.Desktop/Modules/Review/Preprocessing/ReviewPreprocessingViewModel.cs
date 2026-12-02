@@ -78,7 +78,7 @@ public sealed partial class ReviewPreprocessingViewModel : ObservableObject, IDi
     public string CleanRatioSummary { get => cleanRatioSummary; private set => SetProperty(ref cleanRatioSummary, value); }
     public string IcaSummaryText { get => icaSummaryText; private set => SetProperty(ref icaSummaryText, value); }
     public string OverlayStatusText { get => overlayStatusText; private set => SetProperty(ref overlayStatusText, value); }
-    public string ArtifactRemovalScopeNotice => "STFT 时频图与 TNK 有界分析仅应用坏导/坏段策略，不应用 ICA、SSP 或 EOG 去伪迹，与清洗预览的输入不同。";
+    public string ArtifactRemovalScopeNotice => "STFT 时频图仅应用坏导/坏段策略，不应用 ICA、SSP 或 EOG 去伪迹，与清洗预览的输入不同。";
     public string? IcaFitFingerprint => icaFitFingerprint;
     public IReadOnlyList<int>? ConfirmedIcaExcluded => confirmedIcaExcluded;
     public PreprocessingPreviewWindowResponse? CurrentOverlayWindow => currentOverlayWindow;

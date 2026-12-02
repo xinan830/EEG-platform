@@ -72,6 +72,13 @@ def test_generic_binary_api_keeps_rbp_payload_and_ephemeral_lifecycle(live_api):
     assert stale.status_code == 422 and stale.json()["code"] == "LIVE_SESSION_NOT_FOUND"
 
 
+def test_retired_tnk_live_algorithm_is_rejected_before_registry_lookup(live_api):
+    client, path = live_api
+    response = client.post(path + "/algorithms/tnk_biofeedback", json={"config": {}})
+    assert response.status_code == 410
+    assert response.json()["code"] == "RETIRED_ALGORITHM_UNAVAILABLE"
+
+
 def test_live_montage_update_projects_algorithm_inputs_and_reuses_retained_samples(live_api):
     client, path = live_api
     profile = {"DerivedChannels": [

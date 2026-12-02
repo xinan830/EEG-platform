@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import time
 from typing import Any
 import numpy as np
@@ -13,7 +12,6 @@ from app.services.preprocessing.analysis_preprocess_cache import PreprocessedRec
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
 from app.services.analysis.spectral_analysis import SpectralAnalysisService
 
-_LOGGER = logging.getLogger("brain_platform.dynamic_window.tnk")
 
 class _RecordingAlgorithmContext:
     """Bounded signal access passed to a canonical algorithm module."""
@@ -183,6 +181,25 @@ class _RecordingAlgorithmContext:
     def load_posterior_roi_spectrum(self, **kwargs: Any) -> Any:
         from app.services.analysis.posterior_roi_source import load_posterior_roi_spectrum
         return load_posterior_roi_spectrum(self, **kwargs)
+
+    def load_electrode_signals(self, **kwargs: Any):
+        from app.services.analysis.electrode_signal_source import load_electrode_signals
+        return load_electrode_signals(self, **kwargs)
+
+    def replay_individualized(self, identity, target_index, seed, advance, *, check_cancelled, validate_checkpoint, restore=True):
+        """Delegate disposable state storage to the application, never to an algorithm singleton."""
+        store = getattr(self, "stateful_replay_store", None)
+        if store is None:
+            raise ValueError("STATEFUL_REPLAY_STORE_REQUIRED")
+        self.validate_source_identity()
+        return store.replay(identity, target_index, seed, advance, check_cancelled=check_cancelled,
+                            validate_checkpoint=validate_checkpoint, restore=restore)
+
+    def individualized_source_identity(self) -> dict:
+        return {"recording_id": self.id, "source_sha256": self._recording.source_sha256,
+                "channel_roles": self._channel_role_identity,
+                "signal_source": self._recordings.analysis_signal_provenance(self._recording),
+                "preprocessing": self._preprocessing.model_dump(mode="json") if self._preprocessing else None}
 
     @staticmethod
     def _spectral_estimate(payload: dict[str, Any]) -> SpectralEstimate:
@@ -362,83 +379,4 @@ class _RecordingAlgorithmContext:
             preprocessing_scope=request.preprocessing_scope,
             preprocessing={"low_hz": request.low_hz, "high_hz": request.high_hz, "notch_hz": request.notch_hz},
             provenance=evidence,
-        )
-
-    def load_time_series_source(
-        self,
-        *,
-        start_sample: int,
-        end_sample: int,
-        channels: list[str],
-        expected_sfreq_hz: float,
-        roles: list[str],
-    ) -> SignalSourceData:
-        """Read bounded raw V samples for modules that own preprocessing.
-
-        This boundary deliberately does not call the configured spectral or
-        display preprocessing path.  The caller supplies the explicit role
-        order; the legacy TNK modules then perform their fixed resampling and
-        causal filters themselves.
-        """
-        total_started = time.perf_counter()
-        if len(channels) != len(roles) or len(channels) != 1 or roles != ["Fz"]:
-            raise ValueError("time-series source currently requires one explicit Fz channel")
-        if not np.isclose(expected_sfreq_hz, self.sfreq_hz, rtol=0.0, atol=1e-12):
-            raise ValueError("time-series source sampling rate changed after request planning")
-        if start_sample < 0 or end_sample <= start_sample or end_sample > int(round(self.duration_s * self.sfreq_hz)):
-            raise ValueError("time-series source sample bounds exceed the recording")
-        lookup = {name.casefold(): name for name in self.channel_names}
-        try:
-            ordered_channels = [lookup[channel.casefold()] for channel in channels]
-        except KeyError as exc:
-            raise ValueError(f"time-series source channel does not exist: {exc.args[0]}") from exc
-        reader_open_ms = 0.0
-        if self._access_session is None:
-            reader_started = time.perf_counter()
-            self._access_session = self._recordings.open_access_session(self._recording)
-            reader_open_ms = (time.perf_counter() - reader_started) * 1000
-        sample_read_started = time.perf_counter()
-        check_cancelled = self.execution_context.check_cancelled if self.execution_context is not None else None
-        raw_values = self._access_session.read_samples(
-            start_sample, end_sample, ordered_channels, check_cancelled=check_cancelled,
-        ).values_v
-        sample_read_ms = (time.perf_counter() - sample_read_started) * 1000
-        array_started = time.perf_counter()
-        values = np.asarray(raw_values, dtype=np.float64)
-        array_coercion_ms = (time.perf_counter() - array_started) * 1000
-        if values.shape != (end_sample - start_sample, len(channels)):
-            raise ValueError("time-series source returned inconsistent sample bounds")
-        completed = getattr(self.execution_context, "source_preparation_completed", None)
-        if completed is not None:
-            completed()
-        provenance_started = time.perf_counter()
-        provenance = dict(self._recordings.analysis_signal_provenance(self._recording))
-        provenance_ms = (time.perf_counter() - provenance_started) * 1000
-        provenance.update({
-            "time_scope": "exact_requested_absolute_range",
-            "requested_range_s": {"start_s": start_sample / self.sfreq_hz, "end_s": end_sample / self.sfreq_hz},
-            "actual_range_s": {"start_s": start_sample / self.sfreq_hz, "end_s": end_sample / self.sfreq_hz},
-            "channels": ordered_channels, "channel_order": ordered_channels,
-            "sfreq_hz": self.sfreq_hz, "signal_input_unit": "V",
-            "preprocessing_scope": "module_defined", "preprocessing": "legacy_tnk_owned",
-        })
-        identity_started = time.perf_counter()
-        montage_id, montage_fingerprint = self.signal_source_identity()
-        identity_ms = (time.perf_counter() - identity_started) * 1000
-        _LOGGER.info(
-            "tnk_time_series_source_perf samples=%s:%s count=%s reader_open_ms=%.1f "
-            "sample_read_ms=%.1f array_coercion_ms=%.1f provenance_ms=%.1f "
-            "identity_ms=%.1f total_ms=%.1f",
-            start_sample, end_sample, end_sample - start_sample, reader_open_ms,
-            sample_read_ms, array_coercion_ms, provenance_ms, identity_ms,
-            (time.perf_counter() - total_started) * 1000,
-        )
-        return SignalSourceData(
-            values_v=values, role_to_output=dict(zip(roles, ordered_channels)),
-            channel_order=tuple(ordered_channels), sfreq_hz=self.sfreq_hz,
-            start_sample=start_sample, end_sample=end_sample, unit="V",
-            missing_sample_policy="reject", montage_id=montage_id,
-            montage_fingerprint=montage_fingerprint, preprocessing_scope="module_defined",
-            preprocessing={"low_hz": None, "high_hz": None, "notch_hz": None},
-            provenance=provenance,
         )

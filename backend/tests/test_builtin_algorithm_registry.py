@@ -12,7 +12,7 @@ from pathlib import Path
 
 def test_builtin_registry_contains_the_current_executable_official_modules() -> None:
     registry = build_builtin_registry()
-    assert [item.manifest.algorithm_id for item in registry.list()] == ["band_ratio", "brainbeat", "brainbeat_individualized", "faa", "iapf", "peak_frequency", "psd", "rbp", "stft", "theta_beta", "tnk_biofeedback"]
+    assert [item.manifest.algorithm_id for item in registry.list()] == ["band_ratio", "brainbeat", "brainbeat_individualized", "cortical_hai", "faa", "fatigue_index", "iapf", "meditation_feedback", "peak_frequency", "psd", "rbp", "stft", "theta_beta"]
     assert registry.get("theta_beta").manifest.scientific_version == "official-theta-beta-v6-specparam"
 
 
@@ -22,7 +22,7 @@ def test_each_builtin_official_algorithm_explicitly_declares_its_current_version
     for module in modules:
         by_id.setdefault(module.manifest.algorithm_id, []).append(module.manifest)
 
-    assert len(by_id) == 11
+    assert len(by_id) == 13
     for algorithm_id, manifests in by_id.items():
         current = [item for item in manifests if item.is_current_version]
         assert len(current) == 1, algorithm_id
@@ -128,16 +128,11 @@ def test_registration_gate_reports_algorithm_layer_and_exact_missing_item() -> N
 def test_capability_report_requires_explicit_combined_evidence() -> None:
     report = official_capability_report(Path(__file__).resolve().parents[2])
     for algorithm_id, item in report.items():
-        if algorithm_id == "tnk_biofeedback":
-            assert item["paths"]["full"]["status"] == "unvalidated"
-            assert item["paths"]["on_demand"]["status"] == "unvalidated"
-            assert item["paths"]["combined_preview_background_full"]["status"] == "unvalidated"
-            assert item["release_ready"] is False
-            continue
         assert item["paths"]["full"]["status"] == "validated", algorithm_id
         assert item["paths"]["on_demand"]["status"] == "validated", algorithm_id
         assert item["paths"]["combined_preview_background_full"]["status"] == "validated", algorithm_id
-        assert "backend/tests/test_official_combined_strategies.py" in item["paths"]["combined_preview_background_full"]["evidence"]
+        expected = "backend/tests/test_individualized_integration.py" if algorithm_id in {"cortical_hai", "meditation_feedback", "brainbeat_individualized", "fatigue_index"} else "backend/tests/test_official_combined_strategies.py"
+        assert expected in item["paths"]["combined_preview_background_full"]["evidence"]
         assert item["release_ready"] is True, algorithm_id
     assert report["psd"]["paths"]["full_result_to_preview"]["status"] == "validated"
     assert report["faa"]["paths"]["full_result_to_preview"]["status"] == "unsupported"

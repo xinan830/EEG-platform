@@ -38,6 +38,9 @@ internal sealed class OnDemandDetailClient : IAlgorithmClient
                 new HistoricalMontageOutput(primaryChannel, primaryChannel, primaryChannel, "V", true, null),
                 new HistoricalMontageOutput(secondaryChannel, secondaryChannel, secondaryChannel, "V", true, null),
             ]);
+        if (id is "brainbeat_individualized" or "meditation_feedback" or "fatigue_index" or "cortical_hai")
+            profile = profile with { Outputs = new[] { "Fz", "Pz", "Oz" }
+                .Select(role => new HistoricalMontageOutput(role, role, role, "V", true, null)).ToArray() };
         var selection = new WorkspaceMontageSelection<HistoricalMontageDescriptor>(
             "recording", profile, [profile]);
         var catalog = new AlgorithmListViewModel(client, new OperationNotificationCenter(),
@@ -50,7 +53,7 @@ internal sealed class OnDemandDetailClient : IAlgorithmClient
         catalog.MontageProfiles.Add(profile);
         typeof(AlgorithmListViewModel).GetProperty(nameof(AlgorithmListViewModel.RegisteredRecording))!
             .SetValue(catalog, new RegisteredRecording("recording", "fixture", ".wpf", "2026-10-13T00:00:00Z",
-                200, 30, [primaryChannel, secondaryChannel], "hash"));
+                200, 30, profile.Outputs.Select(output => output.Id).ToArray(), "hash"));
         catalog.SelectedChannel = primaryChannel;
         catalog.SelectedF4Channel = secondaryChannel;
         catalog.EndSecondsText = "30";

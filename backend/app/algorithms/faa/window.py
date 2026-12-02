@@ -27,7 +27,7 @@ from .signal_source import load_faa_source
 class FaaWindowCapability:
     """Plan and execute one FAA window without changing the full Run path."""
 
-    window_policy_version = "faa-dynamic-window-v1"
+    window_policy_version = "faa-dynamic-window-v2-shared-roles"
     manifest = MANIFEST
     config_model = FaaConfig
 
@@ -152,4 +152,5 @@ class FaaWindowCapability:
             "epoch_s": 2.0,
             "epoch_step_s": 1.0,
             "minimum_clean_epochs": 10,
+            "discard_s": config.discard_s,
         }

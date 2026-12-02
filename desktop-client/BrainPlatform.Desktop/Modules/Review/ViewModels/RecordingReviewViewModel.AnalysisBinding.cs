@@ -102,7 +102,6 @@ public sealed partial class RecordingReviewViewModel
     {
         if (slot.AlgorithmId == "iapf") IapfAnalysis.Fit.Clear();
         if (slot.IsSpectralInspection) await DetachSpectralSlotAsync(slot);
-        if (slot.AlgorithmId == "tnk_biofeedback") UnsubscribeTnkPlaybackEvents(slot);
 
         Interlocked.Increment(ref slot.TopomapRequestRevision);
         slot.TopomapCancellation?.Cancel();
@@ -286,7 +285,6 @@ public sealed partial class RecordingReviewViewModel
         RaisePropertyChanged(nameof(IsIapfAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsThetaBetaAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsBrainbeatAnalysisPanelOpen));
-        RaisePropertyChanged(nameof(IsTnkAnalysisPanelOpen));
         RaisePropertyChanged(nameof(ActiveScalarParameters));
         RaisePropertyChanged(nameof(ActiveScalarAnalysis));
         RaisePropertyChanged(nameof(HasSecondaryScalarChannel));

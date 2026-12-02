@@ -19,14 +19,13 @@ internal sealed class FaaRunResultHandler : IAlgorithmRunResultHandler
 
     public AlgorithmRunParameters ParseParameters(AlgorithmRunInputs inputs)
     {
-        if (string.IsNullOrWhiteSpace(inputs.F4Channel) || !inputs.Channels.Contains(inputs.F4Channel))
-            throw new InvalidOperationException("请选择注册记录返回的有效 FAA F4 来源通道。");
-        if (string.Equals(inputs.Channel, inputs.F4Channel, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("FAA 的 F3 与 F4 来源通道必须不同。");
+        var (left, right) = FaaSources.Select(inputs.Channels, inputs.Montage);
+        if (inputs.SamplingRateHz is not > 100)
+            throw new InvalidOperationException("FAA 固定 1–50 Hz 预处理需要高于 100 Hz 的采样率。");
         return new(
-            FrequencyBand: AlgorithmRunConfiguration.ParseFrequencyBandOrThrow(
-                inputs.LowFrequencyText, inputs.HighFrequencyText, inputs.SamplingRateHz),
-            F4Channel: inputs.F4Channel,
+            FrequencyBand: new AlgorithmRunConfiguration.FrequencyBand(1d, 50d),
+            F4Channel: right,
+            PrimaryChannel: left,
             NotchHz: AlgorithmRunConfiguration.ParseNotchFrequency(inputs.NotchFrequency));
     }
 

@@ -21,7 +21,7 @@ public sealed partial class RecordingReviewViewModelTests
         var faa = new PanelProvider("faa");
         var iapf = new PanelProvider("iapf");
         var thetaBeta = new PanelProvider("theta_beta");
-        var tnk = new TnkCatalogPanelProvider();
+        var cortical = new StandaloneCatalogPanelProvider();
         var manifest = Manifest(configuration);
         var recorded = new RegisteredRecording(manifest.SessionId.ToString("N"), "fixture", ".wpf", "now", 500, 100,
             ["F3", "F4", "Fz", "Pz", "Oz", "F7"], "sha");
@@ -34,7 +34,7 @@ public sealed partial class RecordingReviewViewModelTests
                 new ReviewAnalysisCoordinator(faa),
                 new ReviewAnalysisCoordinator(iapf),
                 new ReviewAnalysisCoordinator(thetaBeta),
-                new ReviewAnalysisCoordinator(tnk),
+                new ReviewAnalysisCoordinator(cortical),
             ],
             registeredAnalysisRecording: recorded);
         await vm.InitializeAsync();
@@ -44,24 +44,22 @@ public sealed partial class RecordingReviewViewModelTests
         await vm.OpenAnalysisAsync("psd");
         await vm.OpenAnalysisAsync("faa");
         await vm.OpenAnalysisAsync("iapf");
-        await vm.OpenAnalysisAsync("tnk_biofeedback");
+        await vm.OpenAnalysisAsync("cortical_hai");
 
         Assert.Equal(5, vm.OpenAnalysisSlots.Count);
         Assert.Equal(4, vm.RightDockedAnalysisSlots.Count);
-        Assert.Single(vm.BottomDockedAnalysisSlots);
-        Assert.Empty(vm.FloatingAnalysisSlots);
-        Assert.Equal("tnk_biofeedback", vm.BottomDockedAnalysisSlots[0].AlgorithmId);
+        Assert.Empty(vm.BottomDockedAnalysisSlots);
+        Assert.Equal("cortical_hai", Assert.Single(vm.FloatingAnalysisSlots).AlgorithmId);
         Assert.True(vm.IsRbpSlotOpen);
         Assert.True(vm.IsPsdSlotOpen);
         Assert.True(vm.IsFaaSlotOpen);
         Assert.True(vm.IsIapfSlotOpen);
-        Assert.True(vm.IsTnkSlotOpen);
 
         // Opening a 5th right-side algorithm auto-floats instead of crowding the 2x2 dock.
         await vm.OpenAnalysisAsync("theta_beta");
         Assert.Equal(6, vm.OpenAnalysisSlots.Count);
         Assert.Equal(4, vm.RightDockedAnalysisSlots.Count);
-        var floated = Assert.Single(vm.FloatingAnalysisSlots);
+        var floated = Assert.Single(vm.FloatingAnalysisSlots, slot => slot.AlgorithmId == "theta_beta");
         Assert.Equal("theta_beta", floated.AlgorithmId);
         Assert.True(floated.IsFloating);
 
@@ -74,7 +72,7 @@ public sealed partial class RecordingReviewViewModelTests
 
         vm.ToggleFloatingSlot("theta_beta");
         Assert.False(floated.IsFloating);
-        Assert.Empty(vm.FloatingAnalysisSlots);
+        Assert.Single(vm.FloatingAnalysisSlots);
         Assert.Equal(4, vm.RightDockedAnalysisSlots.Count);
 
         // Seeking fans out to all currently open algorithms.
@@ -100,7 +98,7 @@ public sealed partial class RecordingReviewViewModelTests
         var individualized = new PanelProvider("brainbeat_individualized");
         var manifest = Manifest(configuration);
         var recorded = new RegisteredRecording(manifest.SessionId.ToString("N"), "fixture", ".wpf", "now", 500, 100,
-            ["F3", "F4", "Fz", "Pz", "F7"], "sha");
+            ["F3", "F4", "Fz", "Pz", "Oz", "F7"], "sha");
         await using var vm = new RecordingReviewViewModel(new FakeReader(manifest, 100), catalog,
             recordingDirectory: "_temp/isolated-multi-fixture",
             analysisCoordinators:
@@ -124,7 +122,8 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.NotSame(classicSlot.ActiveScalarParameters, indivSlot.ActiveScalarParameters);
         Assert.NotSame(classicSlot.ActiveScalarAnalysis, indivSlot.ActiveScalarAnalysis);
         Assert.Same(vm.BrainbeatAnalysis, classicSlot.ActiveScalarAnalysis);
-        Assert.Same(vm.IndividualizedBrainbeatAnalysis, indivSlot.ActiveScalarAnalysis);
+        Assert.Null(indivSlot.ActiveScalarAnalysis);
+        Assert.Same(vm.IndividualizedBrainbeatAnalysis, indivSlot.IndividualizedAnalysis);
 
         var rbpLoadsBefore = rbp.Loads;
         var thetaUpdated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -199,7 +198,7 @@ public sealed partial class RecordingReviewViewModelTests
             new RawSignalViewDefinition(["F3", "F4", "Fz", "Pz"]), [], []);
         var manifest = Manifest(configuration);
         var recorded = new RegisteredRecording(manifest.SessionId.ToString("N"), "fixture", ".wpf", "now", 500, 100,
-            ["F3", "F4", "Fz", "Pz", "F7"], "sha");
+            ["F3", "F4", "Fz", "Pz", "Oz", "F7"], "sha");
         var coords = new[] { "rbp", "psd", "faa", "iapf", "theta_beta" }
             .Select(id => new ReviewAnalysisCoordinator(new PanelProvider(id)))
             .ToArray();
@@ -214,7 +213,7 @@ public sealed partial class RecordingReviewViewModelTests
         foreach (var id in new[] { "rbp", "psd", "faa", "iapf", "theta_beta" })
             await vm.OpenAnalysisAsync(id);
 
-        var floated = Assert.Single(vm.FloatingAnalysisSlots);
+        var floated = Assert.Single(vm.FloatingAnalysisSlots, slot => slot.AlgorithmId == "theta_beta");
         Assert.Equal("theta_beta", floated.AlgorithmId);
 
         // Explicit drag-back command docks the 5th panel into workspace so user can tab-merge it.
@@ -244,11 +243,11 @@ public sealed partial class RecordingReviewViewModelTests
         public bool IsFocused { get => isFocused; set => SetProperty(ref isFocused, value); }
     }
 
-    private sealed class TnkCatalogPanelProvider : IReviewAlgorithmAdapter
+    private sealed class StandaloneCatalogPanelProvider : IReviewAlgorithmAdapter
     {
-        private readonly PanelProvider inner = new("tnk_biofeedback");
+        private readonly PanelProvider inner = new("cortical_hai");
         public string AlgorithmId => inner.AlgorithmId;
-        public string DisplayName => "TNK 脑指标";
+        public string DisplayName => "皮质快慢波";
         public bool SupportsOnDemandWindows => true;
 
         public Task<RegisteredRecording> RegisterAsync(string directory, CancellationToken cancellationToken,
@@ -257,10 +256,10 @@ public sealed partial class RecordingReviewViewModelTests
 
         public Task<AlgorithmCatalogItem> GetAlgorithmAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new AlgorithmCatalogItem(
-                "official", "tnk_biofeedback", "tnk-fixture-v1", "TNK 脑指标", "TNK", "",
+                "official", "cortical_hai", "cortical-fixture-v1", "皮质快慢波", "HAI", "",
                 [], ["dynamic"], System.Text.Json.JsonSerializer.SerializeToElement(new { }),
                 new DynamicAnalysisPolicy(4, [4], 4, 1, true),
-                "available", true, "tnk-def", "1.0.0", "tnk-impl",
+                "available", true, "cortical-def", "1.0.0", "cortical-impl",
                 System.Text.Json.JsonSerializer.SerializeToElement(new { on_demand = new { implementation = "implemented" } })));
 
         public Task<AnalysisRunResponse> EnsureRunAsync(AnalysisRunRequest request,

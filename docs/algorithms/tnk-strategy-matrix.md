@@ -1,5 +1,7 @@
 # TNK 执行策略与结果复用决策
 
+退役说明（2026-12-02）：以下为 TNK 删除前的策略决策证据；TNK 当前不可执行，本文及配套 JSON 不作为现有能力承诺。当前独立模块以 manifest 和[官方算法管理基线](official-algorithm-management.md)为准。
+
 此矩阵冻结 TNK 子指标的执行策略与结果复用语义。当前后端已注册一个公开的 `tnk_biofeedback` 组，组内 16 个 `tnk_*` 子指标仅作为内部计算模块，不单独出现在算法目录中。公开组的当前边界是动态分析；子指标表中的“全量”表示内部策略或未来可复用语义，不表示公开组已经提供静态 Run。机器可读的逐项支持/unsupported 声明和结构化原因见同目录 `tnk-strategy-matrix.json`。各能力仍须按平台 `DynamicStrategyCapabilities` 单独声明实现和验证状态；未实现能力不得对外宣称已验收。
 
 公开组当前边界：

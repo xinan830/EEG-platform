@@ -12,21 +12,27 @@ from collections.abc import Callable
 
 from app.algorithm_runtime.contracts import AlgorithmManifest, AlgorithmModule
 from app.algorithms.band_ratio.runner import BandRatioAlgorithm
-from app.algorithms.brainbeat.runner import BrainbeatAlgorithm, IndividualizedBrainbeatAlgorithm
+from app.algorithms.brainbeat.runner import BrainbeatAlgorithm
+from app.algorithms.brainbeat.individualized_runner import IndividualizedBrainbeatAlgorithm
+from app.algorithms.meditation_feedback.runner import MeditationFeedbackAlgorithm
+from app.algorithms.fatigue_index.runner import FatigueIndexAlgorithm
 from app.algorithms.faa.runner import FaaAlgorithm
+from app.algorithms.cortical_hai.runner import CorticalHaiAlgorithm
 from app.algorithms.iapf.runner import IapfAlgorithm
 from app.algorithms.peak_frequency.runner import PeakFrequencyAlgorithm
 from app.algorithms.psd.runner import PsdAlgorithm
 from app.algorithms.rbp.runner import RbpAlgorithm
 from app.algorithms.stft.runner import StftAlgorithm
 from app.algorithms.theta_beta.runner import ThetaBetaAlgorithm
-from app.algorithms.tnk.runtime import build_tnk_runtime_adapters
 
 
 BUILTIN_ALGORITHM_FACTORIES: tuple[Callable[[], AlgorithmModule], ...] = (
     BandRatioAlgorithm,
     BrainbeatAlgorithm,
     IndividualizedBrainbeatAlgorithm,
+    MeditationFeedbackAlgorithm,
+    FatigueIndexAlgorithm,
+    CorticalHaiAlgorithm,
     FaaAlgorithm,
     IapfAlgorithm,
     PeakFrequencyAlgorithm,
@@ -38,7 +44,7 @@ BUILTIN_ALGORITHM_FACTORIES: tuple[Callable[[], AlgorithmModule], ...] = (
 
 
 def build_builtin_modules() -> tuple[AlgorithmModule, ...]:
-    return tuple(factory() for factory in BUILTIN_ALGORITHM_FACTORIES) + build_tnk_runtime_adapters()
+    return tuple(factory() for factory in BUILTIN_ALGORITHM_FACTORIES)
 
 
 BUILTIN_ALGORITHM_MANIFESTS: tuple[AlgorithmManifest, ...] = tuple(

@@ -38,6 +38,7 @@ from app.services.analysis.runs.run_analysis_executor import RunAnalysisExecutor
 from app.services.analysis.spectral_analysis import SpectralAnalysisService
 from app.persistence.clock import utc_now
 from app.persistence.repositories.run import RunRepository
+from app.algorithm_runtime.availability import require_active_algorithm_id
 
 
 class RunConflictError(RuntimeError):
@@ -60,10 +61,12 @@ class RunService:
         self.definition_service = DefinitionService(database_path)
         ensure_official_definitions(self.definition_service)
         self.algorithm_runtime_registry = algorithm_registry
+        from app.services.analysis.windows.stateful_replay import StatefulReplayStore
         self.executor = RunAnalysisExecutor(
             recordings,
             self.algorithm_runtime_registry,
             spectral_analysis=spectral_analysis,
+            stateful_replay_store=StatefulReplayStore(Path(artifacts_dir) / "dynamic-windows"),
         )
         self.spectral_analysis = self.executor.spectral_analysis
         self.offline_scientific_preprocessing = self.spectral_analysis.offline_preprocessing
@@ -210,6 +213,7 @@ class RunService:
         """Bind the immutable recording to the selected analysis montage snapshot."""
         if request.analysis_type != "official_algorithm":
             return recording
+        require_active_algorithm_id(request.config.get("algorithm_id"))
         config = OfficialAlgorithmRunConfig.model_validate(request.config)
         if not config.analysis_montage_id:
             return recording
@@ -269,6 +273,7 @@ class RunService:
         }
 
     def _resolve_official_algorithm_request(self, request: RunCreateRequest, recording: Any) -> dict[str, Any]:
+        require_active_algorithm_id(request.config.get("algorithm_id"))
         official_config = OfficialAlgorithmRunConfig.model_validate(request.config)
         montage_snapshot = official_config.montage_snapshot()
         module = self.algorithm_runtime_registry.get_current(official_config.algorithm_id)
@@ -428,6 +433,8 @@ class RunService:
             quality_rules=resolved["quality_rules"],
             window=resolved["window"],
             window_policy_version=resolved.get("window_policy_version", ""),
+            reset_origin_sample=(int(config["time"]["start_s"] * float(recording.sfreq))
+                                 if resolved["window"].get("cross_window_state") else 0),
         )
         # The metric's numerical definition is immutable, while its persisted
         # evidence contract is independently versioned so legacy summaries

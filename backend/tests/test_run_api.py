@@ -15,6 +15,7 @@ from app.services.workspace.definitions import DefinitionService
 from app.bootstrap import build_builtin_registry
 from app.services.analysis.runs.runs import RunService
 from app.services.workspace.validations import ValidationService
+from app.services.analysis.results.results import ResultService
 from tests.access_fixtures import array_access_session
 
 
@@ -46,6 +47,7 @@ def _configure_services(tmp_path: Path) -> tuple[TestClient, RecordingSummary]:
     app.state.recording_service = service
     app.state.run_service = RunService(service, service.database_path, tmp_path / "artifacts", algorithm_registry=build_builtin_registry())
     app.state.validation_service = ValidationService(service.database_path)
+    app.state.result_service = ResultService(app.state.run_service, app.state.validation_service)
     app.state.definition_service = DefinitionService(tmp_path / "definitions.sqlite3")
     return TestClient(app), recording
 
@@ -122,6 +124,41 @@ def test_run_resource_adds_backend_authored_analysis_provenance(tmp_path: Path):
     assert body["analysis_provenance"]["contract_version"] == "analysis-provenance-v1"
     assert body["analysis_provenance"]["config_sha256"] == body["config_sha256"]
     assert body["analysis_provenance"]["welch"]["step_s"] == 2.0
+
+
+def test_retired_run_is_projected_as_unavailable_but_artifact_metadata_is_readable(tmp_path: Path):
+    client, recording = _configure_services(tmp_path)
+    created = client.post("/api/runs", json={
+        "recording_id": recording.id,
+        "analysis_type": "spectrum",
+        "config": {"mode": "static", "channels": ["F3"], "time": {"start_s": 0.0, "end_s": 10.0}},
+    }).json()
+    run_id = created["run_id"]
+    repository = RunRepository(app.state.run_service.repository.database_path)
+    with connect_database(repository.database_path) as connection:
+        connection.execute(
+            "UPDATE analysis_runs SET analysis_type = 'official_algorithm', config_json = ?, "
+            "config_sha256 = 'legacy', result_summary_json = ? WHERE run_id = ?",
+            ('{"algorithm_id":"tnk_biofeedback"}', '{"legacy":"summary"}', run_id),
+        )
+
+    listed = client.get(f"/api/runs?recording_id={recording.id}").json()
+    detail = client.get(f"/api/runs/{run_id}").json()
+    unavailable = client.get(f"/api/runs/{run_id}/result")
+    artifacts = client.get(f"/api/runs/{run_id}/artifacts")
+
+    assert listed[0]["status"] == detail["status"] == "completed"
+    assert detail["result_summary"] is None
+    assert detail["error"]["code"] == "RETIRED_ALGORITHM_UNAVAILABLE"
+    assert unavailable.status_code == 410
+    assert unavailable.json()["code"] == "RETIRED_ALGORITHM_UNAVAILABLE"
+    assert artifacts.status_code == 200 and artifacts.json()
+    assert client.get(f"/api/runs/{run_id}/tnk-workbench?cursor_s=10").status_code == 404
+    with connect_database(repository.database_path) as connection:
+        row = connection.execute(
+            "SELECT config_json, result_summary_json FROM analysis_runs WHERE run_id = ?", (run_id,),
+        ).fetchone()
+    assert tuple(row) == ('{"algorithm_id":"tnk_biofeedback"}', '{"legacy":"summary"}')
 
 
 def test_run_errors_and_terminal_cancellation_use_stable_codes(tmp_path: Path):

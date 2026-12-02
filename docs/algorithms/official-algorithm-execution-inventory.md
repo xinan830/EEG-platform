@@ -1,6 +1,6 @@
 # 官方算法执行边界清单
 
-更新日期：2026-11-09（核对目录数量与客户端注册边界）。本文只记录当前归属，原整理过程与测试证据见[验收报告](../validation/algorithm-boundary-cleanup-acceptance.md)，不代表本次重新验收。策略支持和验证状态统一在[管理基线](official-algorithm-management.md)维护。
+更新日期：2026-12-02（独立参考算法替代 TNK）。本文只记录当前归属，原整理过程与测试证据见[验收报告](../validation/algorithm-boundary-cleanup-acceptance.md)，不代表本次重新验收。策略支持和验证状态统一在[管理基线](official-algorithm-management.md)维护。
 
 ## 执行骨架
 
@@ -17,9 +17,9 @@ WPF 参数/导联与策略选择
 
 公共层拥有身份、窗口规划、调度、取消、缓存/复用、结果校验及持久化。模块拥有公式、参数、通道角色、专属质量门和证据。组合策略不会增加第三份科学公式。
 
-## 十个独立算法 ID
+## 十三个独立算法 ID
 
-包路径均相对 `backend/app/algorithms/`。每包提供 manifest、config 和 runner；必要时包含 compute、official、window 或 provenance。计数以 `builtin_modules.py` 组合出的公共 ID 为准：10 个独立算法 ID 加 1 个 TNK 指标组，共 11 个。两个 Brainbeat ID 共用一个包，不能按包目录数计数。
+包路径均相对 `backend/app/algorithms/`。每包提供 manifest、config 和 runner；必要时包含 compute、official、window 或 provenance。计数以 `builtin_modules.py` 组合出的公共 ID 为准：13 个独立算法 ID；三个状态指标共用 individualized/ 计算底座，不能按包目录数计数。
 
 | 公共算法 ID | 算法包 | 科学输入 | 静态 / 动态结果 |
 | --- | --- | --- | --- |
@@ -32,15 +32,14 @@ WPF 参数/导联与策略选择
 | `theta_beta` | `theta_beta/` | 单通道指标谱；个体化依赖共享后枕 ROI IAPF | scalar / series |
 | `faa` | `faa/` | F3/F4 配对时序，paired-epoch FFT | scalar / series |
 | `brainbeat` | `brainbeat/` | Fz 4–8 Hz / Pz 8–12 Hz 绝对功率比 | scalar / series |
-| `brainbeat_individualized` | `brainbeat/` | 后枕 ROI IAPF；逐窗 Fz/Pz 相对功率比 | scalar / series |
+| `brainbeat_individualized` | `individualized/` | 共享 IAPF 锁定；raw/flat 双分支独立 log-EMA | structured / structured-series |
+| `meditation_feedback` | `individualized/` | 共享 IAPF 锁定；放松度、空间分布、节律稳定性与综合分 | structured / structured-series |
+| `fatigue_index` | `individualized/` | Fz/Pz/Oz 个体化 θ/β，逐通道 log-EMA | structured / structured-series |
+| `cortical_hai` | `cortical_hai/` | Fz/Pz/Oz 与 pooled 后枕 1/f，原始谱 HAI | structured / structured-series |
 
-## TNK 指标组目录项
+## 退役边界
 
-`tnk_biofeedback` 是额外的公共运行时目录项，由 `backend/app/algorithms/tnk/group.py` 组合内部 TNK 子指标；这些子指标不是独立公共算法 ID。
-
-| 目录项 | 输入 | 结果 |
-| --- | --- | --- |
-| `tnk_biofeedback` | Fz、Pz、Oz、F3、F4 五角色映射；组内按子模块声明处理 | algorithm-group 动态结果，含各子指标及状态 |
+TNK 执行器、旧模型、专用 API 与 WPF 面板已移除。历史 Run、原始录音、产物和迁移保留；历史结果投影为 `RETIRED_ALGORITHM_UNAVAILABLE`，不重算、不转换。
 
 ## 输入边界
 
@@ -60,10 +59,10 @@ Welch、spectrogram、FAA 配对时序与 Brainbeat 配对频谱使用各自表�
 
 ## 客户端与新增算法
 
-WPF `AlgorithmUiRegistry` 和 `AlgorithmRunResultHandlerRegistry` 是算法工作区的两个接入点，当前覆盖全部 11 个公共 ID。Review 使用独立的 `ReviewAlgorithmPanels` 注册，当前覆盖 9 个，未注册 `band_ratio` 和 `peak_frequency`；逐项状态与源码位置见[客户端接入状态表](review-adapter-onboarding.md)。后端注册成功不能替代客户端注册、参数序列化、结果展示和桌面行为验收。
+WPF `AlgorithmUiRegistry` 和 `AlgorithmRunResultHandlerRegistry` 是算法工作区的两个接入点，当前覆盖全部 13 个公共 ID。Review 使用独立的 `ReviewAlgorithmPanels` 注册，当前覆盖 11 个，未注册 `band_ratio` 和 `peak_frequency`；逐项状态与源码位置见[客户端接入状态表](review-adapter-onboarding.md)。后端注册成功不能替代客户端注册、参数序列化、结果展示和桌面行为验收。
 
 新增算法按[作者指南](official-algorithm-development.md)实施。新输入或输出形状可能需要扩展公共契约；不承诺只写一个文件即可完成接入。
 
 数据库迁移、通用错误封装和 WPF 命名空间适配仍是独立边界，不能把官方 latest-only 表述为整个项目没有兼容代码。
 
-本次整理为 `skip_specs: true` 的纯文档纠错，依据当前工厂表与 WPF 三处注册源码校对；不改变时间、单位、通道、API/WebSocket、计算或存储契约，无数据迁移。验证采用注册 ID/文档表格比对、链接及差异检查；回滚只需还原本次文档差异，不影响已有 Run 和原始记录。
+本次行为变更由 OpenSpec `replace-tnk-with-standalone-eeg-process-algorithms` 管理。科学口径与状态回放见 standalone-eeg-processing-contract.md，验收证据见 eeg-process-phase2-verification-20261202.md。

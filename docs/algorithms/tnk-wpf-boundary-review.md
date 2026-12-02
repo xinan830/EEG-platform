@@ -1,5 +1,7 @@
 # TNK WPF workbench boundary review
 
+Retired on 2026-12-02. The workbench, views and view models described below have been removed. This dated review remains historical evidence; current WPF integration is described in [the onboarding status](review-adapter-onboarding.md).
+
 As of 2026-10-25, the single public `tnk_biofeedback` entry retains independent
 backend child calculators. `TnkDetailView` follows the ANT workbench layout:
 large EEG at top left, chart-family tabs below, playback/score/quality

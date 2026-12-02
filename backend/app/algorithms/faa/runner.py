@@ -30,6 +30,7 @@ class FaaAlgorithm(FaaWindowCapability):
             AlgorithmParameter(key="mode", label_zh="分析模式", value_type="enum", options=[ParameterOption(value="static", label_zh="静态"), ParameterOption(value="dynamic", label_zh="动态")]),
             AlgorithmParameter(key="start_s", label_zh="分析开始", value_type="number", unit="s", minimum=0, step=0.001),
             AlgorithmParameter(key="end_s", label_zh="分析结束", value_type="number", unit="s", minimum=0, step=0.001),
+            AlgorithmParameter(key="discard_s", label_zh="开头丢弃时长", value_type="number", unit="s", minimum=0, default=0.0, description_zh="在共享连续滤波后丢弃，普通窗口默认不丢弃。"),
         ])
 
     def requested_channels(self, config: AlgorithmConfigBase) -> list[str]:
@@ -42,6 +43,7 @@ class FaaAlgorithm(FaaWindowCapability):
                 "mode": config.mode, "method": "paired_epoch_rfft_density",
                 "epoch_s": 2.0, "epoch_overlap": 0.5, "epoch_step_s": 1.0,
                 "window": "hann", "alignment": "window_end" if config.mode == "dynamic" else "range",
+                "discard_s": config.discard_s,
             },
             filters={"operation": "continuous_preprocess_then_per_epoch_mean_removal", "scope": "whole_recording_before_window_slice", "software_bandpass": [config.low_hz, config.high_hz], "notch_hz": config.notch_hz},
             quality_rules={
@@ -54,6 +56,8 @@ class FaaAlgorithm(FaaWindowCapability):
         lookup = {str(item).casefold(): str(item) for item in labels}
         if config.channel.casefold() not in lookup or config.f4_channel.casefold() not in lookup:
             raise ValueError("FAA source channel does not exist")
+        if not callable(getattr(recording, "load_electrode_signals", None)):
+            raise ValueError("FAA_SHARED_SOURCE_REQUIRED: formula-verified prepared source required")
         return AlgorithmInputs(recording_id=str(getattr(recording, "id", "unknown")), channel=lookup[config.channel.casefold()], sfreq_hz=float(getattr(recording, "sfreq_hz", 1.0)), duration_s=float(getattr(recording, "duration_s", config.end_s)), payload=recording)
 
     def execute_static(self, inputs: AlgorithmInputs, config: FaaConfig) -> AlgorithmResult:
@@ -80,8 +84,8 @@ class FaaAlgorithm(FaaWindowCapability):
         }
         if report["faa"] is None:
             failure = AlgorithmFailure(code="FAA_QUALITY_GATE_FAILED", message="当前范围未达到 FAA 成对 epoch 质量要求", detail={"reason": report["reason"]})
-            return AlgorithmResult(value=None, unit="dimensionless", channel=f"{inputs.channel}/{config.f4_channel}", requested_range={"start_s": config.start_s, "end_s": config.end_s}, actual_range={"start_s": config.start_s, "end_s": config.end_s}, quality="gate_failed", failure=failure, evidence=evidence)
-        return AlgorithmResult(value=float(report["faa"]), unit="dimensionless", channel=f"{inputs.channel}/{config.f4_channel}", requested_range={"start_s": config.start_s, "end_s": config.end_s}, actual_range={"start_s": config.start_s, "end_s": config.end_s}, quality="clean", evidence=evidence)
+            return AlgorithmResult(value=None, unit="dimensionless", channel=f"{left_channel}/{right_channel}", requested_range={"start_s": config.start_s, "end_s": config.end_s}, actual_range=source["actual_range_s"], quality="gate_failed", failure=failure, evidence=evidence)
+        return AlgorithmResult(value=float(report["faa"]), unit="dimensionless", channel=f"{left_channel}/{right_channel}", requested_range={"start_s": config.start_s, "end_s": config.end_s}, actual_range=source["actual_range_s"], quality="clean", evidence=evidence)
 
     def execute_dynamic(self, inputs: AlgorithmInputs, config: FaaConfig) -> AlgorithmSeriesResult:
         window_s = config.window_s or self.manifest.dynamic_policy.default_window_s

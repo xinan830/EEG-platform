@@ -6,11 +6,11 @@
 
 | 字段/职责 | 权威维护位置 | 主要消费者 | 当前边界 |
 | --- | --- | --- | --- |
-| 算法 ID、中文名称、缩写、用途、科学版本、实现身份、current 标记、支持模式、输出声明、策略能力 | `backend/app/algorithms/<id>/manifest.py`；模块组合在 `builtin_modules.py` | `algorithm_runtime`、`algorithms/catalog.py`、API、Run、动态结果校验 | 科学版本与实现身份、Definition 版本、动态结果契约版本语义不同，不能合并 |
+| 算法 ID、中文名称、缩写、用途、科学版本、实现身份、current 标记、支持模式、输出声明、策略能力 | 各算法的 `manifest.py`，模块组合在 `builtin_modules.py` | `algorithm_runtime`、官方算法目录、API、Run、动态结果校验 | 科学版本、实现身份、Definition 版本、动态结果契约版本各有独立的语义 |
 | Definition 名称/版本、可选不可变描述 payload | manifest 的 `definition_persistence` | Definition repository、Run/window identity provenance | 属存储 provenance；已发布记录不可变。旧描述 payload 可能与当前科学版本不同，不提供旧计算器执行路径 |
 | 参数模型、通道解析、执行快照、静态/动态计算 | 各算法包的 `config.py`、`runner.py`、`compute.py`、`window.py`、`official.py` | 后端 runtime/executor、Run 服务、按需 worker | 公式及算法专属质量/通道角色不得移入通用运行时或 WPF |
 | 算法注册与执行生命周期 | `backend/app/algorithm_runtime/` 和闭合工厂表 `backend/app/algorithms/builtin_modules.py` | catalog、Run、动态窗口能力注册、worker | 共享层执行通用校验、解析、调度和 provenance；科学计算委托模块 |
-| Definition 图与持久化摘要 | `backend/app/algorithms/catalog.py`，由模块元数据生成；校验在 `backend/app/definitions/validation.py` | Definition repository、当前存储和校验服务 | 图结构不自动等同于官方科学实现；不提供旧图执行器或公式预览；RBP 有额外 graph contract/digest 约束 |
+| Definition 图与持久化摘要 | `backend/app/services/analysis/official_algorithm_catalog.py` 根据模块元数据生成，校验由 `backend/app/definitions/validation.py` 负责 | Definition repository、当前存储和校验服务 | Definition 图保存官方结果的来源信息，RBP 另有图契约和摘要约束 |
 | UI 标题、排序、详细视图工厂、通道提示和显示参数 | WPF `AlgorithmUiRegistry.cs` | 算法工作区、detail view model | presentation metadata；不拥有科学身份或公式 |
 | Run 结果映射、结果投影和按需视图能力 | WPF `AlgorithmRunResultHandlerRegistry.cs` 及各算法 handler/detail | Run 展示、按需预览、全量结果投影 | 是独立客户端集成点；不能仅凭后端目录项推断已完成 |
 | Review 面板注册与窗口结果展示 | WPF `ReviewAlgorithmPanels.cs` 及 Review adapter/presenter | 记录回溯的游标联动分析 | 独立于算法工作区 UI/handler 注册；逐项状态见[客户端接入状态表](review-adapter-onboarding.md)，注册不等于验收 |
@@ -33,14 +33,16 @@
 | FAA | implemented / validated | implemented / validated | implemented / validated | unsupported | unsupported |
 | 经典 Brainbeat (`brainbeat`) | implemented / validated | implemented / validated | implemented / validated | unsupported | unsupported |
 | 个体化 Brainbeat (`brainbeat_individualized`) | implemented / validated | implemented / validated | implemented / validated | unsupported | unsupported |
-| TNK metrics group (`tnk_biofeedback`) | implemented / unvalidated | implemented / unvalidated | implemented / unvalidated | unsupported | unsupported |
+| 皮质/快慢波 (`cortical_hai`) | implemented / validated | implemented / validated | implemented / validated | unsupported | unsupported |
+| 冥想反馈 (`meditation_feedback`) | implemented / validated | implemented / validated | implemented / validated | unsupported | unsupported |
+| 疲劳度比 (`fatigue_index`) | implemented / validated | implemented / validated | implemented / validated | unsupported | unsupported |
 
-矩阵按当前 manifest 与专项证据核对。十个独立算法的 combined 路径由 `test_official_combined_strategies.py` 的真实队列/窗口服务合成集成测试及 WPF `OfficialCombinedStrategyTests` 验证；覆盖数值、状态、质量、范围、provenance 和双向取消隔离。TNK 组的 full、on-demand 和 combined 当前均为已实现但未验证；它的 manifest 明确声明两个反向复用方向不支持。PSD/STFT 的 on-demand→full 由 `test_official_directional_reuse.py` 对照无缓存全量，并检查损坏证据重算。能力构造器缺省仍为 unvalidated，新算法必须显式提交自己的证据。
+矩阵按当前 manifest 与专项证据核对。九个原有独立算法的 combined 路径由 `test_official_combined_strategies.py` 的真实队列/窗口服务合成集成测试验证；WPF `OfficialCombinedStrategyTests` 另覆盖客户端组合调度。验证检查数值、状态、质量、范围、provenance 和双向取消隔离。TNK 已退役。四个独立参考模块（包括升级后的个体化 BrainBeat）的 full/on-demand/combined 由 `test_individualized_integration.py` 验证，状态和数值边界由各自专项覆盖；两个产物复用方向明确不支持。PSD/STFT 的 on-demand→full 由 `test_official_directional_reuse.py` 对照无缓存全量，并检查损坏证据重算。能力构造器缺省仍为 unvalidated，新算法必须显式提交自己的证据。
 
 这些 validated 状态限定为可重跑的工程验证，不代表所有真实长记录、导联与滤波组合均通过压力或临床验证。2026-10-21 的九算法真实记录服务测量见 `docs/validation/2026-10-21-official-algorithm-real-recording-pressure.json`，仅证明该记录与环境。专门的真实记录组合调度压力报告见 PSD 的 `docs/validation/2026-10-17-background-full-orchestration-real-psd.md`；不能将其推广为九算法的完整组合压力结论。
 
 可机读的冻结策略和契约矩阵见
-[official-algorithm-strategy-matrix.json](../validation/official-algorithm-strategy-matrix.json)。该文件记录九个原有独立算法和 TNK 组的当时声明，未包含 `brainbeat_individualized`，部分科学版本也早于当前 manifest，不能作为当前 11 项目录的完整快照。当前声明以 manifest 为准，组合测试的 `ALGORITHM_IDS` 已包含十个独立 ID；本次不改写冻结矩阵或数值基线。只有共享生命周期证据的路径不能据此宣称算法专属数值等价。
+[official-algorithm-strategy-matrix.json](../validation/official-algorithm-strategy-matrix.json)。该文件记录九个原有独立算法和 TNK 组的当时声明，未包含 `brainbeat_individualized`，部分科学版本也早于当前 manifest，不能作为当前 13 项目录的完整快照。当前声明以 manifest 为准，通用组合测试的 `ALGORITHM_IDS` 包含九个原有独立 ID，四个参考模块由独立集成套件覆盖；本次不改写历史冻结矩阵或旧数值基线。只有共享生命周期证据的路径不能据此宣称算法专属数值等价。
 
 独立数值参考和当前合成输入/输出数组快照见
 [official-algorithm-numeric-baseline.json](../validation/official-algorithm-numeric-baseline.json) 与

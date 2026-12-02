@@ -61,8 +61,8 @@
       "kind": "algorithm",
       "canonical_import": "app.algorithms.faa.official.compute_faa",
       "owner": "algorithms",
-      "scientific_version": "official-faa-v2",
-      "implementation_identity": "faa-runtime-v2",
+      "scientific_version": "official-faa-v3",
+      "implementation_identity": "faa-runtime-v3-shared-roles",
       "authority": true,
       "executable": true,
       "reference_only": false
@@ -74,6 +74,17 @@
       "owner": "algorithms",
       "scientific_version": "official-iapf-v7-specparam",
       "implementation_identity": "iapf-runtime-v12-specparam-posterior-roi",
+      "authority": true,
+      "executable": true,
+      "reference_only": false
+    },
+    {
+      "capability": "official_cortical_hai",
+      "kind": "algorithm",
+      "canonical_import": "app.algorithms.cortical_hai.compute.compute_cortical_hai",
+      "owner": "algorithms",
+      "scientific_version": "official-cortical-hai-v1",
+      "implementation_identity": "cortical-hai-runtime-v1-shared-role-signals",
       "authority": true,
       "executable": true,
       "reference_only": false
@@ -133,6 +144,39 @@
       "executable": false,
       "reference_only": true,
       "delegate_to": "validation-only"
+    },
+    {
+      "capability": "official_brainbeat_individualized",
+      "kind": "algorithm",
+      "canonical_import": "app.algorithms.brainbeat.individualized_runner.IndividualizedBrainbeatAlgorithm",
+      "owner": "algorithms",
+      "scientific_version": "official-brainbeat-individualized-v3-raw-and-flat-ema",
+      "implementation_identity": "brainbeat-individualized-runtime-v4",
+      "authority": true,
+      "executable": true,
+      "reference_only": false
+    },
+    {
+      "capability": "official_meditation_feedback",
+      "kind": "algorithm",
+      "canonical_import": "app.algorithms.meditation_feedback.runner.MeditationFeedbackAlgorithm",
+      "owner": "algorithms",
+      "scientific_version": "official-meditation-feedback-v1",
+      "implementation_identity": "meditation-feedback-runtime-v1",
+      "authority": true,
+      "executable": true,
+      "reference_only": false
+    },
+    {
+      "capability": "official_fatigue_index",
+      "kind": "algorithm",
+      "canonical_import": "app.algorithms.fatigue_index.runner.FatigueIndexAlgorithm",
+      "owner": "algorithms",
+      "scientific_version": "official-fatigue-index-v1",
+      "implementation_identity": "fatigue-index-runtime-v1",
+      "authority": true,
+      "executable": true,
+      "reference_only": false
     }
   ]
 }

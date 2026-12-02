@@ -11,8 +11,9 @@ from test_official_algorithm_runs import _request, _service
 from tests.access_fixtures import array_access_session
 
 
+# Stateful structured modules have separate replay/API acceptance in test_individualized_integration.py.
 ALGORITHM_IDS = (
-    "band_ratio", "brainbeat", "brainbeat_individualized", "faa", "iapf", "peak_frequency",
+    "band_ratio", "brainbeat", "faa", "iapf", "peak_frequency",
     "psd", "rbp", "stft", "theta_beta",
 )
 

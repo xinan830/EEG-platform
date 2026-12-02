@@ -19,6 +19,7 @@ storage/*.sqlite3
 
 # 本地编辑器/临时文件
 新建 文本文档.txt
+/设计/
 
 # Codex isolated worktrees
 .worktrees/

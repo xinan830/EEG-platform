@@ -77,6 +77,8 @@ class DynamicWindowArtifactStore:
         referenced = self.repository.published_artifact_ids()
         stems = {path.stem for path in self.directory.glob("*.npz")} | {path.stem for path in self.directory.glob("*.json")}
         for artifact_id in stems - referenced:
+            if artifact_id.startswith("replay-"):
+                continue
             self.remove_unreferenced(artifact_id)
 
     def write(self, window_id: str, result: DynamicWindowResult, *, projection_fields: tuple[str, ...] = (),

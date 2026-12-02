@@ -316,7 +316,7 @@ def test_generic_run_services_do_not_import_algorithm_science_implementations() 
 def test_official_algorithm_computations_remain_in_backend_algorithm_packages() -> None:
     algorithms = ROOT / "app" / "algorithms"
     assert len(list(algorithms.glob("*/compute.py"))) >= 4
-    assert len(list(algorithms.glob("*/runner.py"))) == 9
+    assert len(list(algorithms.glob("*/runner.py"))) == 13
     for path in (ROOT.parent / "desktop-client" / "BrainPlatform.Desktop" / "Modules" / "Algorithms").rglob("*.cs"):
         source = path.read_text(encoding="utf-8")
         assert "MathNet.Numerics" not in source, path

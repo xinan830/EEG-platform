@@ -33,6 +33,9 @@
                                 <DataTrigger Binding="{Binding ActiveScalarAnalysis.IsIapf}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding ActiveScalarParameters.IsFaa}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </ComboBox.Style>
@@ -45,9 +48,21 @@
                 </Border>
                 <ComboBox Margin="5,0,0,0" ItemsSource="{Binding ActiveScalarParameters.SecondaryChannels}"
                           SelectedItem="{Binding ActiveScalarParameters.SecondaryChannel}"
-                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="82"
+                          MinWidth="82"
                           VerticalAlignment="Center" ToolTip="第二输入通道"
-                          Visibility="{Binding HasSecondaryScalarChannel, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                          >
+                    <ComboBox.Style>
+                        <Style TargetType="ComboBox" BasedOn="{StaticResource AnalysisHeaderComboBoxStyle}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasSecondaryScalarChannel}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                <DataTrigger Binding="{Binding ActiveScalarParameters.IsFaa}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ComboBox.Style>
+                </ComboBox>
+                <TextBlock Text="{Binding ActiveScalarParameters.RoleBadgeText}" FontSize="11" Foreground="#334155"
+                           Visibility="{Binding ActiveScalarParameters.IsFaa, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <ComboBox Margin="5,0,0,0" Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="154"
                           SelectedValuePath="Tag" SelectedValue="{Binding ActiveScalarParameters.FrequencyMode, Mode=TwoWay}"
                           Visibility="{Binding ActiveScalarParameters.IsThetaBeta, Converter={StaticResource BooleanToVisibilityConverter}}">

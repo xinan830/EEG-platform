@@ -2,6 +2,7 @@ using System.Text.Json;
 using BrainPlatform.Desktop.Modules.Acquisition.Analysis;
 using BrainPlatform.Desktop.Modules.Acquisition.Runtime;
 using BrainPlatform.Desktop.Modules.Algorithms.Views.Shared;
+using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.CorticalHai;
 
 namespace BrainPlatform.Desktop.Modules.Acquisition.ViewModels;
 
@@ -16,11 +17,29 @@ public sealed partial class LiveAnalysisWorkspaceViewModel
             "rbp" => CreateRbpCard(sessionId, channels),
             "psd" => CreatePsdCard(channels, initialChannel),
             "stft" => CreateStftCard(channels, initialChannel),
+            "cortical_hai" => new LiveAnalysisCardViewModel(this, algorithmId, "皮质与快慢波", "1/f · HAI",
+                LiveAnalysisPanelKind.CorticalHai, channels, null, null, windowSeconds: 30d,
+                corticalHaiAnalysis: new CorticalHaiPresentation()),
+            "faa" => CreateFaaCard(sessionId, channels),
+            "meditation_feedback" or "brainbeat_individualized" or "fatigue_index" => new LiveAnalysisCardViewModel(this,
+                algorithmId, Algorithms.ViewModels.Individualized.IndividualizedMetricProjection.Title(algorithmId),
+                Algorithms.ViewModels.Individualized.IndividualizedMetricProjection.Title(algorithmId),
+                LiveAnalysisPanelKind.Individualized, channels, null, null, windowSeconds: 4d,
+                individualizedAnalysis: new Algorithms.ViewModels.Individualized.IndividualizedMetricPresentation(algorithmId)),
             "iapf" or "theta_beta" or "brainbeat" => CreateScalarCard(algorithmId, channels, initialChannel),
             _ => throw new ArgumentOutOfRangeException(nameof(algorithmId), algorithmId, "不支持的实时算法卡片。"),
         };
         card.SessionId = sessionId;
         return card;
+    }
+
+    private LiveAnalysisCardViewModel CreateFaaCard(Guid sessionId, IReadOnlyList<string> channels)
+    {
+        var scalar = new LiveScalarAnalysisViewModel("faa", "dimensionless", 20d);
+        scalar.Begin(backend.CurrentElapsedSeconds);
+        return new LiveAnalysisCardViewModel(this, "faa", "额叶 Alpha 不对称性", "FAA",
+            LiveAnalysisPanelKind.Scalar, channels, null, null, scalarAnalysis: scalar, windowSeconds: 20d)
+        { FaaPeriod = new FaaPeriodViewModel(backend, sessionId) };
     }
 
     private LiveAnalysisCardViewModel CreateRbpCard(Guid sessionId, IReadOnlyList<string> channels)
@@ -98,6 +117,12 @@ public sealed partial class LiveAnalysisWorkspaceViewModel
         LiveAnalysisCardViewModel card, AcquisitionStreamMetadata stream)
     {
         var montage = backend.LiveMontage;
+        if (card.PanelKind == LiveAnalysisPanelKind.Individualized)
+            return [(card.AlgorithmId, JsonSerializer.SerializeToElement(new { window_s = 4d, step_s = 1d, notch_hz = 50d }), false)];
+        if (card.AlgorithmId == "faa")
+            return [("faa", JsonSerializer.SerializeToElement(new { window_s = 20d, step_s = 1d, notch_hz = 50d }), false)];
+        if (card.AlgorithmId == "cortical_hai")
+            return [("cortical_hai", JsonSerializer.SerializeToElement(new { window_s = 30d, step_s = 5d, notch_hz = 50d }), false)];
         if (card.AlgorithmId == "rbp")
         {
             return
@@ -149,5 +174,7 @@ public sealed partial class LiveAnalysisWorkspaceViewModel
         card.PsdAnalysis?.Begin();
         card.StftAnalysis?.Begin(backend.CurrentElapsedSeconds);
         card.ScalarAnalysis?.Begin(backend.CurrentElapsedSeconds, warmup);
+        card.CorticalHaiAnalysis?.Clear(warmup);
+        card.IndividualizedAnalysis?.Clear("等待 IAPF 锁定与指标预热");
     }
 }

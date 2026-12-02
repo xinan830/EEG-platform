@@ -7,7 +7,7 @@ namespace BrainPlatform.Desktop.Modules.Acquisition.Analysis;
 public sealed record LiveAnalysisUpdate(Guid SessionId, string AlgorithmId, long Revision, string State,
     int SamplingRateHz, JsonElement Payload = default, double? StartSeconds = null, double? EndSeconds = null,
     string? ScientificIdentity = null, string? FailureCode = null, string? Message = null, int SkippedWindows = 0,
-    long? StartSample = null, long? EndSample = null, long? MontageRevision = null)
+    long? StartSample = null, long? EndSample = null, long? MontageRevision = null, long? Generation = null)
 {
     internal bool IsCurrentMontageResult(LiveMontageSnapshot montage) =>
         MontageRevision == montage.Revision;
@@ -52,7 +52,9 @@ public sealed record LiveAnalysisUpdate(Guid SessionId, string AlgorithmId, long
             code = failure.GetProperty("code").GetString();
             message = failure.GetProperty("message").GetString();
         }
+        var generation = value.TryGetProperty("generation", out var epoch) && epoch.ValueKind != JsonValueKind.Null ? epoch.GetInt64() : (long?)null;
+        if (generation < 0) throw new InvalidOperationException("LIVE_ANALYSIS_UPDATE_INVALID: 执行代次无效。");
         return new(sessionId, algorithmId, revision, state, samplingRateHz, payload, start, end, scientific, code, message, skipped,
-            startSample, endSample, montageRevision);
+            startSample, endSample, montageRevision, generation);
     }
 }

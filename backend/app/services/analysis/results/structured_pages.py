@@ -66,7 +66,7 @@ def structured_preview_page(service, run_id: str, *, start_window: int, max_cell
         "run_id": run_id, "artifact": artifact.model_dump(mode="json"),
         **{key: structured.get(key) for key in (
             "output", "channel_order", "requested_range", "actual_range",
-            "window_state_counts", "quality", "spectral_evidence", "calculation_trace", "failure")},
+            "window_state_counts", "quality", "spectral_evidence", "calculation_trace", "failure", "official")},
         "axes": {name: service._json_values(value) for name, value in axes.items()},
         "axis_metadata": axis_metadata,
         "arrays": {name: service._json_values(np.stack([row[name] for row in rows])) for name in names},

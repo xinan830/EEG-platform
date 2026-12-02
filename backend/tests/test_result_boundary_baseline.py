@@ -12,7 +12,7 @@ from app.core.provenance import sha256_json
 
 
 ROOT = Path(__file__).resolve().parents[2]
-REPORT = json.loads((Path(__file__).parent / "fixtures/algorithm-result-boundary-20261201.json").read_text(encoding="utf-8"))
+REPORT = json.loads((Path(__file__).parent / "fixtures/algorithm-result-boundary-20261202.json").read_text(encoding="utf-8"))
 ARTIFACT = ROOT / REPORT["artifact"]["path"]
 HISTORICAL = json.loads((ROOT / "docs/validation/algorithm-result-boundary-v4-baseline.json").read_text(encoding="utf-8"))
 
@@ -76,6 +76,12 @@ def test_unchanged_algorithms_retain_historical_numeric_arrays(case):
         config = json.loads(str(current[snapshot_key].item()))["resolved_config"]
         assert config.pop("preprocessing") is None
         assert config.pop("frequency_mode") == "standard"
+        assert config.pop("discard_s") == 0
+        config["tnk_role_mapping"] = None
+        if case["algorithm_id"] == "faa":
+            assert config["scientific_version"] == "official-faa-v3"
+            assert prior["analysis_provenance"]["official_algorithm_identity"]["scientific_version"] == "official-faa-v2"
+            config["scientific_version"] = "official-faa-v2"
         assert sha256_json(config) == prior["analysis_provenance"]["config_sha256"]
         for name in case["array_keys"]:
             key = case["case"] + "__" + name

@@ -34,10 +34,6 @@ public sealed partial class AlgorithmListViewModel
     private readonly Dictionary<(string RunId, long CursorSample), WindowPreviewResponse> fullWindowPreviewCache = [];
     private TaskCompletionSource<Task>? pendingRequestFlush;
     internal event Action<DynamicWindowRequest, DynamicWindowResponse>? OwnedWindowCompleted;
-    internal event Action<TnkPlaybackGap>? OwnedTnkPlaybackGap;
-    internal event Action<string>? OwnedTnkPlaybackRecoveryFailed;
-    internal string? ActivePlaybackDeliveryId => tnkPlaybackDeliveryId;
-    internal bool IsTnkPlaybackEventConsumerActive => tnkPlaybackEventsCancellation is not null;
     internal Task CurrentWindowLoad { get; private set; } = Task.CompletedTask;
     internal long AnalysisContextGeneration => windowContextGeneration;
     public bool IsOnDemandAnalysis => windowRequest is not null;
@@ -48,7 +44,6 @@ public sealed partial class AlgorithmListViewModel
         request.DefinitionVersion is null && request.ProjectId is null &&
         request.Config.GetRawText() == current.Config.GetRawText() &&
         request.AnalysisContextGeneration == windowContextGeneration &&
-        (request.PlaybackDeliveryId is null || request.PlaybackDeliveryId == tnkPlaybackDeliveryId) &&
         request.PlaybackGeneration == (PlaybackCoordinator?.Snapshot.Generation ?? 0);
     internal TimeRange? WindowRequestedRange => windowRequest is { } request &&
         request.Config.TryGetProperty("start_s", out var start) &&
@@ -64,19 +59,10 @@ public sealed partial class AlgorithmListViewModel
             windowTargets = new DynamicWindowTargetCoordinator(client);
             windowTargets.WindowCompleted += PublishOwnedWindowCompleted;
         }
-        if (string.Equals(handler.AlgorithmId, "tnk_biofeedback", StringComparison.OrdinalIgnoreCase))
-            CloseTnkPlaybackDelivery();
         windowRequest = request;
         windowHandler = handler;
         if (string.Equals(handler.AlgorithmId, "stft", StringComparison.OrdinalIgnoreCase))
             stftPreview.Clear();
-        if (string.Equals(handler.AlgorithmId, "tnk_biofeedback", StringComparison.OrdinalIgnoreCase))
-        {
-            tnkPlaybackDeliveryId = Guid.NewGuid().ToString("N");
-            tnkPlaybackGeneration = PlaybackCoordinator?.Snapshot.Generation ?? 0;
-            tnkPlaybackEventSequence = 0;
-            tnkPlaybackRecoveryRange = null;
-        }
         dynamicWindowRequestTimer.Stop();
         dynamicWindowRequestPending = false;
         pendingRequestFlush?.TrySetResult(Task.CompletedTask);
@@ -98,7 +84,7 @@ public sealed partial class AlgorithmListViewModel
         void Publish()
         {
             if (AlgorithmWindowPerformanceDiagnostics.Enabled)
-                DesktopLog.Info($"tnk_playback_ui_dispatch request_id={request.RequestId ?? "none"}" +
+                DesktopLog.Info($"analysis_playback_ui_dispatch request_id={request.RequestId ?? "none"}" +
                     $" window_id={response.WindowId} state={response.State}" +
                     $" window_end_sample={response.Range?.EndSample.ToString() ?? "unknown"}" +
                     $" dispatch_wait_ms={Stopwatch.GetElapsedTime(queuedAt).TotalMilliseconds:0.0}");
@@ -129,18 +115,14 @@ public sealed partial class AlgorithmListViewModel
         if (string.Equals(handler.AlgorithmId, "stft", StringComparison.OrdinalIgnoreCase) &&
             lastRequestedWindowSample >= 0 && cursor < lastRequestedWindowSample)
             stftPreview.Clear();
-        ResetTnkPlaybackDeliveryForBackwardSeek(cursor);
         if (!force && cursor == lastRequestedWindowSample) return;
         lastRequestedWindowSample = cursor;
-        if (tnkPlaybackDeliveryId is not null) tnkPlaybackLastRequestedSample = cursor;
         windowWait?.Cancel();
         windowWait = new CancellationTokenSource();
         var revision = ++windowRevision;
         var target = new DynamicWindowRequest(request.RecordingId, handler.AlgorithmId,
             null, null, request.Config, cursor, RequestId: Guid.NewGuid().ToString("N"),
-            PlaybackDelivery: tnkPlaybackDeliveryId is not null,
             PlaybackGeneration: PlaybackCoordinator?.Snapshot.Generation ?? 0,
-            PlaybackDeliveryId: tnkPlaybackDeliveryId,
             AnalysisContextGeneration: windowContextGeneration);
         CurrentWindowLoad = LoadWindowTargetAsync(target, handler, revision, windowWait);
     }
@@ -156,23 +138,17 @@ public sealed partial class AlgorithmListViewModel
         var rawCursor = RecordingTimeMapper.ToCursorSample(DynamicPreviewCursorSeconds,
             samplingRateInteger, checked((long)Math.Round(recording.DurationSeconds.Value * samplingRate)));
         var cursor = QuantizeWindowCursor(request, rawCursor, samplingRateInteger);
-        ResetTnkPlaybackDeliveryForBackwardSeek(cursor);
-        EnsureTnkPlaybackDeliveryConsumer();
         if (cursor == lastPlaybackWindowSample) return;
         lastPlaybackWindowSample = cursor;
-        if (tnkPlaybackDeliveryId is not null) tnkPlaybackLastRequestedSample = cursor;
         var target = new DynamicWindowRequest(request.RecordingId, handler.AlgorithmId,
             null, null, request.Config, cursor, RequestId: Guid.NewGuid().ToString("N"),
-            PlaybackDelivery: tnkPlaybackDeliveryId is not null,
             PlaybackGeneration: PlaybackCoordinator?.Snapshot.Generation ?? 0,
-            PlaybackDeliveryId: tnkPlaybackDeliveryId,
             AnalysisContextGeneration: windowContextGeneration);
         if (AlgorithmWindowPerformanceDiagnostics.Enabled)
-            DesktopLog.Info($"tnk_playback_window_target request_id={target.RequestId}" +
+            DesktopLog.Info($"analysis_playback_window_target request_id={target.RequestId}" +
                 $" generation={windowContextGeneration}" +
                 $" recording_id={target.RecordingId} algorithm_id={target.AlgorithmId}" +
-                $" target_sample={cursor} target_second={cursor / samplingRateInteger}" +
-                $" delivery_id={target.PlaybackDeliveryId ?? "none"}");
+                $" target_sample={cursor} target_second={cursor / samplingRateInteger}");
         _ = ObservePlaybackTargetAsync(target);
     }
 
@@ -181,18 +157,9 @@ public sealed partial class AlgorithmListViewModel
         var started = Stopwatch.GetTimestamp();
         try
         {
-            // TNK replay publishes every canonical frame through its delivery
-            // stream. Keep only the newest playback target so a slow catch-up
-            // cannot turn the cursor into an unbounded request backlog.
-            var response = string.Equals(target.AlgorithmId, "tnk_biofeedback",
-                StringComparison.OrdinalIgnoreCase)
-                ? await windowTargets!.LoadLatestAsync(target, CancellationToken.None)
-                : await windowTargets!.LoadSequentialAsync(target, CancellationToken.None);
-            if (tnkPlaybackRecoveryRange is { } recovery && response.Range is { } range &&
-                range.StartSample <= recovery.StartSample && range.EndSample >= recovery.EndSample)
-                tnkPlaybackRecoveryRange = null;
+            var response = await windowTargets!.LoadSequentialAsync(target, CancellationToken.None);
             if (AlgorithmWindowPerformanceDiagnostics.Enabled)
-                DesktopLog.Info($"tnk_playback_window_observed request_id={target.RequestId ?? "none"}" +
+                DesktopLog.Info($"analysis_playback_window_observed request_id={target.RequestId ?? "none"}" +
                     $" generation={windowContextGeneration}" +
                     $" window_id={response.WindowId} state={response.State}" +
                     $" target_sample={target.CursorSample} window_end_sample={response.Range?.EndSample.ToString() ?? "unknown"}" +
@@ -203,8 +170,6 @@ public sealed partial class AlgorithmListViewModel
         {
             AlgorithmWindowPerformanceDiagnostics.Record(target, target.AlgorithmId, null,
                 AlgorithmWindowPerformanceSource.OnDemand, "queue_limited", null, 0, error.Message);
-            if (target.PlaybackDeliveryId is { } deliveryId)
-                PublishTnkPlaybackRecoveryFailed(deliveryId);
         }
     }
 
@@ -535,11 +500,6 @@ public sealed partial class AlgorithmListViewModel
         fullWindowCacheRunId = null;
         fullWindowCacheTask = null;
         fullWindowPreviewCache.Clear();
-        CloseTnkPlaybackDelivery();
-        tnkPlaybackDeliveryId = null;
-        tnkPlaybackEventSequence = 0;
-        tnkPlaybackLastRequestedSample = null;
-        tnkPlaybackRecoveryRange = null;
         if (windowTargets is not null) await windowTargets.ResetAsync();
         RaisePropertyChanged(nameof(IsRunActive));
     }

@@ -6,7 +6,8 @@ public enum ReviewAnalysisPanelKind
     Rbp,
     Stft,
     Scalar,
-    Tnk,
     SpectralValues,
     CustomFrequencyInspection,
+    CorticalHai,
+    Individualized,
 }

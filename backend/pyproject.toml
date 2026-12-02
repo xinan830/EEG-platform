@@ -17,7 +17,6 @@ dependencies = [
     "scipy>=1.10",
     "threadpoolctl>=3.5",
     "specparam>=2.0.0rc6",
-    "ai-edge-litert>=2.3.0,<2.4",
     "mne-icalabel>=0.7",
     "onnxruntime>=1.18",
 ]
@@ -33,7 +32,6 @@ include = ["app", "app.*"]
 
 [tool.setuptools.package-data]
 "app" = ["THIRD_PARTY_NOTICES.txt"]
-"app.algorithms.tnk" = ["assets/*.tflite"]
 "app.assets.topomap_3d" = ["*.json", "*.npz"]
 
 [tool.pytest.ini_options]

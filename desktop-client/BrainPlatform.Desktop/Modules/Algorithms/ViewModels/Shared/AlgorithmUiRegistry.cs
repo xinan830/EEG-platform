@@ -8,6 +8,7 @@ using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Psd;
 using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Rbp;
 using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Stft;
 using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.ThetaBeta;
+using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.CorticalHai;
 
 namespace BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Shared;
 
@@ -38,12 +39,14 @@ internal static class AlgorithmUiRegistry
             ["rbp"] = new("rbp", AlgorithmDetailKind.RelativeBandPower, "RBP 通道", catalog => new RbpDetailViewModel(catalog), 2),
             ["faa"] = new("faa", AlgorithmDetailKind.Faa, "FAA F3 通道", catalog => new FaaDetailViewModel(catalog), 3, "F3", "F4"),
             ["iapf"] = new("iapf", AlgorithmDetailKind.Iapf, "IAPF 通道", catalog => new IapfDetailViewModel(catalog), 4),
+            ["cortical_hai"] = new("cortical_hai", AlgorithmDetailKind.CorticalHai, "Fz/Pz/Oz 来源", catalog => new CorticalHaiDetailViewModel(catalog), 10),
             ["peak_frequency"] = new("peak_frequency", AlgorithmDetailKind.PeakFrequency, "峰频率通道", catalog => new PeakFrequencyDetailViewModel(catalog), 5, DefaultPeakBandPreset: "Alpha（8–13 Hz）", HasPeakFrequencyParameters: true),
             ["band_ratio"] = new("band_ratio", AlgorithmDetailKind.BandRatio, "频段比通道", catalog => new BandRatioDetailViewModel(catalog), 6, HasBandRatioParameters: true),
             ["theta_beta"] = new("theta_beta", AlgorithmDetailKind.ThetaBeta, "Theta/Beta 通道", catalog => new ThetaBetaDetailViewModel(catalog), 7),
             ["brainbeat"] = new("brainbeat", AlgorithmDetailKind.Brainbeat, "Brainbeat Fz 通道", catalog => new BrainbeatDetailViewModel(catalog), 8, "Fz", "Pz"),
-            ["brainbeat_individualized"] = new("brainbeat_individualized", AlgorithmDetailKind.Brainbeat, "个体化 BrainBeat Fz 通道", catalog => new BrainbeatDetailViewModel(catalog, "brainbeat_individualized"), 9, "Fz", "Pz"),
-            ["tnk_biofeedback"] = new("tnk_biofeedback", AlgorithmDetailKind.Scalar, "TNK 来源通道映射", catalog => new TnkDetailViewModel(catalog, "tnk_biofeedback"), 100),
+            ["brainbeat_individualized"] = new("brainbeat_individualized", AlgorithmDetailKind.Individualized, "Fz/Pz/Oz 来源", catalog => new Individualized.IndividualizedMetricDetailViewModel(catalog, "brainbeat_individualized"), 9),
+            ["meditation_feedback"] = new("meditation_feedback", AlgorithmDetailKind.Individualized, "Fz/Pz/Oz 来源", catalog => new Individualized.IndividualizedMetricDetailViewModel(catalog, "meditation_feedback"), 11),
+            ["fatigue_index"] = new("fatigue_index", AlgorithmDetailKind.Individualized, "Fz/Pz/Oz 来源", catalog => new Individualized.IndividualizedMetricDetailViewModel(catalog, "fatigue_index"), 12),
         };
 
     internal static bool TryGet(string? algorithmId, out AlgorithmUiDescriptor descriptor)

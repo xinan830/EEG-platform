@@ -164,7 +164,6 @@ public sealed partial class AlgorithmListViewModel : ObservableObject, IAsyncDis
     public ICommand ResetDynamicPreviewCommand { get; }
     public ProjectWorkspaceViewModel? Projects { get; }
     public ObservableCollection<string> RegisteredChannels { get; } = [];
-    public ObservableCollection<TnkRoleChannelSelection> TnkRoleChannels { get; } = [];
     public ObservableCollection<HistoricalMontageDescriptor> MontageProfiles { get; } = [];
     public HistoricalMontageDescriptor? SelectedMontageProfile
     {
@@ -288,7 +287,7 @@ public sealed partial class AlgorithmListViewModel : ObservableObject, IAsyncDis
             RaisePropertyChanged(nameof(IsIapfSelected));
             RaisePropertyChanged(nameof(IsThetaBetaSelected));
             RaisePropertyChanged(nameof(IsBrainbeatSelected));
-            RaisePropertyChanged(nameof(IsTnkSelected));
+            RaisePropertyChanged(nameof(IsIndividualizedMetricSelected));
             RaisePropertyChanged(nameof(ChannelLabel));
             RaisePropertyChanged(nameof(IsDynamicModeAvailable));
             RaisePropertyChanged(nameof(SupportsStaticMode));
@@ -299,7 +298,6 @@ public sealed partial class AlgorithmListViewModel : ObservableObject, IAsyncDis
             RaisePropertyChanged(nameof(IsCombinedExecutionModeSelected));
             RaisePropertyChanged(nameof(SelectedDynamicStepSeconds));
             ApplyAlgorithmChannelDefaults();
-            RefreshTnkRoleChannels();
             ApplyAlgorithmParameterDefaults();
             ScheduleAutomaticRun();
         }
@@ -319,7 +317,7 @@ public sealed partial class AlgorithmListViewModel : ObservableObject, IAsyncDis
         set { if (SetProperty(ref selectedThetaBetaFrequencyMode, value)) ScheduleAutomaticRun(); }
     }
     public bool IsBrainbeatSelected => IsSelected("brainbeat");
-    public bool IsTnkSelected => IsSelected("tnk_biofeedback");
+    public bool IsIndividualizedMetricSelected => IsSelected("meditation_feedback") || IsSelected("fatigue_index") || IsSelected("brainbeat_individualized");
     public string ChannelLabel => AlgorithmUiRegistry.For(SelectedAlgorithm?.Id ?? string.Empty).ChannelLabel;
     public string LowFrequencyText { get => lowFrequencyText; set { if (!SetProperty(ref lowFrequencyText, value)) return; if (!applyingBandPreset) SelectedPeakBandPreset = "自定义"; ScheduleAutomaticRun(); } }
     public string HighFrequencyText { get => highFrequencyText; set { if (!SetProperty(ref highFrequencyText, value)) return; if (!applyingBandPreset) SelectedPeakBandPreset = "自定义"; ScheduleAutomaticRun(); } }
@@ -494,7 +492,7 @@ public sealed partial class AlgorithmListViewModel : ObservableObject, IAsyncDis
 
     public IReadOnlyList<string> ModeFilters { get; } = ["全部", "静态", "动态"];
     public IReadOnlyList<string> AvailabilityFilters { get; } = ["全部", "可用", "不可运行", "验证中", "不可用"];
-    public IReadOnlyList<string> TypeFilters { get; } = ["全部", "频谱", "时频", "频段功率", "TNK 指标", "标量"];
+    public IReadOnlyList<string> TypeFilters { get; } = ["全部", "频谱", "时频", "频段功率", "标量"];
 
     public string SearchText
     {

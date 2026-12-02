@@ -155,15 +155,16 @@ def test_iapf_and_individualized_consumers_use_posterior_roi_virtual_oz(tmp_path
         config={
             "algorithm_id": "brainbeat_individualized",
             "channel": "Fz-REF",
-            "secondary_channel": "Pz-REF",
+            "channels": ["Fz-REF", "Pz-REF", "O1-REF", "O2-REF"],
             "mode": "static",
             "time": {"start_s": 0.0, "end_s": 24.0},
         },
     ))
     assert bb_run.status == RunStatus.COMPLETED, bb_run.error
-    bb_iapf_ev = bb_run.result_summary["metric"]["official"]["iapf_evidence"]
-    assert bb_iapf_ev["posterior_roi"]["roi_mode"] == "posterior_roi_pz_virtual_oz"
-    assert bb_run.result_summary["metric"]["official"]["brainbeat_evidence"]["iapf_hz"] == pytest.approx(iapf_val)
+    state = bb_run.result_summary["structured"]["official"]["individualized_state"]
+    assert state["iapf_locked"] is False
+    assert state["provisional_hz"] == 10.
+    assert state["iapf_hz"] is None
 
     tb_run = runs.base.create(RunCreateRequest(
         recording_id=recording.id,

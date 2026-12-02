@@ -18,6 +18,11 @@ public sealed partial class LiveAnalysisWorkspaceViewModel
     public ICommand OpenPsdCommand { get; }
     public ICommand OpenStftCommand { get; }
     public ICommand OpenIapfCommand { get; }
+    public ICommand OpenCorticalHaiCommand { get; }
+    public ICommand OpenMeditationCommand { get; }
+    public ICommand OpenIndividualizedBrainbeatCommand { get; }
+    public ICommand OpenFatigueCommand { get; }
+    public ICommand OpenFaaCommand { get; }
     public ICommand OpenThetaBetaCommand { get; }
     public ICommand OpenBrainbeatCommand { get; }
     public ICommand FocusSlotCommand { get; }
@@ -29,6 +34,8 @@ public sealed partial class LiveAnalysisWorkspaceViewModel
     public bool IsPsdOpen => GetOpenSlot("psd") is not null;
     public bool IsStftOpen => GetOpenSlot("stft") is not null;
     public bool IsIapfOpen => GetOpenSlot("iapf") is not null;
+    public bool IsCorticalHaiOpen => GetOpenSlot("cortical_hai") is not null;
+    public bool IsFaaOpen => GetOpenSlot("faa") is not null;
     public bool IsThetaBetaOpen => GetOpenSlot("theta_beta") is not null;
     public bool IsBrainbeatOpen => GetOpenSlot("brainbeat") is not null;
     public bool IsOpen => OpenSlots.Count > 0;
@@ -86,7 +93,11 @@ public sealed partial class LiveAnalysisWorkspaceViewModel
     private void CloseAllSlotsLocally()
     {
         if (OpenSlots.Count == 0) return;
-        foreach (var slot in OpenSlots) slot.IsClosed = true;
+        foreach (var slot in OpenSlots)
+        {
+            slot.IsClosed = true;
+            slot.FaaPeriod?.Dispose();
+        }
         OpenSlots.Clear();
         RebuildDockCollections();
         SetActiveSlot(null);
@@ -110,6 +121,8 @@ public sealed partial class LiveAnalysisWorkspaceViewModel
         RaisePropertyChanged(nameof(IsPsdOpen));
         RaisePropertyChanged(nameof(IsStftOpen));
         RaisePropertyChanged(nameof(IsIapfOpen));
+        RaisePropertyChanged(nameof(IsCorticalHaiOpen));
+        RaisePropertyChanged(nameof(IsFaaOpen));
         RaisePropertyChanged(nameof(IsThetaBetaOpen));
         RaisePropertyChanged(nameof(IsBrainbeatOpen));
         RaisePropertyChanged(nameof(IsOpen));

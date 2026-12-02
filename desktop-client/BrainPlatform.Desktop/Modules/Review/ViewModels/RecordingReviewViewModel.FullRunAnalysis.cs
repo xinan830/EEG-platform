@@ -62,6 +62,16 @@ public sealed partial class RecordingReviewViewModel
 
         switch (slot.AlgorithmId)
         {
+            case "meditation_feedback" or "brainbeat_individualized" or "fatigue_index":
+                var individualized = await slot.Coordinator.LoadStructuredPreviewAsync(runId, FullRunStructuredMaxCells, cancellationToken, pageProgress);
+                cancellationToken.ThrowIfCancellationRequested();
+                ResolveIndividualized(slot.AlgorithmId)!.LoadFull(individualized, PositionSeconds);
+                break;
+            case "cortical_hai":
+                var cortical = await slot.Coordinator.LoadStructuredPreviewAsync(runId, FullRunStructuredMaxCells, cancellationToken, pageProgress);
+                cancellationToken.ThrowIfCancellationRequested();
+                CorticalHaiAnalysis.LoadFull(cortical, PositionSeconds);
+                break;
             case "psd":
                 var summary = await slot.Coordinator.LoadPsdSummaryAsync(runId, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -92,7 +102,7 @@ public sealed partial class RecordingReviewViewModel
                 }
                 break;
 
-            case "faa" or "iapf" or "theta_beta" or "brainbeat" or "brainbeat_individualized":
+            case "faa" or "iapf" or "theta_beta" or "brainbeat":
                 ResolveScalarViewModel(slot.AlgorithmId)!.ApplyFullRun(run, PositionSeconds);
                 break;
 
@@ -116,16 +126,17 @@ public sealed partial class RecordingReviewViewModel
         "iapf" => IapfAnalysis,
         "theta_beta" => ThetaBetaAnalysis,
         "brainbeat" => BrainbeatAnalysis,
-        "brainbeat_individualized" => IndividualizedBrainbeatAnalysis,
         _ => null,
     };
 
     private bool HasFullRunPresentation(ReviewAnalysisCardViewModel slot) => slot.AlgorithmId switch
     {
+        "meditation_feedback" or "brainbeat_individualized" or "fatigue_index" => ResolveIndividualized(slot.AlgorithmId)!.IsFullRun,
+        "cortical_hai" => CorticalHaiAnalysis.IsFullRun,
         "psd" => PsdAnalysis.IsFullRunSummaryLoaded,
         "rbp" => RbpAnalysis.IsFullRunLoaded,
         "stft" => StftAnalysis.IsFullRunLoaded,
-        "faa" or "iapf" or "theta_beta" or "brainbeat" or "brainbeat_individualized" =>
+        "faa" or "iapf" or "theta_beta" or "brainbeat" =>
             ResolveScalarViewModel(slot.AlgorithmId)?.IsFullRunLoaded == true,
         _ => false,
     };
@@ -136,6 +147,12 @@ public sealed partial class RecordingReviewViewModel
         if (slot.Binding?.RunId is null) return false;
         switch (slot.AlgorithmId)
         {
+            case "meditation_feedback" or "brainbeat_individualized" or "fatigue_index" when ResolveIndividualized(slot.AlgorithmId) is { IsFullRun: true } stateful:
+                stateful.SetCursor(seconds);
+                return true;
+            case "cortical_hai" when CorticalHaiAnalysis.IsFullRun:
+                CorticalHaiAnalysis.SetCursor(seconds);
+                return true;
             case "stft" when StftAnalysis.IsFullRunLoaded:
                 StftAnalysis.UpdateCursor(seconds);
                 return true;
@@ -149,7 +166,7 @@ public sealed partial class RecordingReviewViewModel
             case "psd" when PsdAnalysis.IsFullRunSummaryLoaded && PsdAnalysis.IsSummaryScopeSelected:
                 return true;
 
-            case "faa" or "iapf" or "theta_beta" or "brainbeat" or "brainbeat_individualized"
+            case "faa" or "iapf" or "theta_beta" or "brainbeat"
                 when ResolveScalarViewModel(slot.AlgorithmId) is { IsFullRunLoaded: true } scalar:
                 scalar.UpdateCursor(seconds);
                 return true;

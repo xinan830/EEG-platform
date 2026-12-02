@@ -225,7 +225,7 @@ def test_manual_artifact_unknown_channel_raises_and_narrow_band_ptp_preserves_bu
         with pytest.raises(SpectralQualityGateError) as narrow_exc:
             preproc.prepare_bounded_window(
                 session, recording=recording, start_sample=400, end_sample=1400, channels=["F3"],
-                low_hz=0.5, high_hz=8.0, notch_hz=None, context_s=0.5, algorithm_version="tnk-v1",
+                low_hz=0.5, high_hz=8.0, notch_hz=None, context_s=0.5, algorithm_version="test-window-v1",
                 preprocessing_spec=spec_narrow,
             )
         assert "amplitude_ptp" in narrow_exc.value.quality["rejected_reasons"]

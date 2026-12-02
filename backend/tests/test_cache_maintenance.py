@@ -328,6 +328,9 @@ def test_live_batches_continue_during_maintenance_and_keep_their_state(setup, re
     client, _, _, _, _, _, gate = setup
     client.app.state.live_filter_service = LiveFilterService()
     client.app.state.live_recording_access_service = LiveRecordingAccessService()
+    from app.services.live_analysis.faa_periods import FaaPeriodService
+    client.app.state.faa_period_service = FaaPeriodService()
+    request.addfinalizer(client.app.state.faa_period_service.shutdown)
     coordinator = LiveAnalysisCoordinator(LiveAnalysisAlgorithmRegistry(()))
     client.app.state.live_analysis_coordinator = coordinator
     request.addfinalizer(coordinator.shutdown)
@@ -356,3 +359,27 @@ def test_live_batches_continue_during_maintenance_and_keep_their_state(setup, re
     assert live_range.status_code == 200 and live_range.json()["range"]["high_watermark_sample"] == 101
     assert client.post("/api/live-filters/sessions/live/batches",
                        json={"sample_count": 1, "values_v": [3e-6]}).status_code == 200
+
+
+def test_settings_clear_removes_replay_checkpoints_and_next_seek_is_cold(setup):
+    from app.scientific.individualized_state import IndividualizedMetricState
+    from app.services.analysis.windows.stateful_replay import StatefulReplayStore
+    client, _, windows, _, source, _, _ = setup
+    store = StatefulReplayStore(windows.artifacts_dir)
+    calls = []
+    def advance(state, index):
+        calls.append(index)
+        state.processed_endpoint = index
+        return index
+    options = dict(check_cancelled=lambda: None,
+                   validate_checkpoint=lambda state, index: state.processed_endpoint == index)
+    seed = IndividualizedMetricState(origin_sample=0)
+    store.replay({"fixture": "maintenance"}, 35, seed, advance, **options)
+    assert list(windows.artifacts_dir.glob("replay-*.json"))
+    before, hashes = protected_rows(windows.repository.database_path), source_hashes(source)
+    assert client.post(ENDPOINT, json={}).status_code == 200
+    assert not list(windows.artifacts_dir.glob("replay-*.json"))
+    assert protected_rows(windows.repository.database_path) == before and source_hashes(source) == hashes
+    calls.clear()
+    store.replay({"fixture": "maintenance"}, 35, seed, advance, **options)
+    assert calls == list(range(36))

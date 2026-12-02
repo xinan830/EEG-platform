@@ -77,7 +77,7 @@ public sealed record AlgorithmCatalogItem(
         "psd" => "频谱图",
         "stft" => "时频图",
         "rbp" => "频段功率结果",
-        "tnk_biofeedback" => "TNK 指标组",
+        "cortical_hai" => "1/f 与 HAI 多通道结果",
         _ => "标量结果",
     };
 
@@ -86,7 +86,6 @@ public sealed record AlgorithmCatalogItem(
         "psd" => "频谱",
         "stft" => "时频",
         "rbp" => "频段功率",
-        "tnk_biofeedback" => "TNK 指标",
         _ => "标量",
     };
 
@@ -208,7 +207,8 @@ public sealed record StructuredPreviewResponse(
     [property: JsonPropertyName("implementation_version")] string? ImplementationVersion,
     [property: JsonPropertyName("failure")] JsonElement? Failure = null,
     [property: JsonPropertyName("spectral_evidence")] JsonElement? SpectralEvidence = null,
-    [property: JsonPropertyName("calculation_trace")] JsonElement? CalculationTrace = null);
+    [property: JsonPropertyName("calculation_trace")] JsonElement? CalculationTrace = null,
+    [property: JsonPropertyName("official")] JsonElement? Official = null);
 
 public sealed record WindowPreviewWindow(
     [property: JsonPropertyName("window_id")] string WindowId,
@@ -264,57 +264,8 @@ public sealed record DynamicWindowRequest(
     [property: JsonPropertyName("request_id")] string? RequestId = null,
     [property: JsonPropertyName("retry")] bool Retry = false,
     [property: JsonPropertyName("retry_of_window_id")] string? RetryOfWindowId = null,
-    [property: JsonPropertyName("playback_delivery")] bool PlaybackDelivery = false,
-    [property: JsonPropertyName("playback_delivery_id")] string? PlaybackDeliveryId = null,
     [property: JsonIgnore] long PlaybackGeneration = 0,
     [property: JsonIgnore] long AnalysisContextGeneration = 0);
-
-public sealed record TnkPlaybackFrameEventResponse(
-    [property: JsonPropertyName("delivery_sequence")] long DeliverySequence,
-    [property: JsonPropertyName("session_id")] string SessionId,
-    [property: JsonPropertyName("delivery_id")] string DeliveryId,
-    [property: JsonPropertyName("window_id")] string WindowId,
-    [property: JsonPropertyName("window_id_kind")] string WindowIdKind,
-    [property: JsonPropertyName("identity")] JsonElement Identity,
-    [property: JsonPropertyName("window_start_s")] double WindowStartSeconds,
-    [property: JsonPropertyName("window_end_s")] double WindowEndSeconds,
-    [property: JsonPropertyName("sampling_rate_hz")] double SamplingRateHz,
-      [property: JsonPropertyName("result")] DynamicWindowResultResponse Result,
-      [property: JsonPropertyName("published_at_utc")] DateTimeOffset? PublishedAtUtc = null);
-
-public sealed record TnkPlaybackDiscontinuityResponse(
-    [property: JsonPropertyName("first_missing_sequence")] long FirstMissingSequence,
-    [property: JsonPropertyName("last_missing_sequence")] long LastMissingSequence,
-    [property: JsonPropertyName("affected_start_sample")] long AffectedStartSample,
-    [property: JsonPropertyName("affected_end_sample")] long AffectedEndSample,
-    [property: JsonPropertyName("sample_range_exact")] bool SampleRangeExact);
-
-public sealed record TnkPlaybackGap(
-    long FirstMissingSequence,
-    long LastMissingSequence,
-    long AffectedStartSample,
-    long AffectedEndSample,
-    double StartSeconds,
-    double EndSeconds,
-    bool SampleRangeExact,
-    string? DeliveryId = null,
-    string? ReasonCode = null);
-
-public sealed record TnkPlaybackDeliveryStatusResponse(
-    [property: JsonPropertyName("state")] string State,
-    [property: JsonPropertyName("code")] string? Code = null,
-    [property: JsonPropertyName("failed_start_sample")] long? FailedStartSample = null,
-    [property: JsonPropertyName("failed_end_sample")] long? FailedEndSample = null);
-
-public sealed record TnkPlaybackEventBatchResponse(
-    [property: JsonPropertyName("delivery_id")] string DeliveryId,
-    [property: JsonPropertyName("events")] IReadOnlyList<TnkPlaybackFrameEventResponse> Events,
-    [property: JsonPropertyName("next_sequence")] long NextSequence,
-    [property: JsonPropertyName("latest_sequence")] long LatestSequence,
-    [property: JsonPropertyName("has_more")] bool HasMore,
-    [property: JsonPropertyName("coverage")] string Coverage,
-    [property: JsonPropertyName("discontinuity")] TnkPlaybackDiscontinuityResponse? Discontinuity,
-    [property: JsonPropertyName("delivery")] TnkPlaybackDeliveryStatusResponse? Delivery = null);
 
 public sealed record DynamicWindowPlanResponse(
     [property: JsonPropertyName("cursor_sample")] long CursorSample,

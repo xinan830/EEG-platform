@@ -44,9 +44,10 @@ def test_unified_algorithm_catalog_exposes_readable_official_entries() -> None:
         "allow_warmup": False,
     }
     assert by_id["brainbeat"]["dynamic_policy"] == brainbeat_policy
-    assert by_id["brainbeat_individualized"]["dynamic_policy"] == brainbeat_policy
+    assert by_id["brainbeat_individualized"]["dynamic_policy"]["window_options_s"] == [4.]
+    assert by_id["brainbeat_individualized"]["dynamic_policy"]["refresh_step_options_s"] == [1.]
     assert by_id["brainbeat"]["output_schema"]["fields"][0]["meaning"] == "Fz 4-8 Hz absolute power / Pz 8-12 Hz absolute power"
-    assert by_id["brainbeat_individualized"]["output_schema"]["fields"][0]["meaning"] == "Fz IAPF-relative theta share / Pz IAPF-relative alpha share"
+    assert {item["name"] for item in by_id["brainbeat_individualized"]["output_schema"]["fields"]} == {"time_s", "brainbeat", "brainbeat_flat"}
     assert next(item for item in by_id["iapf"]["parameters"] if item["key"] == "window_s")["minimum"] == 4
     for algorithm_id in ("psd", "rbp"):
         assert by_id[algorithm_id]["dynamic_policy"] == {
@@ -141,33 +142,16 @@ def test_rbp_definition_upgrade_preserves_immutable_v201_and_adds_v208(tmp_path)
         official_definition_draft("rbp").model_dump(mode="json"))
 
 
-def test_tnk_catalog_exposes_one_group_and_keeps_children_internal() -> None:
-    from app.algorithms.builtin_modules import build_builtin_modules
-
-    modules = build_builtin_modules()
-    tnk = [module for module in modules if module.manifest.algorithm_id.startswith("tnk_")]
-    assert [module.manifest.algorithm_id for module in tnk] == ["tnk_biofeedback"]
-    assert all(module.manifest.is_current_version for module in tnk)
-    response = TestClient(app).get("/api/algorithms")
-    by_id = {item["id"]: item for item in response.json()["algorithms"]}
-    item = by_id["tnk_biofeedback"]
-    assert item["group"] == "TNK 脑指标"
-    assert item["availability"] == "available"
-    assert item["is_runnable"] is True
-    assert item["modes"] == ["dynamic"]
-    assert item["output_contract"]["channel_role_order"] == ["Fz", "Pz", "Oz", "F3", "F4"]
-    assert {field["name"] for field in item["output_contract"]["fields"]} >= {"metric_index", "tnk_iapf", "tnk_faa"}
-    assert all(child_id not in by_id for child_id in {"tnk_iapf", "tnk_faa", "tnk_rbp"})
 
 
-def test_tnk_registration_does_not_replace_platform_algorithm_identities() -> None:
+def test_standalone_registration_preserves_platform_algorithm_identities() -> None:
     from app.algorithms.builtin_modules import build_builtin_modules
 
     expected = {
         "band_ratio": ("official-band-ratio-v2", "band-ratio-runtime-v3-shared-1-50-notch"),
         "brainbeat": ("official-brainbeat-v6-classic-absolute", "brainbeat-runtime-v6-classic-fixed-band-absolute"),
-        "brainbeat_individualized": ("official-brainbeat-individualized-v2-specparam-relative", "brainbeat-individualized-runtime-v3-specparam-roi"),
-        "faa": ("official-faa-v2", "faa-runtime-v2"),
+        "brainbeat_individualized": ("official-brainbeat-individualized-v3-raw-and-flat-ema", "brainbeat-individualized-runtime-v4"),
+        "faa": ("official-faa-v3", "faa-runtime-v3-shared-roles"),
         "iapf": ("official-iapf-v7-specparam", "iapf-runtime-v12-specparam-posterior-roi"),
         "peak_frequency": ("official-peak-frequency-v2", "peak-frequency-runtime-v3-shared-1-50-notch"),
         "psd": ("offline-spectral-v6-shared-1-50-notch", "psd-runtime-v6-shared-1-50-notch"),
@@ -182,11 +166,3 @@ def test_tnk_registration_does_not_replace_platform_algorithm_identities() -> No
         manifest = modules[algorithm_id].manifest
         assert manifest.is_current_version
         assert (manifest.scientific_version, manifest.implementation_identity) == (version, implementation)
-
-
-def test_tnk_runtime_no_longer_uses_shadow_rejection() -> None:
-    from app.algorithms.builtin_modules import build_builtin_modules
-
-    module = next(item for item in build_builtin_modules() if item.manifest.algorithm_id == "tnk_biofeedback")
-    assert module.manifest.is_runnable is True
-    assert module.manifest.supported_modes == ["dynamic"]

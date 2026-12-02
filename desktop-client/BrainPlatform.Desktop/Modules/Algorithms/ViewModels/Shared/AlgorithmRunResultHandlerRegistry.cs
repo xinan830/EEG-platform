@@ -7,6 +7,8 @@ using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Psd;
 using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Rbp;
 using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Stft;
 using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.ThetaBeta;
+using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.CorticalHai;
+using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Individualized;
 
 namespace BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Shared;
 
@@ -18,18 +20,17 @@ internal static class AlgorithmRunResultHandlerRegistry
             new PsdRunResultHandler(),
             new StftRunResultHandler(),
             new RbpRunResultHandler(),
+            new CorticalHaiRunResultHandler(),
             new PeakFrequencyRunResultHandler(),
             new IapfRunResultHandler(),
             new BandRatioRunResultHandler(),
             new BrainbeatRunResultHandler(),
-            new BrainbeatRunResultHandler("brainbeat_individualized"),
+            new IndividualizedMetricRunResultHandler("brainbeat_individualized"),
+            new IndividualizedMetricRunResultHandler("meditation_feedback"),
+            new IndividualizedMetricRunResultHandler("fatigue_index"),
             new FaaRunResultHandler(),
             new ThetaBetaRunResultHandler(),
-        }.Concat(new[]
-        {
-            (IAlgorithmRunResultHandler)new TnkShadowRunResultHandler("tnk_biofeedback"),
-        })
-        .ToDictionary(handler => handler.AlgorithmId, StringComparer.OrdinalIgnoreCase);
+        }.ToDictionary(handler => handler.AlgorithmId, StringComparer.OrdinalIgnoreCase);
 
     internal static IAlgorithmRunResultHandler For(string algorithmId) =>
         handlers.TryGetValue(algorithmId, out var handler)

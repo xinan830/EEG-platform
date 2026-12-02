@@ -30,11 +30,6 @@
       "reason": "High-risk test-fixture review: session tests share fake readers/filter fixtures across navigation, source caching and lifecycle cases. Temporary whole-profile tests replace old append assertions and verify unchanged algorithm selection, exact output names/colors, cache identity, pending-request cancellation and cleanup. Preserve the behavior-based fixture split plan below.",
       "follow_up": "Extract shared review-session fixtures, then separate navigation-race tests from source-cache and display-projection tests by behavior."
     },
-    "desktop-client/BrainPlatform.Desktop/Modules/Algorithms/Views/Shared/TnkAnalysisPlotView.cs": {
-      "decision": "keep",
-      "max_lines": 470,
-      "reason": "当前约 470 行，单一 TNK SciChart 呈现控件。此次仅增加 Review 专用游标可见性分支和对应结构刷新，不引入科学计算、历史所有权或新调用路径。保留同一控件内的图表结构、增量更新和生命周期，避免为少量超线机械拆分；后续扩展前重新评估。"
-    },
     "backend/tests/test_official_algorithm_runs.py": {
       "decision": "keep",
       "max_lines": 550,
@@ -44,11 +39,6 @@
       "decision": "keep",
       "max_lines": 541,
       "reason": "当前 541 行，集中验证 RBP/PSD 空间投影契约，并提供相同保存结果的共享夹具。此次仅将标量适配器导入迁至独立所有者，不添加测试职责；数值资源和性能隔离的新测试放在 test_result_scalars.py，保留此文件空间投影回归。后续新增空间场景前评估按算法拆分。"
-    },
-    "backend/tests/test_tnk_group.py": {
-      "decision": "keep",
-      "max_lines": 611,
-      "reason": "当前 611 行，已按超过 600 行高风险线完成评审。全部场景验证同一个 TNK 组合算法的集成契约，共用合成记录、角色映射、动态执行与回放身份；拆分会分散同一套运行夹具，当前没有独立测试所有者。本次只扩展频谱请求记录断言。任何新增测试前必须重新评估拆分。"
     },
     "desktop-client/BrainPlatform.Desktop.Tests/Algorithms/OfflineAnalysisSelectionTests.cs": {
       "decision": "keep",
@@ -98,8 +88,8 @@
     },
     "desktop-client/BrainPlatform.Desktop/Modules/Review/Views/RecordingReviewView.xaml": {
       "decision": "split",
-      "max_lines": 524,
-      "reason": "当前 524 行，与本次修改前一致。视图负责录音回顾的工具栏、波形和分析宿主组合；本次仅替换布局菜单的共享样式引用，不改变绑定、命令或科学计算。后续扩展前按 follow_up 提取显示参数区域。",
+      "max_lines": 550,
+      "reason": "回顾页仅组合既有工具栏与独立算法面板模板；新增入口与模板不含 DSP 或状态逻辑，面板已按算法职责独立。",
       "follow_up": "Before further view growth, extract recording display parameters into a dedicated Review view; keep waveform and analysis state in their existing owners."
     },
     "desktop-client/BrainPlatform.Desktop.Tests/Algorithms/AlgorithmListViewModelTests.cs": {
@@ -170,7 +160,7 @@
     "desktop-client/BrainPlatform.Desktop/Modules/Review/Waveform/RecordingReviewSciChartCanvas.cs": {
       "decision": "split",
       "max_lines": 600,
-      "reason": "594 lines after paired-preview integration. Scientific projection and visual ownership remain in the preprocessing partial and overlay; this file only applies the shared channel-compatible comparison predicate when asynchronous ordinary frames or sample markers render. No new scientific calculation or filtering is added. Retain the existing split decision; do not mechanically extract these two guard expressions.",
+      "reason": "598 lines after paired-preview integration and dispatcher-safe calibration notifications. Scientific projection and visual ownership remain in the preprocessing partial and overlay; this file only applies the shared channel-compatible comparison predicate when asynchronous ordinary frames or sample markers render. No new scientific calculation or filtering is added. Retain the existing split decision; do not mechanically extract these two guard expressions.",
       "follow_up": "Split chart binding and viewport concerns from the canvas only when a concrete review behavior needs another owner."
     },
     "desktop-client/BrainPlatform.Desktop/Modules/Montages/Views/MontageDetailView.xaml": {
@@ -181,7 +171,7 @@
     "desktop-client/BrainPlatform.Desktop/Modules/Acquisition/Waveform/LiveSciChartCanvas.cs": {
       "decision": "keep",
       "max_lines": 600,
-      "reason": "596-line live SciChart waveform renderer after extracting LiveWaveformAnnotationOverlay (183L). Owns surface lifecycle, trace series, sweep erase band, and latest-only frame application."
+      "reason": "600-line live SciChart waveform renderer after extracting LiveWaveformAnnotationOverlay (183L). Owns surface lifecycle, trace series, sweep erase band, latest-only frame application, and marshalling calibration changes to its owning dispatcher. Keep this renderer together; no extra state owner or scientific processing is introduced."
     },
     "desktop-client/BrainPlatform.Desktop/Modules/Acquisition/Waveform/WaveformDisplayFrameBuilder.cs": {
       "decision": "keep",
@@ -280,7 +270,7 @@
     "desktop-client/BrainPlatform.Desktop/Modules/Algorithms/ViewModels/Catalog/AlgorithmListViewModel.OnDemand.cs": {
       "decision": "split",
       "max_lines": 570,
-      "reason": "当前约 547 行，超过 400 行软目标但仍低于 600 行高风险线；文件集中拥有动态目标协调、全量结果窗口适配、缓存和释放生命周期。本轮只增加 TNK 播放最新目标取消旧观察的调度边界，不增加科学处理职责。",
+      "reason": "当前约 547 行，超过 400 行软目标但仍低于 600 行高风险线；文件集中拥有动态目标协调、全量结果窗口适配、缓存和释放生命周期。TNK 专属播放已移除，保留通用最新目标取消旧观察与过期结果围栏；不承担科学处理。",
       "follow_up": "将全量窗口本地适配与通用按需 coordinator 生命周期分离到职责明确的 partial/owner；保持单一动态请求状态和现有最新游标保护。"
     },
     "desktop-client/BrainPlatform.Desktop/Shared/Controls/Topomap/Topomap3DScenePreparer.cs": {
@@ -343,8 +333,8 @@
     },
     "backend/app/services/analysis/algorithm_recording_context.py": {
       "decision": "keep",
-      "max_lines": 450,
-      "reason": "442 physical lines. Run-scoped typed signal access keeps its identity fence alongside session ownership. Role catalogue and persistence are delegated. Extract typed-source preparation before another source representation."
+      "max_lines": 475,
+      "reason": "录音算法输入上下文统一持有读取与科学来源身份，新增状态回放桥接只委托应用检查点服务，不新增状态所有者；保持同一上下文关闭和来源生命周期。"
     },
     "backend/app/services/analysis/runs/runs.py": {
       "decision": "keep",

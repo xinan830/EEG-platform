@@ -1,0 +1,22 @@
+<UserControl x:Class="BrainPlatform.Desktop.Modules.Acquisition.Views.FaaPeriodPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="8">
+        <StackPanel>
+            <WrapPanel>
+                <TextBlock Text="时段报告" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <ComboBox ItemsSource="{Binding Labels}" SelectedItem="{Binding Label}" MinWidth="70" Margin="0,0,6,0"
+                          IsEnabled="{Binding CanStart}" ToolTip="时段标签；不会自动配对采集事件" />
+                <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding Scope}" MinWidth="85" Margin="0,0,6,0"
+                          IsEnabled="{Binding CanStart}" ToolTip="预览包含连续采样；录制在暂停或结束时中断">
+                    <ComboBoxItem Content="预览数据" Tag="preview" />
+                    <ComboBoxItem Content="录制数据" Tag="recording" />
+                </ComboBox>
+                <Button Content="开始时段" Command="{Binding StartCommand}" IsEnabled="{Binding CanStart}" Padding="8,3" Margin="0,0,6,0" />
+                <Button Content="结束并分析" Command="{Binding FinishCommand}" IsEnabled="{Binding CanFinish}" Padding="8,3" />
+            </WrapPanel>
+            <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="11" Foreground="#64748B" Margin="0,6,0,0" />
+            <TextBlock Text="{Binding ReportText}" TextWrapping="Wrap" FontSize="11" Foreground="#334155" Margin="0,4,0,0" />
+        </StackPanel>
+    </Border>
+</UserControl>

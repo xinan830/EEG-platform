@@ -40,7 +40,6 @@ class CacheMaintenanceService:
             stores = (self.windows._artifact_store, self.reuse_artifacts)
             for store in stores:
                 store.clear_cache()
-            self.windows.playback_delivery.clear()
             self.clear_preprocessing()
             deleted_files = freed_bytes = 0
             try:

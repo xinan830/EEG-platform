@@ -1,0 +1,59 @@
+"""Prepare formula-resolved role signals through the shared offline filter/cache."""
+
+from collections.abc import Sequence
+from typing import Any
+
+import numpy as np
+
+from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
+from app.scientific.electrodes.analysis_roles import resolve_electrode_roles
+from app.scientific.electrodes.signals import ElectrodeSignalWindow, pipeline_evidence
+
+
+def load_electrode_signals(
+    context: Any, *, roles: Sequence[str], start_s: float, window_s: float, notch_hz: float | None = 50.0,
+    channels: Sequence[str] | None = None,
+) -> ElectrodeSignalWindow:
+    """Synthesize before continuous filtering, then slice absolute sample bounds."""
+    context.validate_source_identity()
+    if not np.isfinite(start_s) or not np.isfinite(window_s) or start_s < 0 or window_s <= 0:
+        raise ValueError("ELECTRODE_SIGNAL_RANGE_INVALID: expected finite positive window")
+    start = int(np.floor(start_s * context.sfreq_hz))
+    end = start + int(round(window_s * context.sfreq_hz))
+    if end > int(round(context.duration_s * context.sfreq_hz)) or end <= start:
+        raise ValueError("ELECTRODE_SIGNAL_RANGE_INVALID: requested window exceeds recording")
+    provenance = context._recordings.analysis_signal_provenance(context._recording)
+    available = {name.casefold(): name for name in context.channel_names}
+    try:
+        selected = [available[name.casefold()] for name in channels] if channels is not None else context.channel_names
+    except KeyError as exc:
+        raise ValueError("ELECTRODE_ROLES_UNAVAILABLE: requested source channel not found") from exc
+    plan = resolve_electrode_roles(
+        selected, roles, formulas=provenance.get("formulas"),
+        hardware_reference=provenance.get("hardware_reference"),
+    )
+    names = tuple(dict.fromkeys((*plan.source_channels, *plan.channels)))
+    low, high = ANALYSIS_CONTRACT["bandpass_hz"]
+    prepared = context._offline_preprocessing.prepare_continuous(
+        context._recording, low_hz=low, high_hz=high, notch_hz=notch_hz,
+        channels=list(names), requested_channels_only=True, virtual_oz=plan.virtual_oz,
+        execution_context=context.execution_context, bad_channel_spec=context._bad_channel_spec,
+        artifact_rejection_spec=context._artifact_rejection_spec,
+        artifact_removal_spec=context._artifact_removal_spec,
+    )
+    if prepared.sfreq != context.sfreq_hz or end > len(prepared.data):
+        raise ValueError("ELECTRODE_SIGNAL_SOURCE_CHANGED: prepared sampling rate or bounds differ")
+    try:
+        indexes = [prepared.channel_names.index(name) for name in names]
+    except ValueError as exc:
+        raise ValueError("ELECTRODE_ROLES_UNAVAILABLE: a required source was removed by preprocessing") from exc
+    values = np.ascontiguousarray(prepared.data[start:end, indexes], dtype=np.float64)
+    values.flags.writeable = False
+    context.validate_source_identity()
+    evidence = pipeline_evidence(plan, names, notch_hz=notch_hz, scope="whole_recording_before_window_slice")
+    evidence["shared_preprocessing"].update({
+        "prepared_source_identity": prepared.contract.identity,
+        "artifact_removal": prepared.artifact_removal_evidence,
+    })
+    evidence["sample_range"] = {"start_sample": start, "end_sample": end, "sfreq_hz": prepared.sfreq}
+    return ElectrodeSignalWindow(values, names, plan, prepared.sfreq, start, end, evidence)

@@ -8,7 +8,8 @@ from app.algorithm_runtime.contracts import AlgorithmInputs
 from app.algorithm_runtime.on_demand import DynamicSessionIdentity, DynamicWindowIdentity
 from app.algorithm_runtime.on_demand_result_validation import validate_window_result
 from app.algorithms.brainbeat.config import BrainbeatConfig
-from app.algorithms.brainbeat.runner import BrainbeatAlgorithm, IndividualizedBrainbeatAlgorithm
+from app.algorithms.brainbeat.runner import BrainbeatAlgorithm
+from app.algorithms.brainbeat.individualized_runner import IndividualizedBrainbeatAlgorithm
 from app.scientific.primitives import SpectralEstimate
 from on_demand_fixtures import configure_api, source_hashes
 
@@ -120,20 +121,12 @@ def test_brainbeat_window_matches_existing_dynamic_point_and_keeps_pair_order():
     validate_window_result(result, algorithm.manifest)
 
 
-def test_individualized_window_has_separate_identity_and_iapf_provenance():
+def test_individualized_window_has_separate_identity_and_stateful_contract():
     algorithm = IndividualizedBrainbeatAlgorithm()
-    config = _config()
-    recording = FakeRecording()
-    inputs = _inputs(recording)
-    session = _session(algorithm)
-    plan = algorithm.plan_window(inputs, config, 4000, session)
-    result = algorithm.execute_window(inputs, config, plan, _identity(session, plan))
-
-    assert result.state == "ready"
-    assert result.identity.algorithm_id == "brainbeat_individualized"
-    assert result.evidence["extensions"]["brainbeat_evidence"]["variant"] == "individualized"
-    assert result.provenance["iapf_dependency"] is True
-    validate_window_result(result, algorithm.manifest)
+    config = algorithm.config_model(channels=["Fz", "Pz", "Oz"], mode="dynamic", start_s=0, end_s=55)
+    assert algorithm.manifest.algorithm_id == "brainbeat_individualized"
+    assert algorithm.execution_snapshot(config).window["cross_window_state"] is True
+    assert {item["name"] for item in algorithm.manifest.output_schema["fields"]} == {"time_s", "brainbeat", "brainbeat_flat"}
 
 
 def test_brainbeat_window_quality_failure_is_rejected_and_null():
@@ -167,7 +160,6 @@ def test_brainbeat_window_checks_cancellation_before_loading():
 
 @pytest.mark.parametrize("algorithm_id, iapf_dependency", [
     ("brainbeat", False),
-    ("brainbeat_individualized", True),
 ])
 def test_brainbeat_real_recording_api_matches_each_full_dynamic_window(tmp_path, algorithm_id, iapf_dependency):
     client, recording, service, runs, root = configure_api(

@@ -4,13 +4,14 @@ import logging
 import math
 from time import perf_counter
 from typing import Any
-from fastapi import APIRouter, Query, Request, status
+from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
 from uuid import uuid4
 
 from app.algorithm_runtime.on_demand import DynamicSubscriptionRequest, DynamicWindowRequest
 from app.algorithm_runtime.errors import AlgorithmRuntimeError
 from app.core.api_contract import error_response
+from app.algorithm_runtime.availability import RETIRED_ALGORITHM_ERROR_CODE, RetiredAlgorithmUnavailableError, require_active_algorithm_id
 
 
 router = APIRouter(prefix="/api/analysis-windows", tags=["analysis-windows"])
@@ -44,6 +45,7 @@ def ensure_window(payload: DynamicWindowRequest, request: Request):
     started = perf_counter()
     payload = payload.model_copy(update={"request_id": payload.request_id or str(getattr(request.state, "request_id", None) or uuid4().hex)})
     try:
+        require_active_algorithm_id(payload.algorithm_id)
         value = _service(request).ensure(payload)
     except KeyError:
         return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")
@@ -51,6 +53,8 @@ def ensure_window(payload: DynamicWindowRequest, request: Request):
         http_status = {"WINDOW_CAPACITY_EXCEEDED": 429, "WINDOW_PROJECT_FORBIDDEN": 403,
                        "WINDOW_CURSOR_INVALID": 422}.get(exc.code, 409)
         return error_response(request, http_status, exc.code, exc.message)
+    except RetiredAlgorithmUnavailableError as exc:
+        return error_response(request, 410, RETIRED_ALGORITHM_ERROR_CODE, str(exc))
     except ValueError as exc:
         message = str(exc)
         return error_response(request, 422, "WINDOW_REQUEST_INVALID", message)
@@ -94,29 +98,8 @@ def get_window(window_id: str, request: Request):
         return error_response(request, 409, "WINDOW_RESULT_CORRUPT", str(exc))
 
 
-@router.get("/playback/{delivery_id}/events")
-def playback_events(delivery_id: str, request: Request,
-                    after_sequence: int = Query(default=0, ge=0),
-                    limit: int = Query(default=256, ge=1, le=512),
-                    project_id: str | None = None):
-    try:
-        return _service(request).playback_events(
-            delivery_id, after_sequence=after_sequence, limit=limit, project_id=project_id,
-        )
-    except KeyError as exc:
-        return error_response(request, 404, "TNK_PLAYBACK_DELIVERY_NOT_FOUND", str(exc))
-    except ValueError as exc:
-        return error_response(request, 422, "TNK_PLAYBACK_CURSOR_INVALID", str(exc))
 
 
-@router.delete("/playback/{delivery_id}/events")
-def close_playback_events(delivery_id: str, request: Request,
-                          project_id: str | None = None):
-    try:
-        _service(request).close_playback_delivery(delivery_id, project_id=project_id)
-        return {"delivery_id": delivery_id, "state": "closed"}
-    except KeyError as exc:
-        return error_response(request, 404, "TNK_PLAYBACK_DELIVERY_NOT_FOUND", str(exc))
 
 
 @router.post("/{window_id}/subscriptions", status_code=status.HTTP_201_CREATED)

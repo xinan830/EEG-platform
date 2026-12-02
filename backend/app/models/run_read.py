@@ -19,6 +19,7 @@ class AnalysisRunRead(AnalysisRun):
 
     @model_validator(mode="after")
     def current_official_summary(self):
-        if self.analysis_type == "official_algorithm" and self.status.value == "completed":
+        if (self.analysis_type == "official_algorithm" and self.status.value == "completed"
+                and not (self.error and self.error.code == "RETIRED_ALGORITHM_UNAVAILABLE")):
             CurrentAlgorithmResultSummary.model_validate(self.result_summary)
         return self

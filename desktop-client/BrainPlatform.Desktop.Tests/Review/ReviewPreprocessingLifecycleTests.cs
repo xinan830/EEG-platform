@@ -196,7 +196,7 @@ public sealed partial class ReviewPreprocessingTests
             DisplayCompression = new PreviewDisplayCompression("uniform_decimation", false, 1000, false),
         }).Validate());
         Assert.Contains("STFT", vm.ArtifactRemovalScopeNotice);
-        Assert.Contains("TNK", vm.ArtifactRemovalScopeNotice);
+        Assert.DoesNotContain("TNK", vm.ArtifactRemovalScopeNotice);
         Assert.Contains("不应用 ICA", vm.ArtifactRemovalScopeNotice);
         var pipelineDialog = System.Xml.Linq.XDocument.Load(Path.Combine(AppContext.BaseDirectory,
             "Fixtures", "PreprocessingPipelineDialog.xaml"));

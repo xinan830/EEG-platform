@@ -127,10 +127,12 @@ public sealed class AntEegoContractsTests
     [Fact]
     public async Task Discovery_WithMissingSdk_ReturnsStructuredErrorAndNoFakeDevice()
     {
-        var adapter = new AntEegoAcquisitionAdapter(new AntEegoAdapterOptions(
+        // Other tests may already hold the process-global vendor SDK.
+        var runtime = new AntEegoNativeRuntimeState(AntEegoNativeApi.Load);
+        using var adapter = new AntEegoAcquisitionAdapter(new AntEegoAdapterOptions(
             Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "eego-SDK.dll"),
             0.001,
-            0.001));
+            0.001), runtime.Acquire);
 
         var exception = await Assert.ThrowsAsync<AntEegoSdkException>(() => adapter.DiscoverAsync(CancellationToken.None));
 

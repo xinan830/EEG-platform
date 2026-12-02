@@ -7,7 +7,7 @@ from app.scientific.contracts.preprocessing import ARTIFACT_DETECTION_VERSION
 
 def prepared_source_identity(recordings, recording, *, low_hz, high_hz, notch_hz, notch_q,
                              channel_names=None, bad_channel_spec=None, preprocessing_spec=None,
-                             artifact_reference_channels=()):
+                             artifact_reference_channels=(), virtual_oz=None):
     selected_channels = tuple(channel_names) if channel_names is not None else None
     from app.services.recordings.recording_channel_roles import role_fingerprint
     payload = {
@@ -30,6 +30,8 @@ def prepared_source_identity(recordings, recording, *, low_hz, high_hz, notch_hz
         "preprocessing_scope": "whole_recording_before_window_slice",
         "bandpass_hz": [low_hz, high_hz], "notch_hz": notch_hz, "notch_q": notch_q,
     }
+    if virtual_oz is not None:
+        payload["virtual_oz_before_preprocessing"] = virtual_oz.evidence()
     if artifact_reference_channels:
         payload["artifact_reference_partition"] = sorted(name.casefold() for name in artifact_reference_channels)
     if preprocessing_spec is not None and (

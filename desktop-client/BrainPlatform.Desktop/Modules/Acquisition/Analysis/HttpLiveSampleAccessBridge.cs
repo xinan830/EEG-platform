@@ -15,7 +15,7 @@ namespace BrainPlatform.Desktop.Modules.Acquisition.Analysis;
 /// Sends only EEG V samples across the local HTTP process boundary. The
 /// backend owns retention and range/gap semantics; this class owns no buffer.
 /// </summary>
-public sealed class HttpLiveSampleAccessBridge : ILiveSampleAccessBridge
+public sealed partial class HttpLiveSampleAccessBridge : ILiveSampleAccessBridge
 {
     private readonly HttpClient httpClient;
     private readonly SemaphoreSlim operations = new(1, 1);
@@ -90,7 +90,7 @@ public sealed class HttpLiveSampleAccessBridge : ILiveSampleAccessBridge
         }
 
         using var response = await httpClient.PostAsync(
-            $"api/live-recordings/sessions/{session:N}/batches/binary?first_sample_counter={analysis.Batch.FirstSampleCounter}&sample_count={analysis.Batch.SampleCount}",
+            $"api/live-recordings/sessions/{session:N}/batches/binary?first_sample_counter={analysis.Batch.FirstSampleCounter}&sample_count={analysis.Batch.SampleCount}&recording={analysis.IsRecording.ToString().ToLowerInvariant()}",
             content,
             cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -101,6 +101,9 @@ public sealed class HttpLiveSampleAccessBridge : ILiveSampleAccessBridge
             root.GetProperty("schema_version").GetString() != "live-sample-ack-v2" ||
             !Guid.TryParse(root.GetProperty("session_id").GetString(), out var returnedSession) || returnedSession != session)
             throw new InvalidOperationException("LIVE_SAMPLE_ACK_INVALID: 实时样本应答版本或会话身份不匹配。");
+        acknowledgedEndSample = checked(root.GetProperty("range").GetProperty("high_watermark_sample").GetInt64() + 1);
+        if (acknowledgedEndSample != checked(analysis.Batch.FirstSampleCounter + analysis.Batch.SampleCount))
+            throw new InvalidOperationException("LIVE_SAMPLE_ACK_INVALID: 后端确认的样本边界与上传批次不一致。");
         foreach (var value in root.GetProperty("updates").EnumerateArray())
         {
             var update = LiveAnalysisUpdate.Read(value, session, analysis.Stream.SamplingRateHz);
@@ -266,6 +269,8 @@ public sealed class HttpLiveSampleAccessBridge : ILiveSampleAccessBridge
     {
         var session = activeSession;
         activeSession = null;
+        acknowledgedEndSample = null;
+        finishAttempt = null;
         activeMontage = null;
         Volatile.Write(ref pendingMontage, null);
         foreach (var algorithm in algorithms.Values) algorithm.CancelFirstResultPoll();

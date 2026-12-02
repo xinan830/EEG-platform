@@ -579,7 +579,8 @@ public sealed class AcquisitionCoordinator : IAsyncDisposable
                 batch,
                 continuity.Gap,
                 activeWriter?.RecordingDirectory ?? string.Empty,
-                liveMontageCoordinator?.Capture(batch.FirstSampleCounter));
+                liveMontageCoordinator?.Capture(batch.FirstSampleCounter),
+                IsRecording: activeWriter is not null && !recordingIsPaused);
             var dispatch = analysisDispatcher.TryQueue(analysisBatch);
             liveAccessDispatcher?.TryQueue(analysisBatch);
             if (!dispatch.Accepted && dispatch.IsNewFailure && activeWriter is not null)

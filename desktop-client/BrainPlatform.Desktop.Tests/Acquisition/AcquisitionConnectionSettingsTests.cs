@@ -3,6 +3,14 @@ namespace BrainPlatform.Desktop.Tests.Acquisition;
 
 public sealed class AcquisitionConnectionSettingsTests
 {
+    private sealed class IsolatedAntDriver(AntEegoNativeRuntimeState runtime) : IAcquisitionDeviceDriver
+    {
+        public AcquisitionDriverDescriptor Descriptor => new AntEegoAcquisitionDriver().Descriptor;
+        public IAcquisitionDeviceAdapter CreateAdapter(AcquisitionDriverConfiguration configuration) =>
+            new AntEegoAcquisitionAdapter(new AntEegoAdapterOptions(
+                configuration.RequireSetting(AntEegoAcquisitionDriver.SdkLibraryPathSetting), null, null), runtime.Acquire);
+    }
+
     [Fact]
     public async Task LocalSettingsStore_RoundTripsOnlyConnectionPreferences()
     {
@@ -38,7 +46,9 @@ public sealed class AcquisitionConnectionSettingsTests
     [Fact]
     public async Task Runtime_AllowsRangeFreeConnectionTestButReportsMissingSdkWithoutDevices()
     {
-        await using var runtime = new ConfiguredAcquisitionRuntime();
+        var sdk = new AntEegoNativeRuntimeState(AntEegoNativeApi.Load);
+        await using var runtime = new ConfiguredAcquisitionRuntime(driverRegistry:
+            new AcquisitionDriverRegistry([new IsolatedAntDriver(sdk)]));
         var missingPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "eego-SDK.dll");
 
         await runtime.ConfigureAsync(

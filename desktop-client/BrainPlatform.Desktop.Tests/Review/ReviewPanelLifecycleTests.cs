@@ -14,7 +14,6 @@ public sealed partial class RecordingReviewViewModelTests
     [InlineData("iapf", "Pz", null)]
     [InlineData("theta_beta", "F3", null)]
     [InlineData("brainbeat", "Fz", "Pz")]
-    [InlineData("brainbeat_individualized", "Fz", "Pz")]
     public async Task Scalar_algorithm_panel_uses_review_cursor_and_its_declared_channel_roles(
         string algorithmId, string channel, string? secondaryChannel)
     {
@@ -343,7 +342,8 @@ public sealed partial class RecordingReviewViewModelTests
             {
                 "faa" => new[] { "F3", "F4" },
                 "iapf" => new[] { "F3", "Pz" },
-                "brainbeat" or "brainbeat_individualized" => new[] { "Fz", "Pz" },
+                "brainbeat" => new[] { "Fz", "Pz" },
+                "brainbeat_individualized" or "cortical_hai" or "meditation_feedback" or "fatigue_index" => new[] { "Fz", "Pz", "Oz" },
                 _ => new[] { "F3", "F7" },
             };
             return Task.FromResult(new RegisteredRecording("registered", "fixture", ".wpf", "now", 500, 100,

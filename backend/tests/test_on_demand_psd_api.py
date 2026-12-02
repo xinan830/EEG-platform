@@ -4,12 +4,29 @@ import json
 import sqlite3
 import time
 import zipfile
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 
 from app.algorithm_runtime.on_demand import DynamicWindowResponse
 from on_demand_fixtures import configure_api, psd_config, source_hashes
+
+
+def test_retired_tnk_on_demand_algorithm_is_rejected_before_enqueue(tmp_path):
+    client, recording, windows, _runs, _root = configure_api(tmp_path)
+    windows.ensure = Mock(wraps=windows.ensure)
+    config = psd_config(recording)
+    config["algorithm_id"] = "tnk_biofeedback"
+    response = client.post("/api/analysis-windows/ensure", json={
+        "recording_id": recording.id,
+        "algorithm_id": "tnk_biofeedback",
+        "config": config,
+        "cursor_sample": 1000,
+    })
+    assert response.status_code == 410
+    assert response.json()["code"] == "RETIRED_ALGORITHM_UNAVAILABLE"
+    windows.ensure.assert_not_called()
 
 
 def wait_window(client, window_id):

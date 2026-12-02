@@ -6,8 +6,6 @@ public interface IAlgorithmClient
 {
     Task<IapfFitResponse> GetIapfFitAsync(string runId, double? cursorSeconds, CancellationToken token) =>
         throw new NotSupportedException("当前客户端不支持 IAPF 拟合诊断。");
-    Task<TnkWorkbenchSummary> GetTnkWorkbenchSummaryAsync(string runId, double cursorSeconds, CancellationToken token) =>
-        throw new NotSupportedException("当前客户端不支持 TNK 状态统计。");
     Task<BrainPlatform.Desktop.Shared.Waveform.SignalPreviewResponse> GetSignalPreviewAsync(
         string recordingId, BrainPlatform.Desktop.Shared.Waveform.SignalPreviewRequest request, CancellationToken cancellationToken) =>
         throw new NotSupportedException("当前客户端不支持波形预览。");
@@ -82,13 +80,6 @@ public interface IAlgorithmClient
         DynamicWindowRequest request,
         CancellationToken cancellationToken) =>
         throw new NotSupportedException("当前算法客户端不支持按需动态窗口。");
-
-    Task<TnkPlaybackEventBatchResponse> GetTnkPlaybackEventsAsync(
-        string deliveryId, long afterSequence, string? projectId, CancellationToken cancellationToken) =>
-        throw new NotSupportedException("当前算法客户端不支持 TNK 逐窗回放事件。");
-
-    Task CloseTnkPlaybackEventsAsync(string deliveryId, string? projectId, CancellationToken cancellationToken) =>
-        throw new NotSupportedException("当前算法客户端不支持关闭 TNK 逐窗回放事件。");
 
     Task<DynamicWindowResponse> GetDynamicWindowAsync(
         string windowId,

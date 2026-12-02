@@ -6,7 +6,6 @@
              xmlns:review="clr-namespace:BrainPlatform.Desktop.Modules.Review.Waveform"
              xmlns:analysis="clr-namespace:BrainPlatform.Desktop.Modules.Review.Views"
              xmlns:reviewAnalysis="clr-namespace:BrainPlatform.Desktop.Modules.Review.Analysis"
-             xmlns:tnk="clr-namespace:BrainPlatform.Desktop.Modules.Algorithms.Views.Shared"
              xmlns:shared="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis"
              xmlns:controls="clr-namespace:BrainPlatform.Desktop.Shared.Controls"
              xmlns:presentation="clr-namespace:BrainPlatform.Desktop.Shared.Behaviors"
@@ -20,14 +19,21 @@
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
             <DataTemplate x:Key="RbpPanelTemplate"><analysis:RbpReviewAnalysisPanel /></DataTemplate>
+            <DataTemplate x:Key="CorticalHaiPanelTemplate"><analysis:CorticalHaiReviewPanel /></DataTemplate>
+            <DataTemplate x:Key="IndividualizedPanelTemplate"><analysis:IndividualizedReviewPanel /></DataTemplate>
             <DataTemplate x:Key="PsdPanelTemplate"><analysis:PsdReviewAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="StftPanelTemplate"><analysis:StftReviewAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="ScalarPanelTemplate"><analysis:ReviewScalarAnalysisPanel /></DataTemplate>
-            <DataTemplate x:Key="TnkPanelTemplate"><analysis:ReviewTnkAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="SpectralValuesPanelTemplate"><analysis:ReviewSpectralValuesPanel /></DataTemplate>
             <DataTemplate x:Key="CustomFrequencyInspectionPanelTemplate"><analysis:ReviewCustomFrequencyInspectionPanel /></DataTemplate>
             <Style x:Key="ReviewAnalysisPanelContentStyle" TargetType="ContentControl">
                 <Style.Triggers>
+                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Individualized}">
+                        <Setter Property="ContentTemplate" Value="{StaticResource IndividualizedPanelTemplate}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.CorticalHai}">
+                        <Setter Property="ContentTemplate" Value="{StaticResource CorticalHaiPanelTemplate}" />
+                    </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Rbp}">
                         <Setter Property="ContentTemplate" Value="{StaticResource RbpPanelTemplate}" />
                     </DataTrigger>
@@ -36,9 +42,6 @@
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Stft}">
                         <Setter Property="ContentTemplate" Value="{StaticResource StftPanelTemplate}" />
-                    </DataTrigger>
-                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Tnk}">
-                        <Setter Property="ContentTemplate" Value="{StaticResource TnkPanelTemplate}" />
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.SpectralValues}">
                         <Setter Property="ContentTemplate" Value="{StaticResource SpectralValuesPanelTemplate}" />
@@ -72,10 +75,12 @@
                 <MenuItem Header="STFT 时频分析" Command="{Binding OpenStftAnalysisCommand}" />
                 <MenuItem Header="额叶 Alpha 不对称性" Command="{Binding OpenFaaAnalysisCommand}" />
                 <MenuItem Header="个体 Alpha 峰频率" Command="{Binding OpenIapfAnalysisCommand}" />
+                <MenuItem Header="皮质与快慢波" Command="{Binding OpenCorticalHaiAnalysisCommand}" />
+                <MenuItem Header="冥想反馈" Command="{Binding OpenMeditationAnalysisCommand}" />
+                <MenuItem Header="疲劳度比" Command="{Binding OpenFatigueAnalysisCommand}" />
                 <MenuItem Header="Theta/Beta 比值" Command="{Binding OpenThetaBetaAnalysisCommand}" />
                 <MenuItem Header="脑节律指标" Command="{Binding OpenBrainbeatAnalysisCommand}" />
                 <MenuItem Header="个体化 BrainBeat（IAPF 相对功率）" Command="{Binding OpenIndividualizedBrainbeatAnalysisCommand}" />
-                <MenuItem Header="TNK 脑指标组" Command="{Binding OpenTnkAnalysisCommand}" />
             </MenuItem>
             <MenuItem Header="报告" IsEnabled="False" />
             <MenuItem Header="设置" IsEnabled="False" />
@@ -129,6 +134,12 @@
                                                 ToolTip="打开个体 Alpha 峰频率面板（支持多算法并行）">
                             <controls:EegToolButton.Style><Style TargetType="{x:Type controls:EegToolButton}" BasedOn="{StaticResource {x:Type controls:EegToolButton}}"><Style.Triggers><DataTrigger Binding="{Binding IsIapfSlotOpen}" Value="True"><Setter Property="Background" Value="#DBEAFE" /><Setter Property="Foreground" Value="#2563EB" /><Setter Property="FontWeight" Value="SemiBold" /></DataTrigger></Style.Triggers></Style></controls:EegToolButton.Style>
                         </controls:EegToolButton>
+                        <controls:EegToolButton Content="1/f · HAI" Command="{Binding OpenCorticalHaiAnalysisCommand}"
+                                                ToolTip="打开皮质与快慢波分析（30 秒窗口 / 5 秒步进）" />
+                        <controls:EegToolButton Content="冥想反馈" Command="{Binding OpenMeditationAnalysisCommand}"
+                                                ToolTip="综合分、放松度、空间分布与节律稳定性" />
+                        <controls:EegToolButton Content="疲劳度比" Command="{Binding OpenFatigueAnalysisCommand}"
+                                                ToolTip="Fz / Pz / Oz 个体化 θ/β 比" />
                         <controls:EegToolButton Content="Theta/Beta" IconSource="pack://application:,,,/Assets/AlgorithmIcons/theta-beta.png" Command="{Binding OpenThetaBetaAnalysisCommand}"
                                                 ToolTip="打开 Theta/Beta 比值面板（支持多算法并行）">
                             <controls:EegToolButton.Style><Style TargetType="{x:Type controls:EegToolButton}" BasedOn="{StaticResource {x:Type controls:EegToolButton}}"><Style.Triggers><DataTrigger Binding="{Binding IsThetaBetaSlotOpen}" Value="True"><Setter Property="Background" Value="#DBEAFE" /><Setter Property="Foreground" Value="#2563EB" /><Setter Property="FontWeight" Value="SemiBold" /></DataTrigger></Style.Triggers></Style></controls:EegToolButton.Style>
@@ -140,10 +151,6 @@
                         <controls:EegToolButton Content="个体化 BrainBeat" Glyph="&#xE9D2;" Command="{Binding OpenIndividualizedBrainbeatAnalysisCommand}"
                                                 ToolTip="打开 IAPF 相对功率 BrainBeat 面板（支持多算法并行）">
                             <controls:EegToolButton.Style><Style TargetType="{x:Type controls:EegToolButton}" BasedOn="{StaticResource {x:Type controls:EegToolButton}}"><Style.Triggers><DataTrigger Binding="{Binding IsIndividualizedBrainbeatSlotOpen}" Value="True"><Setter Property="Background" Value="#DBEAFE" /><Setter Property="Foreground" Value="#2563EB" /><Setter Property="FontWeight" Value="SemiBold" /></DataTrigger></Style.Triggers></Style></controls:EegToolButton.Style>
-                        </controls:EegToolButton>
-                        <controls:EegToolButton Content="TNK 指标组" Glyph="&#xE7C4;" Command="{Binding OpenTnkAnalysisCommand}"
-                                                ToolTip="打开 TNK 脑指标组面板（支持与其他算法并行）">
-                            <controls:EegToolButton.Style><Style TargetType="{x:Type controls:EegToolButton}" BasedOn="{StaticResource {x:Type controls:EegToolButton}}"><Style.Triggers><DataTrigger Binding="{Binding IsTnkSlotOpen}" Value="True"><Setter Property="Background" Value="#DBEAFE" /><Setter Property="Foreground" Value="#2563EB" /><Setter Property="FontWeight" Value="SemiBold" /></DataTrigger></Style.Triggers></Style></controls:EegToolButton.Style>
                         </controls:EegToolButton>
                         <controls:EegToolButton Content="事件列表" Glyph="&#xE8FD;" Click="OnSeekToEventClick" ToolTip="跳转或查看事件" />
                         <controls:EegToolButton Content="数据信息" Glyph="&#xE946;" Click="OnToggleDataInfoClick" ToolTip="查看记录与数据信息" />

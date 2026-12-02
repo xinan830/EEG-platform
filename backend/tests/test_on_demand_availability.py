@@ -8,8 +8,8 @@ from app.core.config import on_demand_algorithm_enabled
 
 
 ACCEPTED = [
-    "band_ratio", "brainbeat", "brainbeat_individualized", "faa", "iapf", "peak_frequency",
-    "psd", "rbp", "stft", "theta_beta", "tnk_biofeedback",
+    "band_ratio", "brainbeat", "brainbeat_individualized", "cortical_hai", "faa", "fatigue_index", "iapf", "meditation_feedback", "peak_frequency",
+    "psd", "rbp", "stft", "theta_beta",
 ]
 
 

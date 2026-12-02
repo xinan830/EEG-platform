@@ -88,7 +88,7 @@ public sealed partial class RecordingReviewViewModelTests
         var client = new HttpAlgorithmClient(http);
         var panels = ReviewAlgorithmPanels.Create(vm, vm.WorkspaceMontageSelection);
 
-        Assert.Equal(new[] { "brainbeat", "brainbeat_individualized", "faa", "iapf", "psd", "rbp", "stft", "theta_beta", "tnk_biofeedback" },
+        Assert.Equal(new[] { "brainbeat", "brainbeat_individualized", "cortical_hai", "faa", "fatigue_index", "iapf", "meditation_feedback", "psd", "rbp", "stft", "theta_beta" },
             panels.Keys.Order(StringComparer.Ordinal));
         foreach (var panel in panels.Values)
         {
@@ -97,8 +97,6 @@ public sealed partial class RecordingReviewViewModelTests
             Assert.Equal(panel.AlgorithmId, coordinator.AlgorithmId);
             Assert.Equal(panel.AlgorithmId is "psd" or "rbp",
                 coordinator.GetCapability<IReviewTopomapProvider>() is not null);
-            Assert.Equal(panel.AlgorithmId == "tnk_biofeedback",
-                coordinator.GetCapability<IReviewTnkPlaybackEvents>() is not null);
         }
         Assert.Same(vm.PsdParameters, panels["psd"].Configuration);
         Assert.Same(vm.PsdAnalysis, panels["psd"].Presentation);
@@ -167,7 +165,6 @@ public sealed partial class RecordingReviewViewModelTests
     [InlineData("iapf")]
     [InlineData("theta_beta")]
     [InlineData("brainbeat")]
-    [InlineData("brainbeat_individualized")]
     public async Task Active_scalar_binding_comes_from_selected_registration(string algorithmId)
     {
         var catalog = new RecordingMontageCatalogResult(null, AcquisitionMontageStatus.MissingSnapshot,
@@ -229,7 +226,7 @@ public sealed partial class RecordingReviewViewModelTests
         }
         var commandNames = new[]
         {
-            "OpenPsdAnalysisCommand", "OpenRbpAnalysisCommand", "OpenStftAnalysisCommand", "OpenTnkAnalysisCommand",
+            "OpenPsdAnalysisCommand", "OpenRbpAnalysisCommand", "OpenStftAnalysisCommand", "OpenMeditationAnalysisCommand", "OpenFatigueAnalysisCommand",
             "OpenFaaAnalysisCommand", "OpenIapfAnalysisCommand", "OpenThetaBetaAnalysisCommand",
             "OpenBrainbeatAnalysisCommand", "OpenIndividualizedBrainbeatAnalysisCommand",
             "OpenSpectralValuesCommand", "OpenCustomFrequencyInspectionCommand",

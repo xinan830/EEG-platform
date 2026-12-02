@@ -10,6 +10,7 @@ from app.models.run import RunCreateRequest
 from app.models.run_read import AnalysisRunRead
 from app.services.analysis.results.analysis_provenance import serialize_analysis_run
 from app.services.analysis.runs.runs import RunConflictError, RunService
+from app.algorithm_runtime.availability import RETIRED_ALGORITHM_ERROR_CODE, RetiredAlgorithmUnavailableError
 
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
@@ -37,6 +38,8 @@ def create_run(payload: RunCreateRequest, request: Request):
             worker.wake()
     except KeyError:
         return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")
+    except RetiredAlgorithmUnavailableError as exc:
+        return error_response(request, 410, RETIRED_ALGORITHM_ERROR_CODE, str(exc))
     except ValueError as exc:
         return error_response(request, 422, "RUN_REQUEST_INVALID", str(exc))
     request.app.state.audit_service.record(
@@ -68,6 +71,8 @@ def ensure_run(payload: RunCreateRequest, request: Request):
             worker.wake()
     except KeyError:
         return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")
+    except RetiredAlgorithmUnavailableError as exc:
+        return error_response(request, 410, RETIRED_ALGORITHM_ERROR_CODE, str(exc))
     except ValueError as exc:
         return error_response(request, 422, "RUN_REQUEST_INVALID", str(exc))
     logger.info(
@@ -114,6 +119,8 @@ def retry_run(run_id: str, request: Request):
         return serialize_analysis_run(run, algorithm_registry=_registry(request))
     except KeyError:
         return error_response(request, 404, "RUN_NOT_FOUND", "分析运行不存在")
+    except RetiredAlgorithmUnavailableError as exc:
+        return error_response(request, 410, RETIRED_ALGORITHM_ERROR_CODE, str(exc))
     except ValueError as exc:
         return error_response(request, 409, "RUN_NOT_RETRYABLE", str(exc))
 

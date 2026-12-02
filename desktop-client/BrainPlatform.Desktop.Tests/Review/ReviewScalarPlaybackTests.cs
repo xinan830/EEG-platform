@@ -144,7 +144,7 @@ public sealed class ReviewScalarPlaybackTests
     }
 
     [Fact]
-    public async Task Disposal_cancels_active_preparation_and_stateful_tnk_does_not_opt_in()
+    public async Task Disposal_cancels_active_preparation_and_stateful_statefulAlgorithm_does_not_opt_in()
     {
         var provider = new ScalarPlaybackProvider("faa");
         var binding = CreateBinding(provider);
@@ -156,11 +156,11 @@ public sealed class ReviewScalarPlaybackTests
         await Until(() => provider.Calls[1].Finished);
         Assert.Null(binding.CurrentWindow);
 
-        var tnk = new ScalarPlaybackProvider("tnk");
-        await using var stateful = CreateBinding(tnk);
-        await InitialWindow(stateful, tnk);
+        var statefulAlgorithm = new ScalarPlaybackProvider("statefulAlgorithm");
+        await using var stateful = CreateBinding(statefulAlgorithm);
+        await InitialWindow(stateful, statefulAlgorithm);
         stateful.SetPlaybackActive(true);
-        Assert.Single(tnk.Calls);
+        Assert.Single(statefulAlgorithm.Calls);
     }
 
     private static ReviewAnalysisBinding CreateBinding(ScalarPlaybackProvider provider)

@@ -430,7 +430,7 @@ class AcquisitionMontageSampleReader:
                 output[:, index] = positive
         projection_ms = (time.perf_counter() - projection_started) * 1000
         _LOGGER.info(
-            "tnk_montage_sample_read_perf samples=%s:%s source_channels=%s output_channels=%s "
+            "analysis_montage_sample_read_perf samples=%s:%s source_channels=%s output_channels=%s "
             "raw_read_ms=%.1f projection_ms=%.1f",
             start, stop, len(labels), len(signals), raw_read_ms, projection_ms,
         )

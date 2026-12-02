@@ -77,12 +77,3 @@ MANIFEST = _manifest(
     meaning="Fz 4-8 Hz absolute power / Pz 8-12 Hz absolute power",
     formula="absolute_power(Fz,4-8Hz)/absolute_power(Pz,8-12Hz)", iapf_required=False,
 )
-
-INDIVIDUALIZED_MANIFEST = _manifest(
-    algorithm_id="brainbeat_individualized", display_name="个体化 BrainBeat（IAPF 相对功率）",
-    abbreviation="BrainBeat IAPF",
-    scientific_version="official-brainbeat-individualized-v2-specparam-relative",
-    implementation_identity="brainbeat-individualized-runtime-v3-specparam-roi",
-    meaning="Fz IAPF-relative theta share / Pz IAPF-relative alpha share",
-    formula="relative_theta_Fz/relative_alpha_Pz", iapf_required=True,
-)

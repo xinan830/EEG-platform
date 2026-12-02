@@ -7,12 +7,11 @@ internal sealed record AlgorithmRunInputs(
     double? SamplingRateHz, string LowFrequencyText, string HighFrequencyText,
     string NumeratorLowText, string NumeratorHighText, string DenominatorLowText,
     string DenominatorHighText, string NotchFrequency,
-    IReadOnlyDictionary<string, string>? RoleChannels = null);
+    HistoricalMontageDescriptor? Montage = null);
 
 internal sealed record AlgorithmRunParameters(
     AlgorithmRunConfiguration.FrequencyBand? FrequencyBand = null,
     AlgorithmRunConfiguration.BandRatioBands? RatioBands = null,
     string? F4Channel = null,
     double? NotchHz = null,
-    IReadOnlyDictionary<string, string>? RoleChannels = null,
     string? PrimaryChannel = null);

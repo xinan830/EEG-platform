@@ -22,8 +22,13 @@
             <DataTemplate x:Key="LivePsdPanelTemplate"><views:LivePsdAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="LiveStftPanelTemplate"><views:LiveStftAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="LiveScalarPanelTemplate"><views:LiveScalarAnalysisPanel /></DataTemplate>
+            <DataTemplate x:Key="LiveCorticalHaiPanelTemplate"><views:LiveCorticalHaiPanel /></DataTemplate>
+            <DataTemplate x:Key="LiveIndividualizedPanelTemplate"><views:LiveIndividualizedPanel /></DataTemplate>
             <Style x:Key="LiveAnalysisPanelContentStyle" TargetType="ContentControl">
                 <Style.Triggers>
+                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static vm:LiveAnalysisPanelKind.Individualized}">
+                        <Setter Property="ContentTemplate" Value="{StaticResource LiveIndividualizedPanelTemplate}" />
+                    </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static vm:LiveAnalysisPanelKind.Rbp}">
                         <Setter Property="ContentTemplate" Value="{StaticResource LiveRbpPanelTemplate}" />
                     </DataTrigger>
@@ -35,6 +40,9 @@
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static vm:LiveAnalysisPanelKind.Scalar}">
                         <Setter Property="ContentTemplate" Value="{StaticResource LiveScalarPanelTemplate}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static vm:LiveAnalysisPanelKind.CorticalHai}">
+                        <Setter Property="ContentTemplate" Value="{StaticResource LiveCorticalHaiPanelTemplate}" />
                     </DataTrigger>
                 </Style.Triggers>
             </Style>

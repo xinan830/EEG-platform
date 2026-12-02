@@ -170,3 +170,26 @@ def test_queue_recovers_one_hundred_persisted_jobs_without_duplicate_ids(tmp_pat
     assert len(states) == 100
     assert RunStatus.RUNNING not in states
     assert states.count(RunStatus.QUEUED) == 100
+
+
+def test_queue_never_recovers_or_claims_legacy_tnk_runs(tmp_path: Path):
+    queue, recording_id = _queue(tmp_path)
+    queued = queue.enqueue(_request(recording_id))
+    running_request = _request(recording_id)
+    running_request.config["time"]["start_s"] = 1
+    running = queue.enqueue(running_request)
+    with connect_database(queue.repository.database_path) as connection:
+        connection.execute(
+            "UPDATE analysis_runs SET analysis_type = 'official_algorithm', config_json = ? WHERE run_id IN (?, ?)",
+            ('{"algorithm_id":"tnk_biofeedback"}', queued.run_id, running.run_id),
+        )
+        connection.execute("UPDATE analysis_runs SET status = 'running' WHERE run_id = ?", (running.run_id,))
+
+    recovered = PersistentRunQueue(
+        queue.recordings, queue.repository.database_path, tmp_path / "artifacts",
+        algorithm_registry=queue.algorithm_runtime_registry,
+    )
+
+    assert recovered.get(queued.run_id).status is RunStatus.QUEUED
+    assert recovered.get(running.run_id).status is RunStatus.RUNNING
+    assert recovered.process_next() is None

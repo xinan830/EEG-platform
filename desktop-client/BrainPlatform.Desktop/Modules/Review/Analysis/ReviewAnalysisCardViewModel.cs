@@ -45,17 +45,17 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public ReviewAnalysisPanelKind PanelKind { get; }
     public ReviewAnalysisPanelKind ActiveAnalysisPanelKind => PanelKind;
     public ReviewAlgorithmPanelRegistration? Registration => registration;
-    public bool IsBottomPreferred => AlgorithmId == "tnk_biofeedback";
+    public bool IsBottomPreferred => false;
     public bool IsSpectralInspection => AlgorithmId is "spectral-values" or "custom-frequency-inspection";
 
     public string CardHeaderTitle => PanelKind switch
     {
         ReviewAnalysisPanelKind.Rbp => "RBP",
+        ReviewAnalysisPanelKind.CorticalHai => "1/f · HAI",
         ReviewAnalysisPanelKind.SpectralValues => "频段数值",
         ReviewAnalysisPanelKind.CustomFrequencyInspection => "自定义频段",
         ReviewAnalysisPanelKind.Psd => "PSD",
         ReviewAnalysisPanelKind.Stft => "STFT",
-        ReviewAnalysisPanelKind.Tnk => "TNK 脑指标",
         ReviewAnalysisPanelKind.Scalar => AlgorithmId switch
         {
             "faa" => "FAA",
@@ -163,8 +163,6 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public PsdReviewAnalysisViewModel PsdAnalysis => owner.PsdAnalysis;
     public ReviewStftParameters StftParameters => owner.StftParameters;
     public StftReviewAnalysisViewModel StftAnalysis => owner.StftAnalysis;
-    public ReviewTnkParameters TnkParameters => owner.TnkParameters;
-    public ReviewTnkAnalysisViewModel TnkAnalysis => owner.TnkAnalysis;
     public ReviewSpectralValuesViewModel SpectralValues => owner.SpectralValues;
     public ReviewCustomFrequencyInspectionViewModel CustomFrequencyInspection => owner.CustomFrequencyInspection;
     public BrainPlatform.Desktop.Shared.Time.RecordingTimeDisplayContext TimeDisplay => owner.TimeDisplay;
@@ -174,6 +172,9 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public ReviewScalarParameters? ActiveScalarParameters => registration?.Configuration as ReviewScalarParameters;
     public ReviewScalarAnalysisViewModel? ActiveScalarAnalysis =>
         PanelKind == ReviewAnalysisPanelKind.Scalar ? registration?.Presentation as ReviewScalarAnalysisViewModel : null;
+
+    public object? CorticalHaiAnalysis => PanelKind == ReviewAnalysisPanelKind.CorticalHai ? registration?.Presentation : null;
+    public object? IndividualizedAnalysis => PanelKind == ReviewAnalysisPanelKind.Individualized ? registration?.Presentation : null;
     public bool HasSecondaryScalarChannel => AlgorithmId is "faa" or "brainbeat" or "brainbeat_individualized";
 
     internal void ApplyPresentation(WindowPreviewResponse? response)

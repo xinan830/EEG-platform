@@ -6,8 +6,9 @@ from typing import Any
 
 import numpy as np
 
-from app.algorithms.iapf.posterior_roi import (
+from app.scientific.electrodes.roles import (
     PosteriorRoiPlan,
+    formula_role_matcher,
     resolve_posterior_roi,
     synthesize_posterior_roi_signals,
 )
@@ -25,25 +26,7 @@ def _offline_role_matcher(context: Any):
     formulas = provenance.get("formulas") if isinstance(provenance, dict) else None
     if not isinstance(formulas, list) or not formulas:
         return None
-    by_name = {
-        str(row.get("name", "")).strip().casefold(): row
-        for row in formulas
-        if isinstance(row, dict) and row.get("name")
-    }
-
-    def _matches(channel: str, role: str) -> bool:
-        entry = by_name.get(str(channel).strip().casefold())
-        if entry is None:
-            return False
-        positive = str(entry.get("positive", "")).strip()
-        kind = str(entry.get("negative_kind", "")).strip().casefold()
-        negatives = tuple(entry.get("negative_labels") or ())
-        return positive.casefold() == role.casefold() and (
-            (kind == "originalhardwarereference" and not negatives)
-            or (kind == "mean" and len(negatives) >= 2)
-        )
-
-    return _matches
+    return formula_role_matcher(formulas)
 
 
 def load_posterior_roi_spectrum(

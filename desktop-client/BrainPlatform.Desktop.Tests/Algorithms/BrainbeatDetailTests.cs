@@ -44,7 +44,6 @@ public sealed class BrainbeatDetailTests
 
     [Theory]
     [InlineData("brainbeat", "经典风格 BrainBeat：固定频带绝对功率")]
-    [InlineData("brainbeat_individualized", "个体化 BrainBeat：IAPF 相对功率")]
     public void Detail_module_keeps_variant_formula_identity_visible(string algorithmId, string label)
     {
         var catalog = new AlgorithmListViewModel(new UnusedClient(), new OperationNotificationCenter());

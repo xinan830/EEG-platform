@@ -26,22 +26,44 @@
       ]
     },
     "brainbeat_individualized": {
-      "scientific_version": "official-brainbeat-individualized-v2-specparam-relative",
-      "implementation_identity": "brainbeat-individualized-runtime-v3-specparam-roi",
-      "manifest_sha256": "7bee543171db573ff6247f9f469e0dc6e420c9b6f8e196883eab234c440bd347",
-      "parameter_schema_sha256": "fd8f31da823f0e0330c894c67d6aedbcbcc06b4319f3a7ac098a161436730559",
-      "output_schema_sha256": "46391fc69cfde363de5b63cbc16226719f8526f411a2fdfc0e319e9ade7f285e",
+      "scientific_version": "official-brainbeat-individualized-v3-raw-and-flat-ema",
+      "implementation_identity": "brainbeat-individualized-runtime-v4",
+      "manifest_sha256": "2d4864e1dd00f82344845dc6d0a4f990ba477937711aa1ccbfb98d43d07576d1",
+      "parameter_schema_sha256": "fae91307f8077d69ba247c0e07d19c29e9b18c423a080bdb1172176eb9b96ff6",
+      "output_schema_sha256": "8310baf83379621ef2839c1cb647030d279290bc3d2b65bba2aa338fc353023e",
+      "supported_modes": [
+        "static",
+        "dynamic"
+      ]
+    },
+    "cortical_hai": {
+      "scientific_version": "official-cortical-hai-v1",
+      "implementation_identity": "cortical-hai-runtime-v1-shared-role-signals",
+      "manifest_sha256": "6ad0a09f0005b42601d9f758da71745796a55d60f78b93baf4906c7c5feb7c8d",
+      "parameter_schema_sha256": "debd070ed50bfecd4de8cf7ed898e5311b9d9b14572fe4adaa43168ee3d5cba5",
+      "output_schema_sha256": "b7b720b1cccbf41093c48daee2765045f13beb85f1bdd0ae2928c971eb4ed5b1",
       "supported_modes": [
         "static",
         "dynamic"
       ]
     },
     "faa": {
-      "scientific_version": "official-faa-v2",
-      "implementation_identity": "faa-runtime-v2",
-      "manifest_sha256": "9bdff29740eaa255f2bb4a548a34ddceb5997801210f29563d5f7ac576c07c8c",
-      "parameter_schema_sha256": "b40b57565e25b2dd8821d693ff2b002151631e1b868b262a6e9f8a82b0d7fc7e",
+      "scientific_version": "official-faa-v3",
+      "implementation_identity": "faa-runtime-v3-shared-roles",
+      "manifest_sha256": "dbe8c189d0b8527bb2015b1bb63c80ca58cc42360d2d8d74cb01118735920288",
+      "parameter_schema_sha256": "6795fd804af3f9eb64ea14d9d6762fc6f1ed0c54fd47d4d6c35895e1400f76f0",
       "output_schema_sha256": "423bdd833b5e5687246e1f8f968207b1170c967ed05c81ec9ae1264bd4cda109",
+      "supported_modes": [
+        "static",
+        "dynamic"
+      ]
+    },
+    "fatigue_index": {
+      "scientific_version": "official-fatigue-index-v1",
+      "implementation_identity": "fatigue-index-runtime-v1",
+      "manifest_sha256": "679a276e410d13bc3b4a873e7a79d4a9be62b53a0d2f59cef1dae5b9a3663539",
+      "parameter_schema_sha256": "fae91307f8077d69ba247c0e07d19c29e9b18c423a080bdb1172176eb9b96ff6",
+      "output_schema_sha256": "3748ad8e7fec92a2591dc973016d766fc89aee13741ff38206f34406e69ee586",
       "supported_modes": [
         "static",
         "dynamic"
@@ -53,6 +75,17 @@
       "manifest_sha256": "40432a92d8038a79edb5d2152870df5caee97864b7b055449d9912c0ca454274",
       "parameter_schema_sha256": "225dae1352a22e3023c86d72094d91f103e465e8d348f659e7bdfa08b54f9462",
       "output_schema_sha256": "7255731ece9fdd7acbc59321b99efb0a22c47ad99ed89d1c6dd2689753591e6f",
+      "supported_modes": [
+        "static",
+        "dynamic"
+      ]
+    },
+    "meditation_feedback": {
+      "scientific_version": "official-meditation-feedback-v1",
+      "implementation_identity": "meditation-feedback-runtime-v1",
+      "manifest_sha256": "5bc1fa7f434df6f7d582ede336bbc85340469c69f80d7e1d774e1dca9079f374",
+      "parameter_schema_sha256": "fae91307f8077d69ba247c0e07d19c29e9b18c423a080bdb1172176eb9b96ff6",
+      "output_schema_sha256": "d7723c7c087524a538886016549f3b15f67a9fcd8927b90e209c0f1d4a4d18b6",
       "supported_modes": [
         "static",
         "dynamic"
@@ -110,16 +143,6 @@
       "output_schema_sha256": "47d783a280a398fa3d7aeda0d376517fb12e6f23337eac5b29a6bb1e8a42bdc1",
       "supported_modes": [
         "static",
-        "dynamic"
-      ]
-    },
-    "tnk_biofeedback": {
-      "scientific_version": "tnk-biofeedback-group-v3",
-      "implementation_identity": "tnk-biofeedback-group-v3-shared-1-50-notch-tnk-child-graph-v1:245e554753a8ccc872594cb14d47c5b2109d4eb8d8ea3ec0667f0e8a359fa546",
-      "manifest_sha256": "bef85622455dcb7a6ab7e73c193d6bc8a350735b487ee470e3efec7cb4545740",
-      "parameter_schema_sha256": "4e0764b15e744ce696627d4fec3b6628bcc4e1d0536a3e2a8d40a21af1e06e72",
-      "output_schema_sha256": "14cdbf7b8b7285eba86c71a6b95146a99fea51db1d6cf9a63f432369cdf64b3c",
-      "supported_modes": [
         "dynamic"
       ]
     }
@@ -521,86 +544,169 @@
         }
       }
     },
-    "tnk_biofeedback": {
+    "brainbeat_individualized": {
+      "scientific_version": "official-brainbeat-individualized-v3-raw-and-flat-ema",
+      "implementation_identity": "brainbeat-individualized-runtime-v4",
       "paths": {
         "full": {
-          "status": "unvalidated",
           "implementation": "implemented",
+          "status": "validated",
           "tests": [
-            "backend/tests/test_tnk_group.py"
-          ],
-          "reason": "组级执行图与结果契约已有测试；完整真实录音验收尚未完成。"
+            "backend/tests/test_individualized_stateful.py",
+            "backend/tests/test_individualized_integration.py"
+          ]
         },
         "on_demand": {
-          "status": "unvalidated",
           "implementation": "implemented",
+          "status": "validated",
           "tests": [
-            "backend/tests/test_tnk_group.py"
-          ],
-          "reason": "目标窗回放使用相同组帧执行器；真实录音验收尚未完成。"
+            "backend/tests/test_individualized_stateful.py",
+            "backend/tests/test_individualized_integration.py"
+          ]
         },
         "combined_preview_background_full": {
-          "status": "unvalidated",
           "implementation": "implemented",
-          "tests": [],
-          "reason": "组级 combined parity 尚待验收。"
+          "status": "validated",
+          "tests": [
+            "backend/tests/test_individualized_stateful.py",
+            "backend/tests/test_individualized_integration.py"
+          ]
         },
         "full_result_to_preview": {
-          "status": "unsupported",
           "implementation": "unsupported",
+          "status": "unsupported",
           "tests": [],
-          "reason": "组结果不能从单个标量预览中反向投影。"
+          "reason": "No exact saved-window projection/reuse has been accepted."
         },
         "on_demand_result_to_full": {
-          "status": "unsupported",
           "implementation": "unsupported",
+          "status": "unsupported",
           "tests": [],
-          "reason": "组级精确窗口反向复用未声明。"
+          "reason": "No exact saved-window projection/reuse has been accepted."
         }
       }
     },
-    "brainbeat_individualized": {
+    "cortical_hai": {
       "paths": {
         "full": {
-          "status": "validated",
           "implementation": "implemented",
+          "status": "validated",
           "tests": [
-            "backend/tests/test_brainbeat_on_demand_capability.py",
-            "backend/tests/test_official_algorithm_numeric_reference_audit.py",
-            "backend/tests/test_real_recording_regression.py",
-            "backend/tests/test_result_boundary_baseline.py"
+            "backend/tests/test_cortical_hai.py",
+            "backend/tests/test_individualized_integration.py"
           ]
         },
         "on_demand": {
-          "status": "validated",
           "implementation": "implemented",
+          "status": "validated",
           "tests": [
-            "backend/tests/test_brainbeat_on_demand_capability.py",
-            "backend/tests/test_official_algorithm_numeric_reference_audit.py",
-            "backend/tests/test_real_recording_regression.py",
-            "backend/tests/test_result_boundary_baseline.py"
+            "backend/tests/test_cortical_hai.py",
+            "backend/tests/test_individualized_integration.py"
           ]
         },
         "combined_preview_background_full": {
-          "status": "validated",
           "implementation": "implemented",
+          "status": "validated",
           "tests": [
-            "backend/tests/test_official_combined_strategies.py",
-            "desktop-client/BrainPlatform.Desktop.Tests/Algorithms/OfficialCombinedStrategyTests.cs"
-          ],
-          "evidence_scope": "algorithm-scoped synthetic integration, numerical parity and cancellation; not clinical or large-recording performance validation"
+            "backend/tests/test_cortical_hai.py",
+            "backend/tests/test_individualized_integration.py"
+          ]
         },
         "full_result_to_preview": {
-          "status": "unsupported",
           "implementation": "unsupported",
+          "status": "unsupported",
           "tests": [],
-          "reason": "The algorithm does not declare a safe full-result projection contract."
+          "reason": "No exact saved-window projection/reuse has been accepted."
         },
         "on_demand_result_to_full": {
-          "status": "unsupported",
           "implementation": "unsupported",
+          "status": "unsupported",
           "tests": [],
-          "reason": "The algorithm does not provide an on-demand window reuse validator for full Runs."
+          "reason": "No exact saved-window projection/reuse has been accepted."
+        }
+      }
+    },
+    "meditation_feedback": {
+      "scientific_version": "official-meditation-feedback-v1",
+      "implementation_identity": "meditation-feedback-runtime-v1",
+      "paths": {
+        "full": {
+          "implementation": "implemented",
+          "status": "validated",
+          "tests": [
+            "backend/tests/test_individualized_stateful.py",
+            "backend/tests/test_individualized_integration.py"
+          ]
+        },
+        "on_demand": {
+          "implementation": "implemented",
+          "status": "validated",
+          "tests": [
+            "backend/tests/test_individualized_stateful.py",
+            "backend/tests/test_individualized_integration.py"
+          ]
+        },
+        "combined_preview_background_full": {
+          "implementation": "implemented",
+          "status": "validated",
+          "tests": [
+            "backend/tests/test_individualized_stateful.py",
+            "backend/tests/test_individualized_integration.py"
+          ]
+        },
+        "full_result_to_preview": {
+          "implementation": "unsupported",
+          "status": "unsupported",
+          "tests": [],
+          "reason": "No exact saved-window projection/reuse has been accepted."
+        },
+        "on_demand_result_to_full": {
+          "implementation": "unsupported",
+          "status": "unsupported",
+          "tests": [],
+          "reason": "No exact saved-window projection/reuse has been accepted."
+        }
+      }
+    },
+    "fatigue_index": {
+      "scientific_version": "official-fatigue-index-v1",
+      "implementation_identity": "fatigue-index-runtime-v1",
+      "paths": {
+        "full": {
+          "implementation": "implemented",
+          "status": "validated",
+          "tests": [
+            "backend/tests/test_individualized_stateful.py",
+            "backend/tests/test_individualized_integration.py"
+          ]
+        },
+        "on_demand": {
+          "implementation": "implemented",
+          "status": "validated",
+          "tests": [
+            "backend/tests/test_individualized_stateful.py",
+            "backend/tests/test_individualized_integration.py"
+          ]
+        },
+        "combined_preview_background_full": {
+          "implementation": "implemented",
+          "status": "validated",
+          "tests": [
+            "backend/tests/test_individualized_stateful.py",
+            "backend/tests/test_individualized_integration.py"
+          ]
+        },
+        "full_result_to_preview": {
+          "implementation": "unsupported",
+          "status": "unsupported",
+          "tests": [],
+          "reason": "No exact saved-window projection/reuse has been accepted."
+        },
+        "on_demand_result_to_full": {
+          "implementation": "unsupported",
+          "status": "unsupported",
+          "tests": [],
+          "reason": "No exact saved-window projection/reuse has been accepted."
         }
       }
     }

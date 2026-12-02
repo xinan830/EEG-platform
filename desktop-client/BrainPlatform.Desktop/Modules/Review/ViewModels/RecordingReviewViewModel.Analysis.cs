@@ -177,7 +177,6 @@ public sealed partial class RecordingReviewViewModel
                 token.ThrowIfCancellationRequested();
                 if (slot.IsClosed || revision != slot.ConfigurationRevision) return;
 
-                if (slot.AlgorithmId == "tnk_biofeedback") SubscribeTnkPlaybackEvents(slot);
                 slot.AnalysisPreparationText = $"正在准备 {slot.Coordinator.AlgorithmDisplayName}…";
                 RaiseActiveSlotPreparationIfSame(slot);
 
@@ -272,8 +271,7 @@ public sealed partial class RecordingReviewViewModel
         if (e.PropertyName is not (nameof(ReviewRbpParameters.Channel) or nameof(ReviewRbpParameters.Channels) or
             nameof(ReviewScalarParameters.Channel) or nameof(ReviewScalarParameters.SecondaryChannel) or
             nameof(ReviewScalarParameters.FrequencyMode) or
-            nameof(ReviewStftParameters.Channel) or nameof(ReviewPsdParameters.Channels) or
-            nameof(ReviewTnkParameters.RoleMapping)))
+            nameof(ReviewStftParameters.Channel) or nameof(ReviewPsdParameters.Channels)))
             return;
 
         var matchingSlots = OpenAnalysisSlots.Where(slot =>

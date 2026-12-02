@@ -31,6 +31,7 @@ from app.services.preprocessing.continuous_preprocessing import ContinuousPrepro
 from app.services.preprocessing.analysis_preprocess_cache import AnalysisPreprocessCache
 from app.services.preprocessing.ica_review_cache import IcaReviewCache
 from app.services.recordings.recording_access import RecordingAccessSession
+from app.scientific.electrodes.analysis_roles import VirtualOz
 
 
 class OfflineScientificPreprocessingService:
@@ -131,6 +132,7 @@ class OfflineScientificPreprocessingService:
         artifact_removal_spec: ArtifactRemovalSpec | None = None,
         preprocessing_spec: OfflinePreprocessingSpec | None = None,
         artifact_reference_channels: tuple[str, ...] = (),
+        virtual_oz: VirtualOz | None = None,
     ) -> PreprocessedRecording:
         """Full-recording continuous scientific preparation driven by OfflinePreprocessingSpec."""
         resolved_spec = preprocessing_spec or OfflinePreprocessingSpec(
@@ -165,6 +167,7 @@ class OfflineScientificPreprocessingService:
             channels=channels,
             requested_channels_only=requested_channels_only,
             _artifact_reference_channels=artifact_reference_channels,
+            virtual_oz=virtual_oz,
         )
 
     def prepare_bounded_window(

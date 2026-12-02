@@ -12,7 +12,7 @@
 | Peak Frequency、Band Ratio、Theta/Beta、IAPF、Brainbeat、TNK | 1–50 Hz；默认 50 Hz/Q=30，可显式关闭或选 60 Hz | 窗口由算法策略声明；共享 PSD 消费者使用 4 s Hann Welch、50% overlap | 搜索频段、分子/分母、个体化频带、IAPF 拟合范围及子模块频段均保留算法定义并写入快照/结果 evidence |
 | RBP | 1–50 Hz；默认 50 Hz/Q=30，可关或选 60 Hz | 4 s Hann Welch，50% overlap、2 s step；使用完整轴 | Delta、Theta、Alpha、Beta、Gamma；每通道质量、相对比例与绝对功率分别记录 |
 | STFT | 1–50 Hz；默认 50 Hz/Q=30，可显式关闭或选 60 Hz | 4 s 内窗、1 s step；输出频率轴由配置决定，预处理使用有限上下文 | 目标/读取样本范围、零相位和逐窗质量随矩阵返回 |
-| FAA | 配置的预处理范围，默认 1–50 Hz；默认 50 Hz/Q=30，可关或选 60 Hz | 请求范围内成对 2 s epoch，50% overlap；不使用 Welch | F3/F4 配对质量与 Alpha 功率 evidence 保留 |
+| FAA | 固定共享 1–50 Hz；默认 50 Hz/Q=30，可关或选 60 Hz | 请求范围内成对 2 s epoch，50% overlap；不使用 Welch | F3/F4 公式/参考校验、配对质量与 Alpha 功率 evidence 保留 |
 
 ## 频谱与单位
 
@@ -29,7 +29,7 @@
 - Band Ratio：按配置的分子、分母频段功率计算比值，实际积分范围与中间功率写入 evidence。
 - Theta/Beta（`official-theta-beta-v6-specparam`）：指标功率仍来自所选单通道；标准模式 theta=4–8 Hz、beta=13–30 Hz，不依赖 IAPF。个体化模式通过共享后枕 ROI 估计 IAPF，theta=[IAPF-6,IAPF-4]、beta=[IAPF+2,30]；依赖拒绝返回 `IAPF_UNAVAILABLE`。自身默认仍为 20 s / 1 s，不要求与独立 IAPF 使用相同总窗。
 - 独立 RBP（`official-rbp-v4`）：结构化结果输出 Delta、Theta、Alpha、Beta、Gamma 五频段相对比例（`ratio`）及绝对功率（`uV^2`）；绝对功率与比例来自同一 PSD 积分，地形图可切换显示类型而不重跑算法。频段边界和相对功率总分母由 RBP 模块声明。质量按通道独立评估，幅值超限、疑似削顶和低幅值等保留有限数据的计算值并标注警告，不再受 75% 干净片段比例限制。缺失/非有限样本、无效五频段总功率仍令该通道不可用；不插值、不补零。保留伪迹会改变数值含义，不能解释成经过伪迹剔除的干净脑电。TNK 和其他指标的质量策略不随之改变。
-- FAA：F3/F4 明确选择来源，使用请求绝对范围内的成对 2 s epoch、50% overlap 和质量门，默认至少十个 clean paired epochs；计算 `ln(P_F4_alpha)-ln(P_F3_alpha)`。不再保留历史起始丢弃或最长时长常量。
+- FAA（`official-faa-v3`）：经公式与同参考校验的 F3/F4，使用请求绝对范围内成对 2 s epoch、50% overlap 和质量门，至少十个 clean paired epochs；计算 `ln(P_F4_alpha)-ln(P_F3_alpha)`。普通静态/滚动 `discard_s=0`；独立时段报告默认在整段零相位预处理后丢弃开头12秒，原始时段精确封顶1800秒。默认时段至少23秒才可能留下10个clean epochs。结果注明时长、丢弃、实际分析范围与功率单位；时段报告、滚动窗口及离线连续预处理作用域分别解释。
 - 经典风格 BrainBeat（`official-brainbeat-v6-classic-absolute`）：共享 4 s Hann Welch / 50% overlap；指标为 Fz 4–8 Hz 绝对功率除以 Pz 8–12 Hz 绝对功率，V²/V² 为无量纲 ratio，不依赖 IAPF。研究背景见 [Holm et al. (2009)](https://pmc.ncbi.nlm.nih.gov/articles/PMC5823228/)；当前工程尚未依据论文全文逐项核实频带、功率定义和频谱估计细节，因此不宣称精确复现。
 - 个体化 BrainBeat（`official-brainbeat-individualized-v2-specparam-relative`）：每窗用共享后枕 ROI 核心估计 IAPF；指标仍为 `relative_theta(Fz)/relative_alpha(Pz)`，各通道分母为 1–30 Hz。theta=[max(4,IAPF-6),IAPF-2]、alpha=[IAPF-2,IAPF+2]；拒绝依赖则不可用，不跨窗锁定或 EMA。
 

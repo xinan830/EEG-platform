@@ -27,6 +27,7 @@ class LiveAnalysisEnvelope(BaseModel):
     algorithm_id: str
     revision: int = Field(ge=0)
     montage_revision: int | None = Field(default=None, ge=0)
+    generation: int | None = Field(default=None, ge=0)
     state: Literal["warming_up", "ready", "partial", "unavailable", "overloaded"]
     skipped_windows: int = Field(default=0, ge=0)
     scientific_identity: str | None = None

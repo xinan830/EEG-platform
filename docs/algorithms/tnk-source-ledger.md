@@ -1,8 +1,10 @@
 # TNK 生物反馈算法源码盘点
 
+退役说明（2026-12-02）：TNK 执行器与旧模型已移除，下文保留迁移前的源码盘点，不表示当前可执行能力。当前目录为 13 个独立算法，见[执行清单](official-algorithm-execution-inventory.md)；替代模块与验证边界见[本次验证记录](eeg-process-phase2-verification-20261202.md)。
+
 本账本记录从 ANT-Amplify `eeg-process-main` 当前可执行源码和聚焦测试中识别出的科学计算与数值输出，用于迁移前确认范围。它是**源码盘点**，不是已经冻结的科学定义；具体公式参数、输入角色、窗口、状态和错误语义由 OpenSpec 任务 1.2 逐项冻结。
 
-范围提示（2026-11-09）：下文候选 ID、版本和测试数字保留迁移盘点时的范围，不是当前公共目录清单。当前为 10 个独立算法 ID 加 1 个 TNK 指标组，共 11 个；TNK 内部 ID 不计入公共目录。当前身份及客户端接入分别见[执行清单](official-algorithm-execution-inventory.md)和[接入状态表](review-adapter-onboarding.md)。
+范围提示（2026-11-09）：下文候选 ID、版本和测试数字保留迁移盘点时的范围，不是当前公共目录清单。当时为 10 个独立算法 ID 加 1 个 TNK 指标组，共 11 个；TNK 内部 ID 不计入公共目录。当前身份及客户端接入分别见[执行清单](official-algorithm-execution-inventory.md)和[接入状态表](review-adapter-onboarding.md)。
 
 ## 纳入的科学计算/结果候选
 
@@ -202,4 +204,4 @@ The following four internal children were added to the public `tnk_biofeedback` 
 | `tnk_zenlite_awareness` | Same source and preprocessing as calmness | Zenlite output index 1, clipped to 0–100, 10-point moving average | Same Zenlite asset and shape contract |
 | `tnk_zenlite_spectral_relaxation` | Same 256 Hz/1200-sample filtered Fz window; SciPy FFTPACK real layout is paired as adjacent magnitudes; bands are delta 0.5–4, theta 4–8, alpha 8–12, low beta 12–22, high beta 22–32, gamma 32–56 Hz | `alpha/(beta_low+beta_high)`, mapped by `(ratio-0.1)/0.8*100`, clipped to 0–100, 10-point moving average; this is an amplitude proxy, not Welch PSD | No model dependency; the FFT and band boundaries are part of the child implementation |
 
-The raw source boundary is `load_time_series_source()` in `backend/app/services/algorithm_recording_context.py`. It preserves recording/montage identity, exact half-open sample bounds, channel order, V/float64 values, and rejects non-finite samples. The legacy children replay from the declared run origin for deterministic offline results; this is not a claim of live-stream equivalence. The optional `ai_edge_litert` dependency is intentionally lazy. Missing runtime/model validation returns `TNK_MODEL_UNAVAILABLE`; no zero or held value is substituted.
+The raw source boundary is `load_time_series_source()` in `backend/app/services/analysis/algorithm_recording_context.py`. It preserves recording/montage identity, exact half-open sample bounds, channel order, V/float64 values, and rejects non-finite samples. The legacy children replay from the declared run origin for deterministic offline results; this is not a claim of live-stream equivalence. The optional `ai_edge_litert` dependency is intentionally lazy. Missing runtime/model validation returns `TNK_MODEL_UNAVAILABLE`; no zero or held value is substituted.

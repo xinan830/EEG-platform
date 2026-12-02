@@ -12,6 +12,20 @@ internal static class ReviewAlgorithmPanels
     {
         var registrations = new[]
         {
+            new ReviewAlgorithmPanelRegistration(montageSelection, "cortical_hai", "皮质与快慢波", ReviewAnalysisPanelKind.CorticalHai,
+                viewModel.CorticalHaiParameters, viewModel.CorticalHaiAnalysis,
+                (recording, algorithm, montage) => viewModel.CorticalHaiParameters.Initialize(recording, algorithm, montage),
+                (duration, rate, montage) => viewModel.CorticalHaiParameters.BuildConfig(duration, rate, montage),
+                (recording, _, montage) => viewModel.CorticalHaiParameters.RefreshInputOptions(recording, montage),
+                (response, cursor) =>
+                {
+                    if (response is null) { viewModel.CorticalHaiAnalysis.Clear(); return; }
+                    if (response.Arrays is not null && response.WindowStartSeconds is double start && response.WindowEndSeconds is double end)
+                        viewModel.CorticalHaiAnalysis.Apply(Algorithms.ViewModels.CorticalHai.CorticalHaiProjection.Read(
+                            response.Arrays, start, end, response.Status, response.ChannelOrder ?? []));
+                    viewModel.CorticalHaiAnalysis.SetCursor(response.CursorSeconds);
+                },
+                client => new ReviewFullRunAnalysisAdapter(client, "cortical_hai", "1/f · HAI")),
             new ReviewAlgorithmPanelRegistration(montageSelection, "psd", "功率谱密度", ReviewAnalysisPanelKind.Psd,
                 viewModel.PsdParameters, viewModel.PsdAnalysis,
                 (recording, algorithm, montage) =>
@@ -41,28 +55,43 @@ internal static class ReviewAlgorithmPanels
                 (recording, previous, montage) => viewModel.StftParameters.RefreshInputOptions(recording, previous, montage),
                 (response, _) => viewModel.StftAnalysis.Apply(response),
                 client => new ReviewFullRunAnalysisAdapter(client, "stft", "STFT")),
-            new ReviewAlgorithmPanelRegistration(montageSelection, "tnk_biofeedback", "TNK 脑指标",
-                ReviewAnalysisPanelKind.Tnk, viewModel.TnkParameters, viewModel.TnkAnalysis,
-                (recording, algorithm, montage) =>
-                {
-                    viewModel.TnkParameters.Initialize(recording, algorithm, montage);
-                    viewModel.TnkAnalysis.Initialize(algorithm);
-                    viewModel.TnkAnalysis.SetVisibleStart(viewModel.AnalysisPanelStartSeconds);
-                },
-                (duration, rate, montage) => viewModel.TnkParameters.BuildConfig(duration, rate, montage),
-                (recording, _, montage) => viewModel.TnkParameters.RefreshInputOptions(recording, montage),
-                (response, _) => viewModel.TnkAnalysis.Apply(response, viewModel.AnalysisPanelStartSeconds),
-                client => new ReviewTnkAnalysisAdapter(client)),
             Scalar("额叶 Alpha 不对称性", "FAA", viewModel.FaaParameters, viewModel.FaaAnalysis, montageSelection),
             Scalar("个体 Alpha 峰频率", "IAPF", viewModel.IapfParameters, viewModel.IapfAnalysis, montageSelection),
             Scalar("Theta/Beta 比值", "Theta/Beta", viewModel.ThetaBetaParameters, viewModel.ThetaBetaAnalysis, montageSelection),
             Scalar("经典 BrainBeat（绝对功率）", "脑节律", viewModel.BrainbeatParameters, viewModel.BrainbeatAnalysis,
                 montageSelection),
-            Scalar("个体化 BrainBeat（IAPF 相对功率）", "个体化 BrainBeat",
-                viewModel.IndividualizedBrainbeatParameters, viewModel.IndividualizedBrainbeatAnalysis, montageSelection),
+            Individualized(viewModel.MeditationParameters, viewModel.MeditationAnalysis, montageSelection),
+            Individualized(viewModel.FatigueParameters, viewModel.FatigueAnalysis, montageSelection),
+            Individualized(viewModel.IndividualizedBrainbeatParameters, viewModel.IndividualizedBrainbeatAnalysis, montageSelection),
         };
         return registrations.ToDictionary(item => item.AlgorithmId, StringComparer.Ordinal);
     }
+
+    private static ReviewAlgorithmPanelRegistration Individualized(ReviewIndividualizedParameters parameters,
+        Algorithms.ViewModels.Individualized.IndividualizedMetricPresentation presentation,
+        WorkspaceMontageSelection<MontageProfile> montageSelection) =>
+        new(montageSelection, parameters.AlgorithmId, presentation.Title, ReviewAnalysisPanelKind.Individualized,
+            parameters, presentation, (recording, algorithm, montage) => parameters.Initialize(recording, algorithm, montage),
+            (duration, rate, montage) => parameters.BuildConfig(duration, rate, montage),
+            (recording, _, montage) => parameters.RefreshInputOptions(recording, montage),
+            (response, _) =>
+            {
+                if (response is null) { presentation.Clear(); return; }
+                if (!presentation.IsFullRun)
+                {
+                    if (response.Arrays is not null && response.WindowStartSeconds is double start && response.WindowEndSeconds is double end)
+                    {
+                        var evidence = response.Evidence ?? response.Provenance
+                            ?? throw new InvalidOperationException("INDIVIDUALIZED_RESULT_INVALID: 缺少窗口状态证据。");
+                        var channels = response.ChannelOrder ?? (response.Provenance is { } provenance
+                            ? Algorithms.ViewModels.CorticalHai.CorticalHaiProjection.ReadSources(provenance) : []);
+                        presentation.Apply(Algorithms.ViewModels.Individualized.IndividualizedMetricProjection.Read(
+                            parameters.AlgorithmId, response.Arrays, start, end, response.Status, channels, evidence));
+                    }
+                    else presentation.Clear("当前窗口不可用或正在等待 IAPF 锁定");
+                }
+                presentation.SetCursor(response.CursorSeconds);
+            }, client => new ReviewFullRunAnalysisAdapter(client, parameters.AlgorithmId, presentation.Title));
 
     private static ReviewAlgorithmPanelRegistration Scalar(string title, string adapterName,
         ReviewScalarParameters parameters, ReviewScalarAnalysisViewModel presentation,

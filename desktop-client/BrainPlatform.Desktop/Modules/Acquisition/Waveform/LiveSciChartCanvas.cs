@@ -184,7 +184,11 @@ public sealed class LiveSciChartCanvas : UserControl
 
     private void OnWindowDisplayContextChanged(object? sender, EventArgs eventArgs) => UpdateScreenScale();
 
-    private void OnCalibrationChanged(object? sender, EventArgs eventArgs) => UpdateScreenScale();
+    private void OnCalibrationChanged(object? sender, EventArgs eventArgs)
+    {
+        if (Dispatcher.CheckAccess()) UpdateScreenScale();
+        else Dispatcher.BeginInvoke(UpdateScreenScale);
+    }
 
     private void UpdateScreenScale()
     {

@@ -50,8 +50,7 @@ def response(session_id: str, window: DynamicWindowRecord, plan: DynamicWindowPl
               subscription_id: str | None = None,
               scientific_cache_key: str | None = None,
               *,
-              scientific_configuration_json: str,
-              playback_delivery: dict[str, Any] | None = None) -> dict[str, Any]:
+              scientific_configuration_json: str) -> dict[str, Any]:
     identity = {
         **plan.session_identity.model_dump(mode="json"),
         "start_sample": window.start_sample,
@@ -66,5 +65,4 @@ def response(session_id: str, window: DynamicWindowRecord, plan: DynamicWindowPl
             "identity": {**identity, "generation": window.generation},
             "plan": plan.model_dump(mode="json"), "range": {"start_sample": window.start_sample, "end_sample": window.end_sample,
             "start_s": window.start_s, "end_s": window.end_s}, "quality": window.quality,
-            "failure": window.failure, "result": result,
-            **({"playback_delivery": playback_delivery} if playback_delivery is not None else {})}
+            "failure": window.failure, "result": result}

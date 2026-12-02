@@ -100,7 +100,7 @@ def official_registration_report(repository_root: Path) -> list[CompletenessIssu
         sources = handler_sources.get(module.manifest.algorithm_id, [])
         source_texts = [path.read_text(encoding="utf-8") for path in sources]
         if declaration.on_demand.implementation == "implemented" and not any(
-            re.search(r"SupportsOnDemandWindows\s*=>[\s\S]{0,160}enabledByDefault:\s*true", source)
+            re.search(r"SupportsOnDemandWindows\s*=>\s*true\s*;|SupportsOnDemandWindows\s*=>[\s\S]{0,160}enabledByDefault:\s*true", source)
             for source in source_texts
         ):
             issues.append(CompletenessIssue(module.manifest.algorithm_id, "WPF on-demand", "SupportsOnDemandWindows opt-in"))

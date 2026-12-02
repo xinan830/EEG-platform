@@ -45,19 +45,15 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
     public RbpReviewAnalysisViewModel RbpAnalysis { get; } = new();
     public ReviewStftParameters StftParameters { get; } = new();
     public StftReviewAnalysisViewModel StftAnalysis { get; } = new();
-    public ReviewTnkParameters TnkParameters { get; } = new();
-    public ReviewTnkAnalysisViewModel TnkAnalysis { get; } = new();
     public ReviewScalarParameters FaaParameters { get; } = new("faa", "F3", "F4", "f4_channel",
         new Dictionary<string, object?> { ["low_hz"] = 1d, ["high_hz"] = 50d, ["notch_hz"] = 50d });
     public ReviewScalarParameters IapfParameters { get; } = new("iapf");
     public ReviewScalarParameters ThetaBetaParameters { get; } = new("theta_beta");
     public ReviewScalarParameters BrainbeatParameters { get; } = new("brainbeat", "Fz", "Pz", "secondary_channel");
-    public ReviewScalarParameters IndividualizedBrainbeatParameters { get; } = new("brainbeat_individualized", "Fz", "Pz", "secondary_channel");
     public ReviewScalarAnalysisViewModel FaaAnalysis { get; } = new("无量纲", ReviewScalarProjectors.Faa, "faa");
     public ReviewScalarAnalysisViewModel IapfAnalysis { get; } = new("Hz", ReviewScalarProjectors.Iapf, "iapf");
     public ReviewScalarAnalysisViewModel ThetaBetaAnalysis { get; } = new("无量纲", ReviewScalarProjectors.ThetaBeta, "theta_beta");
     public ReviewScalarAnalysisViewModel BrainbeatAnalysis { get; } = new("ratio", ReviewScalarProjectors.Brainbeat, "brainbeat");
-    public ReviewScalarAnalysisViewModel IndividualizedBrainbeatAnalysis { get; } = new("ratio", ReviewScalarProjectors.Brainbeat, "brainbeat_individualized");
 
     public RecordingReviewViewModel(
         IRecordingAccessSession reader,
@@ -127,9 +123,11 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
         InitializeSpectralValues();
         InitializeCustomFrequencyInspection();
         InitializePreprocessing(algorithmClient);
-        OpenTnkAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("tnk_biofeedback"), ReportCommandError);
         OpenFaaAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("faa"), ReportCommandError);
         OpenIapfAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("iapf"), ReportCommandError);
+        OpenCorticalHaiAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("cortical_hai"), ReportCommandError);
+        OpenMeditationAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("meditation_feedback"), ReportCommandError);
+        OpenFatigueAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("fatigue_index"), ReportCommandError);
         OpenThetaBetaAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("theta_beta"), ReportCommandError);
         OpenBrainbeatAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("brainbeat"), ReportCommandError);
         OpenIndividualizedBrainbeatAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("brainbeat_individualized"), ReportCommandError);
@@ -155,7 +153,6 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
     public System.Windows.Input.ICommand OpenRbpAnalysisCommand { get; }
 
     public System.Windows.Input.ICommand OpenStftAnalysisCommand { get; }
-    public System.Windows.Input.ICommand OpenTnkAnalysisCommand { get; }
 
     public System.Windows.Input.ICommand OpenFaaAnalysisCommand { get; }
     public System.Windows.Input.ICommand OpenIapfAnalysisCommand { get; }
@@ -171,7 +168,6 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
     public bool IsRbpAnalysisPanelOpen => ActiveAnalysisPanelKind == ReviewAnalysisPanelKind.Rbp;
     public bool IsPsdAnalysisPanelOpen => ActiveAnalysisPanelKind == ReviewAnalysisPanelKind.Psd;
     public bool IsStftAnalysisPanelOpen => ActiveAnalysisPanel?.PanelKind == ReviewAnalysisPanelKind.Stft;
-    public bool IsTnkAnalysisPanelOpen => ActiveAnalysisPanel?.PanelKind == ReviewAnalysisPanelKind.Tnk;
     public bool IsFaaAnalysisPanelOpen => ActiveAnalysisPanel?.AlgorithmId == "faa";
     public bool IsIapfAnalysisPanelOpen => ActiveAnalysisPanel?.AlgorithmId == "iapf";
     public bool IsThetaBetaAnalysisPanelOpen => ActiveAnalysisPanel?.AlgorithmId == "theta_beta";
@@ -475,7 +471,6 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
         RaisePropertyChanged(nameof(StatusText));
         RaisePropertyChanged(nameof(PreparationState));
         RaisePropertyChanged(nameof(PreparationProgress));
-        TnkAnalysis.SetCursor(PositionSeconds);
         NotifyOpenSlotsPositionChanged();
     }
 
@@ -485,7 +480,6 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
         Preprocessing.SetPlaybackActive(IsPlaying);
         if (wasPlaying != IsPlaying) RaisePropertyChanged(nameof(IsPlaying));
         if (wasCompleted != IsCompleted) RaisePropertyChanged(nameof(IsCompleted));
-        TnkAnalysis.SetCursor(PositionSeconds);
         NotifyOpenSlotsPositionChanged();
     }
 

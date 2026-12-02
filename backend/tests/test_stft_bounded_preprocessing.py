@@ -12,7 +12,6 @@ from app.scientific.contracts.spectrogram import stft_context_s
 from app.scientific.quality import SpectralQualityGateError
 from app.services.recordings.recording_access import RecordingAccessSession, RecordingSourceIdentity
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
-from app.services.preprocessing.tnk_window_preprocessing import prepare_tnk_window
 from app.services.analysis.spectral_analysis import SpectralAnalysisService
 from tests.test_spectrum_service import _service
 from tests.test_stft_on_demand_capability import _config, _identity, _inputs, _payload, _session
@@ -253,20 +252,3 @@ def test_bounded_reference_and_whole_record_difference(tmp_path, monkeypatch, lo
     assert np.isfinite(relative_l2)
     print(f"bounded_vs_whole low={low} start_s={start_s} "
           f"max_abs_V2_per_Hz={np.max(np.abs(difference)):.9e} relative_l2={relative_l2:.9e}")
-
-
-def test_tnk_shared_operation_preserves_two_second_numerical_contract(tmp_path, monkeypatch):
-    service, recording, readers = _generated_service(tmp_path, monkeypatch, duration_s=30)
-    prepared = prepare_tnk_window(service.recordings, recording, start_sample=2000, end_sample=3000,
-                                 channels=["Pz"], low_hz=1, high_hz=30, notch_hz=50,
-                                 offline_preprocessing=service.offline_preprocessing)
-    raw = GeneratedReader().read(1600, 3400, [1])
-    numerator, denominator = signal.iirnotch(50, 30, fs=200)
-    notched = signal.filtfilt(numerator, denominator, raw, axis=0)
-    sos = signal.butter(4, [1, 30], fs=200, btype="bandpass", output="sos")
-    expected = signal.sosfiltfilt(sos, notched, axis=0)[400:1400]
-    np.testing.assert_allclose(prepared.data, expected, rtol=1e-12, atol=1e-24)
-    assert prepared.evidence["context_s"] == 2
-    assert prepared.evidence["algorithm_version"] == "tnk-window-spectral-v1"
-    assert readers[0].reads == [(1600, 3400, (1,))]
-    assert readers[0].closed

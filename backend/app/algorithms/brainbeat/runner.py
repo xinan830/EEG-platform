@@ -15,7 +15,7 @@ from app.algorithms.iapf.official import model_evidence
 
 from .compute import compute_brainbeat
 from .config import BrainbeatConfig
-from .manifest import INDIVIDUALIZED_MANIFEST, MANIFEST
+from .manifest import MANIFEST
 from .signal_source import load_brainbeat_spectrum
 from .window import BrainbeatWindowCapability
 
@@ -123,8 +123,3 @@ class BrainbeatAlgorithm(BrainbeatWindowCapability):
             quality=[item.quality for item in results], failures=[item.failure for item in results],
             states=["Rejected" if item.quality == "gate_failed" else "Unavailable" if item.value is None else "Complete" for item in results], point_evidence=[item.evidence for item in results],
             evidence={"points": len(results), "independent_windows": True, "cross_window_ema": False})
-
-
-class IndividualizedBrainbeatAlgorithm(BrainbeatAlgorithm):
-    manifest = INDIVIDUALIZED_MANIFEST
-    individualized = True

@@ -77,10 +77,9 @@ internal static class AlgorithmRunConfiguration
         double? stepSeconds = null,
         double? notchHz = 50.0,
         HistoricalMontageDescriptor? montage = null,
-        IReadOnlyDictionary<string, string>? roleChannels = null,
         IReadOnlyList<string>? channels = null,
         string frequencyMode = "standard") =>
-        JsonSerializer.SerializeToElement(BuildRunConfigPayload(algorithm, channel, range, mode, frequencyBand, ratioBands, f4Channel, windowSeconds, stepSeconds, notchHz, montage, roleChannels, channels, frequencyMode));
+        JsonSerializer.SerializeToElement(BuildRunConfigPayload(algorithm, channel, range, mode, frequencyBand, ratioBands, f4Channel, windowSeconds, stepSeconds, notchHz, montage, channels, frequencyMode));
 
     internal static bool IsSupportedAlgorithm(AlgorithmCatalogItem? algorithm) =>
         algorithm is { IsRunnable: true } &&
@@ -117,7 +116,6 @@ internal static class AlgorithmRunConfiguration
         double? stepSeconds,
         double? notchHz,
         HistoricalMontageDescriptor? montage,
-        IReadOnlyDictionary<string, string>? roleChannels,
         IReadOnlyList<string>? channels,
         string frequencyMode)
     {
@@ -152,7 +150,17 @@ internal static class AlgorithmRunConfiguration
         }
 
         AlgorithmRunResultHandlerRegistry.For(algorithm.Id)
-            .ApplyConfigFields(payload, channel, f4Channel, roleChannels);
+            .ApplyConfigFields(payload, channel, f4Channel);
+
+        if (algorithm.Id is "cortical_hai" or "brainbeat_individualized" or "meditation_feedback" or "fatigue_index")
+        {
+            var sources = CorticalHai.CorticalHaiSources.Select(montage?.Outputs.Where(output => output.Available)
+                .Select(output => output.Id) ?? channels ?? [], montage);
+            payload["channels"] = sources;
+            payload["channel"] = sources[0];
+            payload["low_hz"] = 1d;
+            payload["high_hz"] = 50d;
+        }
 
         if (string.Equals(algorithm.Id, "psd", StringComparison.OrdinalIgnoreCase))
         {
@@ -169,8 +177,6 @@ internal static class AlgorithmRunConfiguration
         if (payload.TryGetValue("channels", out var requested))
             selectedOutputs.UnionWith((IEnumerable<string>)requested!);
         if (!string.IsNullOrWhiteSpace(f4Channel)) selectedOutputs.Add(f4Channel);
-        foreach (var roleChannel in roleChannels?.Values ?? [])
-            if (!string.IsNullOrWhiteSpace(roleChannel)) selectedOutputs.Add(roleChannel);
         payload["analysis_montage_outputs"] = montage?.Outputs?
             .Where(output => output.Available && selectedOutputs.Contains(output.Id))
             .Select(output => new { role = output.Role, output = output.Id, unit = output.Unit })

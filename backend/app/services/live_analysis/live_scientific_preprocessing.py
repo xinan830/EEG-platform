@@ -56,10 +56,11 @@ class LiveScientificPreprocessingService:
         session_id: str,
         block: SampleBlock,
         spec: ScientificFilterSpec,
+        *, channel_isolation: bool = False,
     ) -> LivePreparedWindow:
         """Validate, filter, and cache a live SampleBlock under a fixed scientific contract."""
         spec.validate(block.sampling_rate_hz)
-        if block.unavailable_intervals or not np.isfinite(block.values_v).all():
+        if not channel_isolation and (block.unavailable_intervals or not np.isfinite(block.values_v).all()):
             raise ValueError("当前实时窗口包含缺失或非有限样本，无法执行科学预处理。")
 
         key = self._cache_key(session_id, block, spec)

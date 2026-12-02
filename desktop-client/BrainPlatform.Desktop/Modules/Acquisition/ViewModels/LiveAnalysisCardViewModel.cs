@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.CorticalHai;
 
 namespace BrainPlatform.Desktop.Modules.Acquisition.ViewModels;
 
@@ -8,6 +9,8 @@ public enum LiveAnalysisPanelKind
     Psd,
     Stft,
     Scalar,
+    CorticalHai,
+    Individualized,
 }
 
 /// <summary>Per-open-panel state, commands, and dock chrome metadata for live Acquisition analysis cards.</summary>
@@ -41,7 +44,9 @@ public sealed class LiveAnalysisCardViewModel : ObservableObject
         string? initialSecondaryChannel = null,
         string primaryChannelToolTip = "分析通道",
         string secondaryChannelToolTip = "第二来源通道",
-        IReadOnlyList<string>? secondaryChannelOptions = null)
+        IReadOnlyList<string>? secondaryChannelOptions = null,
+        CorticalHaiPresentation? corticalHaiAnalysis = null,
+        Algorithms.ViewModels.Individualized.IndividualizedMetricPresentation? individualizedAnalysis = null)
     {
         AlgorithmId = algorithmId;
         DisplayName = displayName;
@@ -61,6 +66,8 @@ public sealed class LiveAnalysisCardViewModel : ObservableObject
         PsdAnalysis = psdAnalysis;
         StftAnalysis = stftAnalysis;
         ScalarAnalysis = scalarAnalysis;
+        CorticalHaiAnalysis = corticalHaiAnalysis;
+        IndividualizedAnalysis = individualizedAnalysis;
 
         CloseAnalysisCommand = new AsyncRelayCommand(() => owner.CloseSlotAsync(AlgorithmId), owner.ReportCommandError);
         DockCommand = new RelayCommand(() => owner.ToggleFloatingSlot(AlgorithmId));
@@ -82,6 +89,10 @@ public sealed class LiveAnalysisCardViewModel : ObservableObject
     public LivePsdAnalysisViewModel? PsdAnalysis { get; }
     public LiveStftAnalysisViewModel? StftAnalysis { get; }
     public LiveScalarAnalysisViewModel? ScalarAnalysis { get; }
+    public CorticalHaiPresentation? CorticalHaiAnalysis { get; }
+    public Algorithms.ViewModels.Individualized.IndividualizedMetricPresentation? IndividualizedAnalysis { get; }
+    internal long? BackendGeneration { get; set; }
+    public FaaPeriodViewModel? FaaPeriod { get; internal set; }
 
     public ICommand CloseAnalysisCommand { get; }
     public ICommand DockCommand { get; }
@@ -170,6 +181,8 @@ public sealed class LiveAnalysisCardViewModel : ObservableObject
 
     internal void SetSelectedChannelSilently(string? channel) =>
         SetProperty(ref selectedChannel, channel, nameof(SelectedChannel));
+
+    internal void NotifyFaaPeriodChanged() => RaisePropertyChanged(nameof(FaaPeriod));
 
     internal void SetSecondaryChannelSilently(string? channel) =>
         SetProperty(ref secondaryChannel, channel, nameof(SecondaryChannel));

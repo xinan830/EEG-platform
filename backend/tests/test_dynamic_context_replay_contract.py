@@ -116,25 +116,3 @@ def test_plan_requires_context_to_contain_target_and_not_precede_reset():
             session_identity=session, cursor_sample=6, start_sample=4, end_sample=6,
             start_s=4, end_s=6, context_start_sample=2, context_end_sample=5,
         )
-
-
-def test_tnk_strategy_matrix_declares_each_algorithm_and_explicit_segment_boundary():
-    import json
-    from pathlib import Path
-
-    matrix = (ROOT / "docs/algorithms/tnk-strategy-matrix.md").read_text(encoding="utf-8")
-    expected = {
-        "IAPF", "放松度", "空间分布", "节律稳定性", "综合冥想指数", "BrainBeat 窗口模式",
-        "BrainBeat Flat", "疲劳指数", "HAI", "FAA", "固定频段 RBP", "1/f 非周期指数",
-    }
-    rows = [line for line in matrix.splitlines() if line.startswith("|") and "---" not in line]
-    assert expected.issubset({row.split("|")[1].strip() for row in rows})
-    faa = next(row for row in rows if "| FAA |" in row)
-    assert "任意游标窗明确不支持" in faa
-    assert "已注册" in matrix
-    assert "仅支持 `dynamic`" in matrix
-    structured = json.loads((ROOT / "docs/algorithms/tnk-strategy-matrix.json").read_text(encoding="utf-8"))
-    assert len(structured["algorithms"]) == 16
-    assert structured["public_boundary"]["supported_modes"] == ["dynamic"]
-    assert structured["algorithms"]["tnk_faa"]["on_demand"]["intent"] == "unsupported"
-    assert structured["algorithms"]["tnk_faa"]["on_demand"]["reason"]["code"] == "TNK_FAA_SEGMENT_SCOPE_REQUIRED"

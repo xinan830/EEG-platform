@@ -15,7 +15,7 @@ public sealed class DockTreeLayoutTests
         var tree = DockTreeOperations.BuildFromAutoLayout(["rbp", "psd"], [], wideRight: true);
         tree = DockTreeOperations.InsertPane(tree, "psd", "rbp", DockDropZone.CenterTab);
         tree = DockTreeOperations.InsertPane(tree, "stft", DockTreeOperations.WaveformPaneId, DockDropZone.Top, 0.35);
-        tree = DockTreeOperations.InsertPane(tree, "tnk_biofeedback", null, DockDropZone.OuterBottom, 0.3);
+        tree = DockTreeOperations.InsertPane(tree, "cortical_hai", null, DockDropZone.OuterBottom, 0.3);
 
         var snapshot = new DockLayoutSnapshot
         {
@@ -32,7 +32,7 @@ public sealed class DockTreeLayoutTests
         Assert.True(DockTreeOperations.ContainsPane(restored.Root, "rbp"));
         Assert.True(DockTreeOperations.ContainsPane(restored.Root, "psd"));
         Assert.True(DockTreeOperations.ContainsPane(restored.Root, "stft"));
-        Assert.True(DockTreeOperations.ContainsPane(restored.Root, "tnk_biofeedback"));
+        Assert.True(DockTreeOperations.ContainsPane(restored.Root, "cortical_hai"));
         Assert.True(DockTreeOperations.ContainsPane(restored.Root, DockTreeOperations.WaveformPaneId));
 
         // Removing one pane from a 2-tab group collapses it cleanly back to a single pane.

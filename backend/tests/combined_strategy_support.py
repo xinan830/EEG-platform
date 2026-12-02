@@ -8,9 +8,10 @@ from app.models.run import RunCreateRequest
 from on_demand_fixtures import configure_api
 
 
+# Stateful structured modules have separate replay/API acceptance in test_individualized_integration.py.
 ALGORITHM_IDS = (
     "psd", "stft", "rbp", "band_ratio", "peak_frequency", "iapf",
-    "theta_beta", "faa", "brainbeat", "brainbeat_individualized",
+    "theta_beta", "faa", "brainbeat",
 )
 RTOL = 1e-10
 ATOL = 1e-20

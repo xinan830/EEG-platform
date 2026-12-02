@@ -4,7 +4,7 @@ using BrainPlatform.Desktop.Modules.Acquisition.Runtime;
 namespace BrainPlatform.Desktop.Modules.Acquisition.Analysis;
 
 /// <summary>Algorithm-neutral, bounded process boundary independent of raw persistence and display.</summary>
-public interface ILiveSampleAccessBridge : IAsyncDisposable
+public interface ILiveSampleAccessBridge : IAsyncDisposable, IFaaPeriodClient
 {
     Task PublishAsync(AcquisitionAnalysisBatch batch, CancellationToken cancellationToken);
     Task SetAlgorithmEnabledAsync(string algorithmId, bool enabled, JsonElement config, CancellationToken cancellationToken);

@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "reference_id": "eeg-process-main-standalone-algorithms-v1",
+  "reference_kind": "analytic_synthetic_only",
+  "source_identity": {
+    "project": "ANT-Amplify/eeg-process-main",
+    "source_sha256": {
+      "src/processing/processor.py": "64fac13099370b5e51c59a26489409ab65cc7a770e2f4b21ada5ec63ab2be8ce",
+      "src/processing/iapf_estimator.py": "9dca3b79c45af8ef05e65e5df4dc31da7e72605ce3c1a95f45d156e76c2bf169",
+      "src/app/eeg_biofeedback.py": "1f7adcea61f93c0076f920b39c46a86b49337604ede7652611235562bf17fd2e",
+      "uv.lock": "e60f45aa39d15c5e14bc0a32be9c524253d3ec32909fc81f20dbd5ca27146007"
+    },
+    "reference_environment_record": "docs/algorithms/tnk-source-ledger.md"
+  },
+  "reference_environment": {
+    "platform": "Windows x64",
+    "python": "3.10.20",
+    "numpy": "2.2.6",
+    "scipy": "1.15.3",
+    "mne": "1.12.1",
+    "specparam": "2.0.0rc6"
+  },
+  "fixture": {
+    "sampling_rate_hz": 100,
+    "duration_s": 40,
+    "sample_layout": "samples_by_channels",
+    "dtype": "float64",
+    "unit": "V",
+    "channel_order": [
+      "Fz",
+      "Pz",
+      "Oz",
+      "F3",
+      "F4"
+    ],
+    "generation": "deterministic_sum_of_sinusoids",
+    "random_seed": null,
+    "channel_formulas": {
+      "Fz": "20e-6*sin(2*pi*6*t)+10e-6*sin(2*pi*20*t)",
+      "Pz": "20e-6*sin(2*pi*10*t)+5e-6*sin(2*pi*6*t)",
+      "Oz": "15e-6*sin(2*pi*10*t)+8e-6*sin(2*pi*2*t)",
+      "F3": "10e-6*sin(2*pi*10*t)",
+      "F4": "20e-6*sin(2*pi*10*t)"
+    },
+    "formula_sha256": "1a1e3688ab5350978b5ad9854bc21e482d8882c879b1620b5ada50d8b11658ce",
+    "samples_sha256_le_f64": "df7f5f87b40913d711adb22647eb43c5a3a6be0289c9635a4bcd82be6e08e6bd",
+    "sample_count": 4000
+  },
+  "frozen_reference_outputs": {
+    "welch_2s_fz_frequency_psd_sha256_le_f64": "c51bbba7de50fe11a6b355e515e37656177bd25159c55bd27db48a4d3daffaca",
+    "welch_frequency_shape": [
+      101
+    ],
+    "welch_psd_shape": [
+      1,
+      101
+    ],
+    "welch_frequency_axis_hz": "0-50 inclusive, 0.5 resolution",
+    "faa_f4_double_amplitude": "ln(4)",
+    "faa_f4_double_amplitude_value": 1.3862943611198906,
+    "rbp_constant_density": {
+      "input": "constant 1e-12 V^2/Hz, 1-50 Hz inclusive, 0.25 Hz grid",
+      "platform_five_band_shares": {
+        "delta": 0.061224489795918366,
+        "theta": 0.08163265306122448,
+        "alpha": 0.10204081632653061,
+        "beta": 0.3469387755102041,
+        "gamma": 0.40816326530612246
+      },
+      "reference_four_band_shares": {
+        "delta": 0.10344827586206896,
+        "theta": 0.13793103448275862,
+        "alpha": 0.1724137931034483,
+        "beta": 0.5862068965517241
+      }
+    }
+  },
+  "tolerances": {
+    "formula_scalar_rtol": 1e-10,
+    "formula_scalar_atol": 1e-12,
+    "frozen_array_digest": "exact_sha256_under_reference_environment",
+    "frequency_axis": "array_equal"
+  },
+  "identity_warning": "Reference versions are distinct from the platform development environment; local execution under other versions is not frozen-reference evidence."
+}

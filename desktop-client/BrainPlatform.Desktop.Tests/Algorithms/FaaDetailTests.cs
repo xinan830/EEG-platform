@@ -12,8 +12,8 @@ public sealed class FaaDetailTests
         try
         {
             var client = new OnDemandDetailClient { Respond = ReadyWindowResponse };
-            var catalog = OnDemandDetailClient.Catalog(client, "faa");
-            catalog.SelectedF4Channel = "F7";
+            var catalog = OnDemandDetailClient.Catalog(client, "faa", secondaryChannel: "F4");
+            catalog.SelectedF4Channel = "F3"; // Read-only role selection ignores the old manual override.
 
             await OnDemandDetailClient.Run(catalog);
             catalog.DynamicTimeProgressPercent = 100;

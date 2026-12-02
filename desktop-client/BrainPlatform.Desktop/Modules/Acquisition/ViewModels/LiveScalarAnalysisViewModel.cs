@@ -41,6 +41,8 @@ public sealed class LiveScalarAnalysisViewModel : ObservableObject
     public bool IsIapf => string.Equals(AlgorithmId, "iapf", StringComparison.OrdinalIgnoreCase);
     public bool IsThetaBeta => string.Equals(AlgorithmId, "theta_beta", StringComparison.OrdinalIgnoreCase);
     public bool IsBrainbeat => string.Equals(AlgorithmId, "brainbeat", StringComparison.OrdinalIgnoreCase);
+    public bool IsFaa => AlgorithmId == "faa";
+    public bool UsesReadOnlyRoles => IsIapf || IsFaa;
     public ObservableCollection<LiveScalarPoint> Points { get; } = [];
 
     public double StartSeconds
@@ -246,6 +248,7 @@ public sealed class LiveScalarAnalysisViewModel : ObservableObject
         }
         else
         {
+            if (IsFaa) RoiBadgeText = update.RoiLabel ?? "F3 / F4（等待验证）";
             DetailText = update.DetailSummary ?? "";
         }
     }

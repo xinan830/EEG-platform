@@ -54,7 +54,7 @@ public sealed class OfficialCombinedStrategyTests
                 Assert.Equal(id.StartsWith("brainbeat", StringComparison.Ordinal) ? "Fz" : "F3", fullRequest.Config.GetProperty("channel").GetString());
             }
             if (id == "faa") Assert.Equal("F4", fullRequest.Config.GetProperty("f4_channel").GetString());
-            if (id.StartsWith("brainbeat", StringComparison.Ordinal)) Assert.Equal("Pz", fullRequest.Config.GetProperty("secondary_channel").GetString());
+            if (id == "brainbeat") Assert.Equal("Pz", fullRequest.Config.GetProperty("secondary_channel").GetString());
             Assert.StartsWith("offline-full:", fullRequest.IdempotencyKey);
             Assert.Equal("cancelled", catalog.BackgroundFullRun!.Status);
             Assert.Null(catalog.LastRun);

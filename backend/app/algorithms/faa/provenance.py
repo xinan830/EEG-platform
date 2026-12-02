@@ -61,5 +61,7 @@ def project_provenance(official: dict[str, Any]) -> dict[str, Any]:
     return {
         "evidence": faa,
         "fields": _faa_provenance_fields(faa),
-        "extensions": [{"kind": "faa_paired_quality", "data": paired}],
+        "extensions": [{"kind": "faa_paired_quality", "data": paired},
+                       *([{"kind": "scientific_pipeline", "data": faa["scientific_pipeline"]}]
+                         if faa.get("scientific_pipeline") else [])],
     }

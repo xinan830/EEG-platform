@@ -68,7 +68,7 @@ class SpectralSourceRequest:
     notch_hz: float | None
     representation: Literal["spectrum", "spectrogram"] = "spectrum"
     preprocessing_scope: Literal[
-        "configured_continuous_before_slice", "tnk_window_scoped_v1", "bounded_window_with_finite_context",
+        "configured_continuous_before_slice", "bounded_window_with_finite_context",
     ] = "configured_continuous_before_slice"
     quality_policy: Literal["strict", "per_channel_annotation"] = "strict"
 
@@ -105,7 +105,7 @@ class SpectralSourceRequest:
         if self.representation == "spectrogram" and self.quality_policy != "strict":
             raise ValueError("spectrogram quality policy must remain strict")
         if self.preprocessing_scope not in {
-            "configured_continuous_before_slice", "tnk_window_scoped_v1", "bounded_window_with_finite_context",
+            "configured_continuous_before_slice", "bounded_window_with_finite_context",
         }:
             raise ValueError("spectral source preprocessing scope is unsupported")
         if self.representation != "spectrogram" and self.preprocessing_scope == "bounded_window_with_finite_context":

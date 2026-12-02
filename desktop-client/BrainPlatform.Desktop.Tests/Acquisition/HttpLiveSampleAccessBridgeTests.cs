@@ -349,8 +349,10 @@ public sealed class HttpLiveSampleAccessBridgeTests
                 var updates = algorithms.Select(item => Envelope(item.Key, "ready", revision,
                     item.Key == "rbp" ? RbpPayload(item.Value) : JsonSerializer.SerializeToElement(new { value = 1 }))).ToList();
                 if (AddUnknown) updates.Add(Envelope("unregistered", "ready", revision, JsonSerializer.SerializeToElement(new { unknown = true })));
+                var query = request.RequestUri!.Query.TrimStart('?').Split('&').Select(part => part.Split('=')).ToDictionary(part => part[0], part => part[1]);
                 return Ok(new { type = "live_samples_accepted", schema_version = "live-sample-ack-v2",
-                    session_id = WrongSession ? Guid.NewGuid().ToString("N") : sessionId, updates });
+                    session_id = WrongSession ? Guid.NewGuid().ToString("N") : sessionId,
+                    range = new { high_watermark_sample = long.Parse(query["first_sample_counter"]) + int.Parse(query["sample_count"]) - 1 }, updates });
             }
             return Ok(new { });
         }

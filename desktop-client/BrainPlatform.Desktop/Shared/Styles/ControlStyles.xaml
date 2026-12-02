@@ -1,5 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/BrandColors.xaml" />
+    </ResourceDictionary.MergedDictionaries>
 
     <!-- Shared item template: never depends on an ItemsControl ancestor inside a Popup. -->
     <Style x:Key="AppComboBoxItemStyle" TargetType="ComboBoxItem">

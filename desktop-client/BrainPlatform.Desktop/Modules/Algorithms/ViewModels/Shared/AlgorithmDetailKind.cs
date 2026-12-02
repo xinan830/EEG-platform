@@ -12,6 +12,8 @@ public enum AlgorithmDetailKind
     BandRatio,
     ThetaBeta,
     Brainbeat,
+    CorticalHai,
+    Individualized,
 }
 
 internal static class AlgorithmDetailKindResolver

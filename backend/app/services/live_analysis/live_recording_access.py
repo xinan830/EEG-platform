@@ -86,6 +86,7 @@ class LiveRecordingAccessSession:
         self._montage_revision = 0
         self._montage_signals: dict[str, tuple[int, tuple[int, ...]]] = {}
         self._montage_reference_kinds: dict[str, object] = {}
+        self._hardware_reference: str | None = None
         self._closed = False
         self._lock = threading.RLock()
 
@@ -119,6 +120,12 @@ class LiveRecordingAccessSession:
             return self.range_snapshot()
 
     def set_montage(self, profile: dict, revision: int, effective_from_sample_counter: int) -> None:
+        snapshot = next((value for key, value in profile.items() if key.casefold() == "channelconfigurationsnapshot"), {})
+        if not isinstance(snapshot, dict):
+            raise LiveRecordingAccessError("LIVE_MONTAGE_INVALID", "通道配置快照必须为对象。")
+        reference = next((value for key, value in snapshot.items() if key.casefold() == "hardwarereferenceelectrodelocation"), None)
+        if reference is not None and (not isinstance(reference, str) or not reference.strip()):
+            raise LiveRecordingAccessError("LIVE_MONTAGE_INVALID", "硬件参考电极必须为非空名称或未声明。")
         rows = next((value for key, value in profile.items() if key.casefold() == "derivedchannels"), None)
         if not isinstance(rows, list) or not rows:
             raise LiveRecordingAccessError("LIVE_MONTAGE_INVALID", "实时导联配置没有输出通道。")
@@ -147,9 +154,30 @@ class LiveRecordingAccessSession:
                 raise LiveRecordingAccessError("LIVE_MONTAGE_BOUNDARY_INVALID", "实时导联边界不能覆盖已接收样本。")
             self._montage_signals = signals
             self._montage_reference_kinds = reference_kinds
+            self._hardware_reference = reference.strip() if reference is not None else None
             self.channel_names = tuple(ordered)
             self.channel_units = tuple("V" for _ in ordered)
             self._montage_revision = revision
+
+    def electrode_role_snapshot(self) -> tuple[int, tuple[str, ...], list[dict[str, object]]]:
+        """Atomically expose the formula inputs needed by shared role validation."""
+        kinds = {0: "OriginalHardwareReference", 1: "Channel", 2: "Mean", 3: "SpecifiedPair"}
+        with self._lock:
+            self._ensure_open()
+            formulas = []
+            for name in self.channel_names:
+                signal = self._montage_signals.get(name.casefold())
+                if signal is None:
+                    continue
+                positive, negatives = signal
+                kind = self._montage_reference_kinds[name.casefold()]
+                formulas.append({
+                    "name": name, "positive": self.raw_channel_names[positive],
+                    "negative_labels": [self.raw_channel_names[index] for index in negatives],
+                    "negative_kind": kinds.get(kind, "invalid") if type(kind) is int else "invalid",
+                    "hardware_reference": self._hardware_reference,
+                })
+            return self._montage_revision, self.channel_names, formulas
 
     def matches_source_role(self, channel: str, role: str) -> bool:
         """Check electrode and hardware/mean reference semantics independently of the output name."""

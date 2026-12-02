@@ -1,6 +1,6 @@
 # 算法回溯适配器接入清单
 
-更新日期：2026-11-09。算法列表/详情中的 Run 接入不自动意味着记录回溯（Review）已接入。当前后端目录和算法工作区均注册 11 个公共 ID，Review 注册其中 9 个，未注册 `band_ratio` 与 `peak_frequency`。本页的“已注册”只说明源码接入，不表示科学等价、真实录音或人工 UI 验收通过。
+更新日期：2026-12-02。算法列表/详情中的 Run 接入不自动意味着记录回溯（Review）已接入。当前后端目录和算法工作区均注册 13 个公共 ID，Review 注册其中 11 个，未注册 `band_ratio` 与 `peak_frequency`。本页的“已注册”只说明源码接入，不表示科学等价、真实录音或人工 UI 验收通过。
 
 ## 固定边界
 
@@ -14,9 +14,9 @@
 
 ## 官方目录项与客户端注册状态
 
-下表按公共算法 ID 计数：10 个独立算法加 1 个 TNK 指标组。两个 Brainbeat ID 共用 `brainbeat/` 包；TNK 内部子指标不计入公共目录。三列分别核对以下源码，互不替代：
+下表按公共算法 ID 计数：13 个独立官方算法。TNK 及内部子指标均已退役，不在当前目录中。三列分别核对以下源码，互不替代：
 
-- 后端目录：[builtin_modules.py](../../backend/app/algorithms/builtin_modules.py)，TNK 公共组适配器由 [runtime.py](../../backend/app/algorithms/tnk/runtime.py) 构造。
+- 后端目录：[builtin_modules.py](../../backend/app/algorithms/builtin_modules.py)。
 - 算法工作区：[AlgorithmUiRegistry.cs](../../desktop-client/BrainPlatform.Desktop/Modules/Algorithms/ViewModels/Shared/AlgorithmUiRegistry.cs) 和 [AlgorithmRunResultHandlerRegistry.cs](../../desktop-client/BrainPlatform.Desktop/Modules/Algorithms/ViewModels/Shared/AlgorithmRunResultHandlerRegistry.cs)。
 - Review：[ReviewAlgorithmPanels.cs](../../desktop-client/BrainPlatform.Desktop/Modules/Review/Analysis/ReviewAlgorithmPanels.cs)；标量 ID 来自 [RecordingReviewViewModel.cs](../../desktop-client/BrainPlatform.Desktop/Modules/Review/ViewModels/RecordingReviewViewModel.cs) 的参数对象。
 
@@ -32,9 +32,11 @@
 | `faa` | 已注册 | 已注册 | 已注册 |
 | `brainbeat` | 已注册 | 已注册 | 已注册 |
 | `brainbeat_individualized` | 已注册 | 已注册 | 已注册 |
-| `tnk_biofeedback` | 已注册 | 已注册 | 已注册 |
+| `cortical_hai` | 已注册 | 已注册 | 已注册 |
+| `meditation_feedback` | 已注册 | 已注册 | 已注册 |
+| `fatigue_index` | 已注册 | 已注册 | 已注册 |
 
-输入、参数、输出单位和窗口策略以各模块当前 manifest/config/window 为准，执行归属见[执行清单](official-algorithm-execution-inventory.md)。策略验证见[管理基线](official-algorithm-management.md)，带日期的自动化和人工证据见[验证索引](../validation/README.md)。特别是 TNK 的 full/on-demand/combined 仍为 implemented / unvalidated，不能因三处均已注册而提升为已验收。各模块专属 quality rule 和 evidence 仍由各自 adapter/presenter 解释。
+输入、参数、输出单位和窗口策略以各模块当前 manifest/config/window 为准，执行归属见[执行清单](official-algorithm-execution-inventory.md)。策略验证见[管理基线](official-algorithm-management.md)，带日期的自动化和人工证据见[验证索引](../validation/README.md)。替代模块的定向工程验收见 eeg-process-phase2-verification-20261202.md；注册本身不证明人工硬件/UI 验收。各模块专属 quality rule 和 evidence 仍由各自 adapter/presenter 解释。
 
 ## 每个 adapter 的接入验收
 

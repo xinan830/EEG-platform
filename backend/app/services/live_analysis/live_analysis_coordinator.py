@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from threading import BoundedSemaphore, RLock
 
 from pydantic import BaseModel, JsonValue, ValidationError
@@ -12,6 +13,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 from app.services.live_analysis.live_analysis_contracts import (
     LiveAnalysisAlgorithm, LiveAnalysisAlgorithmRegistry, LiveAnalysisEnvelope, LiveWindowPlan,
 )
+from app.algorithm_runtime.availability import require_active_algorithm_id
 from app.services.live_analysis.live_recording_access import LiveRecordingAccessError, LiveRecordingAccessSession
 from app.services.live_analysis.live_scientific_preprocessing import LiveScientificPreprocessingService
 
@@ -32,6 +34,7 @@ class _LiveAlgorithmSession:
     revision: int = 0
     delivered_revision: int = -1
     future: Future | None = None
+    pending: deque = field(default_factory=deque)
 
 
 class LiveAnalysisCoordinator:
@@ -58,6 +61,7 @@ class LiveAnalysisCoordinator:
         self._slots = BoundedSemaphore(max_workers)
         self._schedule_cursor = 0
         self._closed = False
+        self._generation = 0
 
     @property
     def preprocessor(self) -> LiveScientificPreprocessingService | None:
@@ -67,6 +71,7 @@ class LiveAnalysisCoordinator:
         self, session_id: str, source: LiveRecordingAccessSession,
         algorithm_id: str, config: dict[str, JsonValue],
     ) -> LiveAnalysisEnvelope:
+        require_active_algorithm_id(algorithm_id)
         self._check_source(session_id, source)
         algorithm = self._registry.resolve(algorithm_id)
         try:
@@ -90,7 +95,12 @@ class LiveAnalysisCoordinator:
                 raise LiveRecordingAccessError("LIVE_COORDINATOR_CLOSED", "实时分析服务已关闭。")
             high = source.range_snapshot().high_watermark_sample
             first = source.first_sample if high is not None else None
-            endpoint = max(first + plan.window_samples, high + 1) if first is not None and high is not None else None
+            serial = getattr(algorithm, "requires_serial_frames", False)
+            endpoint = (first + plan.window_samples if serial else max(first + plan.window_samples, high + 1)) if first is not None and high is not None else None
+            if hasattr(normalized, "_generation"):
+                self._generation += 1
+                normalized._generation = self._generation
+                warming.generation = self._generation
             active = _LiveAlgorithmSession(
                 algorithm, source, normalized, plan, montage_revision, first, endpoint, warming,
             )
@@ -151,17 +161,27 @@ class LiveAnalysisCoordinator:
             for active in ordered:
                 self._schedule(active, high + 1)
             for active in active_sessions:
+                if active.pending:
+                    changed.extend(active.pending)
+                    active.pending.clear()
+                    active.delivered_revision = active.latest.revision
+                    continue
                 if active.latest.revision > active.delivered_revision:
                     active.delivered_revision = active.latest.revision
                     changed.append(active.latest)
             return changed
 
     def _schedule(self, active: _LiveAlgorithmSession, available_end: int) -> None:
+        serial = getattr(active.algorithm, "requires_serial_frames", False)
+        if serial and (active.future is not None or not self._slots.acquire(blocking=False)):
+            return
         bounds = self._reserve_window(active, available_end)
         if bounds is None:
+            if serial:
+                self._slots.release()
             return
         start, end, skipped = bounds
-        if active.future is not None or not self._slots.acquire(blocking=False):
+        if not serial and (active.future is not None or not self._slots.acquire(blocking=False)):
             self._publish(active, self._envelope(active, start, end, state="overloaded",
                 skipped_windows=skipped + 1,
                 failure={"code": "LIVE_ANALYSIS_OVERLOADED", "message": "实时分析繁忙，当前窗口已跳过。"}))
@@ -176,14 +196,17 @@ class LiveAnalysisCoordinator:
     def _calculate(self, active: _LiveAlgorithmSession, start: int, end: int, skipped: int, revision: int) -> LiveAnalysisEnvelope:
         try:
             block = active.source.read_samples(start, end, active.plan.channels)
-            if block.unavailable_intervals:
+            if block.unavailable_intervals and not getattr(active.algorithm, "handles_unavailable_samples", False):
                 return self._envelope(active, start, end, revision=revision, state="unavailable", skipped_windows=skipped,
                     failure={"code": "LIVE_ANALYSIS_WINDOW_UNAVAILABLE",
                         "message": "当前实时窗口包含缺失或已覆盖的样本。",
                         "reasons": sorted({item.reason for item in block.unavailable_intervals})})
-            result = active.algorithm.calculate(
-                active.source.identity.acquisition_session_id, block, active.config, active.first_sample,
-            ).model_dump(mode="json")
+            if getattr(active.algorithm, "requires_serial_frames", False):
+                result = active.algorithm.calculate_from_source(active.source, block, active.config, active.first_sample).model_dump(mode="json")
+            else:
+                result = active.algorithm.calculate(
+                    active.source.identity.acquisition_session_id, block, active.config, active.first_sample,
+                ).model_dump(mode="json")
             return self._envelope(active, start, end, revision=revision, state=result["state"], skipped_windows=skipped,
                 scientific_identity=result.get("scientific_identity"),
                 implementation_identity=result.get("implementation_identity"),
@@ -201,11 +224,25 @@ class LiveAnalysisCoordinator:
             self._slots.release()
             if not future.cancelled():
                 self._publish(active, future.result())
+            if (getattr(active.algorithm, "requires_serial_frames", False) and not self._closed
+                    and self._sessions.get((active.source.identity.acquisition_session_id, active.algorithm.algorithm_id.casefold())) is active):
+                high = active.source.range_snapshot().high_watermark_sample
+                if high is not None and active.source.montage_revision == active.montage_revision:
+                    self._schedule(active, high + 1)
 
     def _publish(self, active: _LiveAlgorithmSession, update: LiveAnalysisEnvelope) -> None:
         key = (active.source.identity.acquisition_session_id, active.algorithm.algorithm_id.casefold())
         if self._sessions.get(key) is active and update.revision > active.latest.revision:
+            if active.source.montage_revision != active.montage_revision:
+                update = update.model_copy(update={"state": "unavailable", "payload": None,
+                    "failure": {"code": "LIVE_MONTAGE_CHANGED", "message": "导联已变化，请重启实时分析。"}})
             active.latest = update
+            if getattr(active.algorithm, "requires_serial_frames", False):
+                if len(active.pending) == 128:
+                    dropped = active.pending.popleft()
+                    update = update.model_copy(update={"skipped_windows": update.skipped_windows + dropped.skipped_windows + 1})
+                    active.latest = update
+                active.pending.append(update)
 
     @staticmethod
     def _check_source(session_id: str, source: LiveRecordingAccessSession) -> None:
@@ -222,7 +259,14 @@ class LiveAnalysisCoordinator:
         endpoint = active.next_endpoint
         if endpoint is None or available_end < endpoint:
             return None
-        skipped = (available_end - endpoint) // active.plan.step_samples
+        serial = getattr(active.algorithm, "requires_serial_frames", False)
+        skipped = 0 if serial else (available_end - endpoint) // active.plan.step_samples
+        if serial:
+            retained = active.source.range_snapshot().retained_start_sample
+            if retained is not None and endpoint - active.plan.window_samples < retained:
+                skipped = (retained + active.plan.window_samples - endpoint + active.plan.step_samples - 1) // active.plan.step_samples
+                if endpoint + skipped * active.plan.step_samples > available_end:
+                    return None
         endpoint += skipped * active.plan.step_samples
         active.next_endpoint = endpoint + active.plan.step_samples
         active.revision += 1
@@ -233,6 +277,7 @@ class LiveAnalysisCoordinator:
         fields.setdefault("scientific_identity", getattr(active.algorithm, "scientific_identity", None))
         fields.setdefault("implementation_identity", getattr(active.algorithm, "implementation_identity", None))
         fields.setdefault("montage_revision", active.montage_revision)
+        fields.setdefault("generation", getattr(active.config, "_generation", None))
         return LiveAnalysisEnvelope(
             acquisition_session_id=active.source.identity.acquisition_session_id,
             algorithm_id=active.algorithm.algorithm_id, revision=fields.pop("revision", active.revision),

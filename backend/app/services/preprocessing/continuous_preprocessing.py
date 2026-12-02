@@ -14,6 +14,7 @@ from app.algorithm_runtime.execution_control import ExecutionControl
 from app.models.recording import RecordingSummary
 from app.services.preprocessing.analysis_preprocess_cache import AnalysisPreprocessCache, PreprocessedRecording
 from app.services.preprocessing.prepared_source_contract import PreparedSourceContract
+from app.scientific.electrodes.analysis_roles import VirtualOz
 
 logger = logging.getLogger("brain_platform.continuous_preprocessing")
 
@@ -41,7 +42,8 @@ class ContinuousPreprocessingService:
              execution_context: ExecutionControl | None = None,
              channels: list[str] | None = None, *,
              requested_channels_only: bool = False, _notify_prepared: bool = True,
-             _artifact_reference_channels: tuple[str, ...] = ()) -> PreprocessedRecording:
+             _artifact_reference_channels: tuple[str, ...] = (),
+             virtual_oz: VirtualOz | None = None) -> PreprocessedRecording:
         """Execute the facade's validated effective specification without reinterpreting it."""
         from app.services.preprocessing.mapped_preprocessing import mapped_preprocess
         from app.services.preprocessing.prepared_source_identity import prepared_source_identity
@@ -61,6 +63,8 @@ class ContinuousPreprocessingService:
         bad_active, art_active, rem_active = norm_bad.is_active, norm_art.is_active, norm_rem.is_active
         from app.services.recordings.recording_channel_roles import dedicated_reference_sources, scientific_channel_names
         scientific_names = scientific_channel_names(self.recordings, recording)
+        if virtual_oz is not None:
+            scientific_names = (*scientific_names, virtual_oz.name)
         reference_channels = dedicated_reference_sources(self.recordings.storage_dir, recording,
             (*norm_rem.eog_channels, *norm_rem.ecg_channels))
         selected_channels = None
@@ -86,7 +90,8 @@ class ContinuousPreprocessingService:
         identity = prepared_source_identity(self.recordings, recording, low_hz=low_hz,
             high_hz=high_hz, notch_hz=notch_hz, notch_q=effective_notch_q,
             channel_names=selected_channels, bad_channel_spec=norm_bad,
-            preprocessing_spec=preprocessing_spec, artifact_reference_channels=reference_channels)
+            preprocessing_spec=preprocessing_spec, artifact_reference_channels=reference_channels,
+            virtual_oz=virtual_oz)
         expected_contract = None
         if recording.sfreq is not None and recording.duration_s is not None and recording.channels:
             sample_count = int(round(float(recording.duration_s) * float(recording.sfreq)))
@@ -102,6 +107,8 @@ class ContinuousPreprocessingService:
                 contract_channels = predict_excluded_output_channels(
                     contract_channels, norm_bad, signal_provenance,
                 )
+            if virtual_oz is not None and virtual_oz.name not in contract_channels:
+                contract_channels = (*contract_channels, virtual_oz.name)
             expected_contract = PreparedSourceContract(
                 schema_version="prepared-source-v1", identity=identity, status="ready",
                 sample_rate_hz=float(recording.sfreq),
@@ -135,6 +142,7 @@ class ContinuousPreprocessingService:
                         artifact_removal=ArtifactRemovalSpec()), execution_context,
                     _notify_prepared=False,
                     _artifact_reference_channels=reference_channels,
+                    virtual_oz=virtual_oz,
                 )
             prepared = mapped_preprocess(
                 self.recordings, recording, low_hz=low_hz, high_hz=high_hz,
@@ -146,6 +154,7 @@ class ContinuousPreprocessingService:
                 artifact_removal_spec=norm_rem if rem_active else None,
                 annotated_source=annotated,
                 artifact_reference_channels=(*norm_rem.eog_channels, *norm_rem.ecg_channels),
+                virtual_oz=virtual_oz,
             )
             if expected_contract is not None:
                 actual_contract = replace(

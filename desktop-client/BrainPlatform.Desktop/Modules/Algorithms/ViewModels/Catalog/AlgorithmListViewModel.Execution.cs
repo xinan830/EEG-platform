@@ -63,7 +63,7 @@ public sealed partial class AlgorithmListViewModel
             RegisteredChannels, RegisteredRecording.SamplingRateHz, LowFrequencyText, HighFrequencyText,
             NumeratorLowFrequencyText, NumeratorHighFrequencyText, DenominatorLowFrequencyText,
             DenominatorHighFrequencyText, SelectedNotchFrequency,
-            TnkRoleChannels.ToDictionary(role => role.Key, role => role.SelectedChannel, StringComparer.OrdinalIgnoreCase));
+            selectedMontage);
         var runParameters = resultHandler.ParseParameters(runInputs);
         var runChannel = runParameters.PrimaryChannel ?? SelectedChannel;
         if (string.IsNullOrWhiteSpace(runChannel) || !RegisteredChannels.Contains(runChannel))
@@ -81,7 +81,7 @@ public sealed partial class AlgorithmListViewModel
             dynamic ? "dynamic" : "static", runParameters.FrequencyBand, runParameters.RatioBands,
             runParameters.F4Channel, dynamic ? SelectedDynamicWindowSeconds : null,
             dynamic ? stepSeconds : null, runParameters.NotchHz ?? 0.0, selectedMontage,
-            runParameters.RoleChannels, psdChannels, SelectedThetaBetaFrequencyMode);
+            psdChannels, SelectedThetaBetaFrequencyMode);
         AlgorithmParameterValidation.ValidateOrThrow(algorithm, config);
         ClearPreviews();
         // Backend atomically merges active scientific configurations. New attempts

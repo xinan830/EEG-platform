@@ -1,0 +1,12 @@
+<UserControl x:Class="BrainPlatform.Desktop.Modules.Acquisition.Views.LiveCorticalHaiPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shared="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis"
+             xmlns:cortical="clr-namespace:BrainPlatform.Desktop.Modules.Algorithms.Views.CorticalHai">
+    <shared:AnalysisPanelShell Title="1/f · HAI" CloseCommand="{Binding CloseAnalysisCommand}"
+                               DockCommand="{Binding DockCommand}" MaximizeCommand="{Binding MaximizeCommand}"
+                               IsMaximizeVisible="{Binding CanMaximize}" IsMaximized="{Binding IsMaximized}"
+                               StatusText="{Binding StatusText}">
+        <cortical:CorticalHaiView DataContext="{Binding CorticalHaiAnalysis}" />
+    </shared:AnalysisPanelShell>
+</UserControl>

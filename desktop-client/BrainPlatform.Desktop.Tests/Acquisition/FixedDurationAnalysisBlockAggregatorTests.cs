@@ -4,6 +4,18 @@ namespace BrainPlatform.Desktop.Tests.Acquisition;
 public sealed class FixedDurationAnalysisBlockAggregatorTests
 {
     [Fact]
+    public void Pause_boundary_never_merges_preview_samples_into_recording_block()
+    {
+        var aggregator = new FixedDurationAnalysisBlockAggregator(50);
+        var recording = Batch(0, 100, 2) with { IsRecording = true };
+        var preview = Batch(100, 100, 2) with { IsRecording = false };
+        Assert.False(FixedDurationAnalysisBlockAggregator.CanMergeContiguous(recording, preview));
+        Assert.Empty(aggregator.Append(recording));
+        Assert.True(Assert.Single(aggregator.Append(preview)).IsRecording);
+        Assert.False(aggregator.Flush()!.IsRecording);
+    }
+
+    [Fact]
     public void Append_CombinesFourKilohertzVendorBatchesIntoFiftyMillisecondBlocks()
     {
         var aggregator = new FixedDurationAnalysisBlockAggregator(50);

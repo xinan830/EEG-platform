@@ -193,16 +193,16 @@ def test_official_runs_do_not_reuse_results_from_the_pre_evidence_contract(tmp_p
 def test_brainbeat_variants_have_separate_run_cache_identity(tmp_path: Path):
     service, recording_id = _service(tmp_path)
 
+    from app.algorithms.brainbeat.individualized_runner import IndividualizedBrainbeatAlgorithm
     classic = service.create(_request(recording_id, "brainbeat"))
-    individualized = service.create(_request(recording_id, "brainbeat_individualized"))
-
-    assert classic.status is individualized.status is RunStatus.COMPLETED
+    manifest = IndividualizedBrainbeatAlgorithm.manifest
+    assert classic.status is RunStatus.COMPLETED
     assert classic.scientific_version == "official-brainbeat-v6-classic-absolute"
-    assert individualized.scientific_version == "official-brainbeat-individualized-v2-specparam-relative"
-    assert classic.cache_key != individualized.cache_key
+    assert manifest.scientific_version == "official-brainbeat-individualized-v3-raw-and-flat-ema"
+    assert manifest.scientific_version != classic.scientific_version
     assert classic.result_summary["metric"]["official"]["brainbeat_evidence"]["variant"] == "classic"
-    assert individualized.result_summary["metric"]["failure"]["code"] == "IAPF_UNAVAILABLE"
-    assert individualized.result_summary["metric"]["official"]["iapf_evidence"]["fit_reason"] == "model_r2_below_threshold"
+    # Stateful persisted results and cache identities are exercised by test_individualized_integration.
+
 
 
 def test_catalog_marks_official_composite_algorithms_runnable(tmp_path: Path):

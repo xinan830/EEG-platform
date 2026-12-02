@@ -17,7 +17,7 @@ from scripts.regression_store import Differences, checksum
 
 
 ALGORITHMS = ("psd", "stft", "peak_frequency", "iapf", "band_ratio",
-              "theta_beta", "rbp", "faa", "brainbeat", "brainbeat_individualized")
+              "theta_beta", "rbp", "faa", "brainbeat")
 DURATION_S = 30
 
 
@@ -58,7 +58,7 @@ def source_setup(directory: Path):
 
 
 def scenario_config(identifier, mode, montage):
-    roles = ["F3", "F4"] if identifier == "faa" else ["Fz", "Pz"] if identifier in {"brainbeat", "brainbeat_individualized"} else ["Fz"]
+    roles = ["F3", "F4"] if identifier == "faa" else ["Fz", "Pz"] if identifier == "brainbeat" else ["Fz"]
     outputs = [next(output for output in montage["outputs"] if output["role"] == role) for role in roles]
     config = dict(algorithm_id=identifier, time=dict(start_s=0, end_s=DURATION_S),
                   channel=outputs[0]["id"], mode=mode,
@@ -121,7 +121,7 @@ def snapshot_run(service, run, config, aliases):
 
 
 def replay(directory: Path, temporary: Path, progress=print):
-    """Read originals, execute 40 current Runs in disposable DB/artifact storage."""
+    """Read originals, execute 36 current Runs in disposable DB/artifact storage."""
     from scripts.regression_reference import validate_scenario
 
     before = source_checksums(directory)

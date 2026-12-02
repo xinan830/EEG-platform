@@ -27,9 +27,12 @@ internal static class WpfTestApplication
         {
             try
             {
-                var app = new BrainPlatform.Desktop.App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-                // Load production resources without running application startup or device services.
-                app.InitializeComponent();
+                // App.InitializeComponent queues production Startup, even without Application.Run.
+                var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                app.Resources = new ResourceDictionary
+                {
+                    Source = new Uri("/BrainPlatform.Desktop;component/Shared/Styles/ApplicationResources.xaml", UriKind.Relative),
+                };
                 ready.SetResult(app);
                 Dispatcher.Run();
             }

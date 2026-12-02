@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from app.algorithms.brainbeat.runner import BrainbeatAlgorithm, IndividualizedBrainbeatAlgorithm
+from app.algorithms.brainbeat.runner import BrainbeatAlgorithm
+from app.algorithms.brainbeat.individualized_runner import IndividualizedBrainbeatAlgorithm
 from app.algorithm_runtime.contracts import AlgorithmInputs
 from app.models.official_algorithm_run import OfficialAlgorithmRunConfig
 from app.scientific.primitives import SpectralEstimate
@@ -117,11 +118,12 @@ def test_official_run_boundary_accepts_brainbeat_secondary_channel():
     })
     assert config.runtime_config()["secondary_channel"] == "Pz"
     dynamic = OfficialAlgorithmRunConfig.model_validate({
-        "algorithm_id": "brainbeat_individualized", "channel": "Fz", "secondary_channel": "Pz",
+        "algorithm_id": "brainbeat_individualized", "channels": ["Fz", "Pz", "Oz"],
         "time": {"start_s": 0.0, "end_s": 22.0}, "mode": "dynamic",
     })
-    assert dynamic.dynamic_window_s == 20
-    assert dynamic.runtime_config()["window_s"] == 20
+    assert dynamic.dynamic_window_s == 4
+    assert dynamic.runtime_config()["window_s"] == 4
+    assert dynamic.runtime_config()["channels"] == ["Fz", "Pz", "Oz"]
 
     with pytest.raises(ValidationError, match="Fz and Pz"):
         OfficialAlgorithmRunConfig.model_validate({
@@ -162,4 +164,4 @@ def test_classic_brainbeat_uses_absolute_fixed_band_powers_only():
 
 def test_individualized_identity_keeps_iapf_relative_formula():
     assert IndividualizedBrainbeatAlgorithm.manifest.algorithm_id == "brainbeat_individualized"
-    assert IndividualizedBrainbeatAlgorithm.individualized is True
+    assert IndividualizedBrainbeatAlgorithm.manifest.output_contract.dynamic_result_type == "structured_series"

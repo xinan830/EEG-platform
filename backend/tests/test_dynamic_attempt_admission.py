@@ -72,7 +72,7 @@ def test_default_resource_policy_allows_concurrent_multi_algorithm_windows(tmp_p
     repository = DynamicWindowRepository(database)
     sessions = [
         repository.ensure_session(_identity().model_copy(update={"algorithm_id": aid}), configuration={})
-        for aid in ("rbp", "psd", "stft", "faa", "iapf", "tnk_biofeedback")
+        for aid in ("rbp", "psd", "stft", "faa", "iapf")
     ]
     rows = [
         repository.ensure_window(s.session_id, start_sample=0, end_sample=500, start_s=0.0, end_s=5.0)

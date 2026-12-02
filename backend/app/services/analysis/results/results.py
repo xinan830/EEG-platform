@@ -17,6 +17,7 @@ from app.models.result_window import SavedResultWindow, WindowSelection
 from app.services.analysis.results.result_window_index import SavedWindowIndex
 from app.services.analysis.results.analysis_provenance import serialize_analysis_run
 from app.services.analysis.results.current_algorithm_result import require_current_result
+from app.algorithm_runtime.availability import require_active_algorithm
 from app.services.analysis.results.psd_summary import build_psd_run_summary_streaming
 from app.services.analysis.results.structured_pages import structured_preview_page
 from app.services.analysis.runs.run_queue import PersistentRunQueue
@@ -35,6 +36,7 @@ class ResultService:
 
     def view(self, run_id: str) -> dict[str, object]:
         run = self.runs.get(run_id)
+        require_active_algorithm(run)
         artifacts = self.runs.list_artifacts(run_id)
         return {
             "run": serialize_analysis_run(run, algorithm_registry=self.runs.algorithm_runtime_registry),
@@ -99,6 +101,7 @@ class ResultService:
             "spectral_evidence": structured.get("spectral_evidence", {}),
             "calculation_trace": structured.get("calculation_trace", {}),
             "failure": structured.get("failure"),
+            "official": structured.get("official", {}),
             "scientific_version": run.scientific_version,
             "implementation_version": run.implementation_version,
         }

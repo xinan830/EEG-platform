@@ -1,5 +1,7 @@
 # TNK runtime registration
 
+Retired on 2026-12-02. The registration and runtime described below have been removed; this document preserves the former boundary for audit. Historical Run metadata remains readable, while execution/results return retired-unavailable. Current modules are listed in [the execution inventory](official-algorithm-execution-inventory.md).
+
 The single backend composition boundary is `backend/app/algorithms/builtin_modules.py`.
 It exposes one selectable `tnk_biofeedback` group through
 `build_tnk_runtime_adapters()`. The group composes 16 independent internal

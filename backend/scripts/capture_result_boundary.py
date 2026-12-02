@@ -28,7 +28,7 @@ def checksum(path):
 
 def capture():
     fixtures = BACKEND / "tests/fixtures"
-    report_path = fixtures / "algorithm-result-boundary-20261201.json"
+    report_path = fixtures / "algorithm-result-boundary-20261202.json"
     artifact_path = report_path.with_suffix(".npz")
     if any(path.exists() for path in (report_path, artifact_path)):
         raise FileExistsError("Refusing to overwrite frozen evidence")
@@ -70,10 +70,10 @@ def capture():
                                  sha256=checksum(historical_path),
                                  artifact_sha256=checksum(previous_artifact), preserved=True),
         changes={
-            "config": "Added frequency_mode and preprocessing fields; exact resolved config digest retained.",
+            "config": "Removed retired tnk_role_mapping; added explicit FAA discard_s=0, preserving all independent and historical numeric checks.",
             "iapf": "specparam 3-30 Hz fixed-aperiodic + gaussian-periodic core, posterior ROI (Pz+Oz / virtual Oz), CoG alpha excess gate, and iapf-fit-v1 diagnostics.",
             "theta_beta": "Standard 4-8 / 13-30 Hz bands and individualized posterior-ROI IAPF dependency.",
-            "brainbeat": "Classic absolute Fz 4-8 / Pz 8-12 Hz; individualized variant uses posterior-ROI IAPF.",
+            "brainbeat": "Classic absolute Fz 4-8 / Pz 8-12 Hz; individualized stateful variant is verified separately in test_individualized_integration.py.",
             "rbp": "Private custom-frequency projection-source evidence and Definition identity.",
             "preprocessing": "Structured offline-preprocessing evidence on bounded/rejected outputs.",
         },

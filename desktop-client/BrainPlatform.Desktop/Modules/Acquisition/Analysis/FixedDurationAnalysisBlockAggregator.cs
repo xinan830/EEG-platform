@@ -105,6 +105,7 @@ internal sealed class FixedDurationAnalysisBlockAggregator
     {
         var current = template!;
         if (incoming.GapBeforeBatch is not null || incoming.SessionId != current.SessionId ||
+            incoming.IsRecording != current.IsRecording ||
             incoming.Stream.SamplingRateHz != current.Stream.SamplingRateHz ||
             incoming.LiveMontage?.Revision != current.LiveMontage?.Revision ||
             incoming.Batch.ChannelCount != current.Batch.ChannelCount ||
@@ -128,6 +129,7 @@ internal sealed class FixedDurationAnalysisBlockAggregator
             next.SessionId != previous.SessionId ||
             next.Stream.SamplingRateHz != previous.Stream.SamplingRateHz ||
             next.LiveMontage?.Revision != previous.LiveMontage?.Revision ||
+            next.IsRecording != previous.IsRecording ||
             next.Batch.ChannelCount != previous.Batch.ChannelCount ||
             !string.Equals(next.RawRecordingDirectory, previous.RawRecordingDirectory, StringComparison.Ordinal))
         {

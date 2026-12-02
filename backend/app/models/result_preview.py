@@ -22,6 +22,7 @@ class StructuredResultPreview(BaseModel):
     spectral_evidence: JsonValue = None
     calculation_trace: JsonValue = None
     failure: JsonValue = None
+    official: dict[str, JsonValue] | None = None
     scientific_version: str
     implementation_version: str
 

@@ -18,7 +18,8 @@ public sealed record AcquisitionAnalysisBatch(
     AcquisitionBatch Batch,
     AcquisitionGap? GapBeforeBatch,
     string RawRecordingDirectory,
-    LiveMontageSnapshot? LiveMontage = null);
+    LiveMontageSnapshot? LiveMontage = null,
+    bool IsRecording = false);
 
 public sealed class NullAcquisitionAnalysisBridge : IAcquisitionAnalysisBridge
 {

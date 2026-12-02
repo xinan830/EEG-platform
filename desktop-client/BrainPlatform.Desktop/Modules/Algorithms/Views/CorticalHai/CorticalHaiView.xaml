@@ -1,0 +1,34 @@
+<UserControl x:Class="BrainPlatform.Desktop.Modules.Algorithms.Views.CorticalHai.CorticalHaiView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:BrainPlatform.Desktop.Modules.Algorithms.Views.CorticalHai">
+    <Grid Background="White" Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" /><RowDefinition Height="*" />
+            <RowDefinition Height="*" /><RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel>
+            <TextBlock Text="{Binding RoiText}" FontWeight="SemiBold" Foreground="#334155" TextWrapping="Wrap" />
+            <TextBlock Text="Fz 蓝 · Pz 绿 · Oz 橙 · Pz+Oz 紫" Foreground="#64748B" FontSize="11" Margin="0,4" />
+        </StackPanel>
+        <local:CorticalHaiTrendChart Grid.Row="1" Points="{Binding Points}" MinHeight="130" />
+        <local:CorticalHaiTrendChart Grid.Row="2" Points="{Binding Points}" IsHai="True" MinHeight="130" />
+        <StackPanel Grid.Row="3">
+            <ItemsControl ItemsSource="{Binding Diagnostics}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Foreground="#475569" FontSize="11" Margin="0,2">
+                            <Run Text="{Binding Role}" /><Run Text="  exponent: " /><Run Text="{Binding Exponent}" />
+                            <Run Text="  offset [log10(V²/Hz)]: " /><Run Text="{Binding Offset}" />
+                            <Run Text="  HAI: " /><Run Text="{Binding Hai}" /><Run Text="  R²: " /><Run Text="{Binding FitQuality}" />
+                            <Run Text="  干净时间: " /><Run Text="{Binding CleanRatio}" />
+                            <Run Text="  MAE: " /><Run Text="{Binding FitError}" />
+                        </TextBlock>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding WindowText}" Foreground="#64748B" FontSize="11" Margin="0,5,0,0" />
+            <TextBlock Text="{Binding StatusText}" Foreground="#64748B" FontSize="11" />
+        </StackPanel>
+    </Grid>
+</UserControl>

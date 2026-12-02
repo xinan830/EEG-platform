@@ -9,7 +9,7 @@ from app.models.analysis_config import AnalysisTimeRange, OfflinePreprocessingRe
 
 OfficialAlgorithmId = Literal[
     "iapf", "theta_beta", "rbp", "faa", "brainbeat", "brainbeat_individualized", "peak_frequency", "band_ratio", "psd", "stft",
-    "tnk_biofeedback",
+    "cortical_hai", "meditation_feedback", "fatigue_index",
 ]
 
 
@@ -25,13 +25,13 @@ class OfficialAlgorithmRunConfig(BaseModel):
     fourth_channel: str | None = Field(default=None, min_length=1, max_length=160)
     fifth_channel: str | None = Field(default=None, min_length=1, max_length=160)
     frequency_mode: Literal["standard", "individualized"] = "standard"
-    tnk_role_mapping: dict[str, str] | None = None
     mode: Literal["static", "dynamic"] = "static"
     dynamic_window_s: float = Field(default=10, gt=0)
     refresh_step_s: float = Field(default=1, gt=0)
     low_hz: float | None = Field(default=1.0, ge=0)
     high_hz: float | None = Field(default=50.0, ge=0)
     notch_hz: float | None = Field(default=50.0)
+    discard_s: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     numerator_low_hz: float | None = Field(default=None, ge=0)
     numerator_high_hz: float | None = Field(default=None, ge=0)
     denominator_low_hz: float | None = Field(default=None, ge=0)
@@ -47,32 +47,41 @@ class OfficialAlgorithmRunConfig(BaseModel):
     def apply_algorithm_dynamic_default(cls, values: Any) -> Any:
         if isinstance(values, dict) and values.get("mode", "static") == "dynamic":
             algorithm_id = values.get("algorithm_id")
-            default_window = {"iapf": 30, "theta_beta": 20, "faa": 20,
-                              "brainbeat": 20, "brainbeat_individualized": 20}.get(algorithm_id)
+            default_window = {"iapf": 30, "cortical_hai": 30, "theta_beta": 20, "faa": 20,
+                              "brainbeat": 20, "brainbeat_individualized": 4,
+                              "meditation_feedback": 4, "fatigue_index": 4}.get(algorithm_id)
             if default_window is None:
                 return values
             values = dict(values)
             values.setdefault("dynamic_window_s", default_window)
-            if algorithm_id == "iapf":
+            if algorithm_id in {"iapf", "cortical_hai"}:
                 values.setdefault("refresh_step_s", 5.0)
         return values
 
     @model_validator(mode="after")
     def validate_contract(self) -> "OfficialAlgorithmRunConfig":
-        if self.algorithm_id == "tnk_biofeedback":
-            roles = {"Fz", "Pz", "Oz", "F3", "F4"}
-            mapping = self.tnk_role_mapping or {}
-            if set(mapping) != roles or any(not value.strip() for value in mapping.values()):
-                raise ValueError("TNK 脑指标组需要显式映射 Fz、Pz、Oz、F3、F4 五个通道角色")
-            channels = [mapping[role].casefold() for role in ("Fz", "Pz", "Oz", "F3", "F4")]
-            if len(set(channels)) != len(channels):
-                raise ValueError("TNK 五个脑电角色必须映射到不同的来源通道")
+        if self.discard_s and self.algorithm_id != "faa":
+            raise ValueError("discard_s is supported only by FAA")
+        if self.algorithm_id in {"cortical_hai", "brainbeat_individualized", "meditation_feedback", "fatigue_index"}:
+            selected = [name.strip() for name in self.channels or []]
+            if (len(selected) not in (3, 4) or any(not name for name in selected)
+                    or len({name.casefold() for name in selected}) != len(selected)):
+                raise ValueError(f"{self.algorithm_id} requires 3 or 4 unique nonempty source channels")
+            self.channels, self.channel = selected, selected[0]
+            if (self.low_hz, self.high_hz) != (1., 50.):
+                raise ValueError("Standalone role metrics use shared fixed 1–50 Hz preprocessing")
         elif self.algorithm_id == "faa":
             if not self.channel or not self.f4_channel:
                 raise ValueError("FAA requires explicit F3 and F4 source channels")
             if self.channel.casefold() == self.f4_channel.casefold():
                 raise ValueError("FAA F3 and F4 source channels must be different")
-        elif self.algorithm_id in {"brainbeat", "brainbeat_individualized"}:
+            if (self.low_hz, self.high_hz) != (1., 50.):
+                raise ValueError("FAA uses the shared fixed 1–50 Hz preprocessing contract")
+            if self.discard_s >= self.time.end_s - self.time.start_s:
+                raise ValueError("FAA discard must leave a nonempty requested range")
+            if self.mode == "dynamic" and self.discard_s >= self.dynamic_window_s:
+                raise ValueError("FAA discard must leave samples in each dynamic window")
+        elif self.algorithm_id == "brainbeat":
             if not self.channel or not self.secondary_channel:
                 raise ValueError("Brainbeat requires explicit Fz and Pz source channels")
             if self.channel.casefold() == self.secondary_channel.casefold():
@@ -131,27 +140,25 @@ class OfficialAlgorithmRunConfig(BaseModel):
 
     def runtime_config(self) -> dict[str, Any]:
         config: dict[str, Any] = {
-            "channel": str((self.tnk_role_mapping or {}).get("Fz") if self.algorithm_id == "tnk_biofeedback" else self.channel or (self.channels or [""])[0]), "mode": self.mode,
+            "channel": str(self.channel or (self.channels or [""])[0]), "mode": self.mode,
             "start_s": float(self.time.start_s), "end_s": float(self.time.end_s),
             "window_s": float(self.dynamic_window_s), "step_s": float(self.refresh_step_s),
         }
-        if self.algorithm_id == "rbp" and self.channels:
+        if self.algorithm_id in {"rbp", "cortical_hai", "meditation_feedback", "fatigue_index", "brainbeat_individualized"} and self.channels:
             config["channels"] = list(self.channels)
         if self.algorithm_id == "psd":
             config["channels"] = list(self.channels or [])
             config.pop("channel", None)
-        if self.algorithm_id == "tnk_biofeedback":
-            config["role_mapping"] = dict(self.tnk_role_mapping or {})
-        elif self.algorithm_id == "faa":
+        if self.algorithm_id == "faa":
             config["f4_channel"] = str(self.f4_channel)
-        if self.algorithm_id in {"brainbeat", "brainbeat_individualized"}:
+            config["discard_s"] = self.discard_s
+        if self.algorithm_id == "brainbeat":
             config["secondary_channel"] = str(self.secondary_channel)
         if self.algorithm_id == "theta_beta":
             config["frequency_mode"] = self.frequency_mode
         if self.algorithm_id in {"peak_frequency", "psd", "stft", "faa"}:
             config.update({"low_hz": float(self.low_hz), "high_hz": float(self.high_hz)})
-        if self.algorithm_id != "tnk_biofeedback":
-            config["notch_hz"] = None if self.notch_hz is None else float(self.notch_hz)
+        config["notch_hz"] = None if self.notch_hz is None else float(self.notch_hz)
         if self.algorithm_id == "band_ratio":
             config.update({
                 "numerator_low_hz": float(self.numerator_low_hz),

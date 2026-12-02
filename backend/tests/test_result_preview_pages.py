@@ -118,6 +118,7 @@ def test_page_api_preserves_integrity_errors_and_rejects_invalid_bounds(tmp_path
         response = client.get(url, params={"max_cells": 8})
         assert response.status_code == 200
         assert response.json()["next_window"] == 2
+        assert response.json()["preview"]["official"] is None
         index = service.runs.base.artifacts._read_window_index(artifact)
         path = service.runs.base.artifacts.root / index["windows"][0]["path"]
         path.write_bytes(b"corrupted")

@@ -18,7 +18,7 @@ def test_only_offline_facade_constructs_or_calls_the_continuous_executor():
         assert "ContinuousPreprocessingService" not in source, path
         assert "from app.services.preprocessing.artifact_inspection import detrend_and_filter_for_inspection" not in source, path
         assert "from app.services.preprocessing.artifact_inspection import detrend_and_filter_for_inspection" not in source, path
-    for name in ("tnk_window_preprocessing.py", "spectrogram_source.py"):
+    for name in ("spectrogram_source.py",):
         matches = list(services.rglob(name))
         assert len(matches) == 1, name
         source = matches[0].read_text(encoding="utf-8")
@@ -49,7 +49,7 @@ def test_shared_inspection_helper_preserves_gaps_input_and_frequency_response():
 
 
 @pytest.mark.parametrize("algorithm_id,supported", [("psd", True), ("rbp", True),
-    ("faa", True), ("stft", True), ("tnk_biofeedback", False)])
+    ("faa", True), ("stft", True)])
 def test_registry_owns_artifact_removal_support_and_validation(algorithm_id, supported):
     requirements = build_builtin_registry().get_current(algorithm_id).manifest.signal_requirements
     assert requirements.supports_artifact_removal is supported
@@ -70,10 +70,10 @@ def test_catalogue_exposes_the_registry_capability_contract(tmp_path):
     catalogue = {item["id"]: item for item in response.json()["algorithms"]}
     assert catalogue["psd"]["signal_requirements"]["supports_artifact_removal"] is True
     assert catalogue["stft"]["signal_requirements"]["supports_artifact_removal"] is True
-    assert catalogue["tnk_biofeedback"]["signal_requirements"]["supports_artifact_removal"] is False
+    assert not any(key.startswith("tnk_") for key in catalogue)
 
 
-def test_official_entry_points_reject_unsupported_removal_before_computing(tmp_path):
+def test_official_entry_points_reject_retired_tnk_before_computing(tmp_path):
     from app.models.run import RunCreateRequest
     from app.algorithm_runtime.on_demand import DynamicWindowRequest
     from app.services.analysis.windows.on_demand_dynamic import DynamicWindowService
@@ -107,11 +107,12 @@ def test_official_entry_points_reject_unsupported_removal_before_computing(tmp_p
         "time": {"start_s": 0, "end_s": 15}, "dynamic_window_s": 5, "refresh_step_s": 1,
         "preprocessing": {"artifact_removal": {"method": "ssp_eog"}}}
     try:
-        with pytest.raises(ValueError, match="ARTIFACT_REMOVAL_REQUIRES_CONTINUOUS_SCOPE"):
+        from app.algorithm_runtime.availability import RetiredAlgorithmUnavailableError
+        with pytest.raises(RetiredAlgorithmUnavailableError, match="tnk_biofeedback"):
             runs._resolve_request(RunCreateRequest(recording_id=recording.id,
                 analysis_type="official_algorithm", config=run_config), recording)
-        with pytest.raises(ValueError, match="ARTIFACT_REMOVAL_REQUIRES_CONTINUOUS_SCOPE"):
-            dynamic._planner.prepare(DynamicWindowRequest(recording_id=recording.id,
+        with pytest.raises(RetiredAlgorithmUnavailableError, match="tnk_biofeedback"):
+            dynamic.ensure(DynamicWindowRequest(recording_id=recording.id,
                 algorithm_id="tnk_biofeedback", config=window_config, cursor_sample=2000))
     finally:
         dynamic.close()

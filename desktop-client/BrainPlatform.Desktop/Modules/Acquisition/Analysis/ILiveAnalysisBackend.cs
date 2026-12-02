@@ -5,7 +5,7 @@ using BrainPlatform.Desktop.Modules.Montages.Domain;
 namespace BrainPlatform.Desktop.Modules.Acquisition.Analysis;
 
 /// <summary>Backend boundary for live Acquisition window algorithms, enabling unit testing without hardware or HTTP.</summary>
-public interface ILiveAnalysisBackend
+public interface ILiveAnalysisBackend : IFaaPeriodClient
 {
     AcquisitionStateSnapshot State { get; }
     AcquisitionStreamMetadata? StreamMetadata { get; }
@@ -44,4 +44,13 @@ internal sealed class RuntimeLiveAnalysisBackend(ConfiguredAcquisitionRuntime ru
 
     public Task SetLiveAlgorithmEnabledAsync(string algorithmId, bool enabled, JsonElement config, CancellationToken cancellationToken) =>
         runtime.SetLiveAlgorithmEnabledAsync(algorithmId, enabled, config, cancellationToken);
+
+    public Task<Contracts.FaaPeriodResult> StartFaaPeriodAsync(Guid session, string periodId, string label, string scope, CancellationToken cancellationToken) =>
+        runtime.StartFaaPeriodAsync(session, periodId, label, scope, cancellationToken);
+    public Task<Contracts.FaaPeriodResult> FinishFaaPeriodAsync(Guid session, string periodId, CancellationToken cancellationToken) =>
+        runtime.FinishFaaPeriodAsync(session, periodId, cancellationToken);
+    public Task<Contracts.FaaPeriodResult> GetFaaPeriodAsync(Guid session, string periodId, CancellationToken cancellationToken) =>
+        runtime.GetFaaPeriodAsync(session, periodId, cancellationToken);
+    public Task CancelFaaPeriodAsync(Guid session, string periodId, CancellationToken cancellationToken) =>
+        runtime.CancelFaaPeriodAsync(session, periodId, cancellationToken);
 }

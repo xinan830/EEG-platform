@@ -14,7 +14,7 @@ public sealed class AlgorithmWorkspaceViewModelTests
     [InlineData("band_ratio", AlgorithmDetailKind.BandRatio)]
     [InlineData("theta_beta", AlgorithmDetailKind.ThetaBeta)]
     [InlineData("brainbeat", AlgorithmDetailKind.Brainbeat)]
-    [InlineData("tnk_biofeedback", AlgorithmDetailKind.Scalar)]
+    [InlineData("meditation_feedback", AlgorithmDetailKind.Individualized)]
     public void Detail_UsesAlgorithmSpecificPresentationKind(string id, AlgorithmDetailKind expected)
     {
         var catalog = new AlgorithmListViewModel(new UnsupportedAlgorithmClient(), new OperationNotificationCenter());
@@ -71,12 +71,12 @@ public sealed class AlgorithmWorkspaceViewModelTests
     }
 
     [Fact]
-    public void DynamicOnlyTnkGroup_SelectsDynamicModeAndHidesStaticModeCapability()
+    public void DynamicOnlyCatalogItem_SelectsDynamicModeAndHidesStaticModeCapability()
     {
         var catalog = new AlgorithmListViewModel(new UnsupportedAlgorithmClient(), new OperationNotificationCenter());
         var context = new AnalysisContextViewModel(catalog);
 
-        catalog.SelectedAlgorithm = Algorithm("tnk_biofeedback") with
+        catalog.SelectedAlgorithm = Algorithm("meditation_feedback") with
         {
             Modes = ["dynamic"],
             DynamicPolicy = new DynamicAnalysisPolicy(4, [4], 4, 1, true),
@@ -125,40 +125,9 @@ public sealed class AlgorithmWorkspaceViewModelTests
     }
 
     [Fact]
-    public void TnkCatalogItemUsesIndependentShadowDetail()
+    public void RetiredAlgorithmsHaveNoUserFacingRunHandlers()
     {
-        var catalog = new AlgorithmListViewModel(new UnsupportedAlgorithmClient(), new OperationNotificationCenter());
-        catalog.SelectedAlgorithm = Algorithm("tnk_biofeedback") with
-        {
-            Group = "TNK 脑指标",
-            Availability = "available",
-            IsRunnable = true,
-        };
-
-        Assert.Equal("TNK 脑指标", catalog.SelectedAlgorithm.Group);
-        Assert.Equal("可用", catalog.SelectedAlgorithm.StatusDisplay);
-        Assert.Equal(AlgorithmDetailKind.Scalar, new AlgorithmWorkspaceViewModel(catalog).Detail.DetailKind);
-    }
-
-    [Fact]
-    public void TnkGroupIsTheOnlySelectableTnkDetail()
-    {
-        var catalog = new AlgorithmListViewModel(new UnsupportedAlgorithmClient(), new OperationNotificationCenter());
-        var workspace = new AlgorithmWorkspaceViewModel(catalog);
-
-        catalog.SelectedAlgorithm = Algorithm("tnk_biofeedback") with { Group = "TNK 脑指标", Availability = "available", IsRunnable = true };
-        Assert.True(workspace.Detail.HasAlgorithm);
-        Assert.Equal(AlgorithmDetailKind.Scalar, workspace.Detail.DetailKind);
-        Assert.Equal("tnk_biofeedback", workspace.Detail.Algorithm!.Id);
-
-        catalog.SelectedAlgorithm = Algorithm("tnk_iapf") with { Group = "TNK 脑指标", Availability = "available", IsRunnable = true };
-        Assert.False(AlgorithmRunConfiguration.IsSupportedAlgorithm(catalog.SelectedAlgorithm));
-    }
-
-    [Fact]
-    public void TnkChildrenHaveNoUserFacingRunHandlers()
-    {
-        foreach (var childId in new[] { "tnk_iapf", "tnk_faa", "tnk_rbp" })
+        foreach (var childId in new[] { "tnk_biofeedback", "tnk_iapf", "tnk_faa", "tnk_rbp" })
         {
             Assert.False(AlgorithmRunResultHandlerRegistry.Contains(childId));
             Assert.Throws<InvalidOperationException>(() => AlgorithmRunResultHandlerRegistry.For(childId));

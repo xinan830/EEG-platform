@@ -8,6 +8,7 @@ from app.scientific.primitives import preprocess_blocks
 from app.algorithm_runtime.execution_control import ExecutionControl
 from app.services.preprocessing.analysis_preprocess_cache import PreprocessedRecording
 from app.services.preprocessing.mapped_arrays import MappedArrays
+from app.scientific.electrodes.analysis_roles import VirtualOz
 
 
 def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
@@ -16,7 +17,7 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
                       bad_channel_spec: Any = None, artifact_rejection_spec: Any = None,
                       artifact_removal_spec: Any = None,
                       annotated_source: PreprocessedRecording | None = None,
-                      artifact_reference_channels=()) -> PreprocessedRecording:
+                      artifact_reference_channels=(), virtual_oz: VirtualOz | None = None) -> PreprocessedRecording:
     policy = getattr(execution_context, "preparation_resource_policy", None)
     owner = MappedArrays() if policy is None else MappedArrays(policy)
     session = None
@@ -31,6 +32,9 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
             if bad_channel_spec is None
             else recordings.open_access_session(recording, bad_channel_spec=bad_channel_spec, **reference_options)
         )
+        if virtual_oz is not None:
+            from app.services.recordings.virtual_oz_reader import with_virtual_oz
+            session = with_virtual_oz(session, virtual_oz)
         lookup = {name.casefold(): name for name in session.channel_names}
         names = tuple(session.channel_names) if channels is None else tuple(lookup[name.casefold()] for name in channels)
         shape = (session.sample_count, len(names))

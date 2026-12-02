@@ -143,24 +143,6 @@ class SpectralAnalysisService:
         artifact_removal_spec: Any,
         _preprocessed: PreprocessedRecording | None,
     ) -> tuple[np.ndarray, float, list[str], dict[str, object] | None, int | None]:
-        if preprocessing_scope == "tnk_window_scoped_v1":
-            from app.services.preprocessing.tnk_window_preprocessing import prepare_tnk_window
-
-            sfreq = float(recording.sfreq)
-            target_start = int(np.floor(requested_start * sfreq))
-            target_end = target_start + int(round(float(window_s) * sfreq))
-            prepared = prepare_tnk_window(
-                self.recordings, recording, start_sample=target_start,
-                end_sample=target_end, channels=channels,
-                low_hz=filter_low_hz, high_hz=filter_high_hz,
-                notch_hz=notch_hz, execution_context=execution_context,
-                bad_channel_spec=bad_channel_spec,
-                artifact_rejection_spec=artifact_rejection_spec,
-                artifact_removal_spec=artifact_removal_spec,
-                offline_preprocessing=self.offline_preprocessing,
-            )
-            return prepared.data, prepared.sfreq, list(prepared.channel_names), prepared.evidence, target_start
-
         has_offline_specs = any(
             spec is not None and spec.normalized().is_active
             for spec in (bad_channel_spec, artifact_rejection_spec, artifact_removal_spec)
@@ -399,7 +381,7 @@ class SpectralAnalysisService:
             notch_hz=notch_hz, filter_low_hz=filter_low_hz, filter_high_hz=filter_high_hz,
             output_low_hz=output_low_hz, output_high_hz=output_high_hz, quality_policy=quality_policy,
         )
-        bounded = preprocessing_scope == "tnk_window_scoped_v1"
+        bounded = False
         filtered_all, sfreq, names, bounded_evidence, bounded_start = self._prepare_spectrum_source(
             recording, requested_start=requested_start, window_s=window_s, channels=channels,
             filter_low_hz=filter_low, filter_high_hz=filter_high, notch_hz=notch_hz,

@@ -30,6 +30,7 @@ from app.algorithm_runtime.offline_execution import execution_provenance
 from app.scientific.contracts.types import SampleRange
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
 from app.services.analysis.spectral_analysis import SpectralAnalysisService
+from app.algorithm_runtime.availability import require_active_algorithm
 
 
 logger = logging.getLogger("brain_platform.run")
@@ -289,6 +290,7 @@ class PersistentRunQueue:
 
     def retry(self, run_id: str) -> AnalysisRun:
         previous = self.get(run_id)
+        require_active_algorithm(previous)
         if previous.status not in {RunStatus.FAILED, RunStatus.GATE_FAILED, RunStatus.CANCELLED, RunStatus.INTERRUPTED}:
             raise ValueError("only terminal non-completed runs can be retried")
         return self.enqueue(RunCreateRequest(recording_id=previous.recording_id, analysis_type=previous.analysis_type,

@@ -16,7 +16,7 @@ The system has one source of truth for each responsibility:
 | Scientific filters, montage mathematics, PSD, algorithms | Python backend | C# display code |
 | Current live display frame | C# display pipeline | raw writer or SDK callback |
 | Review window, derived chunks, playback target | C# review session/cache | chart control or Python request caller |
-| Historical recording identity, index, and bounded source leases | `RecordingSessionManager` owned by `DesktopWorkspaceViewModel` | Review or TNK workbench opening independent readers |
+| Historical recording identity, index, and bounded source leases | `RecordingSessionManager` owned by `DesktopWorkspaceViewModel` | Review or algorithm workspaces opening independent readers |
 | Analysis provenance and scientific artifacts | backend persistence | desktop SQLite writes |
 
 The WPF client is the product owner for the Windows acquisition, review, and
@@ -232,8 +232,7 @@ requests are not quantized to playback refresh steps.
 `ReviewAnalysisCoordinator` owns generic target lifecycle, identity validation
 and stale-response fencing; it does not forward algorithm-specific events or
 derived-data requests. Optional behavior uses a capability interface owned by
-the algorithm adapter: RBP exposes `IReviewTopomapProvider`, while TNK's Review
-view model subscribes directly to `IReviewTnkPlaybackEvents`. A catalog entry
+the algorithm adapter: RBP exposes `IReviewTopomapProvider`; standalone structured metrics use typed presenters. A catalog entry
 alone does not register a review adapter. Unsupported algorithms remain
 unavailable until their on-demand capability and presenter are accepted. PSD
 scientific calculation remains backend-owned; the review layer does not fall
@@ -502,4 +501,4 @@ Passing unit tests is evidence for contracts, not evidence that a physical
 amplifier or GPU has been accepted.
 ### 工作区录音访问所有权
 
-`DesktopWorkspaceViewModel` 持有唯一的 `RecordingSessionManager`。数据回溯和算法工作台只取得各自的 lease，因此同一条本地录音共享索引与 reader 生命周期，同时保留独立的取消、缓存和结果展示状态。TNK 的科学计算仍由后端 `RecordingAccessService` 执行；桌面 lease 只负责在注册边界验证录音身份、V 单位、样本范围和通道表。当前动态窗口 API 不接收桌面样本块，因此不能宣称 WPF reader 已替代后端科学读取；样本传输需要另一个明确的契约。
+`DesktopWorkspaceViewModel` 持有唯一的 `RecordingSessionManager`。数据回溯和算法工作台只取得各自的 lease，因此同一条本地录音共享索引与 reader 生命周期，同时保留独立的取消、缓存和结果展示状态。独立算法的科学计算仍由后端 `RecordingAccessService` 执行；桌面 lease 只负责在注册边界验证录音身份、V 单位、样本范围和通道表。当前动态窗口 API 不接收桌面样本块，因此不能宣称 WPF reader 已替代后端科学读取；样本传输需要另一个明确的契约。

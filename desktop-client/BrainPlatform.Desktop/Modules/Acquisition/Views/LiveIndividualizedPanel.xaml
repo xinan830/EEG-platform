@@ -1,0 +1,11 @@
+<UserControl x:Class="BrainPlatform.Desktop.Modules.Acquisition.Views.LiveIndividualizedPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shared="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis"
+             xmlns:metrics="clr-namespace:BrainPlatform.Desktop.Modules.Algorithms.Views.Individualized">
+    <shared:AnalysisPanelShell Title="{Binding CardHeaderTitle}" CloseCommand="{Binding CloseAnalysisCommand}"
+        DockCommand="{Binding DockCommand}" MaximizeCommand="{Binding MaximizeCommand}"
+        IsMaximizeVisible="{Binding CanMaximize}" IsMaximized="{Binding IsMaximized}" StatusText="{Binding StatusText}">
+        <metrics:IndividualizedMetricView DataContext="{Binding IndividualizedAnalysis}" />
+    </shared:AnalysisPanelShell>
+</UserControl>

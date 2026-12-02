@@ -7,6 +7,11 @@ from typing import Any
 from app.models.run import AnalysisRun
 from app.algorithm_runtime.registry import AlgorithmRegistry
 from app.algorithm_runtime.offline_execution import OFFLINE_EXECUTION_CONTRACT_VERSION
+from app.algorithm_runtime.availability import (
+    RETIRED_ALGORITHM_ERROR_CODE,
+    retired_algorithm_error,
+    retired_algorithm_id,
+)
 
 
 CONTRACT_VERSION = "analysis-provenance-v1"
@@ -18,7 +23,7 @@ def _as_dict(value: object) -> dict[str, Any]:
 
 def _metric_context(run: AnalysisRun) -> tuple[dict[str, Any], dict[str, Any]]:
     summary = _as_dict(run.result_summary)
-    metric = _as_dict(summary.get("metric"))
+    metric = _as_dict(summary.get("metric") or summary.get("structured"))
     if metric.get("mode") != "dynamic":
         return metric, metric
     series = metric.get("series")
@@ -161,5 +166,18 @@ def serialize_analysis_run(
 ) -> dict[str, object]:
     """Serialize the current Run contract and its backend-authored evidence."""
     payload = run.model_dump(mode="json")
+    retired_id = retired_algorithm_id(run)
+    if retired_id is not None:
+        payload["result_summary"] = None
+        payload["error"] = retired_algorithm_error(retired_id)
+        payload["analysis_provenance"] = {
+            "contract_version": CONTRACT_VERSION,
+            "status": run.status.value,
+            "analysis_type": run.analysis_type,
+            "official_algorithm_identity": {"algorithm_id": retired_id},
+            "availability": RETIRED_ALGORITHM_ERROR_CODE,
+            "extensions": [],
+        }
+        return payload
     payload["analysis_provenance"] = build_analysis_provenance(run, algorithm_registry=algorithm_registry)
     return payload

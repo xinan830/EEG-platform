@@ -11,7 +11,6 @@ from app.api.recording_signal_preview import router as signal_preview_router
 from app.api.recording_signal_export import router as signal_export_router
 from app.services.viewer.recording_signal_export import RecordingSignalExporter
 from app.api.electrode_locations import router as electrode_locations_router
-from app.api.tnk_workbench import router as tnk_workbench_router
 from app.api.playback import router as playback_router
 from app.api.audit import router as audit_router
 from app.api.events import router as events_router
@@ -42,6 +41,8 @@ from app.api.algorithms import router as algorithms_router
 from app.api.algorithm_presets import router as algorithm_presets_router
 from app.api.live_filters import router as live_filters_router
 from app.api.live_recordings import router as live_recordings_router
+from app.api.live_faa_periods import router as live_faa_periods_router
+from app.services.live_analysis.faa_periods import FaaPeriodService
 from app.api.analysis_windows import router as analysis_windows_router
 from app.api.cache_maintenance import router as cache_maintenance_router
 from app.api.topomap import router as topomap_router, dynamic_router as dynamic_topomap_router
@@ -54,6 +55,10 @@ from app.bootstrap import build_builtin_registry
 from app.services.live_analysis.live_analysis_contracts import LiveAnalysisAlgorithmRegistry
 from app.services.live_analysis.live_analysis_coordinator import LiveAnalysisCoordinator
 from app.services.live_analysis.live_rbp_algorithm import LiveRbpAlgorithm
+from app.services.live_analysis.live_cortical_hai_algorithm import LiveCorticalHaiAlgorithm
+from app.services.live_analysis.live_faa_algorithm import LiveFaaAlgorithm
+from app.services.live_analysis.live_iapf_lock import LiveIapfLockOwner
+from app.services.live_analysis.live_individualized_algorithms import LiveIndividualizedAlgorithm
 from app.services.live_analysis.live_scalar_algorithms import LiveScalarAlgorithm
 from app.services.live_analysis.live_scientific_preprocessing import LiveScientificPreprocessingService
 from app.services.live_analysis.live_spectral_algorithms import LiveSpectrumAlgorithm
@@ -76,6 +81,10 @@ from app.core.api_contract import (
 )
 from app.core.logging_setup import configure_logging
 from app.services.analysis.results.current_algorithm_result import InvalidCurrentResultError, invalid_current_result_handler
+from app.algorithm_runtime.availability import (
+    RetiredAlgorithmUnavailableError,
+    retired_algorithm_exception_handler,
+)
 
 
 configure_logging(STORAGE_DIR)
@@ -91,6 +100,7 @@ async def lifespan(application: FastAPI):
         application.state.dynamic_window_service.close()
         application.state.scientific_compute_coordinator.close()
         application.state.live_analysis_coordinator.shutdown()
+        application.state.faa_period_service.shutdown()
         application.state.live_recording_access_service.close_all()
 
 
@@ -100,6 +110,7 @@ app.add_middleware(RequestContextMiddleware)
 app.add_exception_handler(StarletteHTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(InvalidCurrentResultError, invalid_current_result_handler)
+app.add_exception_handler(RetiredAlgorithmUnavailableError, retired_algorithm_exception_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
 app.add_middleware(
     CORSMiddleware,
@@ -154,10 +165,16 @@ app.state.algorithm_preset_service = AlgorithmPresetService(
 )
 app.state.live_filter_service = LiveFilterService()
 app.state.live_recording_access_service = LiveRecordingAccessService()
+app.state.faa_period_service = FaaPeriodService()
 app.state.live_scientific_preprocessing_service = LiveScientificPreprocessingService()
+app.state.live_iapf_lock_owner = LiveIapfLockOwner(app.state.live_scientific_preprocessing_service)
 app.state.live_analysis_coordinator = LiveAnalysisCoordinator(
     LiveAnalysisAlgorithmRegistry((
         LiveRbpAlgorithm(preprocessor=app.state.live_scientific_preprocessing_service),
+        LiveCorticalHaiAlgorithm(preprocessor=app.state.live_scientific_preprocessing_service),
+        LiveFaaAlgorithm(preprocessor=app.state.live_scientific_preprocessing_service),
+        *[LiveIndividualizedAlgorithm(algorithm_id, app.state.live_scientific_preprocessing_service, app.state.live_iapf_lock_owner)
+          for algorithm_id in ("meditation_feedback", "brainbeat_individualized", "fatigue_index")],
         LiveSpectrumAlgorithm("psd", preprocessor=app.state.live_scientific_preprocessing_service),
         LiveSpectrumAlgorithm("stft", preprocessor=app.state.live_scientific_preprocessing_service),
         LiveTopomapAlgorithm("rbp", preprocessor=app.state.live_scientific_preprocessing_service),
@@ -197,7 +214,6 @@ app.include_router(preprocessing_router)
 app.include_router(signal_preview_router)
 app.include_router(signal_export_router)
 app.include_router(electrode_locations_router)
-app.include_router(tnk_workbench_router)
 app.include_router(playback_router)
 app.include_router(audit_router)
 app.include_router(events_router)
@@ -212,6 +228,7 @@ app.include_router(algorithms_router)
 app.include_router(algorithm_presets_router)
 app.include_router(live_filters_router)
 app.include_router(live_recordings_router)
+app.include_router(live_faa_periods_router)
 app.include_router(analysis_windows_router)
 app.include_router(cache_maintenance_router)
 app.include_router(topomap_router)

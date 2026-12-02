@@ -51,7 +51,7 @@ def _contract_snapshot() -> dict[str, dict[str, object]]:
 def test_frozen_contract_matrix_matches_all_current_official_modules() -> None:
     frozen = json.loads(MATRIX_PATH.read_text(encoding="utf-8"))
     assert frozen["contract_snapshot"] == _contract_snapshot()
-    assert set(frozen["contract_snapshot"]) == set(ALGORITHM_IDS) | {"tnk_biofeedback"}
+    assert set(frozen["contract_snapshot"]) == set(ALGORITHM_IDS) | {"cortical_hai", "meditation_feedback", "fatigue_index", "brainbeat_individualized"}
 
 
 def test_every_declared_reuse_path_has_algorithm_scoped_test_evidence() -> None:
@@ -149,10 +149,6 @@ def test_capability_report_validates_only_explicit_algorithm_scoped_evidence() -
     report = official_capability_report(ROOT)
     for algorithm_id, item in report.items():
         combined = item["paths"]["combined_preview_background_full"]
-        if algorithm_id == "tnk_biofeedback":
-            assert combined["status"] == "unvalidated"
-            assert item["release_ready"] is False
-            continue
         assert combined["status"] == "validated", algorithm_id
         assert item["release_ready"] is True, algorithm_id
 
@@ -164,4 +160,4 @@ def test_new_modules_do_not_inherit_combined_or_inverse_validation() -> None:
     declared = official_dynamic_capabilities(full_to_preview=True, on_demand_to_full=True)
     assert declared.combined_preview_background_full.validation == "unvalidated"
     assert declared.on_demand_result_to_full.validation == "unvalidated"
-    assert set(module.manifest.algorithm_id for module in build_builtin_modules()) == set(ALGORITHM_IDS) | {"tnk_biofeedback"}
+    assert set(module.manifest.algorithm_id for module in build_builtin_modules()) == set(ALGORITHM_IDS) | {"cortical_hai", "meditation_feedback", "fatigue_index", "brainbeat_individualized"}

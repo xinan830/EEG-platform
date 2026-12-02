@@ -125,6 +125,7 @@ class DynamicWindowPlanner:
         context = _RecordingAlgorithmContext(
             self.recordings, recording, preprocessing=official.preprocessing, spectral_analysis=self.spectral_analysis,
         )
+        context.stateful_replay_store = getattr(self, "stateful_replay_store", None)
         try:
             input_resolution_started = time.perf_counter()
             inputs = module.resolve_inputs(context, typed_config)
@@ -170,6 +171,8 @@ class DynamicWindowPlanner:
                 quality_rules=execution_snapshot.quality_rules,
                 window=execution_snapshot.window,
                 window_policy_version=capability.window_policy_version,
+                reset_origin_sample=(int(typed_config.start_s * inputs.sfreq_hz)
+                                     if execution_snapshot.window.get("cross_window_state") else 0),
             )
             replay_context = scientific_context["replay_context"]
             context_identity = str(replay_context["context_identity"])
@@ -184,7 +187,7 @@ class DynamicWindowPlanner:
                 implementation_identity=module.manifest.implementation_identity,
                 configuration_sha256=scientific_config_sha256,
                 window_policy_version=capability.window_policy_version,
-                reset_origin_sample=0,
+                reset_origin_sample=int(replay_context["reset_origin_sample"]),
                 context_identity=context_identity,
             )
             if recovering is not None:

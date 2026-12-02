@@ -11,6 +11,7 @@ from app.core.api_contract import error_response
 from app.services.live_analysis.live_recording_access import LiveRecordingAccessError, LiveRecordingAccessService
 from app.services.live_analysis.live_analysis_contracts import LiveAnalysisEnvelope
 from app.services.live_analysis.live_analysis_coordinator import LiveAnalysisCoordinator
+from app.algorithm_runtime.availability import RETIRED_ALGORITHM_ERROR_CODE, RetiredAlgorithmUnavailableError, require_active_algorithm_id
 
 
 router = APIRouter(prefix="/api/live-recordings", tags=["live-recordings"])
@@ -84,6 +85,7 @@ async def append_batch_binary(
     request: Request,
     first_sample_counter: int = Query(ge=0),
     sample_count: int = Query(gt=0),
+    recording: bool = Query(default=False),
 ) -> dict:
     try:
         payload = await request.body()
@@ -92,6 +94,8 @@ async def append_batch_binary(
         values = np.frombuffer(payload, dtype="<f8")
         session = _service(request).require(session_id)
         snapshot = session.append(first_sample_counter, values, sample_count)
+        request.app.state.faa_period_service.capture(session, first_sample_counter, first_sample_counter + sample_count,
+                                                    recording=recording)
         updates = _analysis(request).on_samples(session_id, session)
         return JSONResponse(
             content=LiveSampleAcknowledgement(
@@ -115,6 +119,7 @@ def update_montage(session_id: str, payload: LiveMontageUpdate, request: Request
     try:
         session = _service(request).require(session_id)
         session.set_montage(payload.profile, payload.revision, payload.effective_from_sample_counter)
+        request.app.state.faa_period_service.interrupt_session(session_id, "FAA_PERIOD_MONTAGE_CHANGED", "导联变化，时段已中断。")
         _analysis(request).close_session(session_id)
         return {"session_id": session_id, "revision": payload.revision,
                 "effective_from_sample_counter": payload.effective_from_sample_counter,
@@ -153,6 +158,7 @@ def read_samples_binary(
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
 def close_session(session_id: str, request: Request) -> None:
+    request.app.state.faa_period_service.close_session(session_id)
     _analysis(request).close_session(session_id)
     _service(request).close(session_id)
 
@@ -161,7 +167,10 @@ def close_session(session_id: str, request: Request) -> None:
     response_model=LiveAnalysisEnvelope)
 def start_algorithm(session_id: str, algorithm_id: str, payload: LiveAlgorithmStartRequest, request: Request):
     try:
+        require_active_algorithm_id(algorithm_id)
         return _analysis(request).start(session_id, _service(request).require(session_id), algorithm_id, payload.config)
+    except RetiredAlgorithmUnavailableError as exc:
+        return error_response(request, 410, RETIRED_ALGORITHM_ERROR_CODE, str(exc))
     except LiveRecordingAccessError as exc:
         return _error(request, exc)
 

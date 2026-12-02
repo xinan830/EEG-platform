@@ -45,7 +45,6 @@ public sealed partial class RecordingReviewViewModel
     public bool IsThetaBetaSlotOpen => GetOpenSlot("theta_beta") is not null;
     public bool IsBrainbeatSlotOpen => GetOpenSlot("brainbeat") is not null;
     public bool IsIndividualizedBrainbeatSlotOpen => GetOpenSlot("brainbeat_individualized") is not null;
-    public bool IsTnkSlotOpen => GetOpenSlot("tnk_biofeedback") is not null;
 
     internal ReviewAnalysisCardViewModel? GetOpenSlot(string algorithmId) =>
         OpenAnalysisSlots.FirstOrDefault(slot => string.Equals(slot.AlgorithmId, algorithmId, StringComparison.Ordinal));
@@ -196,6 +195,7 @@ public sealed partial class RecordingReviewViewModel
         RaisePropertyChanged(nameof(IsThetaBetaSlotOpen));
         RaisePropertyChanged(nameof(IsBrainbeatSlotOpen));
         RaisePropertyChanged(nameof(IsIndividualizedBrainbeatSlotOpen));
-        RaisePropertyChanged(nameof(IsTnkSlotOpen));
+        RaisePropertyChanged(nameof(IsMeditationSlotOpen));
+        RaisePropertyChanged(nameof(IsFatigueSlotOpen));
     }
 }

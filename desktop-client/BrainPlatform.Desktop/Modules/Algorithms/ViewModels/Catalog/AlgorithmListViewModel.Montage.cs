@@ -66,7 +66,6 @@ public sealed partial class AlgorithmListViewModel
             RegisteredChannels.Clear();
             SelectedChannel = string.Empty;
             SelectedF4Channel = string.Empty;
-            RefreshTnkRoleChannels();
             RaisePropertyChanged(nameof(RegisteredChannels));
             RaisePropertyChanged(nameof(HasRegisteredChannels));
             return;
@@ -93,7 +92,6 @@ public sealed partial class AlgorithmListViewModel
             SelectedF4Channel = mappedSecondary ?? string.Empty;
         }
 
-        RefreshTnkRoleChannels();
         RaisePropertyChanged(nameof(RegisteredChannels));
         RaisePropertyChanged(nameof(HasRegisteredChannels));
     }

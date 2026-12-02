@@ -1,6 +1,7 @@
 using System.Text.Json;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Modules.Algorithms.Views.Shared;
+using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Faa;
 
 namespace BrainPlatform.Desktop.Modules.Review.Analysis;
 
@@ -22,6 +23,8 @@ public sealed class ReviewScalarParameters(string algorithmId, string? primaryRo
     public double WindowSeconds { get; private set; }
     public double StepSeconds { get; private set; }
     public bool IsThetaBeta => AlgorithmId == "theta_beta";
+    public bool IsFaa => AlgorithmId == "faa";
+    public string RoleBadgeText => $"F3 / F4：{Channel ?? "缺失"} / {SecondaryChannel ?? "缺失"}（由后端校验）";
     public string FrequencyMode { get => frequencyMode; set => SetProperty(ref frequencyMode, value); }
 
     public void Initialize(RegisteredRecording recording, AlgorithmCatalogItem algorithm,
@@ -86,6 +89,29 @@ public sealed class ReviewScalarParameters(string algorithmId, string? primaryRo
     private void UpdateSources(RegisteredRecording recording, HistoricalMontageDescriptor? previous,
         HistoricalMontageDescriptor? montage)
     {
+        if (IsFaa)
+        {
+            var available = montage is null ? recording.Channels : montage.Outputs.Where(output => output.Available)
+                .Select(output => output.Id).ToArray();
+            try
+            {
+                var (left, right) = FaaSources.Select(available, montage);
+                Channels = [left];
+                SecondaryChannels = [right];
+                Channel = left;
+                SecondaryChannel = right;
+            }
+            catch (InvalidOperationException)
+            {
+                Channels = [];
+                SecondaryChannels = [];
+                Channel = SecondaryChannel = null;
+            }
+            RaisePropertyChanged(nameof(Channels));
+            RaisePropertyChanged(nameof(SecondaryChannels));
+            RaisePropertyChanged(nameof(RoleBadgeText));
+            return;
+        }
         var previousRole = previous?.Outputs.FirstOrDefault(output => output.Id == Channel)?.Role;
         var allChannels = montage is null ? recording.Channels : montage.Outputs.Where(output => output.Available)
             .Select(output => output.Id).ToArray();
@@ -121,6 +147,7 @@ public sealed class ReviewScalarParameters(string algorithmId, string? primaryRo
                 string.Equals(value, second, StringComparison.OrdinalIgnoreCase));
         RaisePropertyChanged(nameof(Channels));
         RaisePropertyChanged(nameof(SecondaryChannels));
+        RaisePropertyChanged(nameof(RoleBadgeText));
     }
 
     private static IReadOnlyList<string> ChannelsForRole(RegisteredRecording recording,

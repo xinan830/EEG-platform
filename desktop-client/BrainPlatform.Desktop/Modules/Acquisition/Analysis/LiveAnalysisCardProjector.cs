@@ -1,6 +1,8 @@
 using System.Text.Json;
 using BrainPlatform.Desktop.Infrastructure.Diagnostics;
 using BrainPlatform.Desktop.Modules.Acquisition.ViewModels;
+using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.CorticalHai;
+using BrainPlatform.Desktop.Modules.Acquisition.Contracts;
 
 namespace BrainPlatform.Desktop.Modules.Acquisition.Analysis;
 
@@ -23,6 +25,21 @@ internal static class LiveAnalysisCardProjector
         card.StatusText = status;
         try
         {
+            if (card.IndividualizedAnalysis is { } metrics)
+            {
+                if (update.State == "warming_up") metrics.Clear("等待 IAPF 锁定与指标预热");
+                else if (update.Payload.ValueKind == JsonValueKind.Object) metrics.Apply(LiveMetricSeriesResult.Read(update));
+                else metrics.Clear(status);
+                return;
+            }
+            if (card.CorticalHaiAnalysis is { } cortical)
+            {
+                if (update.State == "warming_up") cortical.Clear(status);
+                else if (update.Payload.ValueKind == JsonValueKind.Object)
+                    cortical.Apply(LiveCorticalHaiResult.Read(update));
+                else AppendCorticalGap(card, update, status);
+                return;
+            }
             if (card.PanelKind == LiveAnalysisPanelKind.Rbp && card.RbpAnalysis is { } rbp)
             {
                 if (update.AlgorithmId == "rbp" && LiveRbpPresentation.Read(update, card.Channels) is { } rbpUpdate)
@@ -54,6 +71,12 @@ internal static class LiveAnalysisCardProjector
             }
             if (card.PanelKind == LiveAnalysisPanelKind.Scalar && card.ScalarAnalysis is { } scalar)
             {
+                if (card.AlgorithmId == "faa")
+                {
+                    scalar.Apply(LiveFaaResult.Read(update));
+                    card.StatusText = scalar.StatusText;
+                    return;
+                }
                 var expectedChannels = card.HasSecondaryChannel
                     ? new[] { card.SelectedChannel ?? "", card.SecondaryChannel ?? "" }
                     : [card.SelectedChannel ?? ""];
@@ -68,6 +91,8 @@ internal static class LiveAnalysisCardProjector
             card.PsdAnalysis?.SetFault(formatError);
             card.StftAnalysis?.SetFault(formatError);
             card.ScalarAnalysis?.SetFault(formatError);
+            card.CorticalHaiAnalysis?.Clear(formatError);
+            card.IndividualizedAnalysis?.Clear(formatError);
             DesktopLog.Warning($"live_analysis_projection_invalid session={update.SessionId} algorithm={update.AlgorithmId} revision={update.Revision} {exception.Message}");
         }
     }
@@ -82,6 +107,16 @@ internal static class LiveAnalysisCardProjector
         card.PsdAnalysis?.SetOverloadedStatus(status);
         card.StftAnalysis?.SetOverloadedStatus(status);
         card.ScalarAnalysis?.SetOverloaded(status);
+        AppendCorticalGap(card, update, status);
+    }
+
+    private static void AppendCorticalGap(LiveAnalysisCardViewModel card, LiveAnalysisUpdate update, string status)
+    {
+        if (card.CorticalHaiAnalysis is not { } cortical) return;
+        if (update.StartSeconds is { } start && update.EndSeconds is { } end && end > start)
+            cortical.Apply(new CorticalHaiPoint(start, end, new double?[4], new double?[4], new double?[3],
+                new double?[4], status, cortical.RoiText));
+        else cortical.Clear(status);
     }
 
     private static string FormatStatus(LiveAnalysisUpdate update, LiveAnalysisCardViewModel card) => update.State switch

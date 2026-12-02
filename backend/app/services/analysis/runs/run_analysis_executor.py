@@ -42,8 +42,10 @@ class RunAnalysisExecutor:
         algorithm_registry: AlgorithmRegistry | None = None,
         *,
         spectral_analysis: SpectralAnalysisService | None = None,
+        stateful_replay_store: Any = None,
     ):
         self.recordings = recordings
+        self.stateful_replay_store = stateful_replay_store
         self.spectral_analysis = spectral_analysis or SpectralAnalysisService(
             recordings, OfflineScientificPreprocessingService.for_recordings(recordings),
         )
@@ -95,6 +97,7 @@ class RunAnalysisExecutor:
             self.recordings, recording, resolved.get("execution_context"),
             preprocessing=config.preprocessing, spectral_analysis=self.spectral_analysis,
         )
+        context.stateful_replay_store = self.stateful_replay_store
         runtime_config = config.runtime_config()
         try:
             result = self.algorithm_runtime.execute(

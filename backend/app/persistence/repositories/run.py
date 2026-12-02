@@ -128,7 +128,13 @@ class RunRepository:
             if lane is not None and lane not in {"interactive", "batch"}:
                 raise ValueError("unknown execution lane")
             lane_filter = "" if lane is None else " AND execution_lane = ?"
-            row = connection.execute("SELECT run_id FROM analysis_runs WHERE status = 'queued'" + lane_filter + " ORDER BY created_at, run_id LIMIT 1", () if lane is None else (lane,)).fetchone()
+            row = connection.execute(
+                "SELECT run_id FROM analysis_runs WHERE status = 'queued' "
+                "AND NOT (analysis_type = 'official_algorithm' "
+                "AND json_extract(config_json, '$.algorithm_id') GLOB 'tnk_*')"
+                + lane_filter + " ORDER BY created_at, run_id LIMIT 1",
+                () if lane is None else (lane,),
+            ).fetchone()
             if row is None:
                 connection.execute("COMMIT")
                 return None
@@ -182,8 +188,18 @@ class RunRepository:
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             now = utc_now()
-            count = connection.execute("UPDATE analysis_runs SET status = 'interrupted', updated_at = ? WHERE status = 'running'", (now,)).rowcount
-            connection.execute("UPDATE analysis_runs SET status = 'queued', updated_at = ? WHERE status = 'interrupted'", (now,))
+            count = connection.execute(
+                "UPDATE analysis_runs SET status = 'interrupted', updated_at = ? WHERE status = 'running' "
+                "AND NOT (analysis_type = 'official_algorithm' "
+                "AND json_extract(config_json, '$.algorithm_id') GLOB 'tnk_*')",
+                (now,),
+            ).rowcount
+            connection.execute(
+                "UPDATE analysis_runs SET status = 'queued', updated_at = ? WHERE status = 'interrupted' "
+                "AND NOT (analysis_type = 'official_algorithm' "
+                "AND json_extract(config_json, '$.algorithm_id') GLOB 'tnk_*')",
+                (now,),
+            )
             connection.execute("COMMIT")
         return int(count)
 
