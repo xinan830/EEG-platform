@@ -151,7 +151,7 @@
   }
   .connectome-bar input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.15); }
   .connectome-val { font-weight: 700; color: #1d4ed8; min-width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
-  .connectome-count { color: #64748b; font-size: 11px; border-left: 1px solid #e2e8f0; padding-left: 10px; white-space: nowrap; }
+  .connectome-count { color: #64748b; font-size: 11px; border-left: 1px solid #e2e8f0; padding-left: 10px; white-space: nowrap; } .connectome-bar > .hidden + .connectome-count { border-left: none; padding-left: 0; }
 
   /* NiiVue MRI Host & Controls */
   #mri-host {
@@ -363,9 +363,9 @@
   </div>
 
   <div id="connectome-bar" class="connectome-bar hidden">
-    <span>连接阈值</span>
-    <input id="connectome-threshold" type="range" min="0.20" max="0.92" step="0.02" value="0.50" />
-    <span id="connectome-threshold-val" class="connectome-val">0.50</span>
+    <label id="connectome-threshold-label" for="connectome-threshold">显示阈值</label>
+    <input id="connectome-threshold" type="range" min="0.05" max="0.95" step="0.01" value="0.30" />
+    <span id="connectome-threshold-val" class="connectome-val">0.30</span>
     <span id="connectome-edge-count" class="connectome-count">0 条连边</span>
   </div>
 

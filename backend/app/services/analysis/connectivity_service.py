@@ -1,0 +1,169 @@
+"""Service orchestrating windowed EEG functional connectivity on preprocessed recordings."""
+
+from __future__ import annotations
+
+import numpy as np
+
+from app.models.connectivity import (
+    ConnectivityEdge,
+    ConnectivityHub,
+    ConnectivityWindowRequest,
+    ConnectivityWindowResponse,
+)
+from app.scientific.primitives import (
+    CONNECTIVITY_ALGORITHM_VERSION,
+    NON_CORTICAL_CHANNEL_KEYS,
+    ConnectivityUnavailableError,
+    canonical_channel_key,
+    compute_functional_connectivity,
+)
+from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
+from app.services.recordings.recording_channel_roles import scientific_channel_names
+from app.services.recordings.recordings import RecordingService
+
+
+def _is_single_electrode_formula(channel: str, formula: dict) -> bool:
+    kind = str(formula.get("negative_kind", "")).casefold()
+    negatives = formula.get("negative_labels") or ()
+    positive = str(formula.get("positive", "")).strip()
+    return bool(
+        positive
+        and canonical_channel_key(positive) == canonical_channel_key(channel)
+        and (
+            (kind == "originalhardwarereference" and not negatives)
+            or (kind == "mean" and len(negatives) >= 2)
+        )
+    )
+
+
+class ConnectivityService:
+    """Computes real windowed functional connectivity matrices sharing offline preprocessing cache."""
+
+    def __init__(
+        self,
+        recordings: RecordingService,
+        offline_preprocessing: OfflineScientificPreprocessingService,
+    ) -> None:
+        self._recordings = recordings
+        self._offline_preprocessing = offline_preprocessing
+
+    def compute_window(
+        self,
+        recording_id: str,
+        request: ConnectivityWindowRequest,
+    ) -> ConnectivityWindowResponse:
+        recording = self._recordings.require_recording(recording_id)
+        target_recording = (
+            self._recordings.select_analysis_montage(recording, request.montage_id)
+            if request.montage_id
+            else recording
+        )
+
+        bad_spec, art_spec, rem_spec = (
+            request.preprocessing.to_specs() if request.preprocessing is not None else (None, None, None)
+        )
+        prepared = self._offline_preprocessing.prepare_continuous(
+            target_recording,
+            low_hz=request.low_hz,
+            high_hz=request.high_hz,
+            notch_hz=request.notch_hz,
+            bad_channel_spec=bad_spec if (bad_spec and bad_spec.is_active) else None,
+            artifact_rejection_spec=art_spec if (art_spec and art_spec.is_active) else None,
+            artifact_removal_spec=rem_spec if (rem_spec and rem_spec.is_active) else None,
+        )
+
+        sfreq = float(prepared.sfreq)
+        total_samples = int(prepared.data.shape[0])
+        start_sample = int(np.floor(request.start_s * sfreq))
+        end_sample = min(total_samples, start_sample + int(round(request.window_s * sfreq)))
+        if start_sample >= total_samples or end_sample <= start_sample:
+            raise ConnectivityUnavailableError(
+                "WINDOW_OUT_OF_RANGE",
+                "请求的连接分析时间窗超出记录有效范围。",
+            )
+
+        scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
+        provenance_info = self._recordings.analysis_signal_provenance(target_recording)
+        formulas = provenance_info.get("formulas") or []
+        formula_by_name: dict[str, dict] = {}
+        duplicate_formulas: set[str] = set()
+        for formula in formulas:
+            if not isinstance(formula, dict) or not formula.get("name"):
+                continue
+            key = str(formula["name"]).strip().casefold()
+            if key in formula_by_name:
+                duplicate_formulas.add(key)
+            formula_by_name[key] = formula
+        cortical_indices: list[int] = []
+        cortical_channels: list[str] = []
+        excluded_non_cortical: list[str] = []
+        for idx, ch_name in enumerate(prepared.channel_names):
+            if scientific and ch_name.casefold() not in scientific:
+                excluded_non_cortical.append(ch_name)
+                continue
+            if canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
+                excluded_non_cortical.append(ch_name)
+                continue
+            if formulas:
+                formula = formula_by_name.get(ch_name.casefold())
+                valid_formula = ch_name.casefold() not in duplicate_formulas and formula is not None and _is_single_electrode_formula(ch_name, formula)
+                if not valid_formula:
+                    excluded_non_cortical.append(ch_name)
+                    continue
+            cortical_indices.append(idx)
+            cortical_channels.append(ch_name)
+
+        if len(cortical_channels) < 2:
+            raise ConnectivityUnavailableError(
+                "INSUFFICIENT_CORTICAL_CHANNELS",
+                "去除非皮层参考导联后不足 2 个有效通道，无法计算功能连接。",
+            )
+
+        window_v = np.ascontiguousarray(prepared.data[start_sample:end_sample, cortical_indices], dtype=np.float64)
+        artifact_limit_uv = None if (art_spec is not None and art_spec.policy == "reject") else 300.0
+        result = compute_functional_connectivity(
+            window_v,
+            sfreq,
+            cortical_channels,
+            metric=request.metric,
+            band=request.band,
+            artifact_peak_uv=artifact_limit_uv,
+        )
+
+        preprocessing_active = any(
+            spec is not None and spec.is_active for spec in (bad_spec, art_spec, rem_spec)
+        )
+        return ConnectivityWindowResponse(
+            recording_id=recording_id,
+            metric=result.metric,
+            metric_label=result.metric_label,
+            band=result.band,
+            band_label=result.band_label,
+            band_range_hz=[result.band_range_hz[0], result.band_range_hz[1]],
+            requested_start_s=float(request.start_s),
+            requested_window_s=float(request.window_s),
+            actual_start_s=float(start_sample / sfreq),
+            actual_end_s=float(start_sample / sfreq + result.epoch_count * result.epoch_s),
+            sfreq_hz=sfreq,
+            channels=list(result.channels),
+            excluded_non_cortical_channels=excluded_non_cortical,
+            excluded_unusable_channels=list(result.excluded_unusable_channels),
+            matrix=[[float(v) for v in row] for row in result.matrix],
+            edges=[ConnectivityEdge(**edge) for edge in result.edges],
+            hubs=[ConnectivityHub(**hub) for hub in result.hubs],
+            mean_strength=result.mean_strength,
+            max_strength=result.max_strength,
+            epoch_count=result.epoch_count,
+            clean_epoch_count=result.clean_epoch_count,
+            epoch_s=result.epoch_s,
+            algorithm_version=CONNECTIVITY_ALGORITHM_VERSION,
+            provenance={
+                "filter_hz": [float(request.low_hz), float(request.high_hz)],
+                "notch_hz": None if request.notch_hz is None else float(request.notch_hz),
+                "montage_id": request.montage_id,
+                "preprocessing_active": preprocessing_active,
+                "source_sha256": target_recording.source_sha256,
+                "analysis_reference": provenance_info.get("analysis_reference"),
+                "channel_formula_status": "validated" if formulas else "unavailable",
+            },
+        )

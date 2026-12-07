@@ -3,8 +3,10 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Interop;
 using BrainPlatform.Desktop.Shared.Behaviors;
+using BrainPlatform.Desktop.Shared.Controls.Toolbar;
 
 namespace BrainPlatform.Desktop.Modules.Acquisition.Views;
 
@@ -45,7 +47,29 @@ public partial class EegSessionWindow : Window
         // bindings. The window overlay uses the shared owner workspace state.
         DataContext = owner.DataContext ?? (content as FrameworkElement)?.DataContext;
         SessionContentHost.Content = content;
-        if (content is FrameworkElement page && EegSessionPresentation.GetMenu(page) is { } menu)
+        if (content is FrameworkElement page)
+        {
+            AttachPagePresentation(page);
+            page.Loaded += (_, _) => AttachPagePresentation(page);
+        }
+        Closed += OnSessionClosed;
+    }
+
+    internal void AttachPagePresentation(FrameworkElement page)
+    {
+        if (EegSessionPresentation.GetToolbarController(page) is { } controller)
+        {
+            CaptionMenuHost.Content = controller.BuildCaptionMenu(() =>
+            {
+                var dialog = new ToolbarCustomizationDialog(controller) { Owner = this };
+                dialog.ShowDialog();
+            });
+            CaptionSearchBox.Controller = controller;
+            CaptionSearchBox.Visibility = Visibility.Visible;
+            return;
+        }
+
+        if (EegSessionPresentation.GetMenu(page) is { } menu)
         {
             // The caption inherits the owner workspace, but menu commands belong to the page.
             if (menu.Parent is Panel panel) panel.Children.Remove(menu);
@@ -56,7 +80,15 @@ public partial class EegSessionWindow : Window
                 new Binding(nameof(FrameworkElement.DataContext)) { Source = page });
             CaptionMenuHost.Content = menu;
         }
-        Closed += OnSessionClosed;
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control && CaptionSearchBox.Visibility == Visibility.Visible)
+        {
+            CaptionSearchBox.FocusSearch();
+            e.Handled = true;
+        }
     }
 
     protected override void OnSourceInitialized(EventArgs e)

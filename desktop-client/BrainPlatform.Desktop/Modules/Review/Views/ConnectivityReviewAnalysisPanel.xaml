@@ -1,0 +1,231 @@
+<UserControl x:Class="BrainPlatform.Desktop.Modules.Review.Views.ConnectivityReviewAnalysisPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shared="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis"
+             xmlns:topomap="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Topomap"
+             xmlns:views="clr-namespace:BrainPlatform.Desktop.Modules.Review.Views">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Modules/Review/Views/ConnectivityPanelStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <shared:AnalysisPanelShell Title="{Binding CardHeaderTitle, FallbackValue='功能连接'}"
+                               CloseCommand="{Binding CloseAnalysisCommand}"
+                               DockCommand="{Binding DockCommand, FallbackValue={x:Null}}"
+                               DockToolTip="{Binding DockToolTip, FallbackValue=停靠 / 分离}"
+                               MaximizeCommand="{Binding MaximizeCommand, FallbackValue={x:Null}}"
+                               MaximizeToolTip="{Binding MaximizeToolTip, FallbackValue=放大 / 还原}"
+                               IsMaximizeVisible="{Binding CanMaximize, FallbackValue=False}"
+                               IsMaximized="{Binding IsMaximized, FallbackValue=False}"
+                               StatusText="{Binding AnalysisPreparationText}">
+        <shared:AnalysisPanelShell.HeaderContent>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ComboBox ItemsSource="{Binding ConnectivityAnalysis.MetricOptions}"
+                          SelectedValuePath="Id" DisplayMemberPath="Label"
+                          SelectedValue="{Binding ConnectivityAnalysis.SelectedMetric, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="126" Margin="0,0,6,0"
+                          ToolTip="去偏平方 wPLI、平方相干或 PLV" />
+                <ComboBox ItemsSource="{Binding ConnectivityAnalysis.BandOptions}"
+                          SelectedValuePath="Id" DisplayMemberPath="Label"
+                          SelectedValue="{Binding ConnectivityAnalysis.SelectedBand, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="118" Margin="0,0,6,0"
+                          ToolTip="目标分析频段" />
+                <ComboBox ItemsSource="{Binding ConnectivityAnalysis.WindowDurationOptions}"
+                          SelectedValuePath="Seconds" DisplayMemberPath="Label"
+                          SelectedValue="{Binding ConnectivityAnalysis.SelectedWindowSeconds, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="84"
+                          ToolTip="以当前游标为中心的窗口。Delta 至少需要 25 秒，其余频段至少需要 10 秒。" />
+            </StackPanel>
+        </shared:AnalysisPanelShell.HeaderContent>
+
+        <Grid Background="#FFFFFF">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Unified Control Strip: Segmented View Switcher + Shared Threshold + Live Edge Count -->
+            <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="10,6">
+                <DockPanel LastChildFill="False">
+                    <Border DockPanel.Dock="Left" Background="#E2E8F0" CornerRadius="8" Padding="2" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton Content="3D 玻璃脑" GroupName="ConnectivityViewSwitch"
+                                         IsChecked="{Binding ConnectivityAnalysis.Is3DGlassBrainSelected, Mode=TwoWay}"
+                                         Style="{StaticResource ConnectivitySegmentedPillRadioStyle}" />
+                            <RadioButton Content="连接矩阵" GroupName="ConnectivityViewSwitch"
+                                         IsChecked="{Binding ConnectivityAnalysis.IsMatrixSelected, Mode=TwoWay}"
+                                         Style="{StaticResource ConnectivitySegmentedPillRadioStyle}" />
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="显示阈值" ToolTip="用于连边显示与矩阵淡化，不代表统计显著性"
+                                   FontSize="11.5" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <Slider Minimum="0.05" Maximum="0.95" TickFrequency="0.05" SmallChange="0.01" Width="126"
+                                Style="{StaticResource ConnectivityThresholdSliderStyle}"
+                                Value="{Binding ConnectivityAnalysis.Threshold, Mode=TwoWay}" VerticalAlignment="Center" />
+                        <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="5"
+                                Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ConnectivityAnalysis.ThresholdText}" FontSize="11.5" FontWeight="SemiBold"
+                                       Foreground="#1D4ED8" />
+                        </Border>
+                        <Border Width="1" Height="14" Background="#CBD5E1" Margin="10,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding ConnectivityAnalysis.VisibleEdgeCountText}" FontSize="11.5" Foreground="#64748B"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Visualization Viewport -->
+            <Border Grid.Row="1" Margin="8,8,8,0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                <Grid MinHeight="200">
+                    <topomap:Topomap3DWebView AutomationProperties.Name="电极级功能连接 · 皮层表面投影"
+                                              ElectrodeLabels="{Binding ConnectivityAnalysis.ElectrodeLabels}"
+                                              ConnectomeData="{Binding ConnectivityAnalysis.ConnectomePayload}"
+                                              WindowText="{Binding ConnectivityAnalysis.CurrentRangeText}"
+                                              ExternalMode="connectome"
+                                              HideInternalModeTabs="True">
+                        <topomap:Topomap3DWebView.Style>
+                            <Style TargetType="topomap:Topomap3DWebView">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ConnectivityAnalysis.IsMatrixSelected}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </topomap:Topomap3DWebView.Style>
+                    </topomap:Topomap3DWebView>
+
+                    <views:ConnectivityMatrixControl Channels="{Binding ConnectivityAnalysis.MatrixChannels}"
+                                                   Matrix="{Binding ConnectivityAnalysis.CurrentMatrix}"
+                                                   Threshold="{Binding ConnectivityAnalysis.Threshold}"
+                                                   MetricLabel="{Binding ConnectivityAnalysis.MetricDisplayLabel}">
+                        <views:ConnectivityMatrixControl.Style>
+                            <Style TargetType="views:ConnectivityMatrixControl">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ConnectivityAnalysis.IsMatrixSelected}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </views:ConnectivityMatrixControl.Style>
+                    </views:ConnectivityMatrixControl>
+
+                    <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" Padding="6,2"
+                            Background="#E6FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5"
+                            IsHitTestVisible="False" Panel.ZIndex="2">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ConnectivityAnalysis.IsMatrixSelected}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding ConnectivityAnalysis.CurrentRangeText}" Foreground="#475569" FontSize="10" />
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Structured KPI Summary + Top 5 Hub Cards -->
+            <Border Grid.Row="2" Margin="8,8,8,4" Padding="10,8" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,6">
+                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="0,0,6,0">
+                                <TextBlock Text="{Binding ConnectivityAnalysis.BandBadgeText}" FontSize="10.5" FontWeight="SemiBold" Foreground="#1D4ED8" />
+                            </Border>
+                            <TextBlock Text="{Binding ConnectivityAnalysis.ChannelAndEpochText}" FontSize="11" Foreground="#475569" VerticalAlignment="Center" />
+                            <Border Background="#FEF3C7" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="6,0,0,0">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ConnectivityAnalysis.ExcludedChannelsWarningText}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{Binding ConnectivityAnalysis.ExcludedChannelsWarningText}" FontSize="10" Foreground="#92400E" />
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="0,0,6,0">
+                                <TextBlock FontSize="10.5" Foreground="#64748B">
+                                    <Run Text="均值 " /><Run Text="{Binding ConnectivityAnalysis.MeanStrengthText, Mode=OneWay}" FontWeight="SemiBold" Foreground="#0F172A" />
+                                </TextBlock>
+                            </Border>
+                            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5" Padding="7,2">
+                                <TextBlock FontSize="10.5" Foreground="#64748B">
+                                    <Run Text="峰值 " /><Run Text="{Binding ConnectivityAnalysis.MaxStrengthText, Mode=OneWay}" FontWeight="SemiBold" Foreground="#0F172A" />
+                                </TextBlock>
+                            </Border>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <ItemsControl ItemsSource="{Binding ConnectivityAnalysis.HubRows}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><UniformGrid Columns="5" /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="2,0" Padding="7,6" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                                        CornerRadius="6" ToolTip="{Binding ToolTipText, Mode=OneWay}">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,4">
+                                            <Border DockPanel.Dock="Left" Background="{Binding RankBadgeBackground, Mode=OneWay}"
+                                                    CornerRadius="4" Padding="4,1" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                <TextBlock FontSize="9.5" FontWeight="Bold" Foreground="{Binding RankBadgeForeground, Mode=OneWay}">
+                                                    <Run Text="#" /><Run Text="{Binding Rank, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </Border>
+                                            <TextBlock Text="{Binding Channel, Mode=OneWay}" FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="#0F172A" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding MeanStrengthText, Mode=OneWay}" FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="#2563EB" Margin="0,0,0,3" />
+                                        <Grid Height="4" Margin="0,0,0,4">
+                                            <Border Background="#E2E8F0" CornerRadius="2" />
+                                            <Border Background="#3B82F6" CornerRadius="2" HorizontalAlignment="Stretch" RenderTransformOrigin="0,0.5">
+                                                <Border.RenderTransform>
+                                                    <ScaleTransform ScaleX="{Binding StrengthRatio, Mode=OneWay}" ScaleY="1" />
+                                                </Border.RenderTransform>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock Text="{Binding StrongestPartnerText, Mode=OneWay}" FontSize="9.5" Foreground="#64748B"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Grid.Row="3" Text="{Binding ConnectivityAnalysis.StatusText}" TextWrapping="Wrap"
+                       Foreground="#64748B" FontSize="11" Margin="10,2,10,6">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ConnectivityAnalysis.StatusText}" Value="">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
+    </shared:AnalysisPanelShell>
+</UserControl>

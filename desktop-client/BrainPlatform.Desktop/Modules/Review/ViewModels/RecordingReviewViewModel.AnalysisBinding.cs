@@ -102,6 +102,7 @@ public sealed partial class RecordingReviewViewModel
     {
         if (slot.AlgorithmId == "iapf") IapfAnalysis.Fit.Clear();
         if (slot.IsSpectralInspection) await DetachSpectralSlotAsync(slot);
+        if (slot.IsConnectivity) CancelConnectivityRequest();
 
         Interlocked.Increment(ref slot.TopomapRequestRevision);
         slot.TopomapCancellation?.Cancel();
@@ -123,7 +124,9 @@ public sealed partial class RecordingReviewViewModel
         Task.WhenAll(OpenAnalysisSlots.Select(slot =>
             slot.IsSpectralInspection
                 ? RequestSpectralWindowAsync(slot, PositionSeconds)
-                : slot.Binding?.LoadAtSecondsAsync(PositionSeconds) ?? Task.CompletedTask));
+                : slot.IsConnectivity
+                    ? RefreshConnectivitySlotAsync(slot)
+                    : slot.Binding?.LoadAtSecondsAsync(PositionSeconds) ?? Task.CompletedTask));
 
     private void OnSlotBindingChanged(ReviewAnalysisCardViewModel slot, ReviewAnalysisBinding sender,
         System.ComponentModel.PropertyChangedEventArgs e)
@@ -281,6 +284,7 @@ public sealed partial class RecordingReviewViewModel
         RaisePropertyChanged(nameof(IsStftAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsSpectralValuesPanelOpen));
         RaisePropertyChanged(nameof(IsCustomFrequencyInspectionPanelOpen));
+        RaisePropertyChanged(nameof(IsConnectivityAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsFaaAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsIapfAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsThetaBetaAnalysisPanelOpen));

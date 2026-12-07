@@ -9,7 +9,9 @@ using BrainPlatform.Desktop.Modules.Events.Views;
 using BrainPlatform.Desktop.Modules.Review.Diagnostics;
 using BrainPlatform.Desktop.Modules.Review.Views.Preprocessing;
 using BrainPlatform.Desktop.Modules.Montages.Views;
+using BrainPlatform.Desktop.Shared.Behaviors;
 using BrainPlatform.Desktop.Shared.Controls.Analysis.Docking;
+using BrainPlatform.Desktop.Shared.Controls.Toolbar;
 
 namespace BrainPlatform.Desktop.Modules.Review.Views;
 
@@ -19,6 +21,8 @@ public partial class RecordingReviewView : UserControl
     private ReviewResourceMonitor? resourceMonitor;
     private RecordingReviewViewModel? subscribedPreprocessingViewModel;
     private PreprocessingPipelineDialog? preprocessingDialog;
+    private SessionToolbarController? toolbarController;
+    private IDisposable? toolbarSubscription;
 
     public RecordingReviewView()
     {
@@ -41,12 +45,25 @@ public partial class RecordingReviewView : UserControl
         set => SetValue(IsDataInfoOpenProperty, value);
     }
 
+    public bool IsPointLineModeEnabled => ReviewWaveformCanvas.IsPointLineModeEnabled;
+
     private RecordingReviewViewModel? ViewModel => DataContext as RecordingReviewViewModel;
 
-    private void OnToggleDataInfoClick(object sender, RoutedEventArgs e)
+    internal void ToggleDataInfo()
     {
         IsDataInfoOpen = !IsDataInfoOpen;
+        if (toolbarController?.FindTool("review.data_info") is { } item) item.IsActive = IsDataInfoOpen;
     }
+
+    internal void ToggleAnnotationTool()
+    {
+        if (ReviewToolbar.LeadingContent is ReviewAnnotationTool tool) tool.IsOpen = !tool.IsOpen;
+    }
+    internal void RequestBack() => OnBackClick(this, new RoutedEventArgs());
+    internal void RequestExport() => OnExportClick(this, new RoutedEventArgs());
+    internal void RequestSeekToEvent() => OnSeekToEventClick(this, new RoutedEventArgs());
+
+    private void OnToggleDataInfoClick(object sender, RoutedEventArgs e) => ToggleDataInfo();
 
     private void OnCloseDataInfoClick(object sender, RoutedEventArgs e)
     {
@@ -80,6 +97,7 @@ public partial class RecordingReviewView : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         AttachPreprocessingDialogTrigger(ViewModel);
+        AttachToolbar(ViewModel);
         CompositionTarget.Rendering += OnPlaybackRendering;
         if (ReviewPerformanceDiagnostics.Enabled && resourceMonitor is null)
         {
@@ -109,6 +127,7 @@ public partial class RecordingReviewView : UserControl
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         AttachPreprocessingDialogTrigger(null);
+        AttachToolbar(null);
         ClosePreprocessingDialog();
         resourceMonitor?.Dispose();
         resourceMonitor = null;
@@ -118,7 +137,30 @@ public partial class RecordingReviewView : UserControl
 
     private void OnReviewDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (IsLoaded) AttachPreprocessingDialogTrigger(ViewModel);
+        if (IsLoaded)
+        {
+            AttachPreprocessingDialogTrigger(ViewModel);
+            AttachToolbar(ViewModel);
+        }
+    }
+
+    private void AttachToolbar(RecordingReviewViewModel? viewModel)
+    {
+        toolbarSubscription?.Dispose();
+        toolbarSubscription = null;
+        if (viewModel is null)
+        {
+            toolbarController = null;
+            ReviewToolbar.Controller = null;
+            EegSessionPresentation.SetToolbarController(this, null);
+            return;
+        }
+        var (controller, subscription) = ReviewSessionToolbarFactory.Create(this, viewModel);
+        toolbarController = controller;
+        toolbarSubscription = subscription;
+        ReviewToolbar.Controller = controller;
+        EegSessionPresentation.SetToolbarController(this, controller);
+        (Window.GetWindow(this) as BrainPlatform.Desktop.Modules.Acquisition.Views.EegSessionWindow)?.AttachPagePresentation(this);
     }
 
     private void AttachPreprocessingDialogTrigger(RecordingReviewViewModel? viewModel)
@@ -221,14 +263,14 @@ public partial class RecordingReviewView : UserControl
         await viewModel.SeekRelativeAsync(-(double)e.Delta / Mouse.MouseWheelDeltaForOneLine);
     }
 
-    private void OnPointLineModeClick(object sender, RoutedEventArgs e)
+    internal void TogglePointLineMode()
     {
         ReviewWaveformCanvas.IsPointLineModeEnabled = !ReviewWaveformCanvas.IsPointLineModeEnabled;
-        if (ReviewWaveformCanvas.IsPointLineModeEnabled)
-            PointLineModeButton.Style = (Style)FindResource("EegActiveToolButtonStyle");
-        else
-            PointLineModeButton.ClearValue(StyleProperty);
+        if (toolbarController?.FindTool("review.point_line") is { } item)
+            item.IsActive = ReviewWaveformCanvas.IsPointLineModeEnabled;
     }
+
+    private void OnPointLineModeClick(object sender, RoutedEventArgs e) => TogglePointLineMode();
 
     private async void OnNavigateClick(object sender, RoutedEventArgs e)
     {

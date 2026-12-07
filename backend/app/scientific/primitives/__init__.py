@@ -13,6 +13,13 @@ from .fourier import RealFourierTransform, real_fft
 from .block_filter import preprocess_blocks
 from .inspection_filter import detrend_and_filter_for_inspection
 from .welch_segment_cache import WelchSegmentCache
+from .connectivity import (
+    CONNECTIVITY_ALGORITHM_VERSION,
+    NON_CORTICAL_CHANNEL_KEYS,
+    ConnectivityUnavailableError,
+    canonical_channel_key,
+    compute_functional_connectivity,
+)
 
 __all__ = [
     "SpectralEstimate",
@@ -29,4 +36,9 @@ __all__ = [
     "preprocess_blocks",
     "detrend_and_filter_for_inspection",
     "WelchSegmentCache",
+    "CONNECTIVITY_ALGORITHM_VERSION",
+    "NON_CORTICAL_CHANNEL_KEYS",
+    "ConnectivityUnavailableError",
+    "canonical_channel_key",
+    "compute_functional_connectivity",
 ]

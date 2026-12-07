@@ -1,0 +1,92 @@
+using System.ComponentModel;
+using BrainPlatform.Desktop.Modules.Review.ViewModels;
+using BrainPlatform.Desktop.Shared.Controls.Toolbar;
+
+namespace BrainPlatform.Desktop.Modules.Review.Views;
+
+internal static class ReviewSessionToolbarFactory
+{
+    public static (SessionToolbarController Controller, IDisposable Subscription) Create(
+        RecordingReviewView view,
+        RecordingReviewViewModel vm)
+    {
+        var tools = new List<SessionToolItem>
+        {
+            new("review.back", "返回项目", "文件", "关闭当前回溯会话并返回项目详情", new RelayCommand(view.RequestBack), glyph: "\uE72B", keywords: "back return close project"),
+            new("review.data_info", "数据信息", "文件", "查看记录与通道元数据信息", new RelayCommand(view.ToggleDataInfo), glyph: "\uE946", defaultPinned: true, keywords: "info metadata"),
+            new("review.export", vm.SignalExportButtonText, "文件", "导出整段原始脑电信号为 EDF/BDF", new RelayCommand(view.RequestExport), menuTitle: "导出 EDF/BDF", glyph: "\uE896", defaultPinned: true, keywords: "export edf bdf"),
+
+            new("review.point_line", "点线模式", "视图", "显示真实采样点（缩小时自动隐藏过密圆点）", new RelayCommand(view.TogglePointLineMode), glyph: "\uE91B", defaultPinned: true, keywords: "point line sample"),
+            new("review.annotation", "事件标注", "视图", "打开或关闭事件标注宫格", new RelayCommand(view.ToggleAnnotationTool), glyph: "\uE70F", keywords: "event annotation marker"),
+            new("review.events", "事件列表", "视图", "查看并跳转到记录中的已标注事件", new RelayCommand(view.RequestSeekToEvent), glyph: "\uE8FD", defaultPinned: true, keywords: "events list seek"),
+
+            new("review.preprocessing", "科学预处理", "预处理", "坏导、坏段与 ICA 去伪迹配置与科学对比", vm.OpenPreprocessingCommand, glyph: "\uE9E9", defaultPinned: true, keywords: "preprocessing bad channel artifact ica"),
+
+            new("review.rbp", "RBP 算法", "频谱分析", "相对频段功率（支持多算法并行与 2D/3D 地形图）", vm.OpenRbpAnalysisCommand, iconUri: "pack://application:,,,/Assets/AlgorithmIcons/rbp.png", defaultPinned: true, keywords: "rbp relative band power"),
+            new("review.psd", "PSD", "频谱分析", "功率谱密度与 2D/3D 地形图", vm.OpenPsdAnalysisCommand, menuTitle: "PSD 功率谱密度", iconUri: "pack://application:,,,/Assets/AlgorithmIcons/psd.png", defaultPinned: true, keywords: "psd spectrum power"),
+            new("review.spectral_values", "频段数值", "频谱分析", "按导联核查现有 PSD/RBP 结果数值", vm.OpenSpectralValuesCommand, glyph: "\uE80A", keywords: "spectral values table"),
+            new("review.custom_freq", "自定义频段", "频谱分析", "核查单个频率或自定义范围的 PSD/RBP 数值", vm.OpenCustomFrequencyInspectionCommand, glyph: "\uE9D9", keywords: "custom frequency range"),
+            new("review.stft", "STFT 时频", "频谱分析", "短时傅里叶时频谱分析", vm.OpenStftAnalysisCommand, iconUri: "pack://application:,,,/Assets/AlgorithmIcons/stft.png", defaultPinned: true, keywords: "stft spectrogram time frequency"),
+
+            new("review.faa", "FAA", "脑指标", "额叶 Alpha 不对称性（F4 - F3）", vm.OpenFaaAnalysisCommand, menuTitle: "额叶 Alpha 不对称 (FAA)", iconUri: "pack://application:,,,/Assets/AlgorithmIcons/faa.png", keywords: "faa frontal alpha asymmetry"),
+            new("review.iapf", "IAPF", "脑指标", "个体 Alpha 峰频率与 1/f 拟合诊断", vm.OpenIapfAnalysisCommand, menuTitle: "个体 Alpha 峰频 (IAPF)", iconUri: "pack://application:,,,/Assets/AlgorithmIcons/iapf.png", keywords: "iapf peak alpha"),
+            new("review.theta_beta", "Theta/Beta", "脑指标", "Theta/Beta 比值分析", vm.OpenThetaBetaAnalysisCommand, iconUri: "pack://application:,,,/Assets/AlgorithmIcons/theta-beta.png", keywords: "theta beta ratio"),
+            new("review.cortical_hai", "1/f · HAI", "脑指标", "皮质 1/f 斜率与快慢波分析（30 秒窗）", vm.OpenCorticalHaiAnalysisCommand, glyph: "\uE9D2", keywords: "1/f hai aperiodic"),
+            new("review.brainbeat", "脑节律", "脑指标", "脑节律指标（Fz/Pz）", vm.OpenBrainbeatAnalysisCommand, iconUri: "pack://application:,,,/Assets/AlgorithmIcons/brainbeat.png", keywords: "brainbeat rhythm"),
+            new("review.brainbeat_ind", "个体化 BrainBeat", "脑指标", "基于 IAPF 的相对功率 BrainBeat", vm.OpenIndividualizedBrainbeatAnalysisCommand, glyph: "\uE9D2", keywords: "individualized brainbeat"),
+            new("review.meditation", "冥想反馈", "脑指标", "综合分、放松度、空间分布与节律稳定性", vm.OpenMeditationAnalysisCommand, glyph: "\uE734", keywords: "meditation feedback"),
+            new("review.fatigue", "疲劳度比", "脑指标", "Fz / Pz / Oz 个体化 θ/β 疲劳比", vm.OpenFatigueAnalysisCommand, glyph: "\uE945", keywords: "fatigue theta beta"),
+
+            new("review.connectivity", "功能连接", "脑网络", "当前时间窗脑功能连接分析（去偏平方 wPLI / 平方相干 / PLV）", vm.OpenConnectivityAnalysisCommand, menuTitle: "功能连接 (wPLI / 平方相干 / PLV)", glyph: "\uE968", defaultPinned: true, keywords: "connectivity wpli coherence plv network"),
+        };
+
+        var presets = new List<SessionToolbarPreset>
+        {
+            new("默认精简", "保留常用波形控制、频谱、预处理与功能连接", tools.Where(t => t.DefaultPinned).Select(t => t.Id).ToArray()),
+            new("频谱科研", "聚焦预处理、PSD/RBP/STFT、自定义频段与关键脑指标", ["review.preprocessing", "review.rbp", "review.psd", "review.spectral_values", "review.custom_freq", "review.stft", "review.faa", "review.iapf", "review.cortical_hai", "review.export"]),
+            new("全量展开", "固定全部可用分析算法与回溯工具", tools.Select(t => t.Id).ToArray()),
+        };
+
+        var controller = new SessionToolbarController("review", tools, presets);
+        void SyncStates()
+        {
+            SetActive(controller, "review.rbp", vm.IsRbpSlotOpen);
+            SetActive(controller, "review.psd", vm.IsPsdSlotOpen);
+            SetActive(controller, "review.spectral_values", vm.IsSpectralValuesSlotOpen);
+            SetActive(controller, "review.custom_freq", vm.IsCustomFrequencySlotOpen);
+            SetActive(controller, "review.stft", vm.IsStftSlotOpen);
+            SetActive(controller, "review.faa", vm.IsFaaSlotOpen);
+            SetActive(controller, "review.iapf", vm.IsIapfSlotOpen);
+            SetActive(controller, "review.theta_beta", vm.IsThetaBetaSlotOpen);
+            SetActive(controller, "review.brainbeat", vm.IsBrainbeatSlotOpen);
+            SetActive(controller, "review.brainbeat_ind", vm.IsIndividualizedBrainbeatSlotOpen);
+            SetActive(controller, "review.connectivity", vm.IsConnectivitySlotOpen);
+            SetActive(controller, "review.preprocessing", vm.Preprocessing.HasAnyActivePreprocessing);
+            SetActive(controller, "review.point_line", view.IsPointLineModeEnabled);
+            SetActive(controller, "review.data_info", view.IsDataInfoOpen);
+            if (controller.FindTool("review.export") is { } exportTool)
+                exportTool.Title = vm.SignalExportButtonText;
+        }
+
+        SyncStates();
+        PropertyChangedEventHandler vmHandler = (_, _) => SyncStates();
+        PropertyChangedEventHandler prepHandler = (_, _) => SyncStates();
+        vm.PropertyChanged += vmHandler;
+        vm.Preprocessing.PropertyChanged += prepHandler;
+        return (controller, new ActionDisposable(() =>
+        {
+            vm.PropertyChanged -= vmHandler;
+            vm.Preprocessing.PropertyChanged -= prepHandler;
+        }));
+    }
+
+    private static void SetActive(SessionToolbarController controller, string id, bool active)
+    {
+        if (controller.FindTool(id) is { } item) item.IsActive = active;
+    }
+
+    private sealed class ActionDisposable(Action dispose) : IDisposable
+    {
+        public void Dispose() => dispose();
+    }
+}

@@ -5,12 +5,12 @@
              xmlns:vm="clr-namespace:BrainPlatform.Desktop.Modules.Acquisition.ViewModels"
              xmlns:waveform="clr-namespace:BrainPlatform.Desktop.Modules.Acquisition.Waveform"
              xmlns:controls="clr-namespace:BrainPlatform.Desktop.Shared.Controls"
+             xmlns:toolbar="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Toolbar"
              xmlns:panels="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis"
              xmlns:shared="clr-namespace:BrainPlatform.Desktop.Shared.Behaviors"
              Background="#F3F5F8"
              Focusable="True"
-             PreviewKeyDown="OnPreviewKeyDown"
-             shared:EegSessionPresentation.Menu="{Binding ElementName=PageMenu}">
+             PreviewKeyDown="OnPreviewKeyDown">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -53,13 +53,6 @@
     </UserControl.Resources>
 
     <Grid>
-    <Menu x:Name="PageMenu" Visibility="Collapsed" Style="{StaticResource EegCaptionMenuStyle}">
-        <MenuItem Header="项目"><MenuItem Header="返回项目" Click="OnBackClick" /></MenuItem>
-        <MenuItem Header="分析" IsEnabled="False" />
-        <MenuItem Header="报告" IsEnabled="False" />
-        <MenuItem Header="设置"><MenuItem Header="采集参数" Command="{Binding Acquisition.LiveMonitor.ToggleSettingsCommand}" /></MenuItem>
-    </Menu>
-
     <views:EegWorkspaceShell Style="{StaticResource EegInstrumentShellStyle}" WaveformDataContext="{Binding}"
                              IsImmersiveWaveform="True"
                              IsEdgeToEdgeTopBar="True"
@@ -71,78 +64,12 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- 1. 功能 Ribbon 栏 -->
-                <Border Grid.Row="0" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,6" Background="#FFFFFF">
-                    <DockPanel LastChildFill="False">
-                        <!-- 左侧：主要采集控制工具按钮组 -->
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <controls:EegToolButton Content="阻抗检测" Glyph="&#xE9D9;" Click="OnImpedanceClick"
-                                                    IsEnabled="{Binding Acquisition.CanStartImpedance}"
-                                                    ToolTip="结束当前 EEG 会话后检测物理电极阻抗"/>
-                            <!-- 开始记录按钮 (预览中显示) -->
-                            <controls:EegToolButton Content="开始记录" Glyph="&#xE768;"
-                                                    Command="{Binding Acquisition.StartRecordingCommand}"
-                                                    IsEnabled="{Binding Acquisition.CanStartRecording}"
-                                                    ToolTip="开始记录原始脑电数据">
-                                <controls:EegToolButton.Style>
-                                    <Style TargetType="{x:Type controls:EegToolButton}" BasedOn="{StaticResource {x:Type controls:EegToolButton}}">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Acquisition.LiveMonitor.IsPaused}" Value="True">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:EegToolButton.Style>
-                            </controls:EegToolButton>
-
-                            <!-- 恢复记录按钮 (暂停时显示) -->
-                            <controls:EegToolButton Content="恢复记录" Glyph="&#xE768;"
-                                                    Command="{Binding Acquisition.ResumeRecordingCommand}"
-                                                    IsEnabled="{Binding Acquisition.CanResume}"
-                                                    ToolTip="恢复脑电记录">
-                                <controls:EegToolButton.Style>
-                                    <Style TargetType="{x:Type controls:EegToolButton}" BasedOn="{StaticResource {x:Type controls:EegToolButton}}">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Acquisition.LiveMonitor.IsPaused}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:EegToolButton.Style>
-                            </controls:EegToolButton>
-
-                            <!-- 暂停记录按钮 -->
-                            <controls:EegToolButton Content="暂停记录" Glyph="&#xE769;"
-                                                    Command="{Binding Acquisition.PauseRecordingCommand}"
-                                                    IsEnabled="{Binding Acquisition.CanPause}"
-                                                    ToolTip="暂停记录（实时波形继续更新）" />
-
-                            <!-- 完成记录 / 停止采集按钮 -->
-                            <controls:EegToolButton Content="完成记录" Glyph="&#xE71A;"
-                                                    Click="OnFinishRecordingClick"
-                                                    IsEnabled="{Binding Acquisition.CanStop}"
-                                                    ToolTip="完成记录并保存会话" />
-
-                            <Border Width="1" Height="28" Background="#E2E8F0" Margin="6,0,6,0" VerticalAlignment="Center" />
-
-                            <!-- 统一宫格事件标注弹窗按钮 -->
-                            <views:AcquisitionAnnotationTool />
-
-                            <Border Width="1" Height="28" Background="#E2E8F0" Margin="6,0,6,0" VerticalAlignment="Center" />
-
-                            <!-- 数据信息与设置按钮 -->
-                            <controls:EegToolButton Content="数据信息" Glyph="&#xE946;"
-                                                    Command="{Binding Acquisition.LiveMonitor.ToggleSettingsCommand}"
-                                                    ToolTip="查看项目与采集数据信息" />
-
-                            <views:LiveAnalysisToolbarStrip />
-                        </StackPanel>
-
-                        <!-- 右侧：会话运行状态与计时器胶囊 -->
-                    </DockPanel>
-                </Border>
+                <!-- 1. 可自定义快捷工具栏 (完整功能集合由顶部 IDE 菜单与扩展管理器提供) -->
+                <toolbar:CustomizableSessionToolbar x:Name="AcquisitionToolbar" Grid.Row="0">
+                    <toolbar:CustomizableSessionToolbar.LeadingContent>
+                        <views:AcquisitionAnnotationTool />
+                    </toolbar:CustomizableSessionToolbar.LeadingContent>
+                </toolbar:CustomizableSessionToolbar>
 
                 <!-- 2. 显示滤波与标尺参数栏 -->
                 <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,6">

@@ -6,6 +6,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/ApplicationResources.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Controls/Toolbar/SessionToolbarStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

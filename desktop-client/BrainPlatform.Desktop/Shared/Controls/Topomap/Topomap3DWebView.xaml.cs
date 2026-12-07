@@ -401,6 +401,7 @@ public partial class Topomap3DWebView : UserControl
                 scalp, labels, field, scaleState, isPreview, showDim, windowText, enableLabModes, hideInternalTabs, externalMode, customLocations, showLabels);
             WebView.CoreWebView2.PostWebMessageAsJson(sceneMessage);
             PostSelectedElectrode();
+            PostConnectomeData();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)

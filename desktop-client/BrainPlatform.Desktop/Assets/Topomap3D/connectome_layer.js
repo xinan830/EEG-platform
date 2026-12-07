@@ -54,7 +54,19 @@ function projectToCortexSurface(scalpPos, cortexNormVerts, cortexCenter) {
 }
 
 function canonKey(label) {
-  return (label || "").trim().toUpperCase().replace(/^EEG\s+/, "").replace(/-.*$/, "");
+  let k = (label || "").trim().toUpperCase().replace(/^EEG\s+/, "");
+  for (const suf of ["-REF", "-AVG", "-A1", "-A2", "-M1", "-M2"]) {
+    if (k.endsWith(suf)) { k = k.slice(0, -suf.length).trim(); break; }
+  }
+  return k;
+}
+
+const CHANNEL_ALIASES = { T3: "T7", T7: "T3", T4: "T8", T8: "T4", T5: "P7", P7: "T5", T6: "P8", P8: "T6" };
+function resolveNodeIdx(indexByKey, name) {
+  const k = canonKey(name);
+  if (indexByKey.has(k)) return indexByKey.get(k);
+  const alt = CHANNEL_ALIASES[k];
+  return alt && indexByKey.has(alt) ? indexByKey.get(alt) : -1;
 }
 
 function buildDemoWeights(nodes, presetId) {
@@ -88,21 +100,12 @@ function buildDemoWeights(nodes, presetId) {
     ],
   };
 
-  // Alias map (legacy 10-20 <-> modern 10-10)
-  const aliases = { T3: "T7", T7: "T3", T4: "T8", T8: "T4", T5: "P7", P7: "T5", T6: "P8", P8: "T6" };
-  const resolveIdx = (name) => {
-    const k = canonKey(name);
-    if (byCanon.has(k)) return byCanon.get(k);
-    const alt = aliases[k];
-    return alt && byCanon.has(alt) ? byCanon.get(alt) : -1;
-  };
-
   const pairs = motifs[presetId] || motifs.alpha_posterior;
   const edges = [];
   const seen = new Set();
   for (const [aName, bName, w] of pairs) {
-    const i = resolveIdx(aName);
-    const j = resolveIdx(bName);
+    const i = resolveNodeIdx(byCanon, aName);
+    const j = resolveNodeIdx(byCanon, bName);
     if (i < 0 || j < 0 || i === j) continue;
     const key = i < j ? `${i}:${j}` : `${j}:${i}`;
     if (seen.has(key)) continue;
@@ -172,10 +175,12 @@ export function createConnectomeLayer({ rootGroup, evalColormap, srgbToLinear })
   let nodes = [];        // [{ label, canonical, pos: Vector3 (cortical anchor), normal: Vector3 }]
   let nodesByKey = new Map();
   let edges = [];        // [{ i, j, weight }]
+  let unmappedChannels = [];
+  let unmappedEdges = 0;
   let edgeMeshes = [];   // [{ mesh, edge, baseColor, baseOpacity }]
   let nodeMeshes = [];   // [{ mesh, nodeIdx, degree }]
   let cortexCenter = new THREE.Vector3(0, 0.20, -0.02);
-  let threshold = 0.50;
+  let threshold = 0.30;
   let colormap = "turbo";
   let presetIndex = 0;
   let hoveredMesh = null;
@@ -199,8 +204,7 @@ export function createConnectomeLayer({ rootGroup, evalColormap, srgbToLinear })
   }
 
   function colorForWeight(w) {
-    // Map weight [0.25 .. 1.0] smoothly into colormap range [0.18 .. 0.96] for vibrant glow
-    const u = Math.max(0.15, Math.min(0.97, (w - 0.22) / 0.78));
+    const u = Math.max(0.08, Math.min(0.98, w));
     const [r, g, b] = evalColormap(u, colormap);
     return new THREE.Color().setRGB(srgbToLinear(r), srgbToLinear(g), srgbToLinear(b));
   }
@@ -275,26 +279,48 @@ export function createConnectomeLayer({ rootGroup, evalColormap, srgbToLinear })
       nodeMeshes.push({ mesh, nodeIndex: i, degree: degree[i], baseEmissive, baseScale });
     }
 
-    return { shown: activeEdges.length, total: edges.length };
+    return { shown: activeEdges.length, total: edges.length, unmappedChannels, unmappedEdges };
   }
 
-  function setElectrodes(electrodes, cortexNormVerts = null, customEdges = null, customMetric = null) {
+  function setElectrodes(electrodes, cortexNormVerts = null, customData = null) {
     cortexCenter = computeCortexCenter(cortexNormVerts);
     nodes = [];
     nodesByKey = new Map();
+    const indexByKey = new Map();
     for (const e of (electrodes || [])) {
       const ck = canonKey(e.canonical || e.label);
-      // Exclude ear/mastoid reference sites from cortical connectome hubs
       if (NON_CORTICAL_REFS.has(ck)) continue;
       const pos = projectToCortexSurface(e.pos, cortexNormVerts, cortexCenter);
       const normal = pos.clone().sub(cortexCenter).normalize();
       if (normal.lengthSq() < 1e-6) normal.set(0, 1, 0);
       const node = { label: e.label, canonical: e.canonical || e.label, pos, normal };
+      indexByKey.set(ck, nodes.length);
       nodes.push(node);
       nodesByKey.set(ck, node);
     }
-    metricLabel = customMetric || "示意 PLV";
-    edges = customEdges || buildDemoWeights(nodes, CONNECTOME_PRESETS[presetIndex].id);
+    unmappedChannels = (customData?.channels || [])
+      .filter((channel) => resolveNodeIdx(indexByKey, channel) < 0);
+    unmappedEdges = 0;
+    if (customData && Array.isArray(customData.edges)) {
+      metricLabel = customData.metricLabel || "连接强度";
+      const resolved = [];
+      const seen = new Set();
+      for (const edge of customData.edges) {
+        const i = resolveNodeIdx(indexByKey, edge.source);
+        const j = resolveNodeIdx(indexByKey, edge.target);
+        const w = Number(edge.weight);
+        if (!Number.isFinite(w) || i === j) continue;
+        if (i < 0 || j < 0) { unmappedEdges++; continue; }
+        const key = i < j ? `${i}:${j}` : `${j}:${i}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        resolved.push({ i, j, weight: Math.max(0, Math.min(1, w)) });
+      }
+      edges = resolved;
+    } else {
+      metricLabel = "示意 PLV";
+      edges = buildDemoWeights(nodes, CONNECTOME_PRESETS[presetIndex].id);
+    }
     return rebuildGeometry();
   }
 
@@ -307,7 +333,7 @@ export function createConnectomeLayer({ rootGroup, evalColormap, srgbToLinear })
   }
 
   function setThreshold(val) {
-    threshold = Math.max(0.15, Math.min(0.95, val));
+    threshold = Math.max(0.05, Math.min(0.95, val));
     return rebuildGeometry();
   }
 
@@ -419,7 +445,7 @@ export function createConnectomeLayer({ rootGroup, evalColormap, srgbToLinear })
     getNodeForElectrode(e) { return nodesByKey.get(canonKey(e.canonical || e.label)) || null; },
     getStats() {
       const shown = edges.filter((e) => e.weight >= threshold).length;
-      return { shown, total: edges.length };
+      return { shown, total: edges.length, unmappedChannels, unmappedEdges };
     },
   };
 }

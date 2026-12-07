@@ -231,12 +231,14 @@ public sealed partial class RecordingReviewViewModelTests
             "OpenBrainbeatAnalysisCommand", "OpenIndividualizedBrainbeatAnalysisCommand",
             "OpenSpectralValuesCommand", "OpenCustomFrequencyInspectionCommand",
         };
+        var factoryPath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "BrainPlatform.Desktop", "Modules", "Review", "Views", "ReviewSessionToolbarFactory.cs"));
+        var factorySource = File.ReadAllText(factoryPath);
         foreach (var command in commandNames)
         {
             Assert.NotNull(typeof(RecordingReviewViewModel).GetProperty(command));
-            var entries = document.Descendants().Where(item =>
-                (string?)item.Attribute("Command") == $"{{Binding {command}}}").ToArray();
-            Assert.Equal(2, entries.Length);
+            Assert.Contains($"vm.{command}", factorySource, StringComparison.Ordinal);
         }
     }
 }

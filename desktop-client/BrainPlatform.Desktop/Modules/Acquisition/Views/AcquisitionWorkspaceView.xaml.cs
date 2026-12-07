@@ -4,6 +4,7 @@ using System.Windows.Input;
 using BrainPlatform.Desktop.Modules.Acquisition.ViewModels;
 using BrainPlatform.Desktop.Modules.Events.Views;
 using BrainPlatform.Desktop.Modules.Montages.Views;
+using BrainPlatform.Desktop.Shared.Behaviors;
 using BrainPlatform.Desktop.Shared.Controls.Analysis.Docking;
 
 namespace BrainPlatform.Desktop.Modules.Acquisition.Views;
@@ -11,13 +12,40 @@ namespace BrainPlatform.Desktop.Modules.Acquisition.Views;
 public partial class AcquisitionWorkspaceView : UserControl
 {
     private LiveAnalysisWorkspaceViewModel? subscribedLiveAnalysis;
+    private IDisposable? toolbarSubscription;
 
     public AcquisitionWorkspaceView()
     {
         InitializeComponent();
-        Loaded += (_, _) => AttachLiveAnalysisEvents();
-        Unloaded += (_, _) => DetachLiveAnalysisEvents();
-        DataContextChanged += (_, _) => { if (IsLoaded) AttachLiveAnalysisEvents(); };
+        Loaded += (_, _) => { AttachLiveAnalysisEvents(); AttachToolbar(); };
+        Unloaded += (_, _) => { DetachLiveAnalysisEvents(); DetachToolbar(); };
+        DataContextChanged += (_, _) => { if (IsLoaded) { AttachLiveAnalysisEvents(); AttachToolbar(); } };
+    }
+
+    internal void RequestBack() => (Window.GetWindow(this) as EegSessionWindow)?.Close();
+    internal void RequestImpedance() => OnImpedanceClick(this, new RoutedEventArgs());
+    internal void RequestFinishRecording() => OnFinishRecordingClick(this, new RoutedEventArgs());
+
+    private void AttachToolbar()
+    {
+        DetachToolbar();
+        if (DataContext is not DesktopWorkspaceViewModel workspace)
+        {
+            AcquisitionToolbar.Controller = null;
+            EegSessionPresentation.SetToolbarController(this, null);
+            return;
+        }
+        var (controller, sub) = AcquisitionSessionToolbarFactory.Create(this, workspace);
+        toolbarSubscription = sub;
+        AcquisitionToolbar.Controller = controller;
+        EegSessionPresentation.SetToolbarController(this, controller);
+        (Window.GetWindow(this) as EegSessionWindow)?.AttachPagePresentation(this);
+    }
+
+    private void DetachToolbar()
+    {
+        toolbarSubscription?.Dispose();
+        toolbarSubscription = null;
     }
 
     private void OnBackClick(object sender, RoutedEventArgs e) =>

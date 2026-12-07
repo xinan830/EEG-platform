@@ -29,6 +29,8 @@ const state = {
   hoveredRegionId: -1,
   pinnedRegionId: -1,
   hoveredDipole: null,
+  connectomeData: null,
+  hostControlsConnectome: false,
   scaleInfo: { unit: "示意强度", minText: "0.0 低", midText: "0.5 中", maxText: "1.0 高" },
 };
 
@@ -151,7 +153,12 @@ async function jumpSourceToMri(dipole) {
 
 function updateConnectomeStatusUI(stats) {
   const s = stats || connectomeLayer?.getStats() || { shown: 0, total: 0 };
-  document.getElementById("connectome-edge-count").textContent = `显示 ${s.shown} / ${s.total} 条连边`;
+  const mappingWarning = s.unmappedChannels?.length
+    ? ` · ${s.unmappedChannels.length} 个通道无坐标（${s.unmappedChannels.slice(0, 4).join("、")}${s.unmappedChannels.length > 4 ? "…" : ""}），未映射 ${s.unmappedEdges} 条连接`
+    : "";
+  document.getElementById("connectome-edge-count").textContent = state.hostControlsConnectome && !state.connectomeData
+    ? "暂无功能连接数据"
+    : `${state.connectomeData ? "电极级连接 · 皮层表面投影 · " : "示意 · "}显示 ${s.shown} / ${s.total} 条连边${mappingWarning}`;
 }
 
 function loadScalp(payload) {
@@ -194,7 +201,6 @@ function loadCortex(cortexPayload) {
 
 function recolorActiveSurfaces() {
   if (state.mode === "mri") return;
-  const activeCortex = isDkMode() ? dkLayer?.getCortexData() : state.cortexData;
   const elecs = rig.getElectrodes(), key = rig.getLayoutKey();
   if (state.mode === "cortex" && cortexMesh) recolorer.recolorCortexHeatmap(cortexMesh, state.cortexData, elecs, key, state.colormap);
   else if (state.mode === "atlas") {
@@ -205,7 +211,7 @@ function recolorActiveSurfaces() {
     }
   } else if (state.mode === "connectome") {
     const layer = ensureConnectomeLayer(); layer.setColormap(state.colormap);
-    updateConnectomeStatusUI(layer.setElectrodes(elecs, state.cortexData?.normVerts));
+    updateConnectomeStatusUI(layer.setElectrodes(elecs, state.cortexData?.normVerts, state.connectomeData ?? (state.hostControlsConnectome ? { edges: [] } : null)));
   } else if (state.mode === "source" && cortexMesh) {
     const layer = ensureSourceLayer(); layer.setColormap(state.colormap); layer.update(cortexMesh, state.cortexData); updateSourceBarUI();
   } else if (state.mode === "tractography") {
@@ -229,8 +235,7 @@ function applyModeVisibility() {
   const showFrostedShell = !isMri && (state.mode === "cortex" || state.mode === "atlas" || isConnectome || isSource || isTract) && hasCortex;
   const showScalpShell = showFrostedShell && !isDkMode();
 
-  if (isMri) mriPanel.show();
-  else mriPanel.hide();
+  if (isMri) mriPanel.show(); else mriPanel.hide();
 
   labelsLayer.classList.toggle("hidden", isMri || isSource || isTract || isDkMode());
   if (scalpOpaqueMesh) scalpOpaqueMesh.visible = !isMri && !isDkMode() && !showScalpShell;
@@ -240,10 +245,7 @@ function applyModeVisibility() {
   const dkActive = isDkMode() && !!dkLayer?.isLoaded();
   dkLayer?.setVisible(showFrostedShell && dkActive);
   dkLayer?.showStatus(isDkMode());
-  if (dkActive) {
-    const ex = anatomy.getExplosionState();
-    dkLayer.setExplosion(ex.explode, ex.selectedExplode, state.pinnedRegionId);
-  }
+  if (dkActive) { const ex = anatomy.getExplosionState(); dkLayer.setExplosion(ex.explode, ex.selectedExplode, state.pinnedRegionId); }
   if (cortexMesh) {
     cortexMesh.visible = showFrostedShell && !isDkMode();
     if (cortexMesh.userData?.hindbrainMesh) cortexMesh.userData.hindbrainMesh.visible = cortexMesh.visible;
@@ -251,12 +253,9 @@ function applyModeVisibility() {
     applyCortexMaterialMode(cortexMesh, cortexSolidMaterial, state.mode, ghostMat, isSource ? ensureSourceLayer().sourceCortexMaterial : null);
   }
   rig.electrodeGroup.visible = !isMri && !isConnectome && !isSource && !isTract && !isDkMode();
-  if (isConnectome) ensureConnectomeLayer().setVisible(true);
-  else if (connectomeLayer) connectomeLayer.setVisible(false);
-  if (isSource) ensureSourceLayer().setVisible(true);
-  else if (sourceLayer) sourceLayer.setVisible(false);
-  if (isTract) ensureTractographyLayer().setVisible(true);
-  else if (tractographyLayer) tractographyLayer.setVisible(false);
+  if (isConnectome) ensureConnectomeLayer().setVisible(true); else connectomeLayer?.setVisible(false);
+  if (isSource) ensureSourceLayer().setVisible(true); else sourceLayer?.setVisible(false);
+  if (isTract) ensureTractographyLayer().setVisible(true); else tractographyLayer?.setVisible(false);
   anatomy.applyVisibility(showFrostedShell && !isDkMode(), state.mode, state.cortexModelId === "allen");
 
   document.querySelectorAll("#mode-group .seg-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.mode === state.mode));
@@ -267,6 +266,7 @@ function applyModeVisibility() {
     ["mode-group", state.mode === "electrodes" || state.hideInternalModeTabs],
     ["atlas-select", state.mode !== "atlas"], ["atlas-card", state.mode !== "atlas" || anatomy.isPanelOpen()],
     ["atlas-explode-box", state.mode !== "atlas" || state.cortexModelId !== "allen"],
+    ["connectome-threshold-label", state.hostControlsConnectome], ["connectome-threshold", state.hostControlsConnectome], ["connectome-threshold-val", state.hostControlsConnectome],
     ["connectome-bar", !isConnectome], ["source-bar", !isSource], ["source-mri-btn", !isSource],
     ["tract-bar", !isTract], ["tract-open-btn", !isTract],
     ["tract-bundle-select", !isTract || !!tractographyLayer?.isCustomLoaded()],
@@ -275,7 +275,7 @@ function applyModeVisibility() {
     ["mri-clip-btn", !isMri], ["mri-atlas-btn", !isMri], ["mri-open-btn", !isMri],
     ["hint-pill", isMri || isConnectome || isSource || isTract], ["mri-coord-pill", !isMri],
     ["colorbar-card", !showHeatUi || anatomy.isPanelOpen()], ["colormap-btn", !showHeatUi],
-    ["preset-btn", !((showHeatUi && !state.isRealField) || isConnectome || isSource)],
+    ["preset-btn", isConnectome ? (state.hostControlsConnectome || !!state.connectomeData) : !((showHeatUi && !state.isRealField) || isSource)],
   ]) {
     document.getElementById(id)?.classList.toggle("hidden", hide);
   }
@@ -295,10 +295,10 @@ function updateColorbarUI() {
     : (isSource ? `场景：${ensureSourceLayer().getPreset().label}` : `分布：${PRESETS[state.presetIndex].label}`);
   const gradStops = [...cm.stops].reverse().map(([p, rgb]) => `rgb(${rgb[0]},${rgb[1]},${rgb[2]}) ${((1 - p) * 100).toFixed(1)}%`).join(", ");
   document.getElementById("colorbar-gradient").style.background = `linear-gradient(to bottom, ${gradStops})`;
-  document.getElementById("colorbar-unit").textContent = isConnectome ? "连接强度" : (isSource ? "sLORETA (nA·m)" : state.scaleInfo.unit);
+  document.getElementById("colorbar-unit").textContent = isConnectome ? (state.connectomeData?.metricLabel || "连接强度") : (isSource ? "sLORETA (nA·m)" : state.scaleInfo.unit);
   document.getElementById("tick-max").textContent = isConnectome ? "1.00" : (isSource ? "100" : state.scaleInfo.maxText);
-  document.getElementById("tick-mid").textContent = isConnectome ? "0.60" : (isSource ? "50" : state.scaleInfo.midText);
-  document.getElementById("tick-min").textContent = isConnectome ? "0.20" : (isSource ? "0" : state.scaleInfo.minText);
+  document.getElementById("tick-mid").textContent = isConnectome ? (state.connectomeData ? "0.50" : "0.60") : (isSource ? "50" : state.scaleInfo.midText);
+  document.getElementById("tick-min").textContent = isConnectome ? (state.connectomeData ? "0.00" : "0.20") : (isSource ? "0" : state.scaleInfo.minText);
 }
 
 function updateAtlasLegendUI() {
@@ -527,6 +527,7 @@ document.getElementById("tract-reset-file-btn").addEventListener("click", () => 
 
 document.getElementById("mri-back-source-btn").addEventListener("click", () => switchMode("source"));
 document.getElementById("connectome-threshold").addEventListener("input", (ev) => {
+  if (state.hostControlsConnectome) return;
   const val = parseFloat(ev.target.value);
   document.getElementById("connectome-threshold-val").textContent = val.toFixed(2);
   if (state.mode === "connectome") updateConnectomeStatusUI(ensureConnectomeLayer().setThreshold(val));
@@ -586,11 +587,20 @@ window.chrome?.webview?.addEventListener("message", (ev) => {
   } else if (msg.type === "cortexModelError" && msg.model === "fsaverage") {
     ensureDkLayer().setError(msg.message);
     applyModeVisibility();
+  } else if (msg.type === "setConnectomeData") {
+    state.connectomeData = msg.data || null;
+    if (Number.isFinite(msg.data?.threshold)) {
+      ensureConnectomeLayer().setThreshold(msg.data.threshold);
+      document.getElementById("connectome-threshold").value = msg.data.threshold.toFixed(2);
+      document.getElementById("connectome-threshold-val").textContent = msg.data.threshold.toFixed(2);
+    }
+    if (state.mode === "connectome") { applyModeVisibility(); recolorActiveSurfaces(); }
   } else if (msg.type === "setSceneState") {
     state.isRealField = !!msg.isRealField;
     state.isPreviewHeatmap = !!msg.isPreviewHeatmap;
     state.enableLabModes = !!msg.enableLabModes;
     state.hideInternalModeTabs = !!msg.hideInternalModeTabs;
+    state.hostControlsConnectome = msg.forcedMode === "connectome" && !state.enableLabModes && !state.isPreviewHeatmap;
     state.showDimSwitcher = !!msg.showDimSwitcher;
     if (msg.forcedMode) state.mode = msg.forcedMode;
     else if (!state.isRealField && !state.isPreviewHeatmap) state.mode = "electrodes";

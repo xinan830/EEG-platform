@@ -109,12 +109,14 @@ public sealed partial class RecordingReviewViewModelTests
     [Fact]
     public void ExportToolbarDoesNotReserveSpaceForStatusText()
     {
-        var view = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures", "RecordingReviewView.xaml"));
-        var button = Assert.Single(view.Descendants(), element =>
-            (string?)element.Attribute("Content") == "{Binding SignalExportButtonText}");
-        Assert.Equal("报告", (string?)button.ElementsAfterSelf().First().Attribute("Content"));
-        Assert.DoesNotContain(button.Parent!.Elements(), element =>
-            ((string?)element.Attribute("Text"))?.Contains("SignalExportStatus") == true);
+        var viewText = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "RecordingReviewView.xaml"));
+        var factoryPath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "BrainPlatform.Desktop", "Modules", "Review", "Views", "ReviewSessionToolbarFactory.cs"));
+        var factorySource = File.ReadAllText(factoryPath);
+        Assert.Contains("CustomizableSessionToolbar", viewText, StringComparison.Ordinal);
+        Assert.Contains("vm.SignalExportButtonText", factorySource, StringComparison.Ordinal);
+        Assert.DoesNotContain("SignalExportStatus", viewText, StringComparison.Ordinal);
     }
 
     [Fact]

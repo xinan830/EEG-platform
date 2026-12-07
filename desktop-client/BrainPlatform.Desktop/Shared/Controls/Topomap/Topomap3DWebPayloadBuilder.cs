@@ -114,20 +114,26 @@ internal static class Topomap3DWebPayloadBuilder
         }
         else
         {
-            var selected = labels
-                .Where(label => !string.IsNullOrWhiteSpace(label))
-                .Select(label => label.Trim())
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var normalizedToOriginal = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in labels)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                var trimmed = raw.Trim();
+                normalizedToOriginal.TryAdd(trimmed, trimmed);
+                var canonical = CanonicalSiteKey(trimmed);
+                normalizedToOriginal.TryAdd(canonical, trimmed);
+            }
 
             foreach (var group in scalp.ElectrodeLocations
-                         .Where(site => selected.Contains(site.Channel) || selected.Contains(site.CanonicalChannel))
+                         .Where(site => normalizedToOriginal.ContainsKey(site.Channel) || normalizedToOriginal.ContainsKey(site.CanonicalChannel))
                          .GroupBy(site => site.CanonicalChannel, StringComparer.OrdinalIgnoreCase))
             {
                 var site = group.First();
-                var displayLabel = labels.FirstOrDefault(label =>
-                    string.Equals(label?.Trim(), site.Channel, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(label?.Trim(), site.CanonicalChannel, StringComparison.OrdinalIgnoreCase))?.Trim()
-                    ?? site.Channel;
+                var displayLabel = normalizedToOriginal.TryGetValue(site.Channel, out var direct)
+                    ? direct
+                    : normalizedToOriginal.TryGetValue(site.CanonicalChannel, out var byCanon)
+                        ? byCanon
+                        : site.Channel;
                 electrodes.Add(new
                 {
                     label = displayLabel,
@@ -161,6 +167,28 @@ internal static class Topomap3DWebPayloadBuilder
             showLabels,
             electrodes,
         }, CamelJsonOptions);
+    }
+
+    private static string CanonicalSiteKey(string raw)
+    {
+        var key = raw.Trim().ToUpperInvariant();
+        if (key.StartsWith("EEG ", StringComparison.Ordinal)) key = key[4..].Trim();
+        foreach (var suffix in new[] { "-REF", "-AVG", "-A1", "-A2", "-M1", "-M2" })
+        {
+            if (key.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                key = key[..^suffix.Length].Trim();
+                break;
+            }
+        }
+        return key switch
+        {
+            "T3" => "T7",
+            "T4" => "T8",
+            "T5" => "P7",
+            "T6" => "P8",
+            _ => key,
+        };
     }
 
     private static string FormatUnitLabel(string? unit) => unit switch

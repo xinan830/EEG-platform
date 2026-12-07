@@ -47,6 +47,7 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public ReviewAlgorithmPanelRegistration? Registration => registration;
     public bool IsBottomPreferred => false;
     public bool IsSpectralInspection => AlgorithmId is "spectral-values" or "custom-frequency-inspection";
+    public bool IsConnectivity => AlgorithmId == RecordingReviewViewModel.ConnectivityPanelId;
 
     public string CardHeaderTitle => PanelKind switch
     {
@@ -56,6 +57,7 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
         ReviewAnalysisPanelKind.CustomFrequencyInspection => "自定义频段",
         ReviewAnalysisPanelKind.Psd => "PSD",
         ReviewAnalysisPanelKind.Stft => "STFT",
+        ReviewAnalysisPanelKind.Connectivity => "功能连接",
         ReviewAnalysisPanelKind.Scalar => AlgorithmId switch
         {
             "faa" => "FAA",
@@ -165,6 +167,7 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public StftReviewAnalysisViewModel StftAnalysis => owner.StftAnalysis;
     public ReviewSpectralValuesViewModel SpectralValues => owner.SpectralValues;
     public ReviewCustomFrequencyInspectionViewModel CustomFrequencyInspection => owner.CustomFrequencyInspection;
+    public ConnectivityReviewAnalysisViewModel ConnectivityAnalysis => owner.ConnectivityAnalysis;
     public BrainPlatform.Desktop.Shared.Time.RecordingTimeDisplayContext TimeDisplay => owner.TimeDisplay;
     public double PositionSeconds => owner.PositionSeconds;
 

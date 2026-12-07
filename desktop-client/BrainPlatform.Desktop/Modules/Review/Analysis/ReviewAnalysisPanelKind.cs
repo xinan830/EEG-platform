@@ -10,4 +10,5 @@ public enum ReviewAnalysisPanelKind
     CustomFrequencyInspection,
     CorticalHai,
     Individualized,
+    Connectivity,
 }

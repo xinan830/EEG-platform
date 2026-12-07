@@ -39,6 +39,7 @@ public sealed partial class RecordingReviewViewModel
     public bool IsPsdSlotOpen => GetOpenSlot("psd") is not null;
     public bool IsSpectralValuesSlotOpen => GetOpenSlot(SpectralValuesPanelId) is not null;
     public bool IsCustomFrequencySlotOpen => GetOpenSlot(CustomFrequencyInspectionPanelId) is not null;
+    public bool IsConnectivitySlotOpen => GetOpenSlot(ConnectivityPanelId) is not null;
     public bool IsStftSlotOpen => GetOpenSlot("stft") is not null;
     public bool IsFaaSlotOpen => GetOpenSlot("faa") is not null;
     public bool IsIapfSlotOpen => GetOpenSlot("iapf") is not null;
@@ -189,6 +190,7 @@ public sealed partial class RecordingReviewViewModel
         RaisePropertyChanged(nameof(IsPsdSlotOpen));
         RaisePropertyChanged(nameof(IsSpectralValuesSlotOpen));
         RaisePropertyChanged(nameof(IsCustomFrequencySlotOpen));
+        RaisePropertyChanged(nameof(IsConnectivitySlotOpen));
         RaisePropertyChanged(nameof(IsStftSlotOpen));
         RaisePropertyChanged(nameof(IsFaaSlotOpen));
         RaisePropertyChanged(nameof(IsIapfSlotOpen));

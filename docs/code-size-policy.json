@@ -139,8 +139,8 @@
     },
     "desktop-client/BrainPlatform.Desktop/Assets/Topomap3D/connectome_layer.js": {
       "decision": "keep",
-      "max_lines": 450,
-      "reason": "单一 Three.js connectome overlay，拥有连接线/节点投影与交互；共享 viewer 场景由入口模块持有。继续扩展前复核拆分边界。"
+      "max_lines": 460,
+        "reason": "单一 Three.js connectome overlay，拥有连接线/节点投影与交互；共享 viewer 场景由入口模块持有。新增真实连边别名解析与未映射通道提示后为 451 行，未达到 600 行高风险线；继续扩展前复核拆分边界。"
     },
     "desktop-client/BrainPlatform.Desktop/Assets/Topomap3D/source_layer.js": {
       "decision": "keep",

@@ -15,7 +15,11 @@ public sealed partial class RecordingReviewViewModel
 
     internal async Task OpenAnalysisAsync(string algorithmId)
     {
-        if (algorithmId is SpectralValuesPanelId or CustomFrequencyInspectionPanelId
+        if (algorithmId == ConnectivityPanelId)
+        {
+            if (analysisCoordinators.Count == 0) throw new InvalidOperationException("回放页未配置后端分析协调器。");
+        }
+        else if (algorithmId is SpectralValuesPanelId or CustomFrequencyInspectionPanelId
             ? !analysisCoordinators.ContainsKey("psd") || !analysisCoordinators.ContainsKey("rbp")
             : !analysisCoordinators.ContainsKey(algorithmId) || !analysisPanels.ContainsKey(algorithmId))
             throw new InvalidOperationException($"回放页未配置 {algorithmId} 算法。");
@@ -23,7 +27,8 @@ public sealed partial class RecordingReviewViewModel
         if (GetOpenSlot(algorithmId) is { } existing)
         {
             FocusAnalysisSlot(algorithmId);
-            if (existing.IsStale || !existing.IsAnalysisAttached)
+            if (existing.IsConnectivity) await RefreshConnectivitySlotAsync(existing);
+            else if (existing.IsStale || !existing.IsAnalysisAttached)
             {
                 existing.AnalysisPanelStartSeconds = PositionSeconds;
                 existing.IsStale = false;
@@ -91,7 +96,8 @@ public sealed partial class RecordingReviewViewModel
 
     private ReviewAnalysisCardViewModel CreateSlot(string algorithmId)
     {
-        var sourceId = algorithmId is SpectralValuesPanelId or CustomFrequencyInspectionPanelId ? "psd" : algorithmId;
+        var sourceId = algorithmId is SpectralValuesPanelId or CustomFrequencyInspectionPanelId ? "psd"
+            : algorithmId == ConnectivityPanelId ? analysisCoordinators.Keys.First() : algorithmId;
         var coordinator = CreateSlotCoordinator(sourceId);
         if (algorithmId == SpectralValuesPanelId)
         {
@@ -102,6 +108,11 @@ public sealed partial class RecordingReviewViewModel
         {
             return new ReviewAnalysisCardViewModel(this, algorithmId, "自定义频段",
                 ReviewAnalysisPanelKind.CustomFrequencyInspection, null, coordinator, PositionSeconds);
+        }
+        if (algorithmId == ConnectivityPanelId)
+        {
+            return new ReviewAnalysisCardViewModel(this, algorithmId, "功能连接",
+                ReviewAnalysisPanelKind.Connectivity, null, analysisCoordinators.Values.First(), PositionSeconds);
         }
         var registration = analysisPanels[algorithmId];
         return new ReviewAnalysisCardViewModel(this, algorithmId, registration.DisplayName,
@@ -132,6 +143,7 @@ public sealed partial class RecordingReviewViewModel
         slot.SpectralRbpBinding?.DetachRun();
         if (slot.AlgorithmId == SpectralValuesPanelId) ClearSpectralValuesSlot(slot);
         if (slot.AlgorithmId == CustomFrequencyInspectionPanelId) ClearCustomFrequencySlot(slot);
+        if (slot.IsConnectivity) ClearConnectivitySlot(slot);
         slot.ApplyPresentation(null);
     }
 
@@ -176,6 +188,7 @@ public sealed partial class RecordingReviewViewModel
                 await DetachSlotAsync(slot);
                 token.ThrowIfCancellationRequested();
                 if (slot.IsClosed || revision != slot.ConfigurationRevision) return;
+                if (slot.IsConnectivity) { await RefreshConnectivitySlotAsync(slot, externalToken: token); return; }
 
                 slot.AnalysisPreparationText = $"正在准备 {slot.Coordinator.AlgorithmDisplayName}…";
                 RaiseActiveSlotPreparationIfSame(slot);
@@ -321,6 +334,7 @@ public sealed partial class RecordingReviewViewModel
             slot.PreparationCancellation?.Cancel();
             if (slot.AlgorithmId == SpectralValuesPanelId) InvalidateSpectralSlot(slot);
             if (slot.AlgorithmId == CustomFrequencyInspectionPanelId) InvalidateSpectralSlot(slot);
+            if (slot.IsConnectivity) CancelConnectivityRequest();
             slot.Binding?.DetachRun();
             slot.ConfigurationRevision++;
             slot.IsStale = true;
