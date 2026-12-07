@@ -81,7 +81,7 @@ public partial class App : System.Windows.Application
         var algorithmClient = new HttpAlgorithmClient(new HttpClient
         {
             BaseAddress = backendEndpoint,
-            Timeout = TimeSpan.FromSeconds(15),
+            Timeout = Timeout.InfiniteTimeSpan,
         });
         var electrodeLocationClient = new Modules.Channels.Api.HttpElectrodeLocationClient(new HttpClient
         {

@@ -122,7 +122,8 @@ public sealed partial class HttpAlgorithmClient : IPreprocessingClient
             HttpMethod.Get,
             $"api/recordings/{Uri.EscapeDataString(RequireId(recordingId))}/preprocessing/ica-components?{string.Join("&", parts)}",
             null,
-            cancellationToken);
+            cancellationToken,
+            TimeSpan.FromMinutes(2));
     }
 
     public Task<PreprocessingPreviewWindowResponse> PreviewPreprocessedWindowAsync(

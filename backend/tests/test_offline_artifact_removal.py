@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import numpy as np
+import mne
 import pytest
 
 from app.scientific.artifact_removal import apply_offline_artifact_removal, inspect_ica_components
+from app.scientific.artifact_removal_scoring import score_eog_references
 from app.scientific.contracts.preprocessing import ArtifactRemovalSpec
 
 
@@ -43,6 +45,31 @@ def _synthesize_eeg_with_blinks(
 
     mixed = clean + blink[:, None] * _BLINK_WEIGHTS[None, :]
     return mixed, clean, blink
+
+
+def test_shared_eog_scoring_matches_mne_scores_and_recommendations():
+    mixed, _, _ = _synthesize_eeg_with_blinks(duration_s=20.0)
+    info = mne.create_info(list(_CHANNELS_10), 250.0, ch_types="eeg")
+    raw = mne.io.RawArray(np.ascontiguousarray(mixed.T), info, verbose=False)
+    raw.filter(l_freq=1.0, h_freq=None, verbose=False)
+    ica = mne.preprocessing.ICA(
+        n_components=8, method="infomax", fit_params={"extended": True}, max_iter=100,
+        random_state=42, verbose=False,
+    )
+    ica.fit(raw, verbose=False)
+
+    actual_scores, actual_indices = score_eog_references(ica, raw, ("Fp1", "Fp2"), 0.7)
+    expected_scores = np.zeros(ica.n_components_)
+    expected_indices = set()
+    for channel in ("Fp1", "Fp2"):
+        indices, scores = ica.find_bads_eog(
+            raw, ch_name=channel, threshold=0.7, measure="correlation", verbose=False,
+        )
+        expected_indices.update(indices)
+        expected_scores = np.where(np.abs(scores) > np.abs(expected_scores), scores, expected_scores)
+
+    np.testing.assert_array_equal(actual_scores, expected_scores)
+    assert actual_indices == expected_indices
 
 
 def test_eog_regression_attenuates_blinks_preserves_alpha_and_propagates_nan_gaps():

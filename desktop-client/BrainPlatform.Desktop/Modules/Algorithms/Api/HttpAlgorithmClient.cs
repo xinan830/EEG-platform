@@ -217,8 +217,12 @@ public sealed partial class HttpAlgorithmClient : IAlgorithmClient, IRecordingRe
         HttpMethod method,
         string relativePath,
         object? payload,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TimeSpan? requestTimeout = null)
     {
+        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(requestTimeout ?? TimeSpan.FromSeconds(15));
+        var requestToken = timeoutSource.Token;
         using var request = new HttpRequestMessage(method, relativePath);
         var requestId = Guid.NewGuid().ToString("N");
         request.Headers.TryAddWithoutValidation("X-Request-ID", requestId);
@@ -231,13 +235,20 @@ public sealed partial class HttpAlgorithmClient : IAlgorithmClient, IRecordingRe
         HttpResponseMessage response;
         try
         {
-            response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken)
                 .ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
             DesktopLog.Error($"http_failed request_id={requestId} method={method.Method} path={relativePath} elapsed_ms={started.Elapsed.TotalMilliseconds:0.0}", exception);
             throw;
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            var timeoutException = new TimeoutException(
+                $"算法请求超过 {requestTimeout ?? TimeSpan.FromSeconds(15)}，请重试。", exception);
+            DesktopLog.Error($"http_timeout request_id={requestId} method={method.Method} path={relativePath} elapsed_ms={started.Elapsed.TotalMilliseconds:0.0}", timeoutException);
+            throw timeoutException;
         }
         using (response)
         {
@@ -249,8 +260,8 @@ public sealed partial class HttpAlgorithmClient : IAlgorithmClient, IRecordingRe
             }
 
             var result = DesktopLog.PerformanceDiagnosticsEnabled && relativePath.StartsWith("api/analysis-windows/", StringComparison.Ordinal)
-                ? await ReadMeasuredResponseAsync<T>(response, requestId, relativePath, identity, cancellationToken).ConfigureAwait(false)
-                : await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken).ConfigureAwait(false);
+                ? await ReadMeasuredResponseAsync<T>(response, requestId, relativePath, identity, requestToken).ConfigureAwait(false)
+                : await response.Content.ReadFromJsonAsync<T>(JsonOptions, requestToken).ConfigureAwait(false);
             if (result is AnalysisRunResponse run) CurrentAlgorithmResult.Require(run);
             return result ?? throw new AlgorithmApiException(
                 response.StatusCode, "EMPTY_RESPONSE", "算法服务返回了空响应。");

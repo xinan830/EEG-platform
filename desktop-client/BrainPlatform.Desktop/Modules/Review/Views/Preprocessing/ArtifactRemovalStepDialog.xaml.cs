@@ -27,6 +27,7 @@ public partial class ArtifactRemovalStepDialog : Window
     private async void OnOpenIcaReviewClick(object sender, RoutedEventArgs e)
     {
         OpenIcaReviewButton.IsEnabled = false;
+        OpenIcaReviewButton.Content = "正在拟合 ICA…";
         try
         {
             var response = await viewModel.InspectIcaForDialogAsync();
@@ -56,6 +57,7 @@ public partial class ArtifactRemovalStepDialog : Window
         finally
         {
             OpenIcaReviewButton.IsEnabled = true;
+            OpenIcaReviewButton.Content = "拟合 ICA 并打开审查";
         }
     }
 

@@ -23,6 +23,7 @@ from app.scientific.contracts.artifact_removal import (
 )
 from app.scientific.artifact_removal_validity import build_application_validity
 from app.scientific.artifact_reference_signals import ArtifactReferenceSignals
+from app.scientific.artifact_removal_scoring import score_eog_references
 from app.scientific.ica_classifier import (
     ICA_DEFAULT_MAX_ITER,
     classify_ica_components,
@@ -314,15 +315,10 @@ def fit_ica_model(
     if references is not None:
         scoring_raw, reference_lookup = references.scoring_raw(data, names, rate, finite_rows)
     eog_scores, auto_eog = np.zeros(ica.n_components_, dtype=np.float64), set()
-    for ch in eog_names:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)
-            indices, scores = ica.find_bads_eog(
-                scoring_raw, ch_name=reference_lookup.get(ch, ch), threshold=norm.ica_eog_threshold,
-                measure="correlation", verbose=False)
-        auto_eog.update(int(i) for i in indices)
-        arr = np.asarray(scores, dtype=np.float64)
-        eog_scores = np.where(np.abs(arr) > np.abs(eog_scores), arr, eog_scores)
+    if eog_names:
+        eog_scores, auto_eog = score_eog_references(
+            ica, scoring_raw, tuple(reference_lookup.get(ch, ch) for ch in eog_names), norm.ica_eog_threshold,
+        )
 
     ecg_scores, auto_ecg = np.zeros(ica.n_components_, dtype=np.float64), set()
     for ch in ecg_names:

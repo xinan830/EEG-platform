@@ -7,6 +7,16 @@
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVis" />
+            <Style x:Key="TableComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource AppRoundedFilterComboBoxStyle}">
+                <Setter Property="Height" Value="32" />
+                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="Foreground" Value="#0F172A" />
+                <Style.Triggers>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Opacity" Value="0.6" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
             <Style x:Key="ModernToggleSwitch" TargetType="CheckBox">
                 <Setter Property="Width" Value="38" /><Setter Property="Height" Value="20" />
                 <Setter Property="Cursor" Value="Hand" /><Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -139,18 +149,21 @@
                             <TextBox Grid.Column="3" Text="{Binding ElectrodeLabel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      IsEnabled="{Binding CanEdit}" Style="{StaticResource ModernInputBox}"
                                      Height="32" Margin="0,0,10,0" Padding="8,0" VerticalAlignment="Center" />
-                            <ComboBox Grid.Column="4" ItemsSource="{Binding PrimaryTypeOptions}"
+                            <ComboBox Grid.Column="4" Style="{StaticResource TableComboBoxStyle}"
+                                      ItemsSource="{Binding PrimaryTypeOptions}"
                                       SelectedValuePath="Value" DisplayMemberPath="Label"
                                       SelectedValue="{Binding PhysiologicalPrimaryType, Mode=TwoWay}"
                                       Visibility="{Binding IsEegInput, Converter={StaticResource BoolToVis}}"
-                                      Height="32" Margin="0,0,10,0" VerticalAlignment="Center" />
-                            <Grid Grid.Column="5" Margin="0,0,10,0" VerticalAlignment="Center">
-                                <ComboBox ItemsSource="{Binding SiteOptions}"
+                                      Margin="0,0,12,0" VerticalAlignment="Center" />
+                            <Grid Grid.Column="5" Margin="0,0,12,0" VerticalAlignment="Center">
+                                <ComboBox Style="{StaticResource TableComboBoxStyle}"
+                                          ItemsSource="{Binding SiteOptions}"
                                           SelectedValuePath="Value" DisplayMemberPath="Label"
                                           SelectedValue="{Binding PhysiologicalSite, Mode=TwoWay}"
                                           Visibility="{Binding CanSelectSite, Converter={StaticResource BoolToVis}}"
-                                          Height="32" VerticalAlignment="Center" />
+                                          VerticalAlignment="Center" />
                                 <CheckBox Content="兼任 EOG 代理"
+                                          Style="{StaticResource ModernCheckBoxStyle}"
                                           IsChecked="{Binding UseAsEogProxy, Mode=TwoWay}"
                                           Visibility="{Binding CanUseAsEogProxy, Converter={StaticResource BoolToVis}}"
                                           FontSize="12" Foreground="#334155" VerticalAlignment="Center" />

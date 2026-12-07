@@ -233,7 +233,7 @@
     "backend/app/scientific/artifact_removal.py": {
       "decision": "keep",
       "max_lines": 460,
-      "reason": "457-line pure scientific artifact-removal module. Dedicated references add joint-finite ICA scoring and EEG-only EOG regression/SSP without changing scientific formulas. Shared role resolution, finite-span filtering and result evidence remain one coherent module. Evaluated splitting SSP/regression: it introduced reverse imports of these shared owners without independent lifecycle ownership, so retain the cohesive module and reassess before adding another algorithm."
+      "reason": "442-line pure scientific artifact-removal coordinator. Repeated multi-reference EOG source transformation and filtering now live in artifact_removal_scoring.py. Shared role resolution, finite-span fitting, method dispatch and result evidence remain cohesive. The prior SSP/regression split evaluation found reverse imports of shared owners without independent lifecycle ownership, so reassess before adding another algorithm."
     },
     "backend/app/scientific/artifact_segments.py": {
       "decision": "keep",

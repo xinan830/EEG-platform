@@ -90,15 +90,18 @@
                                         <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="2" Text="{Binding IdentitySourceLabel}" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" />
                                         <ComboBox Grid.Column="3" Style="{StaticResource AppRoundedFilterComboBoxStyle}"
+                                                  Height="34" FontSize="12.5"
                                                   ItemsSource="{Binding PrimaryTypeOptions}" SelectedValuePath="Value"
                                                   DisplayMemberPath="Label" SelectedValue="{Binding PrimaryType, Mode=TwoWay}"
-                                                  Margin="0,0,10,0" />
+                                                  Margin="0,0,12,0" />
                                         <Grid Grid.Column="4" VerticalAlignment="Center">
                                             <ComboBox Style="{StaticResource AppRoundedFilterComboBoxStyle}"
+                                                      Height="34" FontSize="12.5"
                                                       ItemsSource="{Binding SiteOptions}" SelectedValuePath="Value"
                                                       DisplayMemberPath="Label" SelectedValue="{Binding Site, Mode=TwoWay}"
                                                       Visibility="{Binding CanSelectSite, Converter={StaticResource PrepBoolToVis}}" />
-                                            <CheckBox Content="兼任 EOG 代理" IsChecked="{Binding UseAsEogProxy, Mode=TwoWay}"
+                                            <CheckBox Content="兼任 EOG 代理" Style="{StaticResource PrepToggleSwitchStyle}"
+                                                      IsChecked="{Binding UseAsEogProxy, Mode=TwoWay}"
                                                       Visibility="{Binding CanUseAsEogProxy, Converter={StaticResource PrepBoolToVis}}"
                                                       FontSize="12" Foreground="#334155" VerticalAlignment="Center" />
                                         </Grid>
