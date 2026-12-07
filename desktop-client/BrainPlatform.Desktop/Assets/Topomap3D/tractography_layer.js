@@ -3,7 +3,7 @@ import * as THREE from "./vendor/three.module.min.js";
 /**
  * 3D DTI White Matter Tractography experimental layer.
  * - Generates an anatomically structured 5-bundle human white-matter demonstration atlas
- *   fitted strictly inside the loaded fsaverage cortex bounding box.
+ *   fitted strictly inside the loaded cortex bounding box.
  * - Uses standard DTI DEC (Directionally Encoded Color) per streamline segment:
  *     Red = Left-Right (|dx|), Green = Anterior-Posterior (|dz|), Blue = Superior-Inferior (|dy|).
  * - Includes built-in offline parsers for real MRtrix3 (.tck) and TrackVis (.trk) streamline files.

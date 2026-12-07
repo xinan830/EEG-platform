@@ -281,15 +281,35 @@ public partial class Topomap3DWebView : UserControl
                      doc.RootElement.TryGetProperty("mode", out var modeEl))
             {
                 var mode = modeEl.GetString();
-                if (!string.IsNullOrWhiteSpace(mode))
-                {
-                    ActiveModeChanged?.Invoke(this, mode);
-                }
+                if (!string.IsNullOrWhiteSpace(mode)) ActiveModeChanged?.Invoke(this, mode);
             }
+            else if (string.Equals(msgType, "requestCortexModel", StringComparison.Ordinal) &&
+                     doc.RootElement.TryGetProperty("model", out var modelEl))
+            {
+                var modelKey = modelEl.GetString();
+                if (!string.IsNullOrWhiteSpace(modelKey)) _ = SendCompanionCortexAsync(modelKey.Trim());
+            }
+        }
+        catch (Exception ex) { DesktopLog.Warning($"topomap_3d_webview_message_error={ex.Message}"); }
+    }
+
+    private async Task SendCompanionCortexAsync(string modelKey)
+    {
+        try
+        {
+            var cortexJson = await Topomap3DModelProvider.GetCortexModelJsonAsync(modelKey, CancellationToken.None);
+            if (!IsLoaded || usingFallback || WebView.CoreWebView2 is null) return;
+            var keyJson = JsonSerializer.Serialize(modelKey);
+            WebView.CoreWebView2.PostWebMessageAsJson($"{{\"type\":\"setCompanionCortexModel\",\"modelKey\":{keyJson},\"model\":{cortexJson}}}");
         }
         catch (Exception ex)
         {
-            DesktopLog.Warning($"topomap_3d_webview_message_error={ex.Message}");
+            DesktopLog.Warning($"topomap_3d_companion_cortex_unavailable={modelKey}:{ex.Message}");
+            if (string.Equals(modelKey, "fsaverage", StringComparison.Ordinal) && IsLoaded && !usingFallback && WebView.CoreWebView2 is not null)
+            {
+                var errorMessage = JsonSerializer.Serialize(new { type = "cortexModelError", model = modelKey, message = "请检查后端服务和 fsaverage 模型资产。" });
+                WebView.CoreWebView2.PostWebMessageAsJson(errorMessage);
+            }
         }
     }
 
@@ -324,24 +344,10 @@ public partial class Topomap3DWebView : UserControl
             return;
         }
         if (!IsLoaded || !viewerReady || WebView.CoreWebView2 is null) return;
-
-        CancelSync();
-        var cts = new CancellationTokenSource();
-        syncCts = cts;
-        var scalp = ScalpModel;
-        var labels = ElectrodeLabels ?? Array.Empty<string>();
-        var field = Field;
-        var scaleState = ColorScaleState;
-        var isPreview = IsHeatmapPreview;
-        var showDim = ShowDimensionSwitcher;
-        var windowText = WindowText;
-        var enableLabModes = EnablePreviewLabModes;
-        var hideInternalTabs = HideInternalModeTabs;
-        var externalMode = ExternalMode;
-        var customLocations = CustomElectrodeLocations;
-        var showLabels = ShowElectrodeLabels;
-        _ = SyncSceneAsync(scalp, labels, field, scaleState, isPreview, showDim, windowText, enableLabModes, hideInternalTabs, externalMode, customLocations, showLabels, cts, cts.Token);
-    }
+    CancelSync();
+    var cts = new CancellationTokenSource(); syncCts = cts;
+    _ = SyncSceneAsync(ScalpModel, ElectrodeLabels ?? Array.Empty<string>(), Field, ColorScaleState, IsHeatmapPreview, ShowDimensionSwitcher, WindowText, EnablePreviewLabModes, HideInternalModeTabs, ExternalMode, CustomElectrodeLocations, ShowElectrodeLabels, cts, cts.Token);
+  }
 
     private async Task SyncSceneAsync(
         ElectrodeScalpModel3D? scalp,

@@ -290,7 +290,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 SECTION 3: FREESURFER (`fsaverage`, `aparc` / DK, `aparc+aseg.mgz`)
 ================================================================================
 Applies to:
-  - `backend/app/assets/topomap_3d/fsaverage_cortex_atlas_v1.npz` & `.json`
+  - `backend/app/assets/topomap_3d/fsaverage_ico5_cortex_v1.npz` & `.json`
     (`fsaverage` pial surface, `.sulc`, and Desikan-Killiany `aparc` parcellation)
   - `desktop-client/BrainPlatform.Desktop/Assets/Topomap3D/mri/fsaverage_aparc_aseg.mgz`
     (byte-for-byte identical to MNE `MNE-fsaverage-data/fsaverage/mri/aparc+aseg.mgz`,
@@ -395,11 +395,10 @@ open source basis.
    property owned by MGH or any Contributor except those rights expressly
    granted hereunder.
 
-Modification & Packaging Record for BrainPlatform Derivative (`fsaverage_cortex_atlas_v1`):
-  - Cortical surface (`fsaverage_cortex_atlas_v1.npz`) is decimated from FreeSurfer
-    `fsaverage` `pial` topology to `ico-5` (20,484 vertices: 10,242 LH + 10,242 RH;
-    40,960 triangles), converted from MRI mm to head-frame meters, pitched -2 degrees,
-    and fitted cleanly inside `gnm_skin_mesh.npz` (`target_coordinate_frame: gnm_native`).
+Modification & Packaging Record for BrainPlatform Derivative (`fsaverage_ico5_cortex_v1`):
+  - Cortical surface (`fsaverage_ico5_cortex_v1.npz`) uses FreeSurfer `fsaverage`
+    `pial` ico-5 topology (20,484 vertices, 40,960 triangles), transformed into
+    GNM display coordinates via `tools/build_cortex_atlas_asset.py`.
   - `atlas_lobes` ("大脑脑叶分区 (DK 归并)") is deterministically aggregated from the
     68 Desikan-Killiany (`aparc`) regions via `tools/build_cortex_atlas_asset.py`.
     Not an official MGH/FreeSurfer distribution.
@@ -408,15 +407,14 @@ Modification & Packaging Record for BrainPlatform Derivative (`fsaverage_cortex_
 ================================================================================
 SECTION 4: YEO-7 FUNCTIONAL NETWORK ATLAS (CBIG) — MIT LICENSE
 ================================================================================
-Applies to: `atlas_yeo7` inside `backend/app/assets/topomap_3d/fsaverage_cortex_atlas_v1.npz`
+Applies to: `atlas_yeo7` inside `backend/app/assets/topomap_3d/fsaverage_ico5_cortex_v1.npz`
 Upstream Source:
   - Computational Brain Imaging Group (CBIG) — ThomasYeoLab/CBIG
     (`stable_projects/brain_parcellation/Yeo2011_fcMRI_clustering/1000subjects_reference/Yeo_JNeurophysiol11_SplitLabels/fsaverage5/label/{lh,rh}.Yeo2011_7Networks_N1000.annot`)
   - Repository: https://github.com/ThomasYeoLab/CBIG
 Modifications:
-  - Extracted directly from CBIG upstream `fsaverage5` (10,242 vertices/hemisphere)
-    annotations and mapped 1-to-1 onto `ico-5` cortex vertices with Chinese UI labels
-    and color palette (`tools/build_cortex_atlas_asset.py`).
+  - Extracted from CBIG upstream `fsaverage5` annotations and mapped 1-to-1 onto the
+    `fsaverage_ico5_cortex_v1` vertices with Chinese UI labels and color palette.
 
 MIT License
 
@@ -665,3 +663,24 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+
+================================================================================
+SECTION 5: HUBMAP HUMAN REFERENCE ATLAS — VISIBLE HUMAN MALE ALLEN BRAIN (CC-BY 4.0)
+================================================================================
+Applies to: `backend/app/assets/topomap_3d/allen_vh_m_cortex_v1.npz` & `.json`
+Upstream Source:
+  - NIH HuBMAP Human Reference Atlas (HRA) / Allen Brain 3D Reference Organ:
+    Visible Human Male Allen Brain (`3d-vh-m-allen-brain.glb`)
+  - License: Creative Commons Attribution 4.0 International (CC-BY 4.0)
+Modifications:
+  - Extracted 104 outer cortical gyri meshes, 30 cerebellum/brainstem structures,
+    and 143 deep subcortical/limbic/ventricular structures, simplified via QEM
+    vertex clustering, mirrored & aligned into `gnm_native` scalp coordinates,
+    assigned 104 native Allen gyral labels & anatomical lobe labels via
+    `backend/scripts/build_allen_brain_cortex.py`. DK and Yeo-7 labels remain
+    on the separate `fsaverage_ico5_cortex_v1` surface.
+  - The geometry is uniformly scaled, reflected and center-aligned for display
+    in `gnm_native`. The stored scalp containment value measures margin against
+    the GNM scalp convex hull, not distance to its triangle surface or proof of
+    anatomical registration.

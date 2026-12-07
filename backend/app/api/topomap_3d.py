@@ -47,9 +47,11 @@ def resolve_topomap_3d_locations(body: Topomap3DLocationRequest, request: Reques
 
 
 @router.get("/cortex")
-def get_topomap_3d_cortex(request: Request):
+def get_topomap_3d_cortex(request: Request, model: str = "allen"):
     try:
-        return JSONResponse(content=load_cortex_atlas_payload())
+        return JSONResponse(content=load_cortex_atlas_payload(model))
+    except KeyError:
+        return error_response(request, 404, "CORTEX_MODEL_NOT_FOUND", f"未找到内置皮层模型: {model}")
     except MappingAssetsInvalid as error:
         return error_response(request, 409, "TOPOMAP_3D_CORTEX_INVALID", str(error))
 

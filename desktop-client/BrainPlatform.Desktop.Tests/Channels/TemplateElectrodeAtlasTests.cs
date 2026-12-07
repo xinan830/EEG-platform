@@ -118,6 +118,40 @@ public sealed class TemplateElectrodeAtlasTests
         Assert.Equal("BS_128", electrodes[127].GetProperty("label").GetString());
     }
 
+    [Fact]
+    public void Topomap3DWebPayloadBuilder_ForwardsValidRawFieldValuesAndUnit()
+    {
+        var scalp = new ElectrodeScalpModel3D(
+            "gnm-colin27-head", "gnm-skin-mesh-v1", "mne.colin27_1020-to-gnm-head", 4,
+            "m", "a", "g", "colin27_1020", "1.13.2", "head", "m", "gnm_native", "GNM model units",
+            "standard_template_visualization", "ok",
+            [0, 0.28, 0.04], [-1, 0, 0], [0, 0.29, 0.96], [0, 0.96, -0.29],
+            [
+                new ElectrodeLocation3D("Cz", "Cz", [0, 0.31, 0.14], "anchor", false, true),
+                new ElectrodeLocation3D("Fz", "Fz", [0, 0.32, 0.20], "anchor", false, true),
+            ],
+            [[0, 0, 0]], [[0, 0, 0]]);
+        var field = new TopomapField(
+            "alpha", "Alpha relative power", "ratio", null,
+            [
+                new TopomapPoint("Cz", "Cz", null, null, 0.25, "included", null),
+                new TopomapPoint("Fz", "Fz", null, null, 0.75, "excluded", null),
+            ],
+            null, "ok", ["Cz"], ["Fz"], null, null);
+
+        var json = Topomap3DWebPayloadBuilder.BuildSceneStateJson(
+            scalp, [], field, null, false, false, "10–20 s");
+
+        using var doc = JsonDocument.Parse(json);
+        var scaleInfo = doc.RootElement.GetProperty("scaleInfo");
+        Assert.Equal("相对功率 (%)", scaleInfo.GetProperty("unit").GetString());
+        var electrodes = doc.RootElement.GetProperty("electrodes");
+        Assert.Equal(1, electrodes.GetArrayLength());
+        Assert.Equal("Cz", electrodes[0].GetProperty("canonical").GetString());
+        Assert.Equal(0.25, electrodes[0].GetProperty("value").GetDouble());
+        Assert.True(electrodes[0].TryGetProperty("valueNorm", out _));
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

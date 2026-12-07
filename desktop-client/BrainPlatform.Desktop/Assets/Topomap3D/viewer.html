@@ -79,9 +79,16 @@
   .colorbar-gradient { width: 14px; border-radius: 4px; border: 1px solid #cbd5e1; }
   .colorbar-ticks { display: flex; flex-direction: column; justify-content: space-between; font-size: 10px; color: #475569; min-width: 34px; }
 
-  .atlas-card { width: 146px; max-height: 290px; display: flex; flex-direction: column; }
-  .atlas-title { font-size: 11px; font-weight: 700; color: #1e293b; margin-bottom: 7px; }
-  .atlas-list { overflow-y: auto; display: flex; flex-direction: column; gap: 3px; padding-right: 3px; scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.5) transparent; }
+  .atlas-card { width: 252px; max-height: min(76vh, 560px); display: flex; flex-direction: column; }
+  .atlas-title { font-size: 11px; font-weight: 700; color: #1e293b; margin-bottom: 6px; }
+  .atlas-explode-box { border-bottom: 1px solid #e2e8f0; padding-bottom: 7px; margin-bottom: 7px; display: flex; flex-direction: column; gap: 5px; }
+  #atlas-filter { width: 100%; margin-bottom: 6px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 7px; font-size: 11px; font-family: inherit; outline-color: #3b82f6; }
+  .atlas-region-detail { border-bottom: 1px solid #e2e8f0; padding: 0 0 8px; margin-bottom: 7px; }
+  .atlas-detail-name { font-size: 12px; font-weight: 700; color: #1e293b; }
+  .atlas-detail-meta, .atlas-detail-window, .atlas-detail-empty, .atlas-detail-note { color: #64748b; font-size: 10px; line-height: 1.45; margin-top: 3px; }
+  .atlas-detail-heading { color: #475569; font-size: 10px; font-weight: 700; margin-top: 7px; }
+  .atlas-detail-value { color: #0f766e; font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 3px; }
+  .atlas-list { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; padding-right: 3px; scrollbar-width: thin; scrollbar-color: rgba(148,163,184,0.5) transparent; }
   .atlas-list::-webkit-scrollbar { width: 4px; }
   .atlas-list::-webkit-scrollbar-track { background: transparent; }
   .atlas-list::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.55); border-radius: 99px; }
@@ -97,11 +104,13 @@
   /* Hover Region Tooltip */
   #region-tooltip {
     position: absolute; z-index: 30; pointer-events: none; display: none;
-    background: rgba(15, 23, 42, 0.9); color: #ffffff; padding: 6px 10px;
-    border-radius: 7px; font-size: 11.5px; line-height: 1.45;
-    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22); white-space: nowrap;
+    background: rgba(15, 23, 42, 0.92); color: #ffffff; padding: 7px 11px;
+    border-radius: 8px; font-size: 11.5px; line-height: 1.45; max-width: 260px;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.24);
   }
   #region-tooltip .sub { font-size: 10px; color: #cbd5e1; }
+  #region-tooltip .func { font-size: 10.5px; color: #e2e8f0; margin-top: 3px; }
+  #region-tooltip .eeg { font-size: 10.5px; color: #7dd3fc; margin-top: 2px; font-weight: 600; }
 
   /* Bottom-Left Hint + Optional Window Badge */
   .bottom-left-stack {
@@ -171,6 +180,41 @@
   }
   .mini-chip.active { background: #eff6ff; border-color: #60a5fa; color: #1d4ed8; font-weight: 600; }
 
+  /* Anatomy Explorer Popover */
+  .anatomy-panel {
+    position: absolute; top: 52px; right: 14px; z-index: 26; width: 344px; max-height: min(78vh, 760px);
+    background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(10px); overflow: hidden;
+    border: 1px solid #cbd5e1; border-radius: 11px; padding: 10px 12px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14); font-size: 11.5px; color: #334155;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .anat-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .anat-label { font-weight: 600; color: #475569; font-size: 11px; white-space: nowrap; }
+  .anat-slider { flex: 1; accent-color: #2563eb; cursor: pointer; height: 4px; }
+  .anat-val { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; color: #1d4ed8; font-weight: 600; font-size: 11px; }
+  .anat-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .anat-browser { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 6px; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+  .anat-browser-title { color: #0f172a; font-size: 12px; font-weight: 700; }
+  #anatomy-search { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 8px; font: inherit; outline-color: #3b82f6; }
+  #anatomy-structure-list { flex: 1; overflow-y: auto; min-height: 96px; padding-right: 3px; }
+  .anat-structure-group { border-bottom: 1px solid #e2e8f0; }
+  summary.anat-group-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; list-style: none; cursor: pointer; padding: 7px 3px; color: #334155; font-weight: 600; }
+  summary.anat-group-header::-webkit-details-marker { display: none; }
+  .anat-group-title::before { content: "▸ "; display: inline-block; color: #64748b; }
+  .anat-structure-group[open] > summary .anat-group-title::before { content: "▾ "; }
+  summary.anat-group-header input { accent-color: #2563eb; cursor: pointer; }
+  .anat-structure-row { display: flex; align-items: center; gap: 5px; padding: 3px 1px 3px 8px; }
+  .anat-structure-name { min-width: 0; flex: 1; border: 0; background: transparent; padding: 4px; text-align: left; color: #334155; font: inherit; cursor: pointer; }
+  .anat-structure-name:hover { color: #1d4ed8; }
+  .anat-structure-row.selected { background: #eff6ff; border-radius: 5px; }
+  .anat-structure-row input { accent-color: #2563eb; cursor: pointer; }
+  .anat-isolate { border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; padding: 3px 6px; color: #475569; font: inherit; cursor: pointer; }
+  .anat-isolate:hover { border-color: #60a5fa; color: #1d4ed8; }
+  #anatomy-structure-detail { border-top: 1px solid #e2e8f0; padding-top: 7px; }
+  .anat-detail-title { font-size: 13px; font-weight: 700; color: #0f172a; }
+  .anat-detail-meta, .anat-detail-source { margin-top: 3px; color: #64748b; font-size: 10.5px; overflow-wrap: anywhere; }
+  .anat-detail-description { margin-top: 6px; line-height: 1.5; color: #334155; }
+
   /* Loading / Status Center Message */
   #center-status {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -188,7 +232,6 @@
     <canvas id="mri-canvas"></canvas>
     <div id="mri-status" class="hidden"></div>
   </div>
-
   <div class="top-left-bar">
     <div class="seg-group" id="mode-group">
       <button class="seg-btn active" data-mode="cortex">皮层投影</button>
@@ -199,10 +242,21 @@
       <button class="seg-btn hidden" id="mode-tract-btn" data-mode="tractography">白质纤维</button>
       <button class="seg-btn hidden" id="mode-mri-btn" data-mode="mri">MRI 切片</button>
     </div>
-    <select id="atlas-select" class="glass-select hidden" title="选择大脑皮层分区图谱">
-      <option value="lobes">脑叶分区</option>
-      <option value="dk">皮层解剖分区</option>
-      <option value="yeo7">功能网络分区</option>
+    <select id="atlas-select" class="glass-select hidden" title="选择总体大脑结构、皮层分区或独立解剖系统">
+      <option id="atlas-whole-opt" value="whole" selected>总体大脑结构 · 277</option>
+      <optgroup label="皮层分区">
+        <option value="dk">Desikan–Killiany · 68 个皮层区</option>
+        <option value="allen">Allen 104 脑回分区</option>
+        <option value="lobes">脑叶分区</option>
+      </optgroup>
+      <optgroup id="atlas-systems-optgroup" label="独立系统拆解（仅显示该系统）">
+        <option value="sys:limbic">边缘与情绪记忆系统 · 32</option>
+        <option value="sys:thalamus_bg">丘脑与基底节 · 84</option>
+        <option value="sys:ventricles_cc">胼胝体与脑室 · 27</option>
+        <option value="sys:cerebellum">小脑 · 12</option>
+        <option value="sys:midbrain">中脑 · 8</option>
+        <option value="sys:brainstem">脑桥与延髓 · 10</option>
+      </optgroup>
     </select>
     <select id="tract-bundle-select" class="glass-select hidden" title="筛选白质纤维束">
       <option value="all">全脑主要纤维束 (示意)</option>
@@ -224,6 +278,7 @@
   <div class="top-right-bar">
     <button id="preset-btn" class="glass-btn hidden" title="切换示意分布">分布：额区激活</button>
     <button id="colormap-btn" class="glass-btn" title="切换热力色带">色带：Turbo</button>
+    <button id="anatomy-btn" class="glass-btn hidden" title="解剖透视、深部核团、半脑剖切与爆炸拆解">解剖透视</button>
     <button id="source-mri-btn" class="glass-btn accent hidden" title="将当前选中源点坐标同步定位到 MRI 三切面">在 MRI 中定位 →</button>
     <button id="tract-open-btn" class="glass-btn hidden" title="导入本地 MRtrix (.tck) 或 TrackVis (.trk) 白质纤维文件">打开 .tck / .trk...</button>
     <button id="tract-reset-file-btn" class="glass-btn hidden" title="恢复内置全脑示意纤维束">恢复模板</button>
@@ -253,10 +308,59 @@
 
   <div id="atlas-card" class="side-card atlas-card hidden">
     <div id="atlas-card-title" class="atlas-title">脑区 (Atlas)</div>
+    <div id="atlas-explode-box" class="atlas-explode-box hidden">
+      <div class="anat-row">
+        <span class="anat-label">爆炸拆解</span>
+        <input id="atlas-explode" class="anat-slider" type="range" min="0" max="100" step="2" value="0" />
+        <span id="atlas-explode-val" class="anat-val">0%</span>
+      </div>
+      <div id="atlas-selected-explode-row" class="anat-row hidden">
+        <span class="anat-label">单体拉出</span>
+        <input id="atlas-selected-explode" class="anat-slider" type="range" min="0" max="100" step="2" value="0" />
+        <span id="atlas-selected-explode-val" class="anat-val">0%</span>
+      </div>
+    </div>
+    <div id="atlas-region-detail" class="atlas-region-detail"></div>
+    <input id="atlas-filter" type="search" placeholder="筛选结构..." aria-label="筛选当前列表结构" class="hidden" />
+    <div id="atlas-lobe-chips" class="anat-chips hidden" style="margin-bottom:6px;"></div>
     <div id="atlas-list" class="atlas-list"></div>
   </div>
 
   <div id="region-tooltip"></div>
+  <div id="anatomy-panel" class="anatomy-panel hidden">
+    <div class="anat-row">
+      <span class="anat-label">半脑剖切</span>
+      <div id="anatomy-hemi" class="anat-chips">
+        <button class="mini-chip active" data-hemi="both">双脑</button>
+        <button class="mini-chip" data-hemi="lh">左脑</button>
+        <button class="mini-chip" data-hemi="rh">右脑</button>
+      </div>
+    </div>
+    <div class="anat-row">
+      <span class="anat-label">皮层透视</span>
+      <input id="anatomy-opacity" class="anat-slider" type="range" min="12" max="100" step="2" value="100" />
+      <span id="anatomy-opacity-val" class="anat-val">100%</span>
+    </div>
+    <div class="anat-row">
+      <span class="anat-label">整体爆炸</span>
+      <input id="anatomy-explode" class="anat-slider" type="range" min="0" max="100" step="2" value="0" />
+      <span id="anatomy-explode-val" class="anat-val">0%</span>
+    </div>
+    <div class="anat-row">
+      <span class="anat-label">单体爆炸</span>
+      <input id="anatomy-selected-explode" class="anat-slider" type="range" min="0" max="100" step="2" value="0" disabled />
+      <span id="anatomy-selected-explode-val" class="anat-val">0%</span>
+    </div>
+    <div class="anat-browser">
+      <div id="anatomy-browser-title" class="anat-browser-title">整体脑结构 · 277</div>
+      <input id="anatomy-search" type="search" placeholder="搜索中文名、英文名或模型标签" aria-label="搜索脑结构" />
+      <div id="anatomy-structure-list" aria-label="按解剖分组浏览结构"></div>
+      <div id="anatomy-structure-detail" aria-live="polite"><div class="atlas-detail-empty">选择结构查看来源标签与科普说明</div></div>
+    </div>
+    <div class="anat-row" style="justify-content:flex-end;">
+      <button id="anatomy-reset-btn" class="mini-chip">还原解剖视图</button>
+    </div>
+  </div>
 
   <div id="connectome-bar" class="connectome-bar hidden">
     <span>连接阈值</span>

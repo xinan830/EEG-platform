@@ -35,9 +35,9 @@ function projectToCortexSurface(scalpPos, cortexNormVerts, cortexCenter) {
   }
   // Find nearest vertex on the real pial cortex surface directly underneath this scalp electrode
   const sx = scalpPos.x, sy = scalpPos.y, sz = scalpPos.z;
-  const n = cortexNormVerts.length / 3;
+  const n = cortexNormVerts.length / 3, stride = n > 40000 ? 4 : 1;
   let bestIdx = 0, bestD2 = Infinity;
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < n; i += stride) {
     const dx = cortexNormVerts[i * 3] - sx;
     const dy = cortexNormVerts[i * 3 + 1] - sy;
     const dz = cortexNormVerts[i * 3 + 2] - sz;

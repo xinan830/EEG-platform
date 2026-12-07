@@ -1,26 +1,31 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { COLORMAPS, COLORMAP_ORDER, PRESETS, evalColormap, srgbToLinear } from "./colormaps.js";
-import { buildCortexMesh, buildScalpMeshes } from "./scalp_cortex_meshes.js";
+import { applyCortexMaterialMode, buildCortexMesh, buildScalpMeshes, disposeCortexMesh } from "./scalp_cortex_meshes.js";
+import { createAnatomyExplorer } from "./anatomy_explorer.js";
+import { renderAtlasLegendList, syncAtlasSystemsDropdown } from "./anatomy_hover_details.js";
 import { createSurfaceRecolorer } from "./surface_recolor.js";
 import { createCameraAndElectrodeRig } from "./camera_labels.js";
 import { createConnectomeLayer } from "./connectome_layer.js";
 import { createSourceLayer } from "./source_layer.js";
 import { createTractographyLayer } from "./tractography_layer.js";
 import { createMriPanel } from "./mri_panel.js";
+import { createDkCortexLayer } from "./dk_cortex_layer.js";
 
 const state = {
   mode: "cortex",          // "cortex" | "atlas" | "scalp" | "connectome" | "source" | "tractography" | "mri" | "electrodes"
-  atlasId: "lobes",
+  atlasId: "whole",
   colormap: "turbo",
   presetIndex: 0,
   isRealField: false,
   isPreviewHeatmap: false,
+  windowText: null,
   enableLabModes: false,
   hideInternalModeTabs: false,
   showDimSwitcher: false,
   mriJumpFromSource: false,
   scalpData: null,
   cortexData: null,
+  cortexModelId: null,
   hoveredRegionId: -1,
   pinnedRegionId: -1,
   hoveredDipole: null,
@@ -51,6 +56,8 @@ const rimLight = new THREE.DirectionalLight(0xffffff, 0.48); rimLight.position.s
 
 const rootGroup = new THREE.Group();
 scene.add(rootGroup);
+const anatomy = createAnatomyExplorer(rootGroup, () => recolorActiveSurfaces());
+anatomy.bindUI(() => applyModeVisibility());
 
 const recolorer = createSurfaceRecolorer();
 const rig = createCameraAndElectrodeRig({ camera, host, labelsLayer, rootGroup });
@@ -65,7 +72,9 @@ let cortexSolidMaterial = null;
 let connectomeLayer = null;
 let sourceLayer = null;
 let tractographyLayer = null;
+let dkLayer = null;
 let renderedAtlasKey = "";
+let wasDkMode = false;
 
 const mriPanel = createMriPanel({
   container: document.getElementById("mri-host"),
@@ -74,25 +83,21 @@ const mriPanel = createMriPanel({
   coordEl: document.getElementById("mri-coord-pill"),
 });
 
-function ensureConnectomeLayer() {
-  if (!connectomeLayer) {
-    connectomeLayer = createConnectomeLayer({ rootGroup, evalColormap, srgbToLinear });
-  }
-  return connectomeLayer;
-}
+const ensureConnectomeLayer = () => (connectomeLayer ??= createConnectomeLayer({ rootGroup, evalColormap, srgbToLinear }));
+const ensureSourceLayer = () => (sourceLayer ??= createSourceLayer({ rootGroup, evalColormap, srgbToLinear }));
+const ensureTractographyLayer = () => (tractographyLayer ??= createTractographyLayer({ rootGroup, srgbToLinear }));
+const ensureDkLayer = () => (dkLayer ??= createDkCortexLayer(rootGroup, centerStatus));
+const isDkMode = () => state.mode === "atlas" && state.atlasId === "dk";
 
-function ensureSourceLayer() {
-  if (!sourceLayer) {
-    sourceLayer = createSourceLayer({ rootGroup, evalColormap, srgbToLinear });
-  }
-  return sourceLayer;
-}
-
-function ensureTractographyLayer() {
-  if (!tractographyLayer) {
-    tractographyLayer = createTractographyLayer({ rootGroup, srgbToLinear });
-  }
-  return tractographyLayer;
+function frameDkCortex() {
+  const mesh = dkLayer?.getMesh();
+  if (!mesh) return;
+  mesh.geometry.computeBoundingSphere();
+  const { center, radius } = mesh.geometry.boundingSphere;
+  const verticalHalfFov = THREE.MathUtils.degToRad(camera.fov / 2);
+  const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * camera.aspect);
+  const distance = radius / Math.sin(Math.min(verticalHalfFov, horizontalHalfFov)) * 1.5;
+  rig.startCameraAnim(0.50, 0.24, distance, center);
 }
 
 function updateSourceBarUI() {
@@ -110,6 +115,11 @@ function updateTractBarUI(stats) {
   document.getElementById("tract-bundle-select").classList.toggle("hidden", state.mode !== "tractography" || custom);
 }
 
+function activeSoloSystem() {
+  if (state.mode !== "atlas") return null;
+  return state.atlasId === "whole" ? "whole" : (state.atlasId.startsWith("sys:") ? state.atlasId.slice(4) : null);
+}
+
 function switchMode(nextMode, { notifyHost = true } = {}) {
   if (!nextMode) return;
   if (nextMode !== "mri") state.mriJumpFromSource = false;
@@ -117,6 +127,7 @@ function switchMode(nextMode, { notifyHost = true } = {}) {
   state.hoveredRegionId = -1;
   state.pinnedRegionId = -1;
   state.hoveredDipole = null;
+  anatomy.setSoloSystem(activeSoloSystem());
   if (nextMode === "source" && cortexMesh) {
     const p = ensureSourceLayer().getPreset();
     rig.startCameraAnim(p.yaw, p.pitch);
@@ -144,33 +155,37 @@ function updateConnectomeStatusUI(stats) {
 }
 
 function loadScalp(payload) {
-  if (scalpOpaqueMesh) { rootGroup.remove(scalpOpaqueMesh); scalpOpaqueMesh.geometry.dispose(); }
-  if (scalpDepthMesh) { rootGroup.remove(scalpDepthMesh); scalpDepthMesh.geometry.dispose(); }
-  if (scalpFrostedMesh) { rootGroup.remove(scalpFrostedMesh); scalpFrostedMesh.geometry.dispose(); }
-
+  for (const m of [scalpOpaqueMesh, scalpDepthMesh, scalpFrostedMesh]) {
+    if (m) { rootGroup.remove(m); m.geometry.dispose(); }
+  }
   const built = buildScalpMeshes(payload);
-  scalpOpaqueMesh = built.opaqueMesh;
-  scalpDepthMesh = built.depthMesh;
-  scalpFrostedMesh = built.frostedMesh;
+  scalpOpaqueMesh = built.opaqueMesh; scalpDepthMesh = built.depthMesh; scalpFrostedMesh = built.frostedMesh;
   rootGroup.add(scalpOpaqueMesh, scalpDepthMesh, scalpFrostedMesh);
-
   state.scalpData = built.scalpData;
-  recolorer.invalidateAll();
-  rig.resetLayoutKey();
+  recolorer.invalidateAll(); rig.resetLayoutKey();
   centerStatus.classList.add("hidden");
   applyModeVisibility();
 }
 
 function loadCortex(cortexPayload) {
   if (!state.scalpData || !cortexPayload) return;
-  if (cortexMesh) { rootGroup.remove(cortexMesh); cortexMesh.geometry.dispose(); }
+  if (cortexMesh) {
+    if (cortexMesh.userData?.hindbrainMesh) rootGroup.remove(cortexMesh.userData.hindbrainMesh);
+    rootGroup.remove(cortexMesh);
+    disposeCortexMesh(cortexMesh);
+  }
 
   const built = buildCortexMesh(cortexPayload, state.scalpData.mapPoint);
   cortexMesh = built.mesh;
   cortexSolidMaterial = built.solidMaterial;
   rootGroup.add(cortexMesh);
+  if (built.hindbrainMesh) rootGroup.add(built.hindbrainMesh);
 
   state.cortexData = built.cortexData;
+  state.cortexModelId = cortexPayload.model_id === "fsaverage-ico5-pial-gnm" ? "fsaverage" : "allen";
+  anatomy.setCortex(cortexMesh, cortexSolidMaterial, state.cortexData, cortexPayload, state.scalpData.mapPoint);
+  syncAtlasSystemsDropdown("atlas-select", state.cortexModelId === "allen", anatomy.getSoloSystemOptions(), anatomy.getTotalStructureCount(), state);
+  anatomy.setSoloSystem(activeSoloSystem());
   recolorer.invalidateCortex();
   renderedAtlasKey = "";
   recolorActiveSurfaces();
@@ -179,26 +194,26 @@ function loadCortex(cortexPayload) {
 
 function recolorActiveSurfaces() {
   if (state.mode === "mri") return;
-  const elecs = rig.getElectrodes();
-  const key = rig.getLayoutKey();
-  if (state.mode === "cortex" && cortexMesh) {
-    recolorer.recolorCortexHeatmap(cortexMesh, state.cortexData, elecs, key, state.colormap);
-  } else if (state.mode === "atlas" && cortexMesh) {
-    recolorer.recolorCortexAtlas(cortexMesh, state.cortexData, state.atlasId, state.hoveredRegionId, state.pinnedRegionId);
+  const activeCortex = isDkMode() ? dkLayer?.getCortexData() : state.cortexData;
+  const elecs = rig.getElectrodes(), key = rig.getLayoutKey();
+  if (state.mode === "cortex" && cortexMesh) recolorer.recolorCortexHeatmap(cortexMesh, state.cortexData, elecs, key, state.colormap);
+  else if (state.mode === "atlas") {
+    if (isDkMode()) dkLayer?.recolor(state.hoveredRegionId, state.pinnedRegionId);
+    else if (cortexMesh) {
+      const solo = activeSoloSystem();
+      if (!solo || solo === "whole") recolorer.recolorCortexAtlas(cortexMesh, state.cortexData, state.atlasId === "lobes" ? "lobes" : "allen", state.hoveredRegionId, state.pinnedRegionId);
+    }
   } else if (state.mode === "connectome") {
-    const layer = ensureConnectomeLayer();
-    layer.setColormap(state.colormap);
+    const layer = ensureConnectomeLayer(); layer.setColormap(state.colormap);
     updateConnectomeStatusUI(layer.setElectrodes(elecs, state.cortexData?.normVerts));
   } else if (state.mode === "source" && cortexMesh) {
-    const layer = ensureSourceLayer();
-    layer.setColormap(state.colormap);
-    layer.update(cortexMesh, state.cortexData);
-    updateSourceBarUI();
+    const layer = ensureSourceLayer(); layer.setColormap(state.colormap); layer.update(cortexMesh, state.cortexData); updateSourceBarUI();
   } else if (state.mode === "tractography") {
     updateTractBarUI(ensureTractographyLayer().ensureDemoBuilt(state.cortexData?.normVerts));
   } else {
     recolorer.recolorScalpSurface(scalpOpaqueMesh, state.scalpData, elecs, key, state.mode, state.colormap);
   }
+  anatomy.updateSelectedHighlight();
 }
 
 function applyModeVisibility() {
@@ -207,57 +222,63 @@ function applyModeVisibility() {
   const isConnectome = state.mode === "connectome";
   const isSource = state.mode === "source";
   const isTract = state.mode === "tractography";
+  const dkMode = isDkMode();
+  if (dkMode && !wasDkMode && dkLayer?.isLoaded()) frameDkCortex();
+  else if (!dkMode && wasDkMode) rig.resetCamera();
+  wasDkMode = dkMode;
   const showFrostedShell = !isMri && (state.mode === "cortex" || state.mode === "atlas" || isConnectome || isSource || isTract) && hasCortex;
+  const showScalpShell = showFrostedShell && !isDkMode();
 
   if (isMri) mriPanel.show();
   else mriPanel.hide();
 
-  labelsLayer.classList.toggle("hidden", isMri || isSource || isTract);
-  if (scalpOpaqueMesh) scalpOpaqueMesh.visible = !isMri && !showFrostedShell;
-  if (scalpDepthMesh) scalpDepthMesh.visible = showFrostedShell;
-  if (scalpFrostedMesh) scalpFrostedMesh.visible = showFrostedShell;
-  if (cortexMesh) {
-    cortexMesh.visible = showFrostedShell;
-    if (isConnectome) cortexMesh.material = ensureConnectomeLayer().ghostCortexMaterial;
-    else if (isSource) cortexMesh.material = ensureSourceLayer().sourceCortexMaterial;
-    else if (isTract) cortexMesh.material = ensureTractographyLayer().ghostCortexMaterial;
-    else cortexMesh.material = cortexSolidMaterial || cortexMesh.material;
+  labelsLayer.classList.toggle("hidden", isMri || isSource || isTract || isDkMode());
+  if (scalpOpaqueMesh) scalpOpaqueMesh.visible = !isMri && !isDkMode() && !showScalpShell;
+  if (scalpDepthMesh) scalpDepthMesh.visible = showScalpShell;
+  if (scalpFrostedMesh) scalpFrostedMesh.visible = showScalpShell;
+  if (isDkMode() && state.scalpData && !dkLayer?.isLoaded()) ensureDkLayer().request();
+  const dkActive = isDkMode() && !!dkLayer?.isLoaded();
+  dkLayer?.setVisible(showFrostedShell && dkActive);
+  dkLayer?.showStatus(isDkMode());
+  if (dkActive) {
+    const ex = anatomy.getExplosionState();
+    dkLayer.setExplosion(ex.explode, ex.selectedExplode, state.pinnedRegionId);
   }
-  rig.electrodeGroup.visible = !isMri && !isConnectome && !isSource && !isTract;
+  if (cortexMesh) {
+    cortexMesh.visible = showFrostedShell && !isDkMode();
+    if (cortexMesh.userData?.hindbrainMesh) cortexMesh.userData.hindbrainMesh.visible = cortexMesh.visible;
+    const ghostMat = isConnectome ? ensureConnectomeLayer().ghostCortexMaterial : isTract ? ensureTractographyLayer().ghostCortexMaterial : null;
+    applyCortexMaterialMode(cortexMesh, cortexSolidMaterial, state.mode, ghostMat, isSource ? ensureSourceLayer().sourceCortexMaterial : null);
+  }
+  rig.electrodeGroup.visible = !isMri && !isConnectome && !isSource && !isTract && !isDkMode();
   if (isConnectome) ensureConnectomeLayer().setVisible(true);
   else if (connectomeLayer) connectomeLayer.setVisible(false);
   if (isSource) ensureSourceLayer().setVisible(true);
   else if (sourceLayer) sourceLayer.setVisible(false);
   if (isTract) ensureTractographyLayer().setVisible(true);
   else if (tractographyLayer) tractographyLayer.setVisible(false);
+  anatomy.applyVisibility(showFrostedShell && !isDkMode(), state.mode, state.cortexModelId === "allen");
 
-  document.getElementById("mode-connectome-btn").classList.toggle("hidden", !state.enableLabModes);
-  document.getElementById("mode-source-btn").classList.toggle("hidden", !state.enableLabModes);
-  document.getElementById("mode-tract-btn").classList.toggle("hidden", !state.enableLabModes);
-  document.getElementById("mode-mri-btn").classList.toggle("hidden", !state.enableLabModes);
   document.querySelectorAll("#mode-group .seg-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.mode === state.mode));
-  document.getElementById("mode-group").classList.toggle("hidden", state.mode === "electrodes" || state.hideInternalModeTabs);
-  document.getElementById("atlas-select").classList.toggle("hidden", state.mode !== "atlas");
-  document.getElementById("atlas-card").classList.toggle("hidden", state.mode !== "atlas");
-  document.getElementById("connectome-bar").classList.toggle("hidden", !isConnectome);
-  document.getElementById("source-bar").classList.toggle("hidden", !isSource);
-  document.getElementById("source-mri-btn").classList.toggle("hidden", !isSource);
-  document.getElementById("tract-bar").classList.toggle("hidden", !isTract);
-  document.getElementById("tract-open-btn").classList.toggle("hidden", !isTract);
-  document.getElementById("tract-bundle-select").classList.toggle("hidden", !isTract || !!tractographyLayer?.isCustomLoaded());
-  document.getElementById("tract-reset-file-btn").classList.toggle("hidden", !isTract || !tractographyLayer?.isCustomLoaded());
-  document.getElementById("mri-layout-select").classList.toggle("hidden", !isMri);
-  document.getElementById("mri-back-source-btn").classList.toggle("hidden", !isMri || !state.mriJumpFromSource);
-  document.getElementById("mri-clip-btn").classList.toggle("hidden", !isMri);
-  document.getElementById("mri-atlas-btn").classList.toggle("hidden", !isMri);
-  document.getElementById("mri-open-btn").classList.toggle("hidden", !isMri);
-  document.getElementById("hint-pill").classList.toggle("hidden", isMri || isConnectome || isSource || isTract);
-  document.getElementById("mri-coord-pill").classList.toggle("hidden", !isMri);
-
   const showHeatUi = !isMri && (state.mode === "cortex" || state.mode === "scalp" || isConnectome || isSource);
-  document.getElementById("colorbar-card").classList.toggle("hidden", !showHeatUi);
-  document.getElementById("colormap-btn").classList.toggle("hidden", !showHeatUi);
-  document.getElementById("preset-btn").classList.toggle("hidden", !((showHeatUi && !state.isRealField) || isConnectome || isSource));
+  for (const [id, hide] of [
+    ["mode-connectome-btn", !state.enableLabModes], ["mode-source-btn", !state.enableLabModes],
+    ["mode-tract-btn", !state.enableLabModes], ["mode-mri-btn", !state.enableLabModes],
+    ["mode-group", state.mode === "electrodes" || state.hideInternalModeTabs],
+    ["atlas-select", state.mode !== "atlas"], ["atlas-card", state.mode !== "atlas" || anatomy.isPanelOpen()],
+    ["atlas-explode-box", state.mode !== "atlas" || state.cortexModelId !== "allen"],
+    ["connectome-bar", !isConnectome], ["source-bar", !isSource], ["source-mri-btn", !isSource],
+    ["tract-bar", !isTract], ["tract-open-btn", !isTract],
+    ["tract-bundle-select", !isTract || !!tractographyLayer?.isCustomLoaded()],
+    ["tract-reset-file-btn", !isTract || !tractographyLayer?.isCustomLoaded()],
+    ["mri-layout-select", !isMri], ["mri-back-source-btn", !isMri || !state.mriJumpFromSource],
+    ["mri-clip-btn", !isMri], ["mri-atlas-btn", !isMri], ["mri-open-btn", !isMri],
+    ["hint-pill", isMri || isConnectome || isSource || isTract], ["mri-coord-pill", !isMri],
+    ["colorbar-card", !showHeatUi || anatomy.isPanelOpen()], ["colormap-btn", !showHeatUi],
+    ["preset-btn", !((showHeatUi && !state.isRealField) || isConnectome || isSource)],
+  ]) {
+    document.getElementById(id)?.classList.toggle("hidden", hide);
+  }
   document.getElementById("dim-switcher").style.display = state.showDimSwitcher ? "inline-flex" : "none";
 
   updateColorbarUI();
@@ -282,30 +303,44 @@ function updateColorbarUI() {
 
 function updateAtlasLegendUI() {
   if (state.mode !== "atlas") return;
-  const nextKey = `${state.atlasId}|${state.pinnedRegionId}`;
+  const soloSys = activeSoloSystem(), isWhole = soloSys === "whole", isSoloSub = !!soloSys && !isWhole, dkOn = isDkMode();
+  const pinnedSolo = soloSys ? anatomy.getPinnedStructure() : null;
+  const nextKey = `${state.atlasId}|${pinnedSolo?.code || ""}|${state.pinnedRegionId}|${dkOn && dkLayer?.isLoaded() ? "1" : "0"}`;
+  const atlas = dkOn ? dkLayer?.getAtlas() : (isWhole ? anatomy.getWholeBrainAtlas() : (isSoloSub ? anatomy.getSoloSystemAtlas(soloSys) : state.cortexData?.atlases?.[state.atlasId]));
+  const detailCortex = dkOn ? dkLayer?.getCortexData() : state.cortexData;
+  anatomy.updatePinnedRegionDetails(
+    atlas, state.pinnedRegionId, detailCortex, rig.getElectrodes(),
+    state.scaleInfo, state.windowText, state.isRealField);
   if (nextKey === renderedAtlasKey) return;
   renderedAtlasKey = nextKey;
 
-  const listEl = document.getElementById("atlas-list");
-  listEl.innerHTML = "";
-  const atlas = state.cortexData?.atlases?.[state.atlasId];
-  if (!atlas) return;
-  document.getElementById("atlas-card-title").textContent =
-    atlas.name || (atlas.id === "lobes" ? "脑叶分区" : (atlas.id === "yeo7" ? "功能网络分区" : "皮层解剖分区"));
-  for (const r of atlas.regions) {
-    if (r.id === 0) continue;
-    const item = document.createElement("div");
-    item.className = "atlas-item" + (r.id === state.pinnedRegionId ? " active" : "");
-    item.innerHTML = `<span class="atlas-swatch" style="background:${r.color}"></span><span class="atlas-name" title="${r.name} (${r.name_en})">${r.name}</span>`;
-    item.addEventListener("mouseenter", () => { state.hoveredRegionId = r.id; recolorActiveSurfaces(); });
-    item.addEventListener("mouseleave", () => { state.hoveredRegionId = -1; recolorActiveSurfaces(); });
-    item.addEventListener("click", () => {
-      state.pinnedRegionId = state.pinnedRegionId === r.id ? -1 : r.id;
+  renderAtlasLegendList({
+    listEl: document.getElementById("atlas-list"),
+    titleEl: document.getElementById("atlas-card-title"),
+    filterEl: document.getElementById("atlas-filter"),
+    lobeChipsEl: document.getElementById("atlas-lobe-chips"),
+    atlas, soloSys, pinnedSoloCode: pinnedSolo?.code, pinnedRegionId: state.pinnedRegionId,
+    onHover: (r) => {
+      if (!r) { state.hoveredRegionId = -1; anatomy.setHoveredStructure(null); recolorActiveSurfaces(); }
+      else if (isSoloSub || (isWhole && r.group !== "cortex")) {
+        state.hoveredRegionId = -1; recolorActiveSurfaces(); anatomy.setHoveredStructure(r.code);
+      } else {
+        anatomy.setHoveredStructure(null); state.hoveredRegionId = r.id; recolorActiveSurfaces();
+      }
+    },
+    onClick: (r) => {
+      if (isSoloSub || (isWhole && r.group !== "cortex")) {
+        state.pinnedRegionId = -1; recolorActiveSurfaces(); anatomy.togglePinnedStructure(r);
+      } else {
+        anatomy.togglePinnedStructure(null);
+        state.pinnedRegionId = state.pinnedRegionId === r.id ? -1 : r.id;
+        anatomy.setExternalSelected(dkOn && state.pinnedRegionId > 0);
+        if (!dkOn) anatomy.selectCorticalRegionById(state.atlasId === "lobes" ? "lobes" : "allen", state.pinnedRegionId);
+        applyModeVisibility(); recolorActiveSurfaces();
+      }
       updateAtlasLegendUI();
-      recolorActiveSurfaces();
-    });
-    listEl.appendChild(item);
-  }
+    },
+  });
 }
 
 // --- Pointer Interaction ---
@@ -341,54 +376,33 @@ host.addEventListener("pointermove", (ev) => {
   pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
   pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
 
-  if (state.mode === "atlas" && cortexMesh && state.cortexData) {
+  const soloSys = activeSoloSystem(), isSoloSub = !!soloSys && soloSys !== "whole", dkActive = isDkMode() && !!dkLayer?.isLoaded();
+  const hoverMesh = dkActive ? dkLayer.getMesh() : cortexMesh, hoverData = dkActive ? dkLayer.getCortexData() : state.cortexData;
+  if ((state.mode === "atlas" || (state.mode === "cortex" && anatomy.hasVisibleDeep())) && hoverMesh && hoverData) {
     raycaster.setFromCamera(pointerNdc, camera);
-    const hits = raycaster.intersectObject(cortexMesh, false);
-    if (hits.length > 0 && hits[0].face) {
-      const atlas = state.cortexData.atlases[state.atlasId];
-      const rid = atlas?.regionIds?.[hits[0].face.a] ?? 0;
-      const info = atlas?.regionsById?.get(rid);
-      if (info && rid > 0) {
-        if (state.hoveredRegionId !== rid) { state.hoveredRegionId = rid; recolorActiveSurfaces(); }
-        tooltip.innerHTML = `<div>${info.name}</div><div class="sub">${info.name_en} · ${info.lobe}</div>`;
-        tooltip.style.display = "block";
-        tooltip.style.left = `${Math.min(rect.width - 170, ev.clientX - rect.left + 14)}px`;
-        tooltip.style.top = `${Math.max(10, ev.clientY - rect.top - 12)}px`;
-        return;
-      }
-    }
-    if (state.hoveredRegionId !== -1) { state.hoveredRegionId = -1; recolorActiveSurfaces(); }
-    tooltip.style.display = "none";
-  } else if (state.mode === "connectome" && connectomeLayer) {
+    anatomy.showHover(tooltip, ev, rect, hoverMesh, hoverData,
+      dkActive ? "dk" : (state.mode === "atlas" && !isSoloSub ? (state.atlasId === "lobes" ? "lobes" : "allen") : null),
+      state.hoveredRegionId, raycaster, rig.getElectrodes(), state.scaleInfo,
+      (rid) => { state.hoveredRegionId = rid; recolorActiveSurfaces(); });
+    return;
+  }
+  const setTooltip = (info, w) => {
+    tooltip.innerHTML = `<div>${info.title}</div><div class="sub">${info.sub}</div>`;
+    tooltip.style.display = "block";
+    tooltip.style.left = `${Math.min(rect.width - w, ev.clientX - rect.left + 14)}px`;
+    tooltip.style.top = `${Math.max(10, ev.clientY - rect.top - 12)}px`;
+  };
+  if (state.mode === "connectome" && connectomeLayer) {
     raycaster.setFromCamera(pointerNdc, camera);
     const info = connectomeLayer.pickHover(raycaster);
-    if (info) {
-      tooltip.innerHTML = `<div>${info.title}</div><div class="sub">${info.sub}</div>`;
-      tooltip.style.display = "block";
-      tooltip.style.left = `${Math.min(rect.width - 170, ev.clientX - rect.left + 14)}px`;
-      tooltip.style.top = `${Math.max(10, ev.clientY - rect.top - 12)}px`;
-    } else {
-      tooltip.style.display = "none";
-    }
+    if (info) setTooltip(info, 170); else tooltip.style.display = "none";
   } else if (state.mode === "source" && sourceLayer) {
     raycaster.setFromCamera(pointerNdc, camera);
     const info = sourceLayer.pickHover(raycaster);
     state.hoveredDipole = info ? info.dipole : null;
-    if (info) {
-      tooltip.innerHTML = `<div>${info.title}</div><div class="sub">${info.sub}</div>`;
-      tooltip.style.display = "block";
-      tooltip.style.left = `${Math.min(rect.width - 240, ev.clientX - rect.left + 14)}px`;
-      tooltip.style.top = `${Math.max(10, ev.clientY - rect.top - 12)}px`;
-      host.style.cursor = "pointer";
-    } else {
-      tooltip.style.display = "none";
-      host.style.cursor = "grab";
-    }
-  } else {
-    state.hoveredDipole = null;
-    host.style.cursor = "grab";
-    tooltip.style.display = "none";
-  }
+    if (info) { setTooltip(info, 240); host.style.cursor = "pointer"; }
+    else { tooltip.style.display = "none"; host.style.cursor = "grab"; }
+  } else { state.hoveredDipole = null; host.style.cursor = "grab"; tooltip.style.display = "none"; }
 });
 
 host.addEventListener("pointerup", (ev) => {
@@ -396,10 +410,30 @@ host.addEventListener("pointerup", (ev) => {
   camCtrl.dragging = false;
   host.classList.remove("dragging");
   try { host.releasePointerCapture(ev.pointerId); } catch {}
-  if (camCtrl.movedPx < 4 && state.mode === "atlas" && state.hoveredRegionId > 0) {
-    state.pinnedRegionId = state.pinnedRegionId === state.hoveredRegionId ? -1 : state.hoveredRegionId;
+  const soloSys = activeSoloSystem(), isSoloSub = !!soloSys && soloSys !== "whole";
+  const selectDeepAt = (ev) => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointerNdc, camera);
+    return anatomy.selectStructureAt(raycaster);
+  };
+  if (camCtrl.movedPx < 4 && (isSoloSub || (state.mode === "atlas" && state.hoveredRegionId > 0))) {
+    if (isSoloSub) selectDeepAt(ev);
+    else {
+      anatomy.togglePinnedStructure(null);
+      state.pinnedRegionId = state.pinnedRegionId === state.hoveredRegionId ? -1 : state.hoveredRegionId;
+      anatomy.setExternalSelected(isDkMode() && state.pinnedRegionId > 0);
+      if (!isDkMode()) anatomy.selectCorticalRegionById(state.atlasId === "lobes" ? "lobes" : "allen", state.pinnedRegionId);
+      applyModeVisibility(); recolorActiveSurfaces();
+    }
     updateAtlasLegendUI();
-    recolorActiveSurfaces();
+    document.querySelector("#atlas-list .atlas-item.active")?.scrollIntoView({ block: "nearest" });
+  } else if (camCtrl.movedPx < 4 && (state.mode === "cortex" || state.mode === "atlas") && anatomy.hasVisibleDeep()) {
+    if (selectDeepAt(ev) && state.mode === "atlas") {
+      state.pinnedRegionId = -1; recolorActiveSurfaces(); updateAtlasLegendUI();
+      document.querySelector("#atlas-list .atlas-item.active")?.scrollIntoView({ block: "nearest" });
+    }
   } else if (camCtrl.movedPx < 4 && state.mode === "source" && state.hoveredDipole) {
     const picked = ensureSourceLayer().selectDipole(state.hoveredDipole.id);
     updateSourceBarUI();
@@ -419,17 +453,14 @@ document.querySelectorAll("#mode-group .seg-btn").forEach((btn) => {
 });
 
 document.getElementById("atlas-select").addEventListener("change", (ev) => {
-  state.atlasId = ev.target.value;
-  state.hoveredRegionId = -1;
-  state.pinnedRegionId = -1;
-  updateAtlasLegendUI();
-  recolorActiveSurfaces();
+  state.atlasId = ev.target.value; state.hoveredRegionId = -1; state.pinnedRegionId = -1; renderedAtlasKey = "";
+  if (isDkMode()) dkLayer?.retry();
+  anatomy.setExternalSelected(false); anatomy.setSoloSystem(activeSoloSystem());
+  applyModeVisibility(); recolorActiveSurfaces();
 });
-
 document.getElementById("colormap-btn").addEventListener("click", () => {
   state.colormap = COLORMAP_ORDER[(COLORMAP_ORDER.indexOf(state.colormap) + 1) % COLORMAP_ORDER.length];
-  updateColorbarUI();
-  recolorActiveSurfaces();
+  updateColorbarUI(); recolorActiveSurfaces();
 });
 
 document.getElementById("preset-btn").addEventListener("click", () => {
@@ -494,16 +525,12 @@ document.getElementById("tract-reset-file-btn").addEventListener("click", () => 
   updateTractBarUI(ensureTractographyLayer().clearCustomFile());
 });
 
-document.getElementById("mri-back-source-btn").addEventListener("click", () => {
-  switchMode("source");
-});
-
+document.getElementById("mri-back-source-btn").addEventListener("click", () => switchMode("source"));
 document.getElementById("connectome-threshold").addEventListener("input", (ev) => {
   const val = parseFloat(ev.target.value);
   document.getElementById("connectome-threshold-val").textContent = val.toFixed(2);
   if (state.mode === "connectome") updateConnectomeStatusUI(ensureConnectomeLayer().setThreshold(val));
 });
-
 document.getElementById("mri-layout-select").addEventListener("change", (ev) => mriPanel.setLayout(ev.target.value));
 document.getElementById("mri-clip-btn").addEventListener("click", (ev) => {
   const on = mriPanel.toggleClip();
@@ -511,24 +538,22 @@ document.getElementById("mri-clip-btn").addEventListener("click", (ev) => {
   ev.currentTarget.textContent = on ? "3D 剖切：开" : "3D 剖切：关";
 });
 document.getElementById("mri-atlas-btn").addEventListener("click", async (ev) => {
-  const btn = ev.currentTarget;
-  const on = await mriPanel.toggleAtlas();
+  const btn = ev.currentTarget, on = await mriPanel.toggleAtlas();
   btn.classList.toggle("active", on);
   btn.textContent = on ? "核团叠加：开" : "核团叠加：关";
 });
 document.getElementById("mri-open-btn").addEventListener("click", () => document.getElementById("mri-file-input").click());
 document.getElementById("mri-file-input").addEventListener("change", async (ev) => {
-  const file = ev.target.files?.[0];
-  ev.target.value = "";
+  const file = ev.target.files?.[0]; ev.target.value = "";
   if (!file) return;
   await mriPanel.openLocalFile(file);
   const atlasBtn = document.getElementById("mri-atlas-btn");
-  atlasBtn.classList.remove("active");
-  atlasBtn.textContent = "核团叠加：关";
+  atlasBtn.classList.remove("active"); atlasBtn.textContent = "核团叠加：关";
 });
 
 document.getElementById("reset-btn").addEventListener("click", () => {
   if (state.mode === "mri") mriPanel.resetView();
+  else if (isDkMode()) frameDkCortex();
   else rig.resetCamera();
 });
 document.getElementById("btn-2d").addEventListener("click", () => window.chrome?.webview?.postMessage({ type: "switchTo2D" }));
@@ -550,6 +575,17 @@ window.chrome?.webview?.addEventListener("message", (ev) => {
     loadScalp(msg.model);
   } else if (msg.type === "setCortexModel") {
     loadCortex(msg.model);
+  } else if (msg.type === "setCompanionCortexModel" && msg.modelKey === "fsaverage" && state.scalpData && msg.model) {
+    const error = ensureDkLayer().load(msg.model, state.scalpData.mapPoint);
+    if (error) {
+      applyModeVisibility();
+    } else {
+      renderedAtlasKey = ""; applyModeVisibility(); recolorActiveSurfaces();
+      if (isDkMode()) frameDkCortex();
+    }
+  } else if (msg.type === "cortexModelError" && msg.model === "fsaverage") {
+    ensureDkLayer().setError(msg.message);
+    applyModeVisibility();
   } else if (msg.type === "setSceneState") {
     state.isRealField = !!msg.isRealField;
     state.isPreviewHeatmap = !!msg.isPreviewHeatmap;
@@ -562,6 +598,7 @@ window.chrome?.webview?.addEventListener("message", (ev) => {
     else if ((state.mode === "connectome" || state.mode === "mri" || state.mode === "source" || state.mode === "tractography") && !state.enableLabModes) state.mode = "cortex";
 
     if (msg.scaleInfo) state.scaleInfo = msg.scaleInfo;
+    state.windowText = typeof msg.windowText === "string" ? msg.windowText : null;
     const winEl = document.getElementById("window-pill");
     if (msg.windowText) { winEl.textContent = msg.windowText; winEl.style.display = "block"; }
     else { winEl.style.display = "none"; }
@@ -574,6 +611,7 @@ window.chrome?.webview?.addEventListener("message", (ev) => {
       showLabels: msg.showLabels,
     });
     if (layoutChanged) recolorer.invalidateAll();
+    anatomy.setSoloSystem(activeSoloSystem());
     applyModeVisibility();
     recolorActiveSurfaces();
   } else if (msg.type === "setMode") {

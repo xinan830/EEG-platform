@@ -75,6 +75,7 @@ internal static class Topomap3DWebPayloadBuilder
                     y = site.CoordinateGnm[1],
                     z = site.CoordinateGnm[2],
                     valueNorm = norm,
+                    value = val,
                 });
             }
 
@@ -82,6 +83,7 @@ internal static class Topomap3DWebPayloadBuilder
             scaleInfo = new
             {
                 unit = FormatUnitLabel(field.Unit),
+                rawUnit = field.Unit,
                 minText = FormatScaleTick(scaleMin, field.Unit),
                 midText = FormatScaleTick(mid, field.Unit),
                 maxText = FormatScaleTick(scaleMax, field.Unit),

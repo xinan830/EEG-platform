@@ -24,6 +24,12 @@ public static class Topomap3DModelProvider
         return activeClient.GetCortexModel3DJsonAsync(cancellationToken);
     }
 
+    public static Task<string> GetCortexModelJsonAsync(string model, CancellationToken cancellationToken)
+    {
+        var activeClient = client ?? throw new InvalidOperationException("三维大脑皮层服务尚未初始化。");
+        return activeClient.GetCortexModel3DJsonAsync(model, cancellationToken);
+    }
+
     public static Task<ElectrodeMontageCatalog> GetMontageCatalogAsync(CancellationToken cancellationToken)
     {
         var activeClient = client ?? throw new InvalidOperationException("电极模板目录服务尚未初始化。");

@@ -287,14 +287,25 @@
     },
     "desktop-client/BrainPlatform.Desktop/Assets/Topomap3D/viewer.js": {
       "decision": "split",
-      "max_lines": 620,
-      "reason": "当前 602 行。WebGL2 查看器保留唯一 Three.js 场景和 WebView 消息生命周期；继续沿用按交互/图层职责拆分的既有计划。本次仅校准过期的 1197 行说明与上限，不改动渲染代码。",
+      "max_lines": 650,
+      "reason": "当前约 640 行。WebGL2 查看器保留唯一 Three.js 场景和 WebView 消息生命周期；本次补充 DK 皮层独立取景与旧头模显隐协调，并继续沿用按交互/图层职责拆分的既有计划。",
       "follow_up": "将图谱/图例控件与相机交互拆为本地 ES 模块，保持 viewer 入口唯一拥有场景状态和 WebView 消息边界。"
+    },
+    "desktop-client/BrainPlatform.Desktop/Assets/Topomap3D/anatomy_explorer.js": {
+      "decision": "keep",
+      "max_lines": 400,
+      "reason": "已将几何过滤/刚体爆炸与悬停详情分别拆入 anatomy_mesh_ops.js 与 anatomy_hover_details.js；主协调器维持在 400 行目标线内。"
+    },
+    "backend/scripts/build_allen_brain_cortex.py": {
+      "decision": "keep",
+      "max_lines": 440,
+      "reason": "426 行。评估了 GLB 结构提取、网格简化、坐标拟合、解剖质量检查和资产/溯源打包。它们共同构成单一可复现的 Allen 资产构建流水线，拆到多个脚本会分散同一几何与元数据契约。",
+      "follow_up": "若网格简化或 GLB 解析出现第二个调用者，再按可复用职责拆分。"
     },
     "tools/build_cortex_atlas_asset.py": {
       "decision": "keep",
-      "max_lines": 422,
-      "reason": "单一可复现资产构建流水线，统一读取 fsaverage 图谱、对齐标准头模坐标、验证解剖覆盖并输出带哈希元数据的打包文件；拆分会分散同一坐标与资产契约。"
+      "max_lines": 480,
+      "reason": "单一可复现资产构建流水线，生成独立 fsaverage ico-5 网格及其原生 DK/Yeo-7 标注，验证坐标并输出带哈希元数据的资产；拆分会分散同一坐标与资产契约。"
     },
     "desktop-client/BrainPlatform.Desktop/Modules/Review/Preprocessing/ReviewPreprocessingViewModel.cs": {
       "decision": "keep",

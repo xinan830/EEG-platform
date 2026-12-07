@@ -89,7 +89,7 @@
                     </Border>
                 </StackPanel>
                 <TextBlock x:Name="ActiveViewSummary"
-                           Text="高精度 fsaverage 折叠皮层连续电位分布，支持色带与分布场景切换。"
+                           Text="Allen VH-M 皮层模型上的连续电位分布，支持色带与分布场景切换。"
                            FontSize="13" Foreground="#64748B" VerticalAlignment="Center"
                            Margin="0,5,0,0" TextTrimming="CharacterEllipsis" />
             </StackPanel>

@@ -2,7 +2,7 @@ import { COLORMAP_LUTS, hexToRgb01, smoothstep, srgbToLinear } from "./colormaps
 
 /**
  * High-speed surface vertex-colorer with cached RBF interpolation weight matrices
- * so live EEG streaming updates cortex (20,484 verts) & scalp in < 1.5 ms/frame.
+ * so live EEG streaming updates cortex (~90k verts) & scalp in < 2 ms/frame.
  */
 export function createSurfaceRecolorer() {
   let cortexRbfCache = null;
@@ -17,71 +17,33 @@ export function createSurfaceRecolorer() {
     cortexRbfCache = null;
   }
 
-  function getCortexRbfCache(cortexData, electrodes, layoutKey) {
-    const { normVerts, sulc, vCount } = cortexData;
-    const mCount = electrodes.length;
-    if (cortexRbfCache && cortexRbfCache.key === layoutKey && cortexRbfCache.vCount === vCount) {
-      return cortexRbfCache;
-    }
+  function computeRbfWeights(normVerts, sulc, vCount, cx, cy, cz, epsSq) {
+    const mCount = cx.length;
     const weights = new Float32Array(vCount * mCount);
     const aoLinear = new Float32Array(vCount);
-    // Project each scalp electrode radially onto its nearest cortical gyrus anchor so the
-    // scalp-to-cortex gap (~1.5 cm) never dilutes focal peaks relative to the 2D topomap.
-    const cx = new Float32Array(mCount), cy = new Float32Array(mCount), cz = new Float32Array(mCount);
-    for (let m = 0; m < mCount; m++) {
-      const ex = electrodes[m].pos.x, ey = electrodes[m].pos.y, ez = electrodes[m].pos.z;
-      let bestD2 = Infinity, bestIdx = 0;
-      for (let i = 0; i < vCount; i += 2) {
-        const dx = normVerts[i * 3] - ex, dy = normVerts[i * 3 + 1] - ey, dz = normVerts[i * 3 + 2] - ez;
-        const d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
-      }
-      cx[m] = normVerts[bestIdx * 3];
-      cy[m] = normVerts[bestIdx * 3 + 1];
-      cz[m] = normVerts[bestIdx * 3 + 2];
-    }
-    const epsSq = 0.0022;
     for (let i = 0; i < vCount; i++) {
       const px = normVerts[i * 3], py = normVerts[i * 3 + 1], pz = normVerts[i * 3 + 2];
       const row = i * mCount;
       let wSum = 0;
       for (let m = 0; m < mCount; m++) {
         const dx = px - cx[m], dy = py - cy[m], dz = pz - cz[m];
-        const d2 = dx * dx + dy * dy + dz * dz;
-        const t = d2 + epsSq;
+        const t = dx * dx + dy * dy + dz * dz + epsSq;
         const w = 1.0 / (t * t);
         weights[row + m] = w;
         wSum += w;
       }
       const invW = wSum > 1e-9 ? 1 / wSum : 0;
       for (let m = 0; m < mCount; m++) weights[row + m] *= invW;
-      const ao = 1.0 - 0.30 * Math.max(0, Math.min(1, (sulc[i] + 0.18) * 0.60));
+      const ao = 1.0 - 0.36 * Math.max(0, Math.min(1, (sulc[i] + 0.18) * 0.60));
       aoLinear[i] = Math.pow(ao, 2.2);
     }
-    cortexRbfCache = { key: layoutKey, vCount, mCount, weights, aoLinear };
-    return cortexRbfCache;
+    return { weights, aoLinear };
   }
 
-  function recolorCortexHeatmap(cortexMesh, cortexData, electrodes, layoutKey, colormap) {
-    if (!cortexMesh || !cortexData) return;
-    const { sulc, vCount } = cortexData;
-    const colorAttr = cortexMesh.geometry.getAttribute("color");
+  function applyHeatmapToMesh(mesh, vCount, mCount, weights, aoLinear, vals, lut) {
+    const colorAttr = mesh?.geometry?.getAttribute("color");
+    if (!colorAttr) return;
     const arr = colorAttr.array;
-
-    if (electrodes.length === 0) {
-      for (let i = 0; i < vCount; i++) {
-        const shade = srgbToLinear(0.78 - 0.18 * Math.max(-1, Math.min(1, sulc[i] * 0.48)));
-        arr[i * 3] = shade; arr[i * 3 + 1] = shade; arr[i * 3 + 2] = shade;
-      }
-      colorAttr.needsUpdate = true;
-      return;
-    }
-
-    const { weights, aoLinear, mCount } = getCortexRbfCache(cortexData, electrodes, layoutKey);
-    const vals = new Float32Array(mCount);
-    for (let m = 0; m < mCount; m++) vals[m] = electrodes[m].valueNorm;
-    const lut = COLORMAP_LUTS[colormap] || COLORMAP_LUTS.turbo;
-
     for (let i = 0; i < vCount; i++) {
       const row = i * mCount;
       let u = 0;
@@ -93,6 +55,66 @@ export function createSurfaceRecolorer() {
       arr[i * 3 + 2] = lut[idx + 2] * ao;
     }
     colorAttr.needsUpdate = true;
+  }
+
+  function applyNeutralSulcGray(mesh, sulc, vCount) {
+    const colorAttr = mesh?.geometry?.getAttribute("color");
+    if (!colorAttr) return;
+    const arr = colorAttr.array;
+    for (let i = 0; i < vCount; i++) {
+      const shade = srgbToLinear(0.78 - 0.18 * Math.max(-1, Math.min(1, sulc[i] * 0.48)));
+      arr[i * 3] = shade; arr[i * 3 + 1] = shade; arr[i * 3 + 2] = shade;
+    }
+    colorAttr.needsUpdate = true;
+  }
+
+  function getCortexRbfCache(cortexData, electrodes, layoutKey) {
+    const { normVerts, sulc, vCount, hindbrain: hb } = cortexData;
+    const mCount = electrodes.length;
+    if (cortexRbfCache && cortexRbfCache.key === layoutKey && cortexRbfCache.vCount === vCount) {
+      return cortexRbfCache;
+    }
+    // Project each scalp electrode radially onto its nearest cortical gyrus anchor so the
+    // scalp-to-cortex gap (~1.5 cm) never dilutes focal peaks relative to the 2D topomap.
+    const cx = new Float32Array(mCount), cy = new Float32Array(mCount), cz = new Float32Array(mCount);
+    for (let m = 0; m < mCount; m++) {
+      const ex = electrodes[m].pos.x, ey = electrodes[m].pos.y, ez = electrodes[m].pos.z;
+      let bestD2 = Infinity, bestIdx = 0;
+      const stride = vCount > 40000 ? 4 : 2;
+      for (let i = 0; i < vCount; i += stride) {
+        const dx = normVerts[i * 3] - ex, dy = normVerts[i * 3 + 1] - ey, dz = normVerts[i * 3 + 2] - ez;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
+      }
+      cx[m] = normVerts[bestIdx * 3];
+      cy[m] = normVerts[bestIdx * 3 + 1];
+      cz[m] = normVerts[bestIdx * 3 + 2];
+    }
+    const epsSq = 0.0022;
+    const { weights, aoLinear } = computeRbfWeights(normVerts, sulc, vCount, cx, cy, cz, epsSq);
+    const hindbrain = hb ? { vCount: hb.vCount, ...computeRbfWeights(hb.normVerts, hb.sulc, hb.vCount, cx, cy, cz, epsSq) } : null;
+    cortexRbfCache = { key: layoutKey, vCount, mCount, weights, aoLinear, hindbrain };
+    return cortexRbfCache;
+  }
+
+  function recolorCortexHeatmap(cortexMesh, cortexData, electrodes, layoutKey, colormap) {
+    if (!cortexMesh || !cortexData) return;
+    const { sulc, vCount, hindbrain: hbData } = cortexData;
+    const hbMesh = cortexMesh.userData?.hindbrainMesh;
+
+    if (electrodes.length === 0) {
+      applyNeutralSulcGray(cortexMesh, sulc, vCount);
+      if (hbMesh && hbData) applyNeutralSulcGray(hbMesh, hbData.sulc, hbData.vCount);
+      return;
+    }
+
+    const { weights, aoLinear, mCount, hindbrain } = getCortexRbfCache(cortexData, electrodes, layoutKey);
+    const vals = new Float32Array(mCount);
+    for (let m = 0; m < mCount; m++) vals[m] = electrodes[m].valueNorm;
+    const lut = COLORMAP_LUTS[colormap] || COLORMAP_LUTS.turbo;
+
+    applyHeatmapToMesh(cortexMesh, vCount, mCount, weights, aoLinear, vals, lut);
+    if (hbMesh && hindbrain) applyHeatmapToMesh(hbMesh, hindbrain.vCount, mCount, hindbrain.weights, hindbrain.aoLinear, vals, lut);
   }
 
   function recolorCortexAtlas(cortexMesh, cortexData, atlasId, hoveredRegionId, pinnedRegionId) {
@@ -111,7 +133,7 @@ export function createSurfaceRecolorer() {
     for (let i = 0; i < vCount; i++) {
       const rid = ids[i];
       const base = rgbTable.get(rid) || [0.78, 0.82, 0.88];
-      const ao = 1.0 - 0.34 * Math.max(0, Math.min(1, (sulc[i] + 0.18) * 0.60));
+      const ao = 1.0 - 0.38 * Math.max(0, Math.min(1, (sulc[i] + 0.18) * 0.60));
       let r = base[0] * ao, g = base[1] * ao, b = base[2] * ao;
       if (activeId > 0) {
         if (rid === activeId) {

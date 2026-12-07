@@ -2,7 +2,7 @@ import * as THREE from "./vendor/three.module.min.js";
 
 /**
  * 3D EEG Source Localization experimental layer (Demo sLORETA + Equivalent Current Dipoles).
- * Renders translucent sLORETA cortical activation hotspots on the folded fsaverage cortex
+ * Renders translucent sLORETA cortical activation hotspots on the loaded cortex surface
  * together with 3D dipole spheres, directional current-moment arrows, confidence rings,
  * hover inspection, and click-to-jump MNI crosshair synchronization with NiiVue MRI slices.
  */

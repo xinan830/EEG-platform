@@ -26,6 +26,11 @@ public interface IElectrodeLocationClient
     Task<string> GetCortexModel3DJsonAsync(CancellationToken cancellationToken) =>
         Task.FromException<string>(new NotSupportedException("三维大脑皮层资产未配置。"));
 
+    Task<string> GetCortexModel3DJsonAsync(string model, CancellationToken cancellationToken) =>
+        string.Equals(model, "allen", StringComparison.OrdinalIgnoreCase)
+            ? GetCortexModel3DJsonAsync(cancellationToken)
+            : Task.FromException<string>(new NotSupportedException($"三维大脑皮层资产 {model} 未配置。"));
+
     Task<ElectrodeMontageCatalog> GetMontageCatalogAsync(CancellationToken cancellationToken) =>
         Task.FromException<ElectrodeMontageCatalog>(new NotSupportedException("电极模板目录服务未配置。"));
 
@@ -37,7 +42,7 @@ public sealed class HttpElectrodeLocationClient(HttpClient httpClient) : IElectr
 {
     private readonly object modelGate = new();
     private Task<ElectrodeScalpModel3D>? scalpModel;
-    private Task<string>? cortexModelJson;
+    private readonly Dictionary<string, Task<string>> cortexModelJsons = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -89,21 +94,30 @@ public sealed class HttpElectrodeLocationClient(HttpClient httpClient) : IElectr
             ?? throw new JsonException("三维头模响应为空。");
     }
 
-    public Task<string> GetCortexModel3DJsonAsync(CancellationToken cancellationToken)
+    public Task<string> GetCortexModel3DJsonAsync(CancellationToken cancellationToken) =>
+        GetCortexModel3DJsonAsync("allen", cancellationToken);
+
+    public Task<string> GetCortexModel3DJsonAsync(string model, CancellationToken cancellationToken)
     {
+        var key = string.IsNullOrWhiteSpace(model) ? "allen" : model.Trim().ToLowerInvariant();
         Task<string> request;
         lock (modelGate)
         {
-            if (cortexModelJson is null || cortexModelJson.IsFaulted || cortexModelJson.IsCanceled)
-                cortexModelJson = LoadCortexModel3DJsonAsync();
-            request = cortexModelJson;
+            if (!cortexModelJsons.TryGetValue(key, out request!) || request.IsFaulted || request.IsCanceled)
+            {
+                request = LoadCortexModel3DJsonAsync(key);
+                cortexModelJsons[key] = request;
+            }
         }
         return request.WaitAsync(cancellationToken);
     }
 
-    private async Task<string> LoadCortexModel3DJsonAsync()
+    private async Task<string> LoadCortexModel3DJsonAsync(string model)
     {
-        using var response = await httpClient.GetAsync("api/topomap/3d/cortex", CancellationToken.None);
+        var path = string.Equals(model, "allen", StringComparison.OrdinalIgnoreCase)
+            ? "api/topomap/3d/cortex"
+            : $"api/topomap/3d/cortex?model={Uri.EscapeDataString(model)}";
+        using var response = await httpClient.GetAsync(path, CancellationToken.None);
         if (!response.IsSuccessStatusCode)
         {
             var error = await response.Content.ReadFromJsonAsync<ApiError>(JsonOptions, CancellationToken.None);

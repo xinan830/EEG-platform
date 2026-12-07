@@ -22,8 +22,8 @@ CBIG_YEO7_SHA256 = {
 }
 MAPPING_PATH = ASSETS_DIR / "colin27_1020_gnm_mapping_v4.json"
 SKIN_MESH_PATH = ASSETS_DIR / "gnm_skin_mesh.npz"
-OUT_NPZ = ASSETS_DIR / "fsaverage_cortex_atlas_v1.npz"
-OUT_JSON = ASSETS_DIR / "fsaverage_cortex_atlas_v1.json"
+OUT_NPZ = ASSETS_DIR / "fsaverage_ico5_cortex_v1.npz"
+OUT_JSON = ASSETS_DIR / "fsaverage_ico5_cortex_v1.json"
 
 # Clean Chinese names & refined medical-atlas color palette for major lobes (derived from DK) and Yeo-7 networks.
 LOBE_DEFS = [

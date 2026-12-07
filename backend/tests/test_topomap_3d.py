@@ -119,7 +119,7 @@ def test_3d_location_http_contract_returns_typed_mapping_provenance():
     assert body["locations"][1]["is_scalp_field_site"] is False
 
 
-def test_3d_cortex_http_contract_returns_aligned_pial_and_atlases():
+def test_3d_cortex_http_contract_pairs_each_atlas_with_its_source_surface():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -134,17 +134,128 @@ def test_3d_cortex_http_contract_returns_aligned_pial_and_atlases():
 
     assert response.status_code == 200
     body = response.json()
-    assert body["vertex_count"] == 20484
-    assert body["triangle_count"] == 40960
+    assert body["model_id"] == "allen-vh-m-brain-gnm"
+    assert 60000 <= body["vertex_count"] <= 100000
+    assert body["triangle_count"] >= 120000
+    assert body["lh_vertex_count"] + body["rh_vertex_count"] == body["vertex_count"]
+    assert body["lh_triangle_count"] + body["rh_triangle_count"] == body["triangle_count"]
+    assert body["hindbrain"]["vertex_count"] > 5000
+    assert body["hindbrain"]["triangle_count"] > 10000
+    assert body["hindbrain"]["vertices_f32_b64"]
+    assert body["hindbrain"]["triangles_i32_b64"]
+    assert body["hindbrain"]["sulc_f32_b64"]
+    assert set(body["deep_structures"]["groups"]) == {"limbic", "thalamus_bg", "ventricles_cc"}
+    assert len(body["deep_structures"]["regions"]) > 50
     assert body["target_coordinate_frame"] == "gnm_native"
-    assert set(body["atlases"]) == {"lobes", "dk", "yeo7"}
+    assert set(body["atlases"]) == {"lobes", "allen"}
     assert body["atlases"]["lobes"]["name"] == "脑叶分区"
-    assert body["atlases"]["dk"]["name"] == "皮层解剖分区"
-    assert body["atlases"]["yeo7"]["name"] == "功能网络分区"
+    assert body["atlases"]["allen"]["name"] == "Allen 104 脑回解剖"
+    assert len(body["atlases"]["allen"]["regions"]) == 105
+    assert "companion_models" not in body
+    assert body["provenance"]["source_glb_sha256"]
+    assert "convex hull" in body["provenance"]["scalp_containment_check"]["method"]
     assert body["vertices_f32_b64"]
     assert body["triangles_i32_b64"]
     assert body["sulc_f32_b64"]
 
+
+def test_3d_cortex_http_endpoint_serves_fsaverage_dk68_on_demand():
+    import base64
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api.topomap_3d import router
+
+    app = FastAPI()
+    app.state.topomap_3d_service = _service()
+    app.include_router(router)
+
+    with TestClient(app) as client:
+        fs_resp = client.get("/api/topomap/3d/cortex?model=fsaverage")
+        missing_resp = client.get("/api/topomap/3d/cortex?model=unknown")
+
+    assert fs_resp.status_code == 200
+    body = fs_resp.json()
+    assert body["model_id"] == "fsaverage-ico5-pial-gnm"
+    assert body["vertex_count"] == 20484
+    assert body["triangle_count"] == 40960
+    dk_regions = [r for r in body["atlases"]["dk"]["regions"] if r["id"] > 0]
+    assert len(dk_regions) == 68
+    assert sum(1 for r in dk_regions if r["hemi"] == "lh") == 34
+    assert sum(1 for r in dk_regions if r["hemi"] == "rh") == 34
+    ids = np.frombuffer(base64.b64decode(body["atlases"]["dk"]["vertex_region_ids_i16_b64"]), dtype="<i2")
+    assert {r["id"] for r in dk_regions}.issubset({int(x) for x in np.unique(ids)})
+    assert missing_resp.status_code == 404
+    assert missing_resp.json()["code"] == "CORTEX_MODEL_NOT_FOUND"
+
+
+def test_allen_deep_and_hindbrain_structure_ids_match_triangle_metadata():
+    import base64
+    from collections import Counter
+    from app.services.analysis.results.topomap_3d_cortex import load_cortex_atlas_payload
+
+    payload = load_cortex_atlas_payload()
+    cortex_regions = [region for region in payload["atlases"]["allen"]["regions"] if region["id"] > 0]
+    assert len(cortex_regions) == 104
+    assert len({region["code"] for region in cortex_regions}) == 104
+    deep = payload["deep_structures"]
+    deep_regions = deep["regions"]
+    assert len(deep_regions) == 143
+    assert Counter(region["group"] for region in deep_regions) == {
+        "limbic": 32, "thalamus_bg": 84, "ventricles_cc": 27,
+    }
+    assert len(deep_regions) == len({region["id"] for region in deep_regions})
+    for group in deep["groups"].values():
+        ids = np.frombuffer(base64.b64decode(group["region_ids_i16_b64"]), dtype="<i2")
+        triangles = np.frombuffer(base64.b64decode(group["triangles_i32_b64"]), dtype="<i4").reshape(-1, 3)
+        known_ids = {region["id"] for region in deep_regions if region["group"] == group["id"]}
+        assert set(np.unique(ids)) == known_ids
+        assert np.all(ids[triangles] == ids[triangles[:, :1]])
+
+    hindbrain = payload["hindbrain"]
+    regions = hindbrain["regions"]
+    ids = np.frombuffer(base64.b64decode(hindbrain["region_ids_i16_b64"]), dtype="<i2")
+    triangles = np.frombuffer(base64.b64decode(hindbrain["triangles_i32_b64"]), dtype="<i4").reshape(-1, 3)
+    assert len(regions) == 30
+    assert Counter(region["group"] for region in regions) == {
+        "cerebellum": 12, "midbrain": 8, "brainstem": 10,
+    }
+    assert len({region["id"] for region in regions}) == 30
+    assert set(np.unique(ids)) == {region["id"] for region in regions}
+    assert np.all(ids[triangles] == ids[triangles[:, :1]])
+    assert len(cortex_regions) + len(deep_regions) + len(regions) == 277
+    all_regions = cortex_regions + deep_regions + regions
+    assert len(all_regions) == len({region["name"] for region in all_regions}) == 277
+    deep_by_code = {region["code"]: region["name"] for region in deep_regions}
+    assert deep_by_code["Allen_amygdaloid_complex_L"] == "左杏仁核复合体"
+    assert deep_by_code["Allen_head_of_hippocampus_L"] == "左海马头"
+    assert deep_by_code["Allen_ventral_lateral_nucleus_of_thalamus_L"] == "左丘脑腹外侧核 (VL)"
+    assert deep_by_code["Allen_hypothalamus_L"] == "左下丘脑主体"
+
+
+def test_allen_cortex_is_symmetrically_aligned_under_bilateral_1020_electrodes():
+    from importlib.resources import files
+    from scipy.spatial import cKDTree
+
+    assets = load_topomap_3d_assets()
+    npz_bytes = files("app.assets.topomap_3d").joinpath("allen_vh_m_cortex_v1.npz").read_bytes()
+    with np.load(BytesIO(npz_bytes), allow_pickle=False) as archive:
+        verts = np.asarray(archive["vertices"], dtype=np.float64)
+
+    m_g2h = np.vstack([-assets.right_axis, assets.up_axis, assets.forward_axis])
+    verts_head = (verts - assets.head_origin) @ m_g2h.T
+    assert abs(0.5 * (float(verts_head[:, 0].min()) + float(verts_head[:, 0].max()))) < 0.001
+
+    tree = cKDTree(verts)
+    for ch_l, ch_r in (("Fp1", "Fp2"), ("F3", "F4"), ("F7", "F8"), ("C3", "C4"), ("T7", "T8"), ("P3", "P4"), ("O1", "O2")):
+        d_l = float(tree.query(assets.channel_locations[ch_l]["coordinate_gnm"])[0])
+        d_r = float(tree.query(assets.channel_locations[ch_r]["coordinate_gnm"])[0])
+        assert 0.006 <= d_l <= 0.020
+        assert 0.006 <= d_r <= 0.020
+        assert abs(d_l - d_r) < 0.002
+    for ch_mid in ("Fz", "Cz", "Pz"):
+        d_mid = float(tree.query(assets.channel_locations[ch_mid]["coordinate_gnm"])[0])
+        assert 0.007 <= d_mid <= 0.015
 
 @pytest.mark.parametrize("mutation", ["source_frame", "source_unit", "target_unit", "mesh_hash"])
 def test_asset_loader_rejects_incompatible_coordinate_and_mesh_contracts(monkeypatch, mutation):

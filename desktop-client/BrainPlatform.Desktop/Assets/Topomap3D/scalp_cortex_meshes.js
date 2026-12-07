@@ -56,7 +56,7 @@ export function buildTransformFromScalp(payload) {
   return { normVerts, mapPoint, scale };
 }
 
-function ensureOutwardNormals(geom, indices, step = 8) {
+export function ensureOutwardNormals(geom, indices, step = 8) {
   geom.computeVertexNormals();
   const pos = geom.getAttribute("position");
   const norm = geom.getAttribute("normal");
@@ -179,6 +179,62 @@ export function buildScalpMeshes(payload) {
   };
 }
 
+function buildHindbrainMesh(hbPayload, mapPoint) {
+  const rawVerts = decodeB64(hbPayload.vertices_f32_b64, Float32Array);
+  const rawTris = decodeB64(hbPayload.triangles_i32_b64, Int32Array);
+  const sulc = decodeB64(hbPayload.sulc_f32_b64, Float32Array);
+  const vCount = rawVerts.length / 3;
+  const normVerts = new Float32Array(rawVerts.length);
+  for (let i = 0; i < vCount; i++) {
+    const [x, y, z] = mapPoint(rawVerts[i * 3], rawVerts[i * 3 + 1], rawVerts[i * 3 + 2]);
+    normVerts[i * 3] = x; normVerts[i * 3 + 1] = y; normVerts[i * 3 + 2] = z;
+  }
+  const indices = new Uint32Array(rawTris);
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.BufferAttribute(normVerts, 3));
+  geom.setIndex(new THREE.BufferAttribute(indices, 1));
+  ensureOutwardNormals(geom, indices, 20);
+  const colors = new Float32Array(vCount * 3);
+  for (let i = 0; i < vCount; i++) {
+    const ao = 1.0 - 0.28 * Math.max(0, Math.min(1, (sulc[i] + 0.15) * 0.55));
+    colors[i * 3] = srgbToLinear(0.85 * ao);
+    colors[i * 3 + 1] = srgbToLinear(0.80 * ao);
+    colors[i * 3 + 2] = srgbToLinear(0.77 * ao);
+  }
+  geom.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  const regionIds = decodeB64(hbPayload.region_ids_i16_b64, Int16Array);
+  geom.userData.regionIds = regionIds;
+  geom.userData.baseIndices = new Uint32Array(indices);
+  geom.userData.regions = hbPayload.regions || [];
+  const solidMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.02 });
+  const hbMesh = new THREE.Mesh(geom, solidMaterial);
+  hbMesh.renderOrder = 2;
+  hbMesh.userData.solidMaterial = solidMaterial;
+  return { mesh: hbMesh, data: { normVerts, sulc, vCount } };
+}
+
+export function applyCortexMaterialMode(cortexMesh, solidMaterial, mode, ghostMat, sourceMat) {
+  if (!cortexMesh) return;
+  const hb = cortexMesh.userData?.hindbrainMesh;
+  if (mode === "connectome" || mode === "tractography") {
+    cortexMesh.material = ghostMat || solidMaterial;
+    if (hb) hb.material = ghostMat || hb.userData.solidMaterial;
+  } else if (mode === "source") {
+    cortexMesh.material = sourceMat || solidMaterial;
+    if (hb) hb.material = ghostMat || sourceMat || hb.userData.solidMaterial;
+  } else {
+    cortexMesh.material = solidMaterial || cortexMesh.material;
+    if (hb) hb.material = hb.userData.solidMaterial;
+  }
+}
+
+export function disposeCortexMesh(cortexMesh) {
+  if (!cortexMesh) return;
+  cortexMesh.geometry.dispose();
+  cortexMesh.userData?.hindbrainMesh?.geometry?.dispose();
+  cortexMesh.userData?.hindbrainMesh?.material?.dispose();
+}
+
 export function buildCortexMesh(cortexPayload, mapPoint) {
   const rawVerts = decodeB64(cortexPayload.vertices_f32_b64, Float32Array);
   const rawTris = decodeB64(cortexPayload.triangles_i32_b64, Int32Array);
@@ -198,12 +254,20 @@ export function buildCortexMesh(cortexPayload, mapPoint) {
   const geom = new THREE.BufferGeometry();
   geom.setAttribute("position", new THREE.BufferAttribute(normVerts, 3));
   geom.setIndex(new THREE.BufferAttribute(indices, 1));
-  ensureOutwardNormals(geom, indices, 10);
+  ensureOutwardNormals(geom, indices, 40);
   geom.setAttribute("color", new THREE.BufferAttribute(new Float32Array(vCount * 3), 3));
 
-  const solidMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.44, metalness: 0.04 });
+  const solidMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.03 });
   const mesh = new THREE.Mesh(geom, solidMaterial);
   mesh.renderOrder = 2;
+  let hindbrainMesh = null;
+  let hindbrainData = null;
+  if (cortexPayload.hindbrain) {
+    const builtHb = buildHindbrainMesh(cortexPayload.hindbrain, mapPoint);
+    hindbrainMesh = builtHb.mesh;
+    hindbrainData = builtHb.data;
+    mesh.userData.hindbrainMesh = hindbrainMesh;
+  }
 
   const atlases = {};
   for (const [id, atlas] of Object.entries(cortexPayload.atlases || {})) {
@@ -213,5 +277,5 @@ export function buildCortexMesh(cortexPayload, mapPoint) {
     atlases[id] = { ...atlas, regionIds, regionsById };
   }
 
-  return { mesh, solidMaterial, cortexData: { normVerts, sulc, vCount, atlases } };
+  return { mesh, hindbrainMesh, solidMaterial, cortexData: { normVerts, sulc, vCount, atlases, hindbrain: hindbrainData } };
 }

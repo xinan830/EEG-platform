@@ -59,6 +59,7 @@ export function createCameraAndElectrodeRig({ camera, host, labelsLayer, rootGro
         const it = items[i];
         const e = electrodes[i];
         e.valueNorm = typeof it.valueNorm === "number" ? it.valueNorm : evalPresetValue(e.pos, presetId);
+        e.value = Number.isFinite(it.value) ? it.value : null;
       }
       if (!isRealField && electrodes.length > 1) {
         let mn = Infinity, mx = -Infinity;
@@ -83,7 +84,10 @@ export function createCameraAndElectrodeRig({ camera, host, labelsLayer, rootGro
       const pos = rawPos.clone().addScaledVector(normal, baseRadius * 0.35);
       const v = typeof item.valueNorm === "number" ? item.valueNorm : evalPresetValue(pos, presetId);
       rawValues.push(v);
-      electrodes.push({ label: item.label, canonical: item.canonical || item.label, pos, normal, valueNorm: v });
+      electrodes.push({
+        label: item.label, canonical: item.canonical || item.label, pos, normal, valueNorm: v,
+        value: Number.isFinite(item.value) ? item.value : null,
+      });
     }
 
     if (!isRealField && rawValues.length > 1) {
