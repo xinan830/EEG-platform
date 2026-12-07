@@ -43,8 +43,8 @@ internal static class ChannelDraftMapper
             var row = new ChannelConfigurationDraftRow(
                 capability.NativeChannelIndex, capability.Kind.ToString(), capability.Unit,
                 isEeg ? "µV" : capability.Unit, label, enabled,
-                entry?.DisplayOrder ?? capability.NativeChannelIndex, isEeg, entry?.ElectrodeLocation);
-            row.SetManualMapPosition(entry?.ManualMapPosition);
+                entry?.DisplayOrder ?? capability.NativeChannelIndex, isEeg, entry?.ElectrodeLocation,
+                entry?.ManualMapPosition, entry?.PhysiologicalIdentity);
             rows.Add(row);
         }
         return rows;
@@ -65,7 +65,7 @@ internal static class ChannelDraftMapper
         var entries = draftRows.Where(row => row.IsEegInput).Select(row => new ChannelConfigurationEntry(
             row.NativeChannelIndex, Enum.Parse<AcquisitionChannelKind>(row.Role),
             row.ElectrodeLabel.Trim(), row.IsEnabled, row.DisplayOrder,
-            row.ElectrodeLocation, row.ManualMapPosition)).ToArray();
+            row.ElectrodeLocation, row.ManualMapPosition, row.BuildPhysiologicalIdentity())).ToArray();
         return new ChannelConfigurationProfile(
             draftProfileId ?? Guid.NewGuid().ToString("N"),
             draftName.Trim(),

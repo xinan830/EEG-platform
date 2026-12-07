@@ -49,9 +49,9 @@ def prepare_artifact_references(
     lookup_roles = source_identity_lookup(storage_dir, recording)
     if any(lookup_roles[name.casefold()] != "ecg" for name in spec.ecg_channels):
         raise ValueError("ARTIFACT_REFERENCE_INVALID: 心电参考必须确认是专用 ECG 通道")
-    if any(lookup_roles[name.casefold()] not in {"eeg", "eog"} for name in spec.eog_channels):
+    if any(lookup_roles[name.casefold()] not in {"eeg", "dedicated_eog"} for name in spec.eog_channels):
         raise ValueError("ARTIFACT_REFERENCE_INVALID: 眼电参考必须是 EEG 代理或专用 EOG")
-    eog_channels = tuple(name for name in spec.eog_channels if lookup_roles[name.casefold()] == "eog")
+    eog_channels = tuple(name for name in spec.eog_channels if lookup_roles[name.casefold()] == "dedicated_eog")
     if spec.method == "eog_regression" and len(eog_channels) != len(spec.eog_channels):
         raise ValueError("ARTIFACT_REFERENCE_INVALID: EOG 回归只接受专用 EOG；EEG 代理请使用 ICA 或 SSP")
     selected = (*eog_channels, *spec.ecg_channels)

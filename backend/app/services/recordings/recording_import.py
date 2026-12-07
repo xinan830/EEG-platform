@@ -172,10 +172,11 @@ class EdfBdfImportService:
                 entries = json.loads(export_channel_identity_json)["channels"]
                 if len(entries) != len(channels):
                     raise ValueError
+                from app.services.recordings.physiological_channel_identity import parse_physiological_identity
                 for column, entry in enumerate(entries):
                     if str(entry.get("kind", "")).casefold() not in {"1", "2", "reference", "bipolar"}:
-                        role = entry.get("physiological_identity", "unconfirmed")
-                        channel_types[column] = role if role in {"eog", "ecg"} else "misc"
+                        ident = parse_physiological_identity(entry.get("physiological_identity"), channel_name=channels[column], allow_legacy_eog=True, default_if_none=parse_physiological_identity("unconfirmed"))
+                        channel_types[column] = "eog" if ident.primary_type == "dedicated_eog" else ident.primary_type if ident.primary_type in {"ecg", "emg"} else "misc"
             except (ValueError, KeyError, TypeError, AttributeError) as exc:
                 raise RecordingImportError("RECORDING_EXPORT_METADATA_INVALID", "导出通道身份或数量无效。") from exc
             (snapshot, column_mapping, acquisition_snapshot, montage_snapshot,
@@ -407,15 +408,8 @@ def _bind_export_channel_identity(identity_json: str, source_sha256: str | None,
         profiles = json.loads(montage_catalogue)
         if any(not isinstance(item, dict) or not isinstance(item.get("Id"), str) for item in profiles):
             raise RecordingImportError("RECORDING_EXPORT_METADATA_INVALID", "导出导联目录快照无效。")
-    identities = []
-    for column, item in enumerate(channels):
-        if not isinstance(item, dict) or str(item.get("export_label", "")).strip().casefold() != labels[column].strip().casefold():
-            raise RecordingImportError("RECORDING_EXPORT_METADATA_MISMATCH", "导出通道身份与源列不符。")
-        role = item.get("physiological_identity")
-        if role is not None:
-            if not isinstance(role, str) or role not in {"eeg", "eog", "ecg", "unconfirmed"}:
-                raise RecordingImportError("CHANNEL_IDENTITY_INVALID", "导出通道生理身份无效。")
-            identities.append({"SourceColumn": column, "Identity": role})
+    from app.services.recordings.physiological_identity_sources import parse_export_channel_identities
+    identities = parse_export_channel_identities(channels, labels)
     if identities:
         snapshot["PhysiologicalIdentities"] = identities
         snapshot_json = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))

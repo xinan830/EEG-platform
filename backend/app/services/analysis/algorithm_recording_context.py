@@ -39,6 +39,16 @@ class _RecordingAlgorithmContext:
         )
         self._spectral_analysis = spectral_analysis or SpectralAnalysisService(recordings, self._offline_preprocessing)
 
+    def resolve_physiological_roles(self, requested_roles: tuple[str, ...] | list[str]) -> dict[str, Any]:
+        """Resolve requested EEG or auxiliary physiological roles from recording-bound identities."""
+        from app.algorithm_runtime.channel_roles import resolve_requested_physiological_roles
+        from app.services.recordings.recording_channel_roles import resolve_recording_roles, role_fingerprint
+
+        storage = getattr(self._recordings, "storage_dir", None)
+        resolved = resolve_recording_roles(storage, self._recording)
+        fp = role_fingerprint(storage, self._recording)
+        return resolve_requested_physiological_roles(resolved, requested_roles, role_fingerprint=fp)
+
     def validate_source_identity(self) -> None:
         from app.services.recordings.recording_channel_roles import identity_signature
         if identity_signature(getattr(self._recordings, "storage_dir", None), self._recording) != self._channel_role_identity:

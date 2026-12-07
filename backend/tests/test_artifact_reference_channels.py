@@ -208,7 +208,7 @@ def test_imported_reference_api_review_preview_and_spectrum(tmp_path, extension)
     recording_id = imported.json()["id"]
     route = f"/api/recordings/{recording_id}"
     saved = client.put(route+"/preprocessing/channel-identities", json=dict(source_sha256=imported.json()["source_sha256"],
-        channels=[dict(name="EOG1", identity="eog"), dict(name="ECG1", identity="ecg")]))
+        channels=[dict(name="EOG1", primary_type="dedicated_eog"), dict(name="ECG1", primary_type="ecg")]))
     assert saved.status_code == 200, saved.text
     catalog = client.get(route+"/preprocessing/reference-channels")
     assert catalog.status_code == 200, catalog.text

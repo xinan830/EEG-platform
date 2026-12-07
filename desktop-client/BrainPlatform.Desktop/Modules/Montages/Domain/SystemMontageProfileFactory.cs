@@ -52,6 +52,13 @@ public static class SystemMontageProfileFactory
             return [];
         }
 
+        var eegAverageLabels = channelConfiguration.Channels
+            .Where(channel => channel.IsSelectedForDisplay &&
+                channel.EffectivePhysiologicalIdentity.IsEegPrimary &&
+                !string.IsNullOrWhiteSpace(channel.ElectrodeLabel))
+            .OrderBy(channel => channel.DisplayOrder)
+            .Select(channel => channel.ElectrodeLabel.Trim())
+            .ToArray();
         var labels = sourceChannels.Select(channel => channel.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var fingerprint = ChannelConfigurationFingerprint.Create(channelConfiguration);
         var profiles = new List<MontageProfile>
@@ -59,7 +66,7 @@ public static class SystemMontageProfileFactory
             CreateIdentity(channelConfiguration, sourceChannels, fingerprint),
             CreateReferenceProfile(channelConfiguration, fingerprint, sourceChannels,
                 "average",
-                MontageNegativeKind.Mean, sourceChannels.Select(channel => channel.Label).ToArray()),
+                MontageNegativeKind.Mean, eegAverageLabels),
         };
 
         if (labels.Contains("M1") && labels.Contains("M2"))

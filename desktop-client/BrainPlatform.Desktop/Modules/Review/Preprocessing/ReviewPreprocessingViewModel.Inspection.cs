@@ -196,7 +196,14 @@ public sealed partial class ReviewPreprocessingViewModel
         RaisePropertyChanged(nameof(RemovalMethod));
         RaisePropertyChanged(nameof(IcaFitFingerprint));
         RaisePropertyChanged(nameof(ConfirmedIcaExcluded));
-        var proxyNote = pending.EogChannelSource == "frontal_eeg_proxy" ? "（前额代理）" : "";
+        var proxyNote = pending.EogChannelSource switch
+        {
+            "frontal_eeg_proxy" => "（前额代理回退）",
+            "configured_eog_proxy" => "（已配置 EOG 代理）",
+            "dedicated_eog" => "（专用 EOG）",
+            "explicit_channel" => "（本次指定参考）",
+            _ => "",
+        };
         IcaSummaryText = $"已确认剔除 {ReviewPreprocessingProjection.FormatComponentList(confirmedIcaExcluded)}{proxyNote} · 指纹 {fitFingerprint?[..Math.Min(8, fitFingerprint.Length)]}";
         StatusMessage = $"ICA 成分选择已锁定（{IcaSummaryText}），后续 PSD/RBP 等算法将直接复用模型。";
         pendingIca = null;

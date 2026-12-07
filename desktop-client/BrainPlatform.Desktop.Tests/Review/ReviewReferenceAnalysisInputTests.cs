@@ -101,7 +101,7 @@ public sealed partial class RecordingReviewViewModelTests
         {
             object response;
             if (request.RequestUri!.AbsolutePath.EndsWith("reference-channels", StringComparison.Ordinal))
-                response = new ArtifactReferenceCatalogue("references", 500, 50000, [new("F3", "V", "eog"), new("F7", "V", "eeg")]);
+                response = new ArtifactReferenceCatalogue("references", 500, 50000, [new("F3", "V", PrimaryType: "dedicated_eog"), new("F7", "V", PrimaryType: "eeg")]);
             else
             {
                 LayoutRequests++;

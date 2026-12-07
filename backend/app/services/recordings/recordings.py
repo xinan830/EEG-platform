@@ -189,7 +189,7 @@ class RecordingService:
             recording = self.require_recording(recording.id)
         provenance = self._analysis_signal_provenance(recording)
         from app.services.recordings.recording_geometry import recording_electrode_geometry
-        geometry = recording_electrode_geometry(recording)
+        geometry = recording_electrode_geometry(recording, storage_dir=self.storage_dir)
         if geometry is not None:
             provenance = {**provenance, "electrode_geometry": geometry}
         fingerprint = role_fingerprint(self.storage_dir, recording) if hasattr(recording, "extension") else None

@@ -67,7 +67,14 @@ public sealed class LiveMontageCoordinator
         long revision,
         long effectiveFromSampleCounter)
     {
+        var nonEegLabels = profile.ChannelConfigurationSnapshot.Channels
+            .Where(channel => !channel.EffectivePhysiologicalIdentity.IsEegPrimary &&
+                              !string.IsNullOrWhiteSpace(channel.ElectrodeLabel))
+            .Select(channel => channel.ElectrodeLabel.Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var orderedChannels = profile.DerivedChannels
+            .Where(channel => !nonEegLabels.Contains(channel.PositiveLabel.Trim()) &&
+                              channel.NegativeLabels.All(neg => !nonEegLabels.Contains(neg.Trim())))
             .OrderBy(channel => channel.DisplayOrder)
             .Select(channel => channel.Name.Trim())
             .ToArray();

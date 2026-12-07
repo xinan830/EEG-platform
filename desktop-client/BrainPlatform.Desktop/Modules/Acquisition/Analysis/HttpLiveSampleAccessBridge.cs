@@ -66,8 +66,8 @@ public sealed partial class HttpLiveSampleAccessBridge : ILiveSampleAccessBridge
         if (analysis.LiveMontage is { } montage &&
             (activeMontage is null || activeMontage.Revision != montage.Revision))
             await ApplyMontageAsync(session, montage, analysis.Batch.FirstSampleCounter, cancellationToken);
-        var eegIndexes = analysis.Stream.Channels
-            .Where(channel => channel.Kind is AcquisitionChannelKind.Reference or AcquisitionChannelKind.Bipolar)
+        var eegIndexes = LiveEegIdentityProjection
+            .ProjectEegSourceChannels(analysis.Stream, analysis.LiveMontage?.Profile.ChannelConfigurationSnapshot)
             .Select(channel => channel.StreamIndex)
             .ToArray();
         if (eegIndexes.Length == 0) throw new InvalidOperationException("实时访问至少需要一个 EEG 通道。");
@@ -284,9 +284,8 @@ public sealed partial class HttpLiveSampleAccessBridge : ILiveSampleAccessBridge
         if (activeSession is { } existing && existing == analysis.SessionId) return existing;
         if (activeSession is not null) throw new InvalidOperationException("实时访问会话不能跨采集会话复用。");
 
-        var eegChannels = analysis.Stream.Channels
-            .Where(channel => channel.Kind is AcquisitionChannelKind.Reference or AcquisitionChannelKind.Bipolar)
-            .ToArray();
+        var eegChannels = LiveEegIdentityProjection.ProjectEegSourceChannels(
+            analysis.Stream, analysis.LiveMontage?.Profile.ChannelConfigurationSnapshot);
         if (eegChannels.Any(channel => !string.Equals(channel.Unit, "V", StringComparison.Ordinal)))
         {
             throw new InvalidOperationException("实时访问边界要求 EEG 通道单位为 V。");
@@ -309,6 +308,7 @@ public sealed partial class HttpLiveSampleAccessBridge : ILiveSampleAccessBridge
     private async Task ApplyMontageAsync(Guid session, LiveMontageSnapshot montage, long sampleBoundary,
         CancellationToken cancellationToken)
     {
+        var liveProfile = LiveEegIdentityProjection.FilterMontageProfileForLiveEeg(montage.Profile);
         using var response = await httpClient.PutAsJsonAsync(
             $"api/live-recordings/sessions/{session:N}/montage",
             new Dictionary<string, object>
@@ -317,7 +317,7 @@ public sealed partial class HttpLiveSampleAccessBridge : ILiveSampleAccessBridge
                 ["revision"] = montage.Revision,
                 ["effective_from_sample_counter"] = sampleBoundary,
                 ["fingerprint"] = montage.Fingerprint,
-                ["profile"] = JsonSerializer.SerializeToElement(montage.Profile),
+                ["profile"] = JsonSerializer.SerializeToElement(liveProfile),
             }, cancellationToken);
         response.EnsureSuccessStatusCode();
         foreach (var (algorithmId, algorithm) in algorithms)
@@ -339,7 +339,7 @@ public sealed partial class HttpLiveSampleAccessBridge : ILiveSampleAccessBridge
     private static JsonElement ResolveMontageChannels(JsonElement config, LiveMontageSnapshot? montage)
     {
         if (montage is null) return config.Clone();
-        var outputs = montage.Profile.DerivedChannels;
+        var outputs = LiveEegIdentityProjection.FilterMontageProfileForLiveEeg(montage.Profile).DerivedChannels;
         string Resolve(string channel)
         {
             var exact = outputs.FirstOrDefault(output => string.Equals(output.Name, channel, StringComparison.OrdinalIgnoreCase));

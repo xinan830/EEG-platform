@@ -78,6 +78,11 @@ def geometry_from_channel_snapshot(snapshot: Mapping[str, object]) -> dict[str, 
         if (str(bound.get("ElectrodeLabel", "")).strip().casefold() != entry["label"].casefold()
                 or type(bound.get("ExpectedKind")) is not int or bound["ExpectedKind"] != 1):
             raise ValueError("ELECTRODE_GEOMETRY_INVALID: 三维电极与原始单极通道身份不匹配")
+        if "PhysiologicalIdentity" in bound and bound["PhysiologicalIdentity"] is not None:
+            from app.services.recordings.physiological_channel_identity import parse_physiological_identity
+            ident = parse_physiological_identity(bound["PhysiologicalIdentity"], channel_name=entry["label"], allow_legacy_eog=True)
+            if not ident.is_eeg_primary:
+                raise ValueError("ELECTRODE_GEOMETRY_INVALID: 专用非 EEG 通道不能绑定三维脑电电极坐标")
     return geometry
 
 

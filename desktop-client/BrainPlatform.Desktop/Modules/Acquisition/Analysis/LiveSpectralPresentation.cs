@@ -11,11 +11,19 @@ namespace BrainPlatform.Desktop.Modules.Acquisition.Analysis;
 
 internal static class LiveSpectralPresentation
 {
-    internal static IReadOnlyList<string> AnalysisChannelNames(AcquisitionStreamMetadata stream) =>
-        ProjectStreamChannels(stream).Channels
+    internal static IReadOnlyList<string> AnalysisChannelNames(AcquisitionStreamMetadata stream)
+    {
+        var projected = ProjectStreamChannels(stream).Channels;
+        if (TryReadChannelSnapshot(stream, out var profile))
+        {
+            var eegIndexes = LiveEegIdentityProjection.EegPrimaryNativeIndexes(profile);
+            projected = projected.Where(channel => eegIndexes.Contains(channel.NativeChannelIndex)).ToArray();
+        }
+        return projected
             .Where(channel => !string.IsNullOrWhiteSpace(channel.Label))
             .Select(channel => channel.Label)
             .ToArray();
+    }
 
     internal static IReadOnlyList<string> AnalysisChannelNames(LiveMontageSnapshot montage) => montage.OrderedChannelNames;
 
@@ -38,7 +46,12 @@ internal static class LiveSpectralPresentation
         var positions = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         if (projection.Status == EegChannelProjectionStatus.Applied && TryReadChannelSnapshot(stream, out var profile))
         {
-            var byIndex = profile.Channels.ToDictionary(channel => channel.NativeChannelIndex);
+            var byIndex = profile.Channels
+                .Where(channel => channel.EffectivePhysiologicalIdentity.IsEegPrimary)
+                .ToDictionary(channel => channel.NativeChannelIndex);
+            var eegChannels = channels.Where(channel => byIndex.ContainsKey(channel.NativeChannelIndex)).ToArray();
+            if (eegChannels.Length == 0) throw new InvalidOperationException("当前采集会话没有可用于地形图的单电极 EEG 通道。");
+            channels = eegChannels;
             foreach (var channel in channels)
             {
                 if (!byIndex.TryGetValue(channel.NativeChannelIndex, out var entry))
@@ -63,6 +76,7 @@ internal static class LiveSpectralPresentation
     {
         var sourceChannels = montage.Profile.ChannelConfigurationSnapshot.Channels
             .Where(channel => channel.IsSelectedForDisplay &&
+                channel.EffectivePhysiologicalIdentity.IsEegPrimary &&
                 channel.ExpectedKind == AcquisitionChannelKind.Reference &&
                 !string.IsNullOrWhiteSpace(channel.ElectrodeLabel))
             .Select(channel => channel with { ElectrodeLabel = channel.ElectrodeLabel.Trim() })

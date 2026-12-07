@@ -251,7 +251,7 @@ class RecordingAccessService:
         from app.services.recordings.recording_channel_roles import identity_signature
         role_signature = identity_signature(self._storage_dir, recording)
         from app.services.recordings.recording_geometry import recording_electrode_geometry, bind_session_geometry
-        geometry = recording_electrode_geometry(recording)
+        geometry = recording_electrode_geometry(recording, storage_dir=self._storage_dir)
         if raw_voltage_channels and (artifact_reference_channels or (bad_channel_spec and bad_channel_spec.is_active)):
             raise RecordingAccessError("ARTIFACT_REFERENCE_INVALID", "辅助原始读取不能同时应用 EEG 投影策略。")
         raw_unprojected = raw_unprojected or raw_voltage_channels
@@ -291,7 +291,7 @@ class RecordingAccessService:
                 reader = BadChannelExcludingSampleReader(reader, labeled)
         signal_view_sha256, channel_names = None, tuple(reader.names)
         from app.services.recordings.recording_geometry import recording_electrode_geometry
-        geometry = recording_electrode_geometry(recording)
+        geometry = recording_electrode_geometry(recording, storage_dir=self._storage_dir)
         applied_bad = bad_channel_spec.normalized() if bad_channel_spec is not None else BadChannelSpec()
         if not raw_unprojected and recording.stored_name.startswith("wpf-montage:"):
             from app.services.recordings.acquisition_analysis_signals import AcquisitionMontageSampleReader
@@ -348,7 +348,7 @@ class RecordingAccessService:
             )
             reader = EdfSampleReader(raw)
             from app.services.recordings.recording_geometry import recording_electrode_geometry
-            geometry = recording_electrode_geometry(recording)
+            geometry = recording_electrode_geometry(recording, storage_dir=self._storage_dir)
             signal_view_sha256 = None
             active_montage_id = None if raw_unprojected else (montage_id or recording.selected_montage_id)
             if raw_unprojected and recording.import_channel_configuration_snapshot_json and recording.import_channel_column_mapping_json:

@@ -45,6 +45,14 @@ def resolve_imported_analysis_channels(summary: RecordingSummary) -> tuple[str, 
             raise ValueError("RECORDING_CHANNEL_METADATA_MISMATCH: 导入通道类型与文件通道数量不匹配")
         snapshot = json.loads(summary.import_channel_configuration_snapshot_json)
         configured_channels = _field(snapshot, "Channels", []) or []
+        from app.services.recordings.physiological_channel_identity import parse_physiological_identity
+        from app.services.recordings.physiological_identity_sources import validated_import_identities_v2
+        raw_labels = tuple(summary.raw_channel_labels or summary.channels)
+        raw_units = tuple(summary.channel_units) if len(summary.channel_units) == len(raw_labels) else ("uV",) * len(raw_labels)
+        explicit_by_col = {
+            item["SourceColumn"]: item["identity"]
+            for item in validated_import_identities_v2(snapshot, raw_labels, raw_units)
+        }
         if summary.import_channel_column_mapping_json:
             mapping = {
                 int(item["source_column"]): int(item["native_channel_index"])
@@ -61,6 +69,8 @@ def resolve_imported_analysis_channels(summary: RecordingSummary) -> tuple[str, 
                 and (entry := configured_by_index.get(mapping.get(index))) is not None
                 and _field(entry, "IsSelectedForDisplay") is True
                 and bool(str(_field(entry, "ElectrodeLabel", "")).strip())
+                and parse_physiological_identity(_field(entry, "PhysiologicalIdentity"), channel_name=label).is_eeg_primary
+                and (index not in explicit_by_col or explicit_by_col[index].is_eeg_primary)
             )
         enabled = {
             str(_field(channel, "ElectrodeLabel", "")).strip().casefold()

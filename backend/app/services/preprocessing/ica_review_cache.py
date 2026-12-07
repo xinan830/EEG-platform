@@ -80,6 +80,7 @@ def compute_ica_fit_fingerprint(
             "bad_channels": norm_bad.fingerprint(),
             "artifact_rejection": norm_art.fingerprint(),
             "eog_channels": sorted(ch.casefold() for ch in norm_rem.eog_channels),
+            "eog_channel_source": norm_rem.eog_channel_source,
             "ecg_channels": sorted(ch.casefold() for ch in norm_rem.ecg_channels),
             "allow_frontal_eog_proxy": bool(norm_rem.allow_frontal_eog_proxy),
             "ica_n_components": norm_rem.ica_n_components,

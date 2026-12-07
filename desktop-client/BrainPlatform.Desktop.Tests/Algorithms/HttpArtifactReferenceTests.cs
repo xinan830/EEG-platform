@@ -17,10 +17,11 @@ public sealed class HttpArtifactReferenceTests
         var catalogue = await client.GetArtifactReferenceChannelsAsync("rec-1");
         Assert.Equal("EOG + 左", Assert.Single(catalogue.Channels).Name);
         var saved = await client.SaveChannelIdentitiesAsync("rec-1", new ChannelIdentityUpdate("source-hash",
-            [new("EOG + 左", "eog")]));
-        Assert.Equal("eog", saved.Channels[0].Identity);
+            [new("EOG + 左", "dedicated_eog", "left_eye")]));
+        Assert.Equal("dedicated_eog", saved.Channels[0].PrimaryType);
         Assert.Equal("source-hash", handler.Body!.RootElement.GetProperty("source_sha256").GetString());
-        Assert.Equal("eog", handler.Body.RootElement.GetProperty("channels")[0].GetProperty("identity").GetString());
+        Assert.Equal("dedicated_eog", handler.Body.RootElement.GetProperty("channels")[0].GetProperty("primary_type").GetString());
+        Assert.Equal("left_eye", handler.Body.RootElement.GetProperty("channels")[0].GetProperty("site").GetString());
         await client.InspectIcaComponentsAsync("rec-1", eogChannels: ["EOG + 左", "EOG2"],
             ecgChannels: ["ECG + 右"], allowFrontalEogProxy: false);
         var query = Uri.UnescapeDataString(handler.LastUri!.Query);
@@ -48,7 +49,7 @@ public sealed class HttpArtifactReferenceTests
             if (LastUri!.AbsolutePath.EndsWith("channel-identities", StringComparison.Ordinal)) Assert.Equal(HttpMethod.Put, request.Method);
             object response = LastUri!.AbsolutePath.EndsWith("reference-channels", StringComparison.Ordinal) ||
                               LastUri.AbsolutePath.EndsWith("channel-identities", StringComparison.Ordinal)
-                ? new ArtifactReferenceCatalogue("rec-1", 500, 30000, [new("EOG + 左", "V", "eog")])
+                ? new ArtifactReferenceCatalogue("rec-1", 500, 30000, [new("EOG + 左", "V", PrimaryType: "dedicated_eog")])
                 : LastUri.AbsolutePath.EndsWith("analysis-channels", StringComparison.Ordinal)
                 ? new PreprocessingAnalysisChannels("rec-1", ["F3-AVG"])
                 : new { recording_id = "rec-1", method = "ica_infomax", components = Array.Empty<object>() };

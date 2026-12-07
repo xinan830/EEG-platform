@@ -346,7 +346,8 @@ class RunService:
         start = float(time.get("start_s", raw.get("start_s", 0.0)))
         end = float(time.get("end_s", start + float(raw.get("window_s", 30.0))))
         mode = "spectrogram" if request.analysis_type == "spectrogram" else str(raw.get("mode", "static"))
-        channels = list(raw.get("channels") or recording.channels)
+        from app.services.recordings.recording_channel_roles import scientific_channel_names
+        channels = list(raw.get("channels") or scientific_channel_names(self.recordings, recording))
         config = AnalysisConfigRequest.model_validate({
             "mode": mode, "channels": channels, "time": {"start_s": start, "end_s": end},
             "dynamic_window_s": raw.get("dynamic_window_s", 10),

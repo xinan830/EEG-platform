@@ -85,6 +85,8 @@ def inspect_wpf_recording(source_directory: str | Path, check_cancelled: Callabl
     counters = [item.stream_index for item in channels if kind_name(item) == "samplecounter" and item.unit == "count"]
     if not eeg or len(counters) != 1:
         raise WpfRecordingError("WPF_RECORDING_CHANNELS_INVALID", "WPF 记录必须包含 V 单位 EEG 通道和唯一 count sample counter。")
+    from app.services.recordings.physiological_channel_identity import validate_wpf_identity_snapshot
+    validate_wpf_identity_snapshot(manifest)
     batches = _index_batches(root, len(channels), check_cancelled)
     if not batches:
         raise WpfRecordingError("WPF_RECORDING_EMPTY", "WPF 记录没有可读取的样本分块。")

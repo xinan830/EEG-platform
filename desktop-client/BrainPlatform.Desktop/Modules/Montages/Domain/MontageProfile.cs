@@ -210,6 +210,19 @@ public static class ChannelConfigurationFingerprint
             {
                 canonical.Append(":MAP:UNSET");
             }
+            var identity = channel.EffectivePhysiologicalIdentity;
+            if (!identity.IsDefaultEeg)
+            {
+                canonical.Append(":PHY:").Append(identity.PrimaryType);
+                if (identity.Site is not null)
+                {
+                    canonical.Append(':').Append(identity.Site);
+                }
+                if (identity.SecondaryUses.Count > 0)
+                {
+                    canonical.Append(":USE:").Append(string.Join(',', identity.SecondaryUses));
+                }
+            }
         }
 
         AppendMapPosition(canonical, "REFMAP", profile.ReferenceMapPosition);

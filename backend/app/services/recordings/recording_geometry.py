@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from app.services.recordings.recording_access import RecordingAccessSession
 
 
-def recording_electrode_geometry(recording: RecordingSummary) -> dict[str, object] | None:
+def recording_electrode_geometry(recording: RecordingSummary, *, storage_dir=None) -> dict[str, object] | None:
     """Read the recording snapshot without deriving geometry from labels or diagrams."""
     if getattr(recording, "extension", None) == ".wpf":
         name = recording.stored_name
@@ -27,7 +27,15 @@ def recording_electrode_geometry(recording: RecordingSummary) -> dict[str, objec
     snapshot = json.loads(snapshot) if isinstance(snapshot, str) else snapshot
     if not isinstance(snapshot, dict):
         raise ValueError("ELECTRODE_GEOMETRY_INVALID: 通道快照必须为对象")
-    return geometry_from_channel_snapshot(snapshot)
+    geometry = geometry_from_channel_snapshot(snapshot)
+    if geometry is None or not hasattr(recording, "extension"):
+        return geometry
+    from app.services.recordings.recording_channel_roles import resolve_recording_roles
+    eeg_names = {role.name.casefold() for role in resolve_recording_roles(storage_dir, recording) if role.identity.is_eeg_primary}
+    filtered = [row for row in geometry["electrodes"] if row["label"].casefold() in eeg_names]
+    if not filtered:
+        return None
+    return {**geometry, "electrodes": filtered}
 
 
 def bind_session_geometry(session: "RecordingAccessSession", geometry: dict[str, object] | None) -> "RecordingAccessSession":

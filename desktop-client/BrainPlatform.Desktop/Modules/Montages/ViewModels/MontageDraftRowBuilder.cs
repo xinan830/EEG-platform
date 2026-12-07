@@ -27,10 +27,17 @@ internal static class MontageDraftRowBuilder
             .OrderBy(channel => channel.DisplayOrder)
             .Select(channel => (Label: channel.ElectrodeLabel.Trim(), channel.DisplayOrder))
             .ToArray();
+        var eegEligibleLabels = source.Channels
+            .Where(channel => channel.IsSelectedForDisplay &&
+                channel.EffectivePhysiologicalIdentity.IsEegPrimary &&
+                !string.IsNullOrWhiteSpace(channel.ElectrodeLabel))
+            .OrderBy(channel => channel.DisplayOrder)
+            .Select(channel => channel.ElectrodeLabel.Trim())
+            .ToArray();
         var sourceLabels = fixedChannels.Select(channel => channel.Label).ToArray();
         var averageLabels = existing?.AverageReferenceLabels is { Count: > 0 } savedAverageLabels
             ? savedAverageLabels
-            : sourceLabels;
+            : eegEligibleLabels;
         var outputs = existing?.DerivedChannels ?? fixedChannels.Select(channel => new DerivedMontageChannel(
             MontageDisplay.CreateName(channel.Label, MontageNegativeKind.OriginalHardwareReference, null),
             channel.Label, MontageNegativeKind.OriginalHardwareReference, [], channel.DisplayOrder)).ToArray();
@@ -41,7 +48,9 @@ internal static class MontageDraftRowBuilder
         PrepareFromExisting(MontageProfile profile)
     {
         var sourceLabels = profile.ChannelConfigurationSnapshot.Channels
-            .Where(channel => channel.IsSelectedForDisplay && !string.IsNullOrWhiteSpace(channel.ElectrodeLabel))
+            .Where(channel => channel.IsSelectedForDisplay &&
+                channel.EffectivePhysiologicalIdentity.IsEegPrimary &&
+                !string.IsNullOrWhiteSpace(channel.ElectrodeLabel))
             .OrderBy(channel => channel.DisplayOrder)
             .Select(channel => channel.ElectrodeLabel.Trim())
             .ToArray();

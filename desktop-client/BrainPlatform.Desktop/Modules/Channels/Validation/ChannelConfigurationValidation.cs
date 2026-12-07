@@ -25,7 +25,12 @@ public static class ChannelConfigurationValidation
         {
             if (channel.ExpectedKind is not (AcquisitionChannelKind.Reference or AcquisitionChannelKind.Bipolar))
             {
-                throw new InvalidOperationException($"设备输入 {channel.NativeChannelIndex} 不是可配置的 EEG 输入。");
+                throw new InvalidOperationException($"设备输入 {channel.NativeChannelIndex} 不是可配置的生理模拟输入。");
+            }
+            if (channel.PhysiologicalIdentity is { } physIdentity &&
+                physIdentity.ValidateFor(channel.NativeChannelIndex, channel.ExpectedKind) is { } physError)
+            {
+                throw new InvalidOperationException(physError);
             }
             if (!nativeIndexes.Add(channel.NativeChannelIndex))
             {
@@ -43,6 +48,10 @@ public static class ChannelConfigurationValidation
             }
             if (channel.ElectrodeLocation is { } location)
             {
+                if (!channel.EffectivePhysiologicalIdentity.IsEegPrimary)
+                {
+                    throw new InvalidOperationException($"设备输入 {channel.NativeChannelIndex} 为非 EEG 生理通道，不能绑定 10-20 脑电电极位置。");
+                }
                 if (!string.Equals(label, location.CanonicalSite, StringComparison.OrdinalIgnoreCase) ||
                     location.CoordinateFrame != "mri" || location.CoordinateUnit != "m" ||
                     location.SourceId != "mne.colin27_1020" ||

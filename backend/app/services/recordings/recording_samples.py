@@ -130,8 +130,11 @@ class WpfSampleReader:
         self.starts = [item[0] - self.first_counter for item in self.batches]
         self.sfreq = self.facts.sampling_rate_hz
         self.sample_count = self.facts.sample_count
-        self.stream_indexes = stream_indexes if stream_indexes is not None else (tuple(ch.stream_index for ch in self.facts.channels if ch.unit == "V" and ch.label.strip())
-                               if voltage_channels else self.facts.eeg_indexes)
+        from app.services.recordings.physiological_channel_identity import is_known_non_physiological_kind
+        self.stream_indexes = stream_indexes if stream_indexes is not None else (
+            tuple(ch.stream_index for ch in self.facts.channels
+                  if ch.unit == "V" and ch.label.strip() and not is_known_non_physiological_kind(ch.kind))
+            if voltage_channels else self.facts.eeg_indexes)
         self.names = tuple(self.facts.channels[i].label for i in self.stream_indexes)
         self._maps: dict[Path, mmap.mmap] = {}
         self._map_lock = RLock()

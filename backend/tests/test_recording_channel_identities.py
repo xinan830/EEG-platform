@@ -24,17 +24,23 @@ from test_artifact_reference_channels import make_recording
 def save(service, recording, **roles):
     return save_recording_identities(service, recording, ChannelIdentityUpdate(
         source_sha256=recording.source_sha256,
-        channels=[ChannelIdentitySelection(name=name, identity=role) for name, role in roles.items()]))
+        channels=[
+            ChannelIdentitySelection(
+                name=name,
+                primary_type="dedicated_eog" if role == "eog" else role,
+            )
+            for name, role in roles.items()
+        ]))
 
 
 def test_wpf_source_identity_view_reuses_signature_bound_metadata(tmp_path):
-    from app.services.recordings.recording_channel_roles import _cached_wpf_source_identities
+    from app.services.recordings.recording_channel_roles import _cached_wpf_resolved_roles
 
     service, recording, _ = make_recording(tmp_path)
-    before = _cached_wpf_source_identities.cache_info()
+    before = _cached_wpf_resolved_roles.cache_info()
     first = source_channel_identities(service.storage_dir, recording)
     second = source_channel_identities(service.storage_dir, recording)
-    after = _cached_wpf_source_identities.cache_info()
+    after = _cached_wpf_resolved_roles.cache_info()
     assert first == second
     assert after.misses == before.misses + 1
     assert after.hits == before.hits + 1
@@ -141,7 +147,7 @@ def test_identity_persists_and_changes_scientific_cache_without_changing_raw_sam
     restarted = RecordingService(service.storage_dir, service.database_path)
     restarted_prep = OfflineScientificPreprocessingService.for_recordings(restarted)
     restored = restarted.require_recording(recording.id)
-    assert source_channel_identities(restarted.storage_dir, restored)["F3"] == ("eog", "user_confirmed")
+    assert source_channel_identities(restarted.storage_dir, restored)["F3"] == ("dedicated_eog", "user_confirmed")
     assert restarted.analysis_signal_provenance(restored) != before_provenance
     after = restarted_prep.prepare_continuous(restored, **filters)
     assert after.channel_names == ("F4", "C3", "C4")
@@ -172,11 +178,11 @@ def test_auxiliary_can_be_confirmed_as_eeg_without_changing_scoring_selection(tm
 @pytest.mark.parametrize("bad", ["missing", "duplicate", "hash"])
 def test_identity_update_validates_source_and_channels_atomically(tmp_path, bad):
     service, recording, _ = make_recording(tmp_path)
-    roles = [ChannelIdentitySelection(name="F3", identity="eog")]
+    roles = [ChannelIdentitySelection(name="F3", primary_type="dedicated_eog")]
     if bad == "missing":
-        roles[0] = ChannelIdentitySelection(name="Counter", identity="ecg")
+        roles[0] = ChannelIdentitySelection(name="Counter", primary_type="ecg")
     if bad == "duplicate":
-        roles.append(ChannelIdentitySelection(name="f3", identity="eeg"))
+        roles.append(ChannelIdentitySelection(name="f3", primary_type="eeg"))
     with pytest.raises(ValueError, match="CHANNEL_IDENTITY"):
         save_recording_identities(service, recording, ChannelIdentityUpdate(
             source_sha256="x"*64 if bad == "hash" else recording.source_sha256, channels=roles))
@@ -260,17 +266,17 @@ def test_channel_identity_http_save_reload_and_invalid_update_are_atomic(tmp_pat
     service, recording, _ = make_recording(tmp_path)
     client = TestClient(recording_api_app(service))
     route = f"/api/recordings/{recording.id}/preprocessing/channel-identities"
-    payload = dict(source_sha256=recording.source_sha256, channels=[dict(name="F3", identity="eog")])
+    payload = dict(source_sha256=recording.source_sha256, channels=[dict(name="F3", primary_type="dedicated_eog")])
     response = client.put(route, json=payload)
     assert response.status_code == 200, response.text
-    assert response.json()["channels"][0]["identity"] == "eog"
+    assert response.json()["channels"][0]["primary_type"] == "dedicated_eog"
     payload["source_sha256"] = "f" * 64
     assert client.put(route, json=payload).status_code == 422
-    assert source_channel_identities(service.storage_dir, service.require_recording(recording.id))["F3"][0] == "eog"
+    assert source_channel_identities(service.storage_dir, service.require_recording(recording.id))["F3"][0] == "dedicated_eog"
     payload["source_sha256"] = recording.source_sha256
-    payload["channels"] = [dict(name="F3", identity="unconfirmed")]
+    payload["channels"] = [dict(name="F3", primary_type="unconfirmed")]
     assert client.put(route, json=payload).status_code == 200
-    assert service.require_recording(recording.id).channel_identities == (("F3", "unconfirmed"),)
+    assert service.require_recording(recording.id).channel_identities == ((0, "F3", "unconfirmed", None, ()),)
 
 
 @pytest.mark.parametrize("entries,units", [
@@ -317,7 +323,7 @@ def test_export_import_preserves_eeg_and_true_auxiliary_identities(tmp_path, for
         assert result.status_code == 201, result.text
         imported = imported_service.require_recording(result.json()["id"])
         catalogue = discover_artifact_references(imported_service, imported)
-        assert [c["identity"] for c in catalogue["channels"]] == ["eog", "eeg", "eeg", "eeg", "eeg", "ecg"]
+        assert [c["primary_type"] for c in catalogue["channels"]] == ["dedicated_eog", "eeg", "eeg", "eeg", "eeg", "ecg"]
         with imported_service.open_access_session(imported) as session:
             assert session.channel_names == ("F4", "C3", "C4", "AUX_Eye")
         validate_imported_raw_analysis_channels(imported, ["AUX_Eye"])

@@ -54,8 +54,14 @@ public static class MontageValidation
             }
         }
 
+        var eegEligibleAverage = snapshot.Channels
+            .Where(channel => channel.IsSelectedForDisplay &&
+                channel.EffectivePhysiologicalIdentity.IsEegPrimary &&
+                !string.IsNullOrWhiteSpace(channel.ElectrodeLabel))
+            .Select(channel => channel.ElectrodeLabel.Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var averageLabels = averageReferenceLabels ?? [];
-        ValidateAverageReferenceGroup(averageLabels, available, channels);
+        ValidateAverageReferenceGroup(averageLabels, eegEligibleAverage, channels);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var orders = new HashSet<int>();
         foreach (var channel in channels)

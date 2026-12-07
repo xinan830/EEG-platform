@@ -204,6 +204,7 @@ class ArtifactRemovalSpec:
     ica_fit_fingerprint: str | None = None
     ssp_n_eeg: int = 1
     random_state: int = 42
+    eog_channel_source: str | None = None
 
     def normalized(self) -> ArtifactRemovalSpec:
         method = str(self.method).strip().casefold()
@@ -254,6 +255,7 @@ class ArtifactRemovalSpec:
             ica_fit_fingerprint=fit_fp,
             ssp_n_eeg=int(self.ssp_n_eeg),
             random_state=int(self.random_state),
+            eog_channel_source=self.eog_channel_source,
         )
 
     @property
@@ -279,6 +281,7 @@ class ArtifactRemovalSpec:
                 "ica_fit_fingerprint": norm.ica_fit_fingerprint,
                 "ssp_n_eeg": norm.ssp_n_eeg,
                 "random_state": norm.random_state,
+                **({"eog_channel_source": norm.eog_channel_source} if norm.eog_channel_source else {}),
             },
             sort_keys=True,
             separators=(",", ":"),

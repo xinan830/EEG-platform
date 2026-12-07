@@ -60,13 +60,13 @@ public sealed partial class ReviewPreprocessingTests
         await vm.RefreshOverlayWindowAsync();
         Assert.Equal(0, client.PreviewRequests);
         await vm.LoadReferenceChannelsAsync();
-        Assert.Equal("eog", vm.ReferenceChannels.Single(row => row.Name == "Fp1").Identity);
+        Assert.Equal("dedicated_eog", vm.ReferenceChannels.Single(row => row.Name == "Fp1").PrimaryType);
         await vm.SaveChannelIdentitiesAsync();
         Assert.Equal("source-hash", client.Saved!.SourceSha256);
-        Assert.Equal("eog", client.Saved.Channels.Single(row => row.Name == "Fp1").Identity);
+        Assert.Equal("dedicated_eog", client.Saved.Channels.Single(row => row.Name == "Fp1").PrimaryType);
         Assert.False(vm.HasUnsavedChannelIdentities);
         await vm.LoadReferenceChannelsAsync();
-        Assert.Equal("eog", vm.ReferenceChannels.Single(row => row.Name == "Fp1").Identity);
+        Assert.Equal("dedicated_eog", vm.ReferenceChannels.Single(row => row.Name == "Fp1").PrimaryType);
         vm.IsOverlayCompareEnabled = false;
     }
 
@@ -209,7 +209,11 @@ public sealed partial class ReviewPreprocessingTests
     private sealed class IdentityClient : FakePreprocessingClient, BrainPlatform.Desktop.Modules.Algorithms.Api.IPreprocessingClient
     {
         private ArtifactReferenceCatalogue catalogue = new("rec-1", 500, 30000,
-            [new("Fp1", "V", "eeg"), new("EOG1", "V", "eog"), new("ECG1", "V", "ecg")], "source-hash");
+            [
+                new("Fp1", "V", PrimaryType: "eeg"),
+                new("EOG1", "V", PrimaryType: "dedicated_eog"),
+                new("ECG1", "V", PrimaryType: "ecg"),
+            ], "source-hash");
         public bool FailSave { get; init; }
         public bool MultipleEcg { get; init; }
         public bool DelayIca { get; init; }
@@ -218,13 +222,16 @@ public sealed partial class ReviewPreprocessingTests
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public override Task<ArtifactReferenceCatalogue> GetArtifactReferenceChannelsAsync(string id, CancellationToken token) =>
-            Task.FromResult(MultipleEcg ? catalogue with { Channels = [.. catalogue.Channels, new("ECG2", "V", "ecg")] } : catalogue);
+            Task.FromResult(MultipleEcg ? catalogue with { Channels = [.. catalogue.Channels, new("ECG2", "V", PrimaryType: "ecg")] } : catalogue);
         public Task<ArtifactReferenceCatalogue> SaveChannelIdentitiesAsync(string id, ChannelIdentityUpdate update, CancellationToken token = default)
         {
             if (FailSave) throw new IOException("disk full");
             Saved = update;
-            catalogue = catalogue with { Channels = catalogue.Channels.Select(row => row with
-                { Identity = update.Channels.Single(ch => ch.Name == row.Name).Identity }).ToArray() };
+            catalogue = catalogue with { Channels = catalogue.Channels.Select(row =>
+            {
+                var ch = update.Channels.Single(item => item.Name == row.Name);
+                return row with { PrimaryType = ch.PrimaryType, Site = ch.Site, SecondaryUses = ch.SecondaryUses };
+            }).ToArray() };
             return Task.FromResult(catalogue);
         }
         public override Task<PreprocessingPreviewWindowResponse> PreviewPreprocessedWindowAsync(string id, PreprocessingPreviewWindowRequest request, CancellationToken token)

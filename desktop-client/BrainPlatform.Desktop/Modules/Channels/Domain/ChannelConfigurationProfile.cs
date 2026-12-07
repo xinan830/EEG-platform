@@ -140,7 +140,13 @@ public sealed record ChannelConfigurationEntry(
     bool IsSelectedForDisplay,
     int DisplayOrder,
     ElectrodeLocationSnapshot? ElectrodeLocation = null,
-    ElectrodeMapPosition? ManualMapPosition = null);
+    ElectrodeMapPosition? ManualMapPosition = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PhysiologicalChannelIdentity? PhysiologicalIdentity = null)
+{
+    [JsonIgnore]
+    public PhysiologicalChannelIdentity EffectivePhysiologicalIdentity =>
+        PhysiologicalIdentity ?? PhysiologicalChannelIdentity.DefaultEeg;
+}
 
 /// <summary>A user-placed 2D diagram coordinate, not a measured scalp coordinate.</summary>
 public sealed record ElectrodeMapPosition(double X, double Y);

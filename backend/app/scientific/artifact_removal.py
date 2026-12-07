@@ -193,7 +193,10 @@ def _apply_ssp_eog(
     eog_names, eog_source = ((), None) if external and not proxies else _resolve_eog_channels(
         channel_names, replace(spec, eog_channels=proxies), allow_frontal_fallback=True, required=not external, max_auto=2)
     if external:
-        eog_names, eog_source = (*external, *eog_names), "explicit_channel"
+        eog_names = (*external, *eog_names)
+        eog_source = spec.eog_channel_source or "explicit_channel"
+    elif proxies and spec.eog_channel_source:
+        eog_source = spec.eog_channel_source
     span_values = data_v if references is None else np.column_stack((data_v, references.values_v))
     spans = _contiguous_finite_spans(span_values, max(64, int(round(3.0 * sfreq_hz))))
     if not spans:
@@ -279,7 +282,10 @@ def fit_ica_model(
     eog_names, eog_source = ((), None) if external_eog and not proxy_requests else _resolve_eog_channels(
         names, replace(norm, eog_channels=proxy_requests), allow_frontal_fallback=True, required=False, max_auto=2)
     if external_eog:
-        eog_names, eog_source = (*external_eog, *eog_names), "explicit_channel"
+        eog_names = (*external_eog, *eog_names)
+        eog_source = norm.eog_channel_source or "explicit_channel"
+    elif proxy_requests and norm.eog_channel_source:
+        eog_source = norm.eog_channel_source
     fit_hp = _highpass_finite_spans(data, rate, cutoff_hz=1.0) if fit_values_v is None else _concat_demeaned_finite_spans(fit_source)
     effective_rank = compute_effective_rank(fit_hp)
     if effective_rank < 3:
