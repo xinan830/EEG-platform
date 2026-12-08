@@ -13,6 +13,7 @@ from app.algorithms.cortical_hai.compute import ARRAY_UNITS
 
 RUN_FIELDS = {**METRIC_FIELDS, "cortical_hai": tuple(ARRAY_UNITS)}
 from app.scientific.individualized_state import LiveIapfLockState
+from app.services.analysis.window_evidence import decode_window_evidence
 from app.services.live_analysis.live_analysis_contracts import LiveAnalysisAlgorithmRegistry
 from app.services.live_analysis.live_analysis_coordinator import LiveAnalysisCoordinator
 from app.services.live_analysis.live_individualized_algorithms import LiveIndividualizedAlgorithm
@@ -69,7 +70,7 @@ def test_real_recording_full_cursor_and_static_provenance(tmp_path, monkeypatch,
                 expected = arrays[field][index]
                 actual = np.asarray(result["arrays"][field], dtype=float)
                 np.testing.assert_array_equal(actual, expected)
-            assert result["evidence"] == json.loads(str(arrays["window_evidence_json"].item()))[index]
+            assert result["evidence"] == decode_window_evidence(arrays["window_evidence_json"])[index]
         config["mode"] = "static"
         created = client.post("/api/runs", json=dict(recording_id=recording.id, analysis_type="official_algorithm", config=config))
         assert created.status_code == 202, created.text

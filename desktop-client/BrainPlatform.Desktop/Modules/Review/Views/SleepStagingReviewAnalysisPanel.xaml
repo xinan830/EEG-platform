@@ -1,0 +1,258 @@
+<UserControl x:Class="BrainPlatform.Desktop.Modules.Review.Views.SleepStagingReviewAnalysisPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shared="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis"
+             xmlns:views="clr-namespace:BrainPlatform.Desktop.Modules.Review.Views">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
+            <Style x:Key="SubtleDrawerToggleStyle" TargetType="ToggleButton">
+                <Setter Property="Background" Value="#F8FAFC" />
+                <Setter Property="BorderBrush" Value="#E2E8F0" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Foreground" Value="#475569" />
+                <Setter Property="FontSize" Value="11.5" />
+                <Setter Property="Padding" Value="9,3" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#F1F5F9" />
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#EFF6FF" />
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#93C5FD" />
+                                    <Setter Property="Foreground" Value="#1D4ED8" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <shared:AnalysisPanelShell Title="{Binding CardHeaderTitle, FallbackValue='睡眠分期'}"
+                               CloseCommand="{Binding CloseAnalysisCommand}"
+                               DockCommand="{Binding DockCommand, FallbackValue={x:Null}}"
+                               DockToolTip="{Binding DockToolTip, FallbackValue=停靠 / 分离}"
+                               MaximizeCommand="{Binding MaximizeCommand, FallbackValue={x:Null}}"
+                               MaximizeToolTip="{Binding MaximizeToolTip, FallbackValue=放大 / 还原}"
+                               IsMaximizeVisible="{Binding CanMaximize, FallbackValue=False}"
+                               IsMaximized="{Binding IsMaximized, FallbackValue=False}"
+                               StatusText="{Binding AnalysisPreparationText}">
+        <shared:AnalysisPanelShell.HeaderContent>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6"
+                        Padding="8,3" Margin="0,0,6,0" VerticalAlignment="Center"
+                        ToolTip="{Binding SleepStagingAnalysis.ActiveChannelsBriefText}">
+                    <TextBlock Text="{Binding SleepStagingAnalysis.ShortModalityBadgeText}"
+                               FontSize="11.5" FontWeight="SemiBold" Foreground="#1D4ED8" />
+                </Border>
+                <ToggleButton Content="通道设置"
+                              IsChecked="{Binding SleepStagingAnalysis.IsChannelSettingsOpen, Mode=TwoWay}"
+                              Style="{StaticResource SubtleDrawerToggleStyle}"
+                              ToolTip="展开或收起 EEG / EOG / 下颌 EMG 输入通道设置" />
+            </StackPanel>
+        </shared:AnalysisPanelShell.HeaderContent>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#FFFFFF">
+            <StackPanel Margin="12,10,12,12">
+                <!-- Collapsible Channel Picker Drawer -->
+                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8"
+                        Visibility="{Binding SleepStagingAnalysis.IsChannelSettingsOpen, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="主脑电 EEG" FontSize="10.5" Foreground="#64748B" Margin="0,0,0,4" />
+                            <ComboBox ItemsSource="{Binding SleepStagingAnalysis.EegOptions}"
+                                      SelectedValuePath="Id" DisplayMemberPath="Label"
+                                      SelectedValue="{Binding SleepStagingAnalysis.SelectedEegChannel, UpdateSourceTrigger=PropertyChanged}"
+                                      Style="{StaticResource AnalysisHeaderComboBoxStyle}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="眼电 EOG" FontSize="10.5" Foreground="#64748B" Margin="0,0,0,4" />
+                            <ComboBox ItemsSource="{Binding SleepStagingAnalysis.EogOptions}"
+                                      SelectedValuePath="Id" DisplayMemberPath="Label"
+                                      SelectedValue="{Binding SleepStagingAnalysis.SelectedEogSourceKey, UpdateSourceTrigger=PropertyChanged}"
+                                      Style="{StaticResource AnalysisHeaderComboBoxStyle}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock Text="下颌 EMG" FontSize="10.5" Foreground="#64748B" Margin="0,0,0,4" />
+                            <ComboBox ItemsSource="{Binding SleepStagingAnalysis.EmgOptions}"
+                                      SelectedValuePath="Id" DisplayMemberPath="Label"
+                                      SelectedValue="{Binding SleepStagingAnalysis.SelectedEmgSourceKey, UpdateSourceTrigger=PropertyChanged}"
+                                      Style="{StaticResource AnalysisHeaderComboBoxStyle}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Scientific Modality Warning (only when present) -->
+                <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="6" Padding="9,5" Margin="0,0,0,8">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SleepStagingAnalysis.WarningsText}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock Text="{Binding SleepStagingAnalysis.WarningsText}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
+                </Border>
+
+                <!-- Unavailable / Loading Banner -->
+                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,8">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SleepStagingAnalysis.StatusText}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock Text="{Binding SleepStagingAnalysis.StatusText}" FontSize="12" Foreground="#475569" TextWrapping="Wrap" />
+                </Border>
+
+                <!-- Main 3-Layer Sleep Staging Content -->
+                <StackPanel Visibility="{Binding SleepStagingAnalysis.HasResult, Converter={StaticResource BoolToVis}}">
+                    <!-- Layer 1: Hero Color-Coded Hypnogram + Compact Cursor Readout -->
+                    <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="10,8,10,10" Margin="0,0,0,10">
+                        <StackPanel>
+                            <views:HypnogramChartControl x:Name="HypnogramChart"
+                                                         Height="205"
+                                                         Epochs="{Binding SleepStagingAnalysis.Epochs}"
+                                                         CursorSeconds="{Binding SleepStagingAnalysis.CursorSeconds}" />
+                            <Border Height="1" Background="#F1F5F9" Margin="0,8,0,8" />
+                            <DockPanel Margin="0,0,0,6">
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding SleepStagingAnalysis.CurrentEpochTimeText}"
+                                           FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" />
+                                <Border DockPanel.Dock="Left" Background="{Binding SleepStagingAnalysis.CurrentEpochStageBrush}"
+                                        CornerRadius="5" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding SleepStagingAnalysis.CurrentEpochBadgeText}"
+                                               FontSize="11" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                                </Border>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding SleepStagingAnalysis.CurrentEpochProbInlineText}"
+                                           FontSize="11" Foreground="#64748B" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <views:SleepStageBarControl Height="6" Segments="{Binding SleepStagingAnalysis.CurrentProbabilitySegments}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Layer 2: Headline 4-KPI Strip (Borderless with Hairline Dividers) -->
+                    <Grid Margin="2,0,2,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="1" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="1" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="1" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="6,2">
+                            <TextBlock Text="总睡眠 TST" FontSize="10.5" Foreground="#64748B" />
+                            <TextBlock Text="{Binding SleepStagingAnalysis.TstText}" FontSize="16" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Border Grid.Column="1" Background="#E2E8F0" Margin="0,4" />
+                        <StackPanel Grid.Column="2" Margin="10,2">
+                            <TextBlock Text="睡眠效率 SE" FontSize="10.5" Foreground="#64748B" />
+                            <TextBlock Text="{Binding SleepStagingAnalysis.SeText}" FontSize="16" FontWeight="Bold" Foreground="#2563EB" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Border Grid.Column="3" Background="#E2E8F0" Margin="0,4" />
+                        <StackPanel Grid.Column="4" Margin="10,2">
+                            <TextBlock Text="入睡潜伏 SOL" FontSize="10.5" Foreground="#64748B" />
+                            <TextBlock Text="{Binding SleepStagingAnalysis.SolText}" FontSize="16" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Border Grid.Column="5" Background="#E2E8F0" Margin="0,4" />
+                        <StackPanel Grid.Column="6" Margin="10,2">
+                            <TextBlock Text="总卧床 TIB" FontSize="10.5" Foreground="#64748B" />
+                            <TextBlock Text="{Binding SleepStagingAnalysis.TibText}" FontSize="16" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Layer 3: Stage Composition Bar + Clean Legend + Collapsible Details -->
+                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12,10">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,7">
+                                <TextBlock DockPanel.Dock="Left" Text="睡眠阶段分布" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" />
+                                <TextBlock DockPanel.Dock="Right" Text="W 占总时长 · 睡眠期占总睡眠" FontSize="10.5" Foreground="#64748B" HorizontalAlignment="Right" />
+                            </DockPanel>
+                            <views:SleepStageBarControl Height="10" Margin="0,0,0,10" Segments="{Binding SleepStagingAnalysis.StageCompositionSegments}" />
+                            <ItemsControl ItemsSource="{Binding SleepStagingAnalysis.StageSummaryCards}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Columns="5" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="2,0">
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                                <Border Width="8" Height="8" CornerRadius="2" Background="{Binding AccentBrush, Mode=OneWay}" VerticalAlignment="Center" Margin="0,0,5,0" />
+                                                <TextBlock Text="{Binding Label, Mode=OneWay}" FontSize="10.5" Foreground="#475569" />
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding DurationText, Mode=OneWay}" FontSize="12" FontWeight="Bold" Foreground="#0F172A" />
+                                            <TextBlock Text="{Binding PercentageText, Mode=OneWay}" FontSize="10" Foreground="#64748B" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <Border Height="1" Background="#E2E8F0" Margin="0,10,0,8" />
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding SleepStagingAnalysis.ActiveChannelsBriefText}"
+                                           FontSize="10.5" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <ToggleButton DockPanel.Dock="Right" Content="更多指标与溯源" HorizontalAlignment="Right"
+                                              IsChecked="{Binding SleepStagingAnalysis.IsDetailsExpanded, Mode=TwoWay}"
+                                              Style="{StaticResource SubtleDrawerToggleStyle}" />
+                            </DockPanel>
+
+                            <StackPanel Margin="0,8,0,0"
+                                        Visibility="{Binding SleepStagingAnalysis.IsDetailsExpanded, Converter={StaticResource BoolToVis}}">
+                                <UniformGrid Columns="4" Margin="0,0,0,8">
+                                    <StackPanel Margin="2,0">
+                                        <TextBlock Text="睡眠期 SPT" FontSize="10" Foreground="#64748B" />
+                                        <TextBlock Text="{Binding SleepStagingAnalysis.SptText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
+                                    </StackPanel>
+                                    <StackPanel Margin="2,0">
+                                        <TextBlock Text="入睡后清醒 WASO" FontSize="10" Foreground="#64748B" />
+                                        <TextBlock Text="{Binding SleepStagingAnalysis.WasoText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
+                                    </StackPanel>
+                                    <StackPanel Margin="2,0">
+                                        <TextBlock Text="睡眠维持效率 SME" FontSize="10" Foreground="#64748B" />
+                                        <TextBlock Text="{Binding SleepStagingAnalysis.SmeText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
+                                    </StackPanel>
+                                    <StackPanel Margin="2,0">
+                                        <TextBlock Text="REM 潜伏期（自录音开始）" FontSize="10" Foreground="#64748B" />
+                                        <TextBlock Text="{Binding SleepStagingAnalysis.RemLatText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
+                                    </StackPanel>
+                                </UniformGrid>
+                                <TextBlock Text="{Binding SleepStagingAnalysis.ModelProvenanceDetailText}"
+                                           FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </shared:AnalysisPanelShell>
+</UserControl>

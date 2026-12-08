@@ -5,147 +5,368 @@
         Title="导入 EDF / BDF"
         SizeToContent="WidthAndHeight"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
-        WindowStyle="None" AllowsTransparency="True" Background="Transparent">
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        PreviewKeyDown="OnWindowPreviewKeyDown">
 
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/BrandColors.xaml" />
-                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/ControlStyles.xaml" />
-                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Modules/Projects/Views/RecordingImportDialogStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
-
-            <Style x:Key="ImportInputShellStyle" TargetType="Border">
-                <Setter Property="Background" Value="#FFFFFF" />
-                <Setter Property="BorderBrush" Value="#CBD5E1" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="8" />
-                <Setter Property="Height" Value="38" />
-                <Setter Property="Padding" Value="12,0" />
-                <Style.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter Property="BorderBrush" Value="#94A3B8" />
-                    </Trigger>
-                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                        <Setter Property="BorderBrush" Value="{StaticResource BlueBrandPrimaryBrush}" />
-                    </Trigger>
-                    <Trigger Property="IsEnabled" Value="False">
-                        <Setter Property="Background" Value="#F8FAFC" />
-                        <Setter Property="BorderBrush" Value="#E2E8F0" />
-                    </Trigger>
-                </Style.Triggers>
-            </Style>
-
-            <Style x:Key="ImportProgressBarStyle" TargetType="ProgressBar">
-                <Setter Property="Height" Value="6" />
-                <Setter Property="Background" Value="#E2E8F0" />
-                <Setter Property="Foreground" Value="{StaticResource BlueBrandPrimaryBrush}" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ProgressBar">
-                            <Grid>
-                                <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3" />
-                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left"
-                                        Background="{TemplateBinding Foreground}" CornerRadius="3" />
-                            </Grid>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
         </ResourceDictionary>
     </Window.Resources>
 
-    <Border Width="496" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12"
-            Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+    <Border x:Name="DialogFrame" Width="960" Height="640" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+            CornerRadius="12" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center">
         <Border.Effect>
             <DropShadowEffect BlurRadius="22" ShadowDepth="4" Direction="270" Color="#000000" Opacity="0.16" />
         </Border.Effect>
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
                 <RowDefinition Height="1" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- 标题栏 -->
-            <Grid Grid.Row="0" Margin="24,20,18,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel MouseLeftButtonDown="OnHeaderMouseLeftButtonDown" Background="Transparent">
-                    <TextBlock Text="导入 EDF / BDF" FontSize="17" FontWeight="Bold" Foreground="#0F172A" />
-                    <TextBlock Text="将脑电文件校验后关联到当前研究项目与受试者。" Margin="0,4,0,0"
-                               FontSize="12.5" Foreground="#64748B" />
-                </StackPanel>
-                <Button Grid.Column="1" Style="{StaticResource ModernCloseCrossButtonStyle}"
-                        Click="OnCloseOrCancelClick" VerticalAlignment="Top" ToolTip="关闭" />
-            </Grid>
+            <Border Grid.Row="0" Padding="22,16,16,14" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel MouseLeftButtonDown="OnHeaderMouseLeftButtonDown" Background="Transparent">
+                        <TextBlock Text="导入 EDF / BDF" FontSize="17" FontWeight="Bold" Foreground="#0F172A" />
+                        <TextBlock Text="校验文件头信息、按需校准电压通道物理量程，并关联到当前项目。" Margin="0,3,0,0"
+                                   FontSize="12.5" Foreground="#64748B" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Style="{StaticResource ModernCloseCrossButtonStyle}"
+                            Click="OnCloseOrCancelClick" VerticalAlignment="Top" ToolTip="关闭" />
+                </Grid>
+            </Border>
 
-            <!-- 表单主体 -->
-            <StackPanel Grid.Row="1" Margin="24,18,24,20">
-                <!-- 文件摘要卡片 -->
-                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,18">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Border Grid.Column="0" Background="{StaticResource BlueBrandSoftBrush}" CornerRadius="6"
-                                Padding="9,5" Margin="0,0,12,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="FormatBadgeText" Text="EDF" FontSize="12" FontWeight="Bold"
-                                       Foreground="{StaticResource BlueBrandPrimaryBrush}" />
-                        </Border>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock x:Name="FileNameText" FontSize="13.5" FontWeight="SemiBold" Foreground="#0F172A"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="FileMetaText" Margin="0,3,0,0" FontSize="12" Foreground="#64748B"
-                                       TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
+            <!-- 主体区域：顶部摘要 + 弹性通道表 + 受试者卡片 + 反馈条 -->
+            <Grid Grid.Row="1" Margin="22,14,22,14">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-                <subjects:SubjectSelector x:Name="SubjectPicker" />
-
-                <!-- 进度条区域（仅上传中展示，避免静止灰色空槽） -->
-                <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="0,16,0,0">
-                    <Grid Margin="0,0,0,6">
-                        <TextBlock Text="上传并校验中" FontSize="12" Foreground="#475569" FontWeight="Medium" />
-                        <TextBlock x:Name="ProgressPercentText" Text="0%" FontSize="12" Foreground="#2563EB"
-                                   FontWeight="SemiBold" HorizontalAlignment="Right" />
-                    </Grid>
-                    <ProgressBar x:Name="UploadProgressBar" Style="{StaticResource ImportProgressBarStyle}" Minimum="0" Maximum="100" Value="0" />
-                </StackPanel>
-
-                <!-- 状态/错误提示 -->
-                <TextBlock x:Name="StatusText" Visibility="Collapsed" Margin="0,12,0,0"
-                           FontSize="12.5" Foreground="#64748B" TextWrapping="Wrap" />
-
-                <!-- 导入成功摘要卡片 -->
-                <Border x:Name="ResultCard" Visibility="Collapsed" Margin="0,12,0,0"
-                        Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                <!-- 1. 统一文件摘要与文件头元数据卡片 -->
+                <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10"
+                        Padding="14,11" Margin="0,0,0,12">
                     <StackPanel>
-                        <TextBlock x:Name="ResultFactsText" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A"
-                                   TextWrapping="Wrap" />
-                        <TextBlock x:Name="ResultChannelsText" Margin="0,5,0,0" FontSize="12" Foreground="#64748B"
-                                   TextWrapping="Wrap" LineHeight="18" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Background="{StaticResource BlueBrandSoftBrush}" CornerRadius="6"
+                                    Padding="9,4" Margin="0,0,10,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="FormatBadgeText" Text="EDF" FontSize="11.5" FontWeight="Bold"
+                                           Foreground="{StaticResource BlueBrandPrimaryBrush}" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="FileNameText" FontSize="13.5" FontWeight="SemiBold" Foreground="#0F172A"
+                                           TextTrimming="CharacterEllipsis" MaxWidth="380" VerticalAlignment="Center" />
+                                <TextBlock x:Name="FileSizeText" Margin="10,0,0,0" FontSize="12" Foreground="#64748B"
+                                           VerticalAlignment="Center" />
+                                <Border x:Name="SidecarBadgeBorder" Visibility="Collapsed" Margin="10,0,0,0" Padding="7,2"
+                                        Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="10"
+                                        VerticalAlignment="Center">
+                                    <TextBlock x:Name="SidecarBadgeText" Text="含侧车标签" FontSize="11" FontWeight="Medium"
+                                               Foreground="#047857" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock x:Name="HeaderStartTimeText" Grid.Column="2" FontSize="11.5" Foreground="#64748B"
+                                       VerticalAlignment="Center" Margin="12,0,0,0" />
+                        </Grid>
+
+                        <Border x:Name="PreviewMetricsPanel" Visibility="Collapsed" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0"
+                                Margin="0,9,0,0" Padding="0,9,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <StackPanel Margin="0,0,28,0">
+                                    <TextBlock Text="通道数" FontSize="11" Foreground="#64748B" />
+                                    <TextBlock x:Name="MetricChannelsText" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,28,0">
+                                    <TextBlock Text="采样率" FontSize="11" Foreground="#64748B" />
+                                    <TextBlock x:Name="MetricSamplingRateText" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,28,0">
+                                    <TextBlock Text="总时长" FontSize="11" Foreground="#64748B" />
+                                    <TextBlock x:Name="MetricDurationText" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,28,0">
+                                    <TextBlock Text="数据记录" FontSize="11" Foreground="#64748B" />
+                                    <TextBlock x:Name="MetricRecordsText" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <StackPanel x:Name="MetricModeContainer" Visibility="Collapsed">
+                                    <TextBlock Text="记录模式" FontSize="11" Foreground="#64748B" />
+                                    <TextBlock x:Name="MetricModeText" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </Border>
-            </StackPanel>
 
-            <!-- 分割线 -->
-            <Border Grid.Row="2" Height="1" Background="#F1F5F9" />
+                <!-- 2. 通道与物理量程弹性表格卡片（唯一滚动区） -->
+                <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10"
+                        Margin="0,0,0,12" SnapsToDevicePixels="True">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
 
-            <!-- 底部操作栏（统一左取消、右主操作） -->
-            <Border Grid.Row="3" Padding="24,14,24,16" Background="#FFFFFF" CornerRadius="0,0,12,12">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button x:Name="CloseButton" Content="取消" Width="88" Height="36" Padding="0" Margin="0,0,10,0"
-                            Click="OnCloseOrCancelClick" Style="{StaticResource ModernDialogSecondaryButtonStyle}" />
-                    <Button x:Name="ImportButton" Content="开始导入" Width="108" Height="36" Padding="0"
-                            IsDefault="True" Click="OnImportClick"
-                            Style="{StaticResource ModernDialogPrimaryButtonStyle}" />
+                        <!-- 卡片工具栏 -->
+                        <Border Grid.Row="0" Padding="14,9" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="通道与物理量程" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" />
+                                    <Border Background="#F1F5F9" CornerRadius="10" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ChannelCountBadgeText" Text="0 通道" FontSize="11" FontWeight="Medium" Foreground="#475569" />
+                                    </Border>
+                                    <Border x:Name="ModifiedCountBadge" Visibility="Collapsed" Background="{StaticResource BlueBrandSoftBrush}"
+                                            CornerRadius="10" Padding="8,2" Margin="6,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ModifiedCountText" FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource BlueBrandPrimaryBrush}" />
+                                    </Border>
+                                    <Border x:Name="InvalidCountBadge" Visibility="Collapsed" Background="#FEF2F2"
+                                            BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="8,2"
+                                            Margin="6,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="InvalidCountText" FontSize="11" FontWeight="SemiBold" Foreground="#DC2626" />
+                                    </Border>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="仅电压通道可校准" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <Button x:Name="BatchToggleButton" Content="批量设置" Click="OnToggleBatchRangeClick"
+                                            Style="{StaticResource ImportToolbarPillButtonStyle}" />
+                                    <Button x:Name="ResetAllButton" Content="恢复默认" Click="OnResetAllRangesClick"
+                                            Visibility="Collapsed" Margin="8,0,0,0"
+                                            Style="{StaticResource ImportToolbarPillButtonStyle}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- 折叠式批量设置条 -->
+                        <Border x:Name="BatchRangePanel" Grid.Row="1" Visibility="Collapsed" Background="#F0F7FF"
+                                BorderBrush="#BFDBFE" BorderThickness="0,0,0,1" Padding="14,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="全部电压通道量程" FontSize="12" FontWeight="Medium" Foreground="#1E3A8A"
+                                               VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <TextBox x:Name="BatchMinBox" Width="82" Style="{StaticResource ImportNumericInputStyle}" />
+                                    <TextBlock Text="~" FontSize="12" Foreground="#64748B" Margin="6,0" VerticalAlignment="Center" />
+                                    <TextBox x:Name="BatchMaxBox" Width="82" Style="{StaticResource ImportNumericInputStyle}" />
+                                    <Button x:Name="ApplyBatchButton" Content="应用" Click="OnApplyBatchRangeClick"
+                                            Margin="10,0,0,0" Style="{StaticResource ModernDialogPrimaryButtonStyle}"
+                                            Height="28" Padding="14,0" FontSize="12" />
+                                    <Button x:Name="CloseBatchButton" Content="收起" Click="OnCloseBatchRangeClick"
+                                            Margin="6,0,0,0" Style="{StaticResource ImportToolbarPillButtonStyle}" />
+                                </StackPanel>
+                                <TextBlock x:Name="BatchErrorText" Grid.Column="1" Margin="12,0,0,0" FontSize="11.5"
+                                           Foreground="#DC2626" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </Border>
+
+                        <!-- 校准提醒横幅 -->
+                        <Border x:Name="CalibrationPanel" Grid.Row="2" Visibility="Collapsed" Background="#FFFBEB"
+                                BorderBrush="#FDE68A" BorderThickness="0,0,0,1" Padding="14,8">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 12,3 L 22,20 H 2 Z M 12,10 V 14 M 12,17 H 12.01" Width="14" Height="14" Stretch="Uniform"
+                                      Stroke="#D97706" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock x:Name="CalibrationNoticeText" FontSize="12" Foreground="#92400E" TextWrapping="Wrap"
+                                           Text="系统发现需要核对的通道量程，请依据设备或数据集说明修正标注通道。" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 文件头预览失败横幅 -->
+                        <Border x:Name="PreviewUnavailableBanner" Grid.Row="3" Visibility="Collapsed" Background="#FEF2F2"
+                                BorderBrush="#FECACA" BorderThickness="0,0,0,1" Padding="14,8">
+                            <TextBlock x:Name="PreviewUnavailableText" FontSize="12" Foreground="#B91C1C" TextWrapping="Wrap" />
+                        </Border>
+
+                        <!-- 固定表头 -->
+                        <Border x:Name="ChannelTableHeader" Grid.Row="4" Background="#F8FAFC" BorderBrush="#E2E8F0"
+                                BorderThickness="0,0,0,1" Padding="14,7,26,7">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="32" />
+                                    <ColumnDefinition Width="152" />
+                                    <ColumnDefinition Width="68" />
+                                    <ColumnDefinition Width="114" />
+                                    <ColumnDefinition Width="98" />
+                                    <ColumnDefinition Width="198" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="#" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" />
+                                <TextBlock Grid.Column="1" Text="信号 / 单位" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" />
+                                <TextBlock Grid.Column="2" Text="采样率" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
+                                <TextBlock Grid.Column="3" Text="数字范围" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
+                                <TextBlock Grid.Column="4" Text="文件头量程" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
+                                <TextBlock Grid.Column="5" Text="导入物理量程 (最小 ~ 最大)" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Center" />
+                                <TextBlock Grid.Column="6" Text="换能器与预滤波" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" Margin="10,0,0,0" />
+                            </Grid>
+                        </Border>
+
+                        <!-- 通道行滚动列表 -->
+                        <ScrollViewer x:Name="ChannelTableScroller" Grid.Row="5" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl x:Name="PreviewChannelsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border x:Name="RowBorder" Background="#FFFFFF" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1"
+                                                Padding="11,5,10,5" SnapsToDevicePixels="True">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="3" />
+                                                    <ColumnDefinition Width="32" />
+                                                    <ColumnDefinition Width="152" />
+                                                    <ColumnDefinition Width="68" />
+                                                    <ColumnDefinition Width="114" />
+                                                    <ColumnDefinition Width="98" />
+                                                    <ColumnDefinition Width="198" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <Border x:Name="RowAccent" Grid.Column="0" Background="Transparent" CornerRadius="1.5" Margin="-6,2,3,2" />
+
+                                                <TextBlock Grid.Column="1" Text="{Binding Index}" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" />
+
+                                                <Grid Grid.Column="2" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding Label}" FontWeight="SemiBold" FontSize="12.5"
+                                                               Foreground="#0F172A" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                    <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Unit}" FontSize="10.5" Foreground="#475569" />
+                                                    </Border>
+                                                </Grid>
+
+                                                <TextBlock Grid.Column="3" Text="{Binding SamplingRateText}" FontSize="11.5" Foreground="#334155"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="4" Text="{Binding DigitalRange}" FontSize="11" Foreground="#64748B"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="5" Text="{Binding OriginalRange}" FontSize="11" Foreground="#475569"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Center" />
+
+                                                <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <TextBox Text="{Binding PhysicalMin, UpdateSourceTrigger=PropertyChanged}" Width="74"
+                                                             IsEnabled="{Binding CanCalibrate}" Style="{StaticResource ImportRowNumericInputStyle}" />
+                                                    <TextBlock Text="~" FontSize="11.5" Foreground="#94A3B8" Margin="4,0" VerticalAlignment="Center" />
+                                                    <TextBox Text="{Binding PhysicalMax, UpdateSourceTrigger=PropertyChanged}" Width="74"
+                                                             IsEnabled="{Binding CanCalibrate}" Style="{StaticResource ImportRowNumericInputStyle}" />
+                                                    <Button Click="OnResetRowClick" Tag="{Binding}" ToolTip="恢复该通道默认量程" Margin="4,0,0,0"
+                                                            Style="{StaticResource ImportRowResetButtonStyle}"
+                                                            Visibility="{Binding CanReset, Converter={StaticResource ImportBoolToVis}}" />
+                                                </StackPanel>
+
+                                                <TextBlock Grid.Column="7" Text="{Binding CompactDetails}" FontSize="11" Foreground="#64748B"
+                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="10,0,0,0"
+                                                           ToolTipService.InitialShowDelay="250">
+                                                    <TextBlock.ToolTip>
+                                                        <ToolTip Style="{StaticResource AppDescriptionToolTipStyle}" Content="{Binding DetailsToolTip}" />
+                                                    </TextBlock.ToolTip>
+                                                </TextBlock>
+                                            </Grid>
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="RowBorder" Property="Background" Value="#F8FAFC" />
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding IsModified}" Value="True">
+                                                <Setter TargetName="RowAccent" Property="Background" Value="{StaticResource BlueBrandPrimaryBrush}" />
+                                                <Setter TargetName="RowBorder" Property="Background" Value="#F8FBFF" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsFlagged}" Value="True">
+                                                <Setter TargetName="RowAccent" Property="Background" Value="#F59E0B" />
+                                                <Setter TargetName="RowBorder" Property="Background" Value="#FFFDF5" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding HasValidationError}" Value="True">
+                                                <Setter TargetName="RowAccent" Property="Background" Value="#DC2626" />
+                                                <Setter TargetName="RowBorder" Property="Background" Value="#FEF2F2" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+
+                <!-- 3. 受试者卡片 -->
+                <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,11">
+                    <subjects:SubjectSelector x:Name="SubjectPicker" />
+                </Border>
+
+                <!-- 4. 动态反馈区（仅进度/提示/结果激活时展开） -->
+                <StackPanel Grid.Row="3">
+                    <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock Text="上传并校验中" FontSize="12" Foreground="#475569" FontWeight="Medium" />
+                            <TextBlock x:Name="ProgressPercentText" Text="0%" FontSize="12" Foreground="#2563EB"
+                                       FontWeight="SemiBold" HorizontalAlignment="Right" />
+                        </Grid>
+                        <ProgressBar x:Name="UploadProgressBar" Style="{StaticResource ImportProgressBarStyle}" Minimum="0" Maximum="100" Value="0" />
+                    </StackPanel>
+
+                    <Border x:Name="StatusBanner" Visibility="Collapsed" Margin="0,10,0,0" CornerRadius="8"
+                            BorderThickness="1" Padding="12,8" Background="#F8FAFC" BorderBrush="#E2E8F0">
+                        <TextBlock x:Name="StatusText" FontSize="12" Foreground="#475569" TextWrapping="Wrap" />
+                    </Border>
+
+                    <Border x:Name="ResultCard" Visibility="Collapsed" Margin="0,10,0,0"
+                            Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock x:Name="ResultFactsText" FontSize="12.5" FontWeight="SemiBold" Foreground="#065F46" TextWrapping="Wrap" />
+                            <TextBlock x:Name="ResultChannelsText" Margin="0,4,0,0" FontSize="12" Foreground="#047857"
+                                       TextWrapping="Wrap" LineHeight="18" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="2" Height="1" Background="#E2E8F0" />
+
+            <!-- 底部操作栏 -->
+            <Border Grid.Row="3" Padding="22,12,22,14" Background="#FFFFFF" CornerRadius="0,0,12,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="FooterSummaryText" Grid.Column="0" Text="将按当前物理量程校验并导入。"
+                               FontSize="12" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="CloseButton" Content="取消" Width="88" Height="36" Padding="0" Margin="0,0,10,0"
+                                Click="OnCloseOrCancelClick" Style="{StaticResource ModernDialogSecondaryButtonStyle}" />
+                        <Button x:Name="ImportButton" Content="开始导入" Width="112" Height="36" Padding="0"
+                                IsDefault="True" Click="OnImportClick"
+                                Style="{StaticResource ModernDialogPrimaryButtonStyle}" />
+                    </StackPanel>
+                </Grid>
             </Border>
         </Grid>
     </Border>

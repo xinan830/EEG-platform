@@ -34,6 +34,10 @@ public sealed class SubjectSelectorViewModel : ObservableObject
             RaisePropertyChanged(nameof(CanManage));
             RaisePropertyChanged(nameof(ShowFields));
             RaisePropertyChanged(nameof(ShowSex));
+            RaisePropertyChanged(nameof(ShowAge));
+            RaisePropertyChanged(nameof(ShowCreateAction));
+            RaisePropertyChanged(nameof(SelectedSexDisplayText));
+            RaisePropertyChanged(nameof(HasSelectedSex));
         }
     }
     public string Code { get => code; set => SetProperty(ref code, value); }
@@ -41,6 +45,10 @@ public sealed class SubjectSelectorViewModel : ObservableObject
     public string Sex { get => sex; set => SetProperty(ref sex, value); }
     public string AgeText { get => ageText; set => SetProperty(ref ageText, value); }
     public bool ShowSex => IsNew || CanManage;
+    public bool ShowAge => CanManage;
+    public bool ShowCreateAction => !CanManage;
+    public string SelectedSexDisplayText => Selected?.Sex switch { "male" => "男", "female" => "女", "other" => "其他", _ => "" };
+    public bool HasSelectedSex => CanManage && !string.IsNullOrEmpty(SelectedSexDisplayText);
     public string Error { get => error; set => SetProperty(ref error, value); }
     public bool IsBusy { get => busy; set { SetProperty(ref busy, value); RaisePropertyChanged(nameof(IsAvailable)); } }
     public bool IsAvailable => !IsBusy;
@@ -155,6 +163,49 @@ public sealed class SubjectSelectorViewModel : ObservableObject
             CheckProject();
             SelectSavedSubject(saved);
             IsEditing = false;
+        }
+        finally { IsBusy = false; }
+    }
+
+    public async Task<RecordingSubject> CreateSubjectAsync(string codeInput, string nameInput, string? sexInput, CancellationToken token)
+    {
+        CheckProject();
+        var trimmedCode = codeInput.Trim();
+        var trimmedName = nameInput.Trim();
+        var normalizedSex = string.IsNullOrEmpty(sexInput) ? null : sexInput;
+        var candidate = new RecordingSubject(trimmedCode, trimmedName, Sex: normalizedSex);
+        candidate.Validate();
+        IsBusy = true;
+        try
+        {
+            var saved = await workspace!.ResolveSubjectAsync(projectId, candidate, token);
+            token.ThrowIfCancellationRequested();
+            CheckProject();
+            if (saved.SubjectId is not null)
+                SelectSavedSubject(saved);
+            return saved;
+        }
+        finally { IsBusy = false; }
+    }
+
+    public async Task<RecordingSubject> UpdateSelectedSubjectAsync(string codeInput, string nameInput, string? sexInput, CancellationToken token)
+    {
+        CheckProject();
+        if (!CanManage) throw new InvalidOperationException("当前未选择可编辑的受试者。");
+        var id = Selected!.SubjectId;
+        var trimmedCode = codeInput.Trim();
+        var trimmedName = nameInput.Trim();
+        var normalizedSex = string.IsNullOrEmpty(sexInput) ? null : sexInput;
+        new RecordingSubject(trimmedCode, trimmedName, id, normalizedSex).Validate();
+        IsBusy = true;
+        try
+        {
+            var saved = await workspace!.UpdateSubjectAsync(projectId, id, trimmedCode, trimmedName, token, normalizedSex);
+            token.ThrowIfCancellationRequested();
+            CheckProject();
+            SelectSavedSubject(saved);
+            IsEditing = false;
+            return saved;
         }
         finally { IsBusy = false; }
     }

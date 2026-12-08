@@ -50,6 +50,7 @@ from app.api.result_scalars import router as result_scalars_router
 from app.api.custom_frequency_inspection import router as custom_frequency_inspection_router
 from app.api.topomap_3d import router as topomap_3d_router
 from app.api.connectivity import router as connectivity_router
+from app.api.sleep_staging import router as sleep_staging_router
 from app.services.viewer.live_filter import LiveFilterService
 from app.services.live_analysis.live_recording_access import LiveRecordingAccessService
 from app.bootstrap import build_builtin_registry
@@ -73,6 +74,7 @@ from app.services.analysis.results.result_scalars import ResultScalarsService
 from app.services.analysis.results.custom_frequency_inspection import CustomFrequencyInspectionService
 from app.services.analysis.results.topomap_3d import Topomap3DService
 from app.services.analysis.connectivity_service import ConnectivityService
+from app.services.analysis.sleep_staging_service import SleepStagingService
 from app.services.workspace.algorithm_presets import AlgorithmPresetService
 from app.core.config import DATABASE_PATH, STORAGE_DIR, on_demand_algorithm_enabled
 from app.core.api_contract import (
@@ -206,7 +208,10 @@ app.state.topomap_service = TopomapService(
 )
 app.state.cache_maintenance_service = CacheMaintenanceService(
     app.state.dynamic_window_service, app.state.run_service._offline_window_reuse.artifacts,
-    app.state.offline_scientific_preprocessing_service.clear_caches,
+    lambda: (
+        app.state.offline_scientific_preprocessing_service.clear_caches(),
+        app.state.sleep_staging_service.clear_caches(),
+    ),
 )
 app.state.result_scalars_service = ResultScalarsService(app.state.dynamic_window_service)
 app.state.custom_frequency_inspection_service = CustomFrequencyInspectionService(app.state.dynamic_window_service)
@@ -215,6 +220,11 @@ app.state.connectivity_service = ConnectivityService(
     app.state.recording_service,
     app.state.offline_scientific_preprocessing_service,
 )
+app.state.sleep_staging_service = SleepStagingService(
+    app.state.recording_service,
+    compute_coordinator=app.state.scientific_compute_coordinator,
+)
+app.state.recording_service.add_delete_listener(app.state.sleep_staging_service.invalidate_recording)
 app.include_router(recordings_router)
 app.include_router(preprocessing_router)
 app.include_router(signal_preview_router)
@@ -243,6 +253,7 @@ app.include_router(result_scalars_router)
 app.include_router(custom_frequency_inspection_router)
 app.include_router(topomap_3d_router)
 app.include_router(connectivity_router)
+app.include_router(sleep_staging_router)
 
 
 @app.get("/api/health")

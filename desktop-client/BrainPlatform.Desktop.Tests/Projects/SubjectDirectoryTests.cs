@@ -252,7 +252,7 @@ public sealed class SubjectDirectoryTests
         public Task<BackendResearchSession> EditSessionAsync(string p, string s, EditResearchSessionRequest r, CancellationToken t) => throw new NotSupportedException();
         public Task<BackendResearchSession> BindSessionSubjectAsync(string p, string s, BindResearchSessionRequest r, CancellationToken t) => throw new NotSupportedException();
         public Task<BackendProjectRecordingDeletion> DeleteImportedRecordingAsync(string p, string s, CancellationToken t) => throw new NotSupportedException();
-        public Task<BackendImportedRecording> ImportRecordingAsync(string p, string f, string? s, string? c, string? j, IProgress<long>? progress, CancellationToken t, string? newSubjectName = null, string? newSubjectSex = null, int? ageAtRecordingYears = null) => throw new NotSupportedException();
+        public Task<BackendImportedRecording> ImportRecordingAsync(string p, string f, string? s, string? c, string? j, IProgress<long>? progress, CancellationToken t, string? newSubjectName = null, string? newSubjectSex = null, int? ageAtRecordingYears = null, string? physicalRangeOverridesJson = null) => throw new NotSupportedException();
         public Task<BackendRecording> GetRecordingAsync(string r, CancellationToken t) => throw new NotSupportedException();
         public Task<BackendRawSampleRange> ReadRawSamplesAsync(string r, long a, long b, CancellationToken t) => throw new NotSupportedException();
     }

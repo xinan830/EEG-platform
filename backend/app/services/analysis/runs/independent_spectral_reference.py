@@ -300,6 +300,9 @@ class IndependentSpectralReferenceService:
         reader = mne.io.read_raw_bdf if recording.extension == ".bdf" else mne.io.read_raw_edf
         raw = reader(path, preload=True, verbose=False)
         try:
-            return np.asarray(raw.get_data(), dtype=np.float64).T, float(raw.info["sfreq"]), list(raw.ch_names)
+            from app.services.recordings.recording_samples import EdfSampleReader
+
+            samples = EdfSampleReader(raw, recording.import_physical_range_overrides_json)
+            return samples.read(0, samples.sample_count), samples.sfreq, list(samples.names)
         finally:
             raw.close()

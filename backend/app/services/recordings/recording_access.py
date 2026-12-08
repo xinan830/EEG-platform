@@ -346,7 +346,7 @@ class RecordingAccessService:
                 {"elapsed_s": float(onset), "label": str(label)}
                 for onset, label in zip(raw.annotations.onset, raw.annotations.description)
             )
-            reader = EdfSampleReader(raw)
+            reader = EdfSampleReader(raw, recording.import_physical_range_overrides_json)
             from app.services.recordings.recording_geometry import recording_electrode_geometry
             geometry = recording_electrode_geometry(recording, storage_dir=self._storage_dir)
             signal_view_sha256 = None
@@ -389,6 +389,10 @@ class RecordingAccessService:
                 from app.services.recordings.bad_channel_reader import BadChannelExcludingSampleReader
                 reader = BadChannelExcludingSampleReader(reader, voltage_source_indexes(raw, path))
                 channel_names = reader.names
+            from app.services.recordings.recording_calibration import calibration_identity
+            calibration_sha256 = calibration_identity(recording.import_physical_range_overrides_json)
+            if calibration_sha256:
+                signal_view_sha256 = f"{signal_view_sha256 or ''}:calibration:{calibration_sha256}"
             identity = RecordingSourceIdentity(recording.id, source_sha256, recording.import_version, signal_view_sha256)
             session = RecordingAccessSession(
                 identity, reader, sfreq, sample_count, channel_names, events,

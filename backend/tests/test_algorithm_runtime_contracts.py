@@ -143,7 +143,7 @@ def test_structured_series_requires_window_axis_and_keeps_nan_unavailable_rows()
     assert summary["arrays"]["window_evidence_json"]["unit"] == "json"
     assert summary["window_state_counts"] == {"Complete": 1, "Unavailable": 1}
     assert np.isnan(arrays["psd"][1]).all()
-    assert '"inner_valid_count"' not in str(arrays["window_evidence_json"])
+    assert '"inner_valid_count"' not in arrays["window_evidence_json"].tobytes().decode("utf-8")
 
 
 def test_structured_series_rejects_infinity_and_wrong_window_axis() -> None:

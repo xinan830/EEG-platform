@@ -1,10 +1,9 @@
 """Bounded pages of saved dynamic results, without loading the full numerical NPZ."""
 
-import json
-
 import numpy as np
 
 from app.services.analysis.results.current_algorithm_result import require_current_result
+from app.services.analysis.window_evidence import decode_window_evidence
 
 
 def structured_preview_page(service, run_id: str, *, start_window: int, max_cells: int) -> dict:
@@ -37,8 +36,12 @@ def structured_preview_page(service, run_id: str, *, start_window: int, max_cell
     # time_s follows outer windows; STFT time_center_s is a fixed inner axis.
     numeric_cells = sum(value.size for name, value in axes.items() if name != "time_s")
     rows = []
+    page_evidence = []
     names = None
     for chunk in store.iter_windows(artifact, start_window, min(len(windows), start_window + 128)):
+        evidence_chunk = chunk.get("window_evidence_json")
+        if evidence_chunk is not None:
+            page_evidence.extend(decode_window_evidence(evidence_chunk))
         numeric = {name: value for name, value in chunk.items()
                    if np.issubdtype(value.dtype, np.number)}
         if not numeric or (names is not None and set(numeric) != names):
@@ -55,10 +58,14 @@ def structured_preview_page(service, run_id: str, *, start_window: int, max_cell
     page_windows = [dict(window) for window in windows[start_window:end]]
     evidence = static.get("window_evidence_json")
     if evidence is not None:
-        evidence = json.loads(str(np.asarray(evidence).item()))
-        if not isinstance(evidence, list) or len(evidence) != len(windows):
+        evidence = decode_window_evidence(evidence)
+        if len(evidence) != len(windows):
             raise ValueError("saved window evidence does not match dynamic windows")
-        for window, item in zip(page_windows, evidence[start_window:end], strict=True):
+        page_evidence = evidence[start_window:end]
+    if page_evidence:
+        if len(page_evidence) != len(page_windows):
+            raise ValueError("saved window evidence does not match dynamic windows")
+        for window, item in zip(page_windows, page_evidence, strict=True):
             window["evidence"] = item
     if time_axis is not None:
         axes["time_s"] = time_axis[start_window:end]

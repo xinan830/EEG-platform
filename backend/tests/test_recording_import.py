@@ -17,13 +17,14 @@ from recording_api_fixtures import recording_api_app
 
 
 def _edf_bytes(path: Path, labels: tuple[str, str] = ("Fz", "Pz"), *, sample_frequency: int = 10,
-               sample_count: int = 20) -> bytes:
+               sample_count: int = 20, dimension: str = "uV", physical_min: float = -100,
+               physical_max: float = 100) -> bytes:
     writer = pyedflib.EdfWriter(str(path), 2, pyedflib.FILETYPE_EDFPLUS)
     writer.setSignalHeaders([
-        {"label": labels[0], "dimension": "uV", "sample_frequency": sample_frequency, "physical_min": -100,
-         "physical_max": 100, "digital_min": -32768, "digital_max": 32767, "transducer": "", "prefilter": ""},
-        {"label": labels[1], "dimension": "uV", "sample_frequency": sample_frequency, "physical_min": -100,
-         "physical_max": 100, "digital_min": -32768, "digital_max": 32767, "transducer": "", "prefilter": ""},
+        {"label": labels[0], "dimension": dimension, "sample_frequency": sample_frequency, "physical_min": physical_min,
+         "physical_max": physical_max, "digital_min": -32768, "digital_max": 32767, "transducer": "", "prefilter": ""},
+        {"label": labels[1], "dimension": dimension, "sample_frequency": sample_frequency, "physical_min": physical_min,
+         "physical_max": physical_max, "digital_min": -32768, "digital_max": 32767, "transducer": "", "prefilter": ""},
     ])
     if sample_frequency == 10 and sample_count == 20:
         writer.writeSamples([np.arange(sample_count, dtype=np.float64),
@@ -66,6 +67,78 @@ def test_standalone_import_streams_hash_and_preserves_source_channel_order(tmp_p
     assert (recordings.storage_dir / payload["stored_name"]).read_bytes() == source
 
 
+def test_implausible_physical_range_requires_override_before_atomic_import(tmp_path: Path):
+    client, recordings, _ = _client(tmp_path)
+    source = _edf_bytes(tmp_path / "range.edf", sample_frequency=100, sample_count=2000,
+                        dimension="mV", physical_min=-6000, physical_max=6000)
+    import mne
+    raw_source = mne.io.read_raw_edf(tmp_path / "range.edf", preload=False, verbose="ERROR")
+    source_sample = float(raw_source.get_data(picks=[0], start=1, stop=2)[0, 0])
+    raw_source.close()
+
+    blocked = client.post("/api/recordings/import", files={"file": ("range.edf", source)})
+    assert blocked.status_code == 409
+    assert blocked.json()["code"] == "RECORDING_CALIBRATION_REQUIRED"
+    assert blocked.json()["details"]["flagged_channels"] == [
+        {"channel": "Fz", "unit": "mV", "physical_min": -6000.0, "physical_max": 6000.0},
+        {"channel": "Pz", "unit": "mV", "physical_min": -6000.0, "physical_max": 6000.0},
+    ]
+    assert recordings.list_recordings() == []
+    assert not list(recordings.storage_dir.glob("*.edf"))
+
+    imported = client.post("/api/recordings/import",
+        data={"physical_range_overrides_json": json.dumps({"Fz": [-100, 100], "Pz": [-100, 100]})},
+        files={"file": ("range.edf", source)})
+    assert imported.status_code == 201, imported.json()
+    payload = imported.json()
+    assert json.loads(payload["import_physical_range_overrides_json"]) == {"Fz": [-100.0, 100.0], "Pz": [-100.0, 100.0]}
+    uncalibrated = client.post("/api/recordings/import",
+        data={"physical_range_overrides_json": json.dumps({"Fz": [-100, 100]})},
+        files={"file": ("range.edf", source)})
+    assert uncalibrated.status_code == 422
+    alternate = client.post("/api/recordings/import",
+        data={"physical_range_overrides_json": json.dumps({"Fz": [-200, 200], "Pz": [-200, 200]})},
+        files={"file": ("range.edf", source)})
+    assert alternate.status_code == 201, alternate.json()
+    with recordings.open_access_session(recordings.require_recording(payload["id"]), raw_voltage_channels=True) as access:
+        block = access.read_samples(1, 2, ("Fz",))
+    with recordings.open_access_session(recordings.require_recording(alternate.json()["id"]), raw_voltage_channels=True) as access:
+        alternate_block = access.read_samples(1, 2, ("Fz",))
+    assert block.channel_units == ("V",)
+    assert block.values_v[0, 0] == pytest.approx(source_sample / 60, rel=1e-5)
+    assert alternate_block.values_v[0, 0] == pytest.approx(source_sample / 30, rel=1e-5)
+    assert block.source_identity.signal_view_sha256 is not None
+    assert alternate_block.source_identity.signal_view_sha256 != block.source_identity.signal_view_sha256
+    extra_override = client.post("/api/recordings/import",
+        data={"physical_range_overrides_json": json.dumps({"Fz": [-100, 100], "Pz": [-100, 100], "OTHER": [-1, 1]})},
+        files={"file": ("range.edf", source)})
+    assert extra_override.status_code == 422
+    assert len(recordings.list_recordings()) == 2
+
+
+def test_normal_physical_range_can_be_edited_before_import(tmp_path: Path):
+    client, recordings, _ = _client(tmp_path)
+    source_path = tmp_path / "normal-range.edf"
+    source = _edf_bytes(source_path, sample_frequency=100, sample_count=2000,
+                        physical_min=-25, physical_max=25)
+    import mne
+    raw = mne.io.read_raw_edf(source_path, preload=False, verbose="ERROR")
+    source_sample_v = float(raw.get_data(picks=[0], start=11, stop=12)[0, 0])
+    raw.close()
+
+    imported = client.post("/api/recordings/import",
+        data={"physical_range_overrides_json": json.dumps({"Fz": [-250, 250], "Pz": [-250, 250]})},
+        files={"file": ("normal-range.edf", source)})
+
+    assert imported.status_code == 201, imported.json()
+    assert json.loads(imported.json()["import_physical_range_overrides_json"]) == {
+        "Fz": [-250.0, 250.0], "Pz": [-250.0, 250.0]}
+    with recordings.open_access_session(recordings.require_recording(imported.json()["id"]),
+                                         raw_voltage_channels=True) as access:
+        block = access.read_samples(11, 12, ("Fz",))
+    assert block.values_v[0, 0] == pytest.approx(source_sample_v * 10, rel=1e-5)
+
+
 def test_project_import_creates_recording_session_and_subject_atomically(tmp_path: Path):
     client, recordings, projects = _client(tmp_path)
     project_id = client.put("/api/projects/desktop/desktop-id", json={"name": "Study"}).json()["project_id"]
@@ -82,6 +155,29 @@ def test_project_import_creates_recording_session_and_subject_atomically(tmp_pat
     assert client.get(f"/api/projects/{project_id}/recordings").json()["recording_ids"] == [payload["recording_id"]]
     assert len(recordings.list_recordings()) == 1
     assert [subject.local_code for subject in projects.list_subjects(project_id)] == ["S-01"]
+
+
+def test_project_import_requires_and_applies_physical_range_confirmation(tmp_path: Path):
+    client, recordings, _ = _client(tmp_path)
+    project_id = client.put("/api/projects/desktop/calibration", json={"name": "Study"}).json()["project_id"]
+    source = _edf_bytes(tmp_path / "project-calibration.edf", sample_frequency=100, sample_count=2000,
+                        dimension="mV", physical_min=-6000, physical_max=6000)
+    blocked = client.post(f"/api/projects/{project_id}/recordings/import",
+                          files={"file": ("project-calibration.edf", source)})
+    assert blocked.status_code == 409
+    assert blocked.json()["code"] == "RECORDING_CALIBRATION_REQUIRED"
+    assert recordings.list_recordings() == []
+    assert client.get(f"/api/projects/{project_id}/sessions").json() == []
+
+    imported = client.post(
+        f"/api/projects/{project_id}/recordings/import",
+        data={"new_subject_local_code": "S-01",
+              "physical_range_overrides_json": json.dumps({"Fz": [-100, 100], "Pz": [-100, 100]})},
+        files={"file": ("project-calibration.edf", source)},
+    )
+    assert imported.status_code == 201, imported.json()
+    assert imported.json()["import_physical_range_overrides_json"] == '{"Fz":[-100.0,100.0],"Pz":[-100.0,100.0]}'
+    assert len(client.get(f"/api/projects/{project_id}/sessions").json()) == 1
 
 
 def test_project_import_persists_exact_channel_binding_without_reordering_raw_samples(tmp_path: Path):

@@ -54,8 +54,8 @@ class RecordingRepository:
                channel_types_json, channel_units_json, import_version,
                import_channel_configuration_snapshot_json, import_channel_column_mapping_json,
                import_acquisition_montage_snapshot_json, import_montage_configuration_snapshot_json,
-               import_montage_catalogue_snapshot_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               import_montage_catalogue_snapshot_json, import_physical_range_overrides_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 recording.id, recording.original_name, recording.stored_name, recording.extension,
                 recording.created_at, recording.sfreq, recording.duration_s,
@@ -67,6 +67,7 @@ class RecordingRepository:
                 recording.import_channel_configuration_snapshot_json, recording.import_channel_column_mapping_json,
                 recording.import_acquisition_montage_snapshot_json, recording.import_montage_configuration_snapshot_json,
                 recording.import_montage_catalogue_snapshot_json,
+                recording.import_physical_range_overrides_json,
             ),
         )
 
@@ -147,4 +148,6 @@ class RecordingRepository:
             import_acquisition_montage_snapshot_json=row["import_acquisition_montage_snapshot_json"],
             import_montage_configuration_snapshot_json=row["import_montage_configuration_snapshot_json"],
             import_montage_catalogue_snapshot_json=row["import_montage_catalogue_snapshot_json"],
+            import_physical_range_overrides_json=(row["import_physical_range_overrides_json"]
+                                                   if "import_physical_range_overrides_json" in row.keys() else None),
         )

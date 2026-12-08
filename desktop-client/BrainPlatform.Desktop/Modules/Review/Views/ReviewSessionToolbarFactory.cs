@@ -38,6 +38,7 @@ internal static class ReviewSessionToolbarFactory
             new("review.fatigue", "疲劳度比", "脑指标", "Fz / Pz / Oz 个体化 θ/β 疲劳比", vm.OpenFatigueAnalysisCommand, glyph: "\uE945", keywords: "fatigue theta beta"),
 
             new("review.connectivity", "功能连接", "脑网络", "当前时间窗脑功能连接分析（去偏平方 wPLI / 平方相干 / PLV）", vm.OpenConnectivityAnalysisCommand, menuTitle: "功能连接 (wPLI / 平方相干 / PLV)", glyph: "\uE968", defaultPinned: true, keywords: "connectivity wpli coherence plv network"),
+            new("review.sleep_staging", "睡眠分期", "睡眠分析", "基于 YASA 的离线 30 秒 AASM 五期自动睡眠分期（W / N1 / N2 / N3 / R）", vm.OpenSleepStagingAnalysisCommand, menuTitle: "睡眠分期 (YASA Hypnogram)", glyph: "\uE708", defaultPinned: true, keywords: "sleep staging hypnogram yasa 睡眠分期 脑电分期"),
         };
 
         var presets = new List<SessionToolbarPreset>
@@ -61,6 +62,7 @@ internal static class ReviewSessionToolbarFactory
             SetActive(controller, "review.brainbeat", vm.IsBrainbeatSlotOpen);
             SetActive(controller, "review.brainbeat_ind", vm.IsIndividualizedBrainbeatSlotOpen);
             SetActive(controller, "review.connectivity", vm.IsConnectivitySlotOpen);
+            SetActive(controller, "review.sleep_staging", vm.IsSleepStagingSlotOpen);
             SetActive(controller, "review.preprocessing", vm.Preprocessing.HasAnyActivePreprocessing);
             SetActive(controller, "review.point_line", view.IsPointLineModeEnabled);
             SetActive(controller, "review.data_info", view.IsDataInfoOpen);

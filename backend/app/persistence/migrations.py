@@ -377,6 +377,8 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(25, "optional-recording-subjects", migration_025_optional_subjects),
     Migration(26, "subject-demographics", migration_026_subject_demographics),
     Migration(27, "analysis-cache-invalidations", migration_027_analysis_cache_invalidations),
+    Migration(28, "recording-physical-range-overrides", lambda connection: _add_column(
+        connection, "recordings", "import_physical_range_overrides_json TEXT")),
 )
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1].version
 

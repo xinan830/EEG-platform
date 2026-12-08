@@ -43,6 +43,9 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnPreprocessingPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ReviewPreprocessingViewModel.HasUnsavedChannelIdentities) &&
+            GetOpenSlot(SleepStagingPanelId) is { } sleepStaging)
+            InvalidateSlots([sleepStaging]);
         if (e.PropertyName == nameof(ReviewPreprocessingViewModel.CurrentOverlayWindow) &&
             Preprocessing.CurrentOverlayWindow is not null && Preprocessing.IsOverlayCompareEnabled)
             _ = Preprocessing.PrefetchAdjacentTilesAsync(DurationSeconds);
@@ -67,7 +70,7 @@ public sealed partial class RecordingReviewViewModel
     private void OnPreprocessingConfigurationChanged(object? sender, EventArgs e)
     {
         if (OpenAnalysisSlots.Count > 0)
-            InvalidateAnalysisConfiguration();
+            InvalidateSlots(OpenAnalysisSlots.Where(slot => !slot.IsSleepStaging).ToArray());
     }
 
     private async Task<(string RecordingId, string? MontageId, double DurationSeconds)> EnsureBackendRecordingForPreprocessingAsync(

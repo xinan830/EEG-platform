@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import numpy as np
+from app.services.analysis.window_evidence import decode_window_evidence
 from test_offline_bad_channels import _write_multi_channel_edf
 from test_offline_artifact_removal import _CHANNELS_10, _synthesize_eeg_with_blinks
 
@@ -181,9 +182,10 @@ def test_formal_api_runs_official_rbp_spectrum_full_bad_segment_evidence_and_ica
     assert official_json["result_summary"]["structured"]["windows"]
     assert official_json["result_summary"]["structured"]["quality"]["status"] == "clean"
     run_svc = client.app.state.run_service
-    axes = run_svc.artifacts.read_window_axes(run_svc.list_artifacts(official_json["run_id"])[0])
+    artifact = run_svc.list_artifacts(official_json["run_id"])[0]
+    axes = run_svc.artifacts.read_npz(artifact)
     import json as _json, numpy as _np
-    win_ev = _json.loads(str(_np.asarray(axes["window_evidence_json"]).item()))
+    win_ev = decode_window_evidence(axes["window_evidence_json"])
     first_preproc = win_ev[0]["calculation_trace"]["preprocessing"]
     assert first_preproc["scope"] == "whole_recording_before_window_slice"
     assert first_preproc["artifact_removal"]["applied"] is True

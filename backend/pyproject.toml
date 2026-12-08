@@ -19,6 +19,8 @@ dependencies = [
     "specparam>=2.0.0rc6",
     "mne-icalabel>=0.7",
     "onnxruntime>=1.18",
+    "yasa==0.7.0",
+    "lightgbm>=4.0",
 ]
 
 [project.optional-dependencies]

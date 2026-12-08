@@ -285,6 +285,7 @@ public sealed partial class RecordingReviewViewModel
         RaisePropertyChanged(nameof(IsSpectralValuesPanelOpen));
         RaisePropertyChanged(nameof(IsCustomFrequencyInspectionPanelOpen));
         RaisePropertyChanged(nameof(IsConnectivityAnalysisPanelOpen));
+        RaisePropertyChanged(nameof(IsSleepStagingAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsFaaAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsIapfAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsThetaBetaAnalysisPanelOpen));

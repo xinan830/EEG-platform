@@ -23,6 +23,7 @@ from app.services.analysis.windows.full_window_batch_publish import (
     fail_claimed_full_windows,
     heartbeat_full_windows_batch,
 )
+from app.services.analysis.window_evidence import decode_window_evidence
 
 
 class OfflineWindowReuse:
@@ -226,9 +227,7 @@ class OfflineWindowReuse:
         raw_evidence = arrays.get("window_evidence_json")
         if raw_evidence is not None:
             try:
-                decoded = json.loads(str(np.asarray(raw_evidence).reshape(-1)[0]))
-                if isinstance(decoded, list):
-                    evidence_values = [item for item in decoded if isinstance(item, dict)]
+                evidence_values = decode_window_evidence(raw_evidence)
             except (IndexError, TypeError, ValueError, json.JSONDecodeError):
                 evidence_values = []
         worker_id = f"full-publisher-{run.run_id}"

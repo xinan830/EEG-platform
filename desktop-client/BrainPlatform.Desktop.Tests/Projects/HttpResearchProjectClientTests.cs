@@ -277,14 +277,17 @@ public sealed class HttpResearchProjectClientTests
         try
         {
             const string snapshot = "{\"Channels\":[]}";
+            const string overrides = "{\"F3\":[-100,100]}";
             var result = await new HttpResearchProjectClient(http).ImportRecordingAsync("project-1", path, "subject-1", null,
-                snapshot, new InlineProgress(progress.Add), CancellationToken.None);
+                snapshot, new InlineProgress(progress.Add), CancellationToken.None, physicalRangeOverridesJson: overrides);
 
             Assert.Equal("/api/projects/project-1/recordings/import", captured!.RequestUri!.AbsolutePath);
             Assert.Equal("multipart/form-data", captured.Content!.Headers.ContentType!.MediaType);
             Assert.Contains(Path.GetFileName(path), Encoding.UTF8.GetString(requestBody!));
             Assert.Contains("subject-1", Encoding.UTF8.GetString(requestBody!));
             Assert.Contains("channel_configuration_snapshot_json", Encoding.UTF8.GetString(requestBody!));
+            Assert.Contains("physical_range_overrides_json", Encoding.UTF8.GetString(requestBody!));
+            Assert.Contains(overrides, Encoding.UTF8.GetString(requestBody!));
             Assert.True(requestBody.AsSpan().IndexOf(fileBytes) >= 0);
             Assert.Contains(4096L, progress);
             Assert.Equal(["F3", "C3"], result.Channels);

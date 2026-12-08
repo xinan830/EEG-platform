@@ -12,6 +12,7 @@ import numpy as np
 
 from app.models.run import AnalysisRun
 from app.services.analysis.runs.artifacts import ArtifactIntegrityError, WindowIndexUnavailable
+from app.services.analysis.window_evidence import decode_window_evidence
 from app.core.recording_time import cursor_sample_from_seconds
 from app.models.result_window import SavedResultWindow, WindowSelection
 from app.services.analysis.results.result_window_index import SavedWindowIndex
@@ -59,7 +60,8 @@ class ResultService:
             raise KeyError(run_id)
         artifact = artifacts[0]
         arrays = self.runs.base.artifacts.read_npz(artifact)
-        numeric_names = [name for name, value in arrays.items() if np.issubdtype(np.asarray(value).dtype, np.number)]
+        numeric_names = [name for name, value in arrays.items()
+                         if name != "window_evidence_json" and np.issubdtype(np.asarray(value).dtype, np.number)]
         numeric_cells = sum(int(np.asarray(arrays[name]).size) for name in numeric_names)
         if numeric_cells > max_cells:
             raise ValueError("structured preview exceeds the requested cell limit")
@@ -77,8 +79,7 @@ class ResultService:
         windows = structured.get("windows", [])
         window_evidence = arrays.get("window_evidence_json")
         if window_evidence is not None and isinstance(windows, list):
-            raw = np.asarray(window_evidence).item()
-            evidence_items = json.loads(str(raw))
+            evidence_items = decode_window_evidence(window_evidence)
             if isinstance(evidence_items, list) and len(evidence_items) == len(windows):
                 windows = [
                     {**window, "evidence": evidence}
@@ -149,16 +150,20 @@ class ResultService:
             name: self._json_values(value) for name, value in axes.items()
             if name in axis_keys
         }
-        response["arrays"] = {name: self._json_values(value) for name, value in arrays.items()}
+        response["arrays"] = {
+            name: self._json_values(value) for name, value in arrays.items()
+            if name != "window_evidence_json"
+        }
         response["array_metadata"] = structured.get("arrays", {})
         response["axis_metadata"] = structured.get("axes", {})
         evidence_blob = arrays.get("window_evidence_json")
         if evidence_blob is None:
             evidence_blob = axes.get("window_evidence_json")
         if evidence_blob is not None:
-            evidence_items = json.loads(str(np.asarray(evidence_blob).item()))
-            if isinstance(evidence_items, list) and selection.window.window_index < len(evidence_items):
-                response["evidence"] = evidence_items[selection.window.window_index]
+            evidence_items = decode_window_evidence(evidence_blob)
+            evidence_index = selection.window.window_index if len(evidence_items) > 1 else 0
+            if evidence_index < len(evidence_items):
+                response["evidence"] = evidence_items[evidence_index]
         return response
 
     def psd_summary(self, run_id: str) -> dict[str, object]:

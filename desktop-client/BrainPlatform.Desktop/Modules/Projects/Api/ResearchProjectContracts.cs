@@ -90,7 +90,8 @@ public sealed record BackendImportedRecording(
     [property: JsonPropertyName("import_channel_column_mapping_json")] string? ImportChannelColumnMappingJson = null,
     [property: JsonPropertyName("import_acquisition_montage_snapshot_json")] string? ImportAcquisitionMontageSnapshotJson = null,
     [property: JsonPropertyName("import_montage_configuration_snapshot_json")] string? ImportMontageConfigurationSnapshotJson = null,
-    [property: JsonPropertyName("import_montage_catalogue_snapshot_json")] string? ImportMontageCatalogueSnapshotJson = null);
+    [property: JsonPropertyName("import_montage_catalogue_snapshot_json")] string? ImportMontageCatalogueSnapshotJson = null,
+    [property: JsonPropertyName("import_physical_range_overrides_json")] string? ImportPhysicalRangeOverridesJson = null);
 
 public sealed record BackendRecording(
     [property: JsonPropertyName("id")] string Id,

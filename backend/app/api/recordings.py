@@ -75,16 +75,18 @@ async def import_recording(
     file: UploadFile = File(...),
     channel_configuration_snapshot_json: str | None = Form(None),
     export_channel_identity_json: str | None = Form(None),
+    physical_range_overrides_json: str | None = Form(None),
 ) -> dict:
     staged = None
     try:
         importer = EdfBdfImportService(_service(request))
         staged = await stage_upload(request, file, importer)
         recording = await publish_upload(request, lambda check: importer.publish_standalone(
-            staged, check, channel_configuration_snapshot_json, export_channel_identity_json
+            staged, check, channel_configuration_snapshot_json, export_channel_identity_json,
+            physical_range_overrides_json,
         ))
     except RecordingImportError as exc:
-        return error_response(request, exc.status_code, exc.code, str(exc))
+        return error_response(request, exc.status_code, exc.code, str(exc), exc.details)
     except OSError:
         return error_response(request, 507, "RECORDING_IMPORT_STORAGE_FAILED", "无法暂存录制文件，请检查磁盘空间和权限。")
     finally:

@@ -11,4 +11,5 @@ public enum ReviewAnalysisPanelKind
     CorticalHai,
     Individualized,
     Connectivity,
+    SleepStaging,
 }

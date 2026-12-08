@@ -13,6 +13,14 @@ from app.services.recordings.physiological_channel_identity import (
 )
 
 
+def edf_auxiliary_type(label: str, native_type: str) -> str:
+    """Keep the source label intact while reading a declared physiological type prefix."""
+    prefix, _, name = label.partition(" ")
+    if native_type == "eeg" and prefix.upper() in {"EOG", "ECG", "EMG"} and name.strip():
+        return prefix.lower()
+    return native_type
+
+
 def validated_import_identities_v2(
     snapshot: object, labels: Sequence[str], units: Sequence[str]
 ) -> list[dict[str, Any]]:
@@ -77,9 +85,12 @@ def resolve_edf_roles(
         if unit not in VOLTAGE_UNITS:
             base_identities.append((UNCONFIRMED_IDENTITY, "unconfirmed"))
         else:
-            folded = str(kind).strip().casefold()
+            folded = edf_auxiliary_type(label, str(kind).strip().casefold())
             if folded in {"eeg", "eog", "dedicated_eog", "ecg", "emg"}:
-                base_identities.append((parse_physiological_identity(folded, channel_name=label, allow_legacy_eog=True), "recorded_metadata"))
+                ident = parse_physiological_identity(folded, channel_name=label, allow_legacy_eog=True)
+                if folded == "emg" and " ".join(label.casefold().split()) in {"emg chin", "emg submental"}:
+                    ident = PhysiologicalIdentity("emg", "chin")
+                base_identities.append((ident, "recorded_metadata"))
             else:
                 base_identities.append((UNCONFIRMED_IDENTITY, "unconfirmed"))
 

@@ -12,272 +12,8 @@
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Modules/Projects/Views/ProjectDetailStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
-
-            <!-- 主操作按钮样式 (开始采集) -->
-            <Style x:Key="PrimaryActionButtonStyle" TargetType="Button" BasedOn="{StaticResource AppPrimaryButtonStyle}">
-                <Setter Property="Background" Value="{StaticResource BlueBrandPrimaryBrush}" />
-                <Setter Property="Foreground" Value="#FFFFFF" />
-                <Setter Property="FontSize" Value="13" />
-                <Setter Property="FontWeight" Value="Medium" />
-                <Setter Property="Height" Value="36" />
-                <Setter Property="Padding" Value="16,0" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Border" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Border" Property="Background" Value="{StaticResource BlueBrandDeepBrush}" /></Trigger>
-                                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Border" Property="Background" Value="{StaticResource BlueBrandDeepBrush}" /></Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <!-- 次要操作按钮样式 (查看/编辑) -->
-            <Style x:Key="OutlineActionButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="#FFFFFF" />
-                <Setter Property="Foreground" Value="#334155" />
-                <Setter Property="BorderBrush" Value="#CBD5E1" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="FontSize" Value="13" />
-                <Setter Property="Height" Value="36" />
-                <Setter Property="Padding" Value="14,0" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Border" Property="Background" Value="#F8FAFC" />
-                                    <Setter TargetName="Border" Property="BorderBrush" Value="#94A3B8" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <!-- 危险操作按钮样式 (删除) -->
-            <Style x:Key="DangerActionButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="#FEF2F2" />
-                <Setter Property="Foreground" Value="#EF4444" />
-                <Setter Property="BorderBrush" Value="#FECACA" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="FontSize" Value="13" />
-                <Setter Property="Height" Value="36" />
-                <Setter Property="Padding" Value="14,0" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Border" Property="Background" Value="#FEE2E2" /></Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <!-- 返回导航文字按钮样式 -->
-            <Style x:Key="BackNavButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="Transparent" />
-                <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="Foreground" Value="#64748B" />
-                <Setter Property="FontSize" Value="13" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Path Data="M 12,4 L 4,12 L 12,20 M 4,12 L 20,12" Width="13" Height="13" Stretch="Uniform" Stroke="{TemplateBinding Foreground}"
-                                      StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,0,6,0" VerticalAlignment="Center" />
-                                <TextBlock Text="{TemplateBinding Content}" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource BlueBrandPrimaryBrush}" /></Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-           <!-- 现代化下拉框样式 -->
-           <!-- 行内操作图标按钮 -->
-            <Style x:Key="RowActionIconBtn" TargetType="Button" BasedOn="{StaticResource AppRowActionIconButtonStyle}">
-                <Setter Property="Background" Value="Transparent" />
-                <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="Width" Value="28" />
-                <Setter Property="Height" Value="28" />
-                <Setter Property="Margin" Value="2,0" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="Transparent" CornerRadius="4">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource BlueBrandSoftBrush}" /></Trigger>
-                                <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4" /></Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <!-- 现代化弹出菜单样式 -->
-            <Style x:Key="ModernContextMenuStyle" TargetType="ContextMenu">
-                <Setter Property="Background" Value="#FFFFFF" />
-                <Setter Property="BorderBrush" Value="#E2E8F0" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="Padding" Value="4" />
-                <Setter Property="MinWidth" Value="150" />
-                <Setter Property="SnapsToDevicePixels" Value="True" />
-                <Setter Property="Grid.IsSharedSizeScope" Value="True" />
-                <Setter Property="HasDropShadow" Value="True" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ContextMenu">
-                            <Border Background="{TemplateBinding Background}"
-                                    BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}"
-                                    CornerRadius="8"
-                                    Padding="{TemplateBinding Padding}">
-                                <Border.Effect>
-                                    <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270" Color="#000000" Opacity="0.08" />
-                                </Border.Effect>
-                                <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
-                            </Border>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <!-- 现代化菜单项样式 -->
-            <Style x:Key="ModernMenuItemStyle" TargetType="MenuItem">
-                <Setter Property="FontSize" Value="12.5" />
-                <Setter Property="Foreground" Value="#334155" />
-                <Setter Property="Height" Value="32" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="MenuItem">
-                            <Border x:Name="ItemBorder" Background="Transparent" CornerRadius="6" Padding="10,0" Margin="1" SnapsToDevicePixels="True">
-                                <Grid VerticalAlignment="Center">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemIconGroup" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <ContentPresenter x:Name="IconPresenter" ContentSource="Icon" Margin="0,0,8,0" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                                    <TextBlock Grid.Column="1" Text="{TemplateBinding Header}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}" VerticalAlignment="Center" />
-                                </Grid>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsHighlighted" Value="True">
-                                    <Setter TargetName="ItemBorder" Property="Background" Value="#F1F5F9" />
-                                    <Setter Property="Foreground" Value="#0F172A" />
-                                </Trigger>
-                                <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Opacity" Value="0.4" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <!-- 现代化危险菜单项样式 (删除数据记录) -->
-            <Style x:Key="ModernDangerMenuItemStyle" TargetType="MenuItem">
-                <Setter Property="FontSize" Value="12.5" />
-                <Setter Property="Foreground" Value="#DC2626" />
-                <Setter Property="Height" Value="32" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="MenuItem">
-                            <Border x:Name="ItemBorder" Background="Transparent" CornerRadius="6" Padding="10,0" Margin="1" SnapsToDevicePixels="True">
-                                <Grid VerticalAlignment="Center">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemIconGroup" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <ContentPresenter x:Name="IconPresenter" ContentSource="Icon" Margin="0,0,8,0" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                                    <TextBlock Grid.Column="1" Text="{TemplateBinding Header}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}" FontWeight="Medium" VerticalAlignment="Center" />
-                                </Grid>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsHighlighted" Value="True">
-                                    <Setter TargetName="ItemBorder" Property="Background" Value="#FEF2F2" />
-                                    <Setter Property="Foreground" Value="#B91C1C" />
-                                </Trigger>
-                                <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Opacity" Value="0.4" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <!-- 现代化菜单分隔线样式 -->
-            <Style x:Key="ModernMenuSeparatorStyle" TargetType="Separator">
-                <Setter Property="Height" Value="1" />
-                <Setter Property="Margin" Value="4,3" />
-                <Setter Property="Background" Value="#F1F5F9" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Separator">
-                            <Border Background="{TemplateBinding Background}" Height="1" Margin="{TemplateBinding Margin}" SnapsToDevicePixels="True" />
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
-
-            <!-- 列表表头文字样式 -->
-            <Style x:Key="TableHeaderText" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="12.5" />
-                <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Foreground" Value="#475569" />
-                <Setter Property="VerticalAlignment" Value="Center" />
-            </Style>
-
-            <!-- 记录列表行样式 -->
-            <Style x:Key="RecordingRowStyle" TargetType="ListBoxItem">
-                <Setter Property="Padding" Value="0" />
-                <Setter Property="BorderThickness" Value="0,0,0,1" />
-                <Setter Property="BorderBrush" Value="#F1F5F9" />
-                <Setter Property="Background" Value="#FFFFFF" />
-                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ListBoxItem">
-                            <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-                                <ContentPresenter HorizontalAlignment="Stretch" />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Root" Property="Background" Value="#F8FAFC" /></Trigger>
-                                <Trigger Property="IsSelected" Value="True"><Setter TargetName="Root" Property="Background" Value="{StaticResource BlueBrandSoftBrush}" /></Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -508,40 +244,40 @@
 
                     <!-- 表格容器 -->
                     <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
-                        <ScrollViewer x:Name="RecordingsScrollViewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Visible">
+                        <ScrollViewer x:Name="RecordingsScrollViewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                             <Grid MinWidth="{Binding ViewportWidth, ElementName=RecordingsScrollViewer}" HorizontalAlignment="Stretch" Grid.IsSharedSizeScope="True"
                                   UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="44" />
+                                    <RowDefinition Height="40" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
 
-                                <!-- 表头 (浅蓝底色 #F4F8FD，与每一行使用完全一致的自适应列定义) -->
-                                <Border Grid.Row="0" Background="#F4F8FD" BorderThickness="0,0,0,1" BorderBrush="#E2E8F0" CornerRadius="8,8,0,0">
+                                <!-- 表头 (浅灰底色 #F8FAFC，与每一行使用完全一致的列定义与对齐方式) -->
+                                <Border Grid.Row="0" Background="#F8FAFC" BorderThickness="0,0,0,1" BorderBrush="#E2E8F0" CornerRadius="8,8,0,0">
                                     <Grid Margin="16,0" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="1.8*" MinWidth="150" />
-                                            <ColumnDefinition Width="1.8*" MinWidth="150" />
-                                            <ColumnDefinition Width="1.1*" MinWidth="90" />
-                                            <ColumnDefinition Width="1.1*" MinWidth="90" />
-                                            <ColumnDefinition Width="1.3*" MinWidth="110" />
-                                            <ColumnDefinition Width="1.1*" MinWidth="90" />
-                                            <ColumnDefinition Width="1.3*" MinWidth="100" />
-                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="2.3*" MinWidth="180" />
+                                            <ColumnDefinition Width="1.5*" MinWidth="124" />
+                                            <ColumnDefinition Width="98" />
+                                            <ColumnDefinition Width="1.5*" MinWidth="148" />
+                                            <ColumnDefinition Width="92" />
+                                            <ColumnDefinition Width="84" />
+                                            <ColumnDefinition Width="104" />
+                                            <ColumnDefinition Width="118" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="记录名称" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Left" Margin="10,0,6,0" />
-                                        <TextBlock Grid.Column="6" Text="受试者" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" />
-                                        <TextBlock Grid.Column="1" Text="采集时间" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Left" Margin="8,0" />
-                                        <TextBlock Grid.Column="2" Text="时长" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" />
-                                        <TextBlock Grid.Column="3" Text="采样率" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" />
-                                        <TextBlock Grid.Column="4" Text="信号通道数" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" />
-                                        <TextBlock Grid.Column="5" Text="记录状态" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" />
-                                        <TextBlock Grid.Column="7" Text="操作" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" />
+                                        <TextBlock Grid.Column="0" Text="记录名称" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Left" Margin="4,0,8,0" />
+                                        <TextBlock Grid.Column="1" Text="受试者" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Left" Margin="8,0" />
+                                        <TextBlock Grid.Column="2" Text="记录状态" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" />
+                                        <TextBlock Grid.Column="3" Text="采集时间" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Left" Margin="8,0" />
+                                        <TextBlock Grid.Column="4" Text="时长" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Right" Margin="0,0,8,0" />
+                                        <TextBlock Grid.Column="5" Text="采样率" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Right" Margin="0,0,8,0" />
+                                        <TextBlock Grid.Column="6" Text="信号通道数" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Right" Margin="0,0,12,0" />
+                                        <TextBlock Grid.Column="7" Text="操作" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Right" Margin="0,0,4,0" />
                                     </Grid>
                                 </Border>
 
-                                <!-- 表格真实数据行 (与表头完全一致的自适应列定义) -->
-                                <ListBox Grid.Row="1" BorderThickness="0" Background="#FFFFFF"
+                                <!-- 表格真实数据行 (主次分明：记录名称/受试者/状态/操作为主，时间/时长/采样率/通道数为辅) -->
+                                <ListBox Grid.Row="1" BorderThickness="0" Background="Transparent"
                                          ItemContainerStyle="{StaticResource RecordingRowStyle}"
                                          ItemsSource="{Binding Projects.PagedRecordings}"
                                          SelectedItem="{Binding Projects.SelectedRecording, Mode=TwoWay}"
@@ -552,65 +288,141 @@
                                         <DataTemplate>
                                             <Grid Height="50" Margin="16,0" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="1.8*" MinWidth="150" />
-                                                    <ColumnDefinition Width="1.8*" MinWidth="150" />
-                                                    <ColumnDefinition Width="1.1*" MinWidth="90" />
-                                                    <ColumnDefinition Width="1.1*" MinWidth="90" />
-                                                    <ColumnDefinition Width="1.3*" MinWidth="110" />
-                                                    <ColumnDefinition Width="1.1*" MinWidth="90" />
-                                                    <ColumnDefinition Width="1.3*" MinWidth="100" />
-                                                    <ColumnDefinition Width="120" />
+                                                    <ColumnDefinition Width="2.3*" MinWidth="180" />
+                                                    <ColumnDefinition Width="1.5*" MinWidth="124" />
+                                                    <ColumnDefinition Width="98" />
+                                                    <ColumnDefinition Width="1.5*" MinWidth="148" />
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="84" />
+                                                    <ColumnDefinition Width="104" />
+                                                    <ColumnDefinition Width="118" />
                                                 </Grid.ColumnDefinitions>
 
-                                                <!-- 0. 记录名称 -->
-                                                <TextBlock Grid.Column="6" Text="{Binding SubjectText}" ToolTip="{Binding SubjectDetailsText}" FontSize="12.5" Foreground="#475569" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="8,0" />
-                                                <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" Margin="10,0,6,0" />
+                                                <!-- 0. 记录名称 + 来源标签 -->
+                                                <Grid Grid.Column="0" VerticalAlignment="Center" Margin="4,0,8,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A"
+                                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                                                    <Border Grid.Column="1" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="#F0FDFA" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding SourceKind}" Value="backend"><Setter Property="Background" Value="#EEF2FF" /></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock FontSize="10.5" FontWeight="Medium">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Text" Value="采集" />
+                                                                    <Setter Property="Foreground" Value="#0F766E" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding SourceKind}" Value="backend">
+                                                                            <Setter Property="Text" Value="导入" />
+                                                                            <Setter Property="Foreground" Value="#4338CA" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                </Grid>
 
-                                                <!-- 1. 采集时间 -->
-                                                <TextBlock Grid.Column="1" Text="{Binding StartedAtText}" FontSize="12.5" Foreground="#334155" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="8,0" />
+                                                <!-- 1. 受试者 -->
+                                                <TextBlock Grid.Column="1" Text="{Binding SubjectText}" ToolTip="{Binding SubjectDetailsText}"
+                                                           FontSize="12.5" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                                           TextTrimming="CharacterEllipsis" Margin="8,0">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#1E293B" />
+                                                            <Setter Property="FontWeight" Value="Medium" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding SubjectText}" Value="未关联">
+                                                                    <Setter Property="Foreground" Value="#94A3B8" />
+                                                                    <Setter Property="FontWeight" Value="Normal" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
 
-                                                <!-- 2. 时长 -->
-                                                <TextBlock Grid.Column="2" Text="{Binding DurationText}" FontSize="12.5" Foreground="#334155" VerticalAlignment="Center" HorizontalAlignment="Center" />
-
-                                                <!-- 3. 采样率 -->
-                                                <TextBlock Grid.Column="3" Text="{Binding SamplingRateText}" FontSize="12.5" Foreground="#64748B" VerticalAlignment="Center" HorizontalAlignment="Center" />
-
-                                                <!-- 4. 信号通道数 -->
-                                                <TextBlock Grid.Column="4" Text="{Binding ChannelCountText}" FontSize="12.5" Foreground="#334155" VerticalAlignment="Center" HorizontalAlignment="Center" />
-
-                                                <!-- 5. 记录状态 (胶囊标签) -->
-                                                <Border Grid.Column="5" CornerRadius="10" Padding="8,2" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <!-- 2. 记录状态 (语义圆点 + 胶囊标签) -->
+                                                <Border Grid.Column="2" CornerRadius="11" BorderThickness="1" Padding="9,3" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                     <Border.Style>
                                                         <Style TargetType="Border">
-                                                            <Setter Property="Background" Value="{StaticResource BlueBrandSoftBrush}" />
+                                                            <Setter Property="Background" Value="#EFF6FF" />
+                                                            <Setter Property="BorderBrush" Value="#BFDBFE" />
                                                             <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding Status}" Value="已中止"><Setter Property="Background" Value="#FEF3C7" /></DataTrigger>
+                                                                <DataTrigger Binding="{Binding Status}" Value="已完成">
+                                                                    <Setter Property="Background" Value="#ECFDF5" />
+                                                                    <Setter Property="BorderBrush" Value="#A7F3D0" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Status}" Value="已中止">
+                                                                    <Setter Property="Background" Value="#FFFBEB" />
+                                                                    <Setter Property="BorderBrush" Value="#FDE68A" />
+                                                                </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
                                                     </Border.Style>
-                                                    <TextBlock Text="{Binding Status}" FontSize="11.5" FontWeight="SemiBold">
-                                                        <TextBlock.Style>
-                                                            <Style TargetType="TextBlock">
-                                                                <Setter Property="Foreground" Value="{StaticResource BlueBrandPrimaryBrush}" />
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding Status}" Value="已中止"><Setter Property="Foreground" Value="#D97706" /></DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </TextBlock.Style>
-                                                    </TextBlock>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Ellipse Width="6" Height="6" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                            <Ellipse.Style>
+                                                                <Style TargetType="Ellipse">
+                                                                    <Setter Property="Fill" Value="#3B82F6" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Status}" Value="已完成"><Setter Property="Fill" Value="#10B981" /></DataTrigger>
+                                                                        <DataTrigger Binding="{Binding Status}" Value="已中止"><Setter Property="Fill" Value="#F59E0B" /></DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Ellipse.Style>
+                                                        </Ellipse>
+                                                        <TextBlock Text="{Binding Status}" FontSize="11.5" FontWeight="SemiBold">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="#1D4ED8" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Status}" Value="已完成"><Setter Property="Foreground" Value="#047857" /></DataTrigger>
+                                                                        <DataTrigger Binding="{Binding Status}" Value="已中止"><Setter Property="Foreground" Value="#B45309" /></DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </StackPanel>
                                                 </Border>
 
-                                                <!-- 6. 操作组 (回溯波形按钮) -->
-                                                <StackPanel Grid.Column="7" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                    <Button Style="{StaticResource RowActionIconBtn}" ToolTip="查看记录回溯" Click="OnOpenReviewClick" IsEnabled="{Binding CanReview}">
-                                                        <Path Data="M 1,9 C 1,9 4.5,3 10,3 C 15.5,3 19,9 19,9 C 19,9 15.5,15 10,15 C 4.5,15 1,9 1,9 Z M 10,12 A 3,3 0 1 0 10,6 A 3,3 0 0 0 10,12 Z"
-                                                              Width="15" Height="13" Stretch="Uniform" Stroke="{StaticResource BlueBrandPrimaryBrush}" StrokeThickness="1.5" />
+                                                <!-- 3. 采集时间 -->
+                                                <TextBlock Grid.Column="3" Text="{Binding StartedAtText}" FontSize="12.5" Foreground="#475569"
+                                                           VerticalAlignment="Center" HorizontalAlignment="Left" Margin="8,0" />
+
+                                                <!-- 4. 时长 -->
+                                                <TextBlock Grid.Column="4" Text="{Binding DurationText}" FontSize="12.5" FontWeight="Medium" Foreground="#334155"
+                                                           VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
+
+                                                <!-- 5. 采样率 -->
+                                                <TextBlock Grid.Column="5" Text="{Binding SamplingRateText}" FontSize="12.5" Foreground="#64748B"
+                                                           VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
+
+                                                <!-- 6. 信号通道数 -->
+                                                <TextBlock Grid.Column="6" Text="{Binding ChannelCountText}" FontSize="12.5" Foreground="#64748B"
+                                                           VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0" />
+
+                                                <!-- 7. 操作组 (主按钮“回溯” + 更多菜单) -->
+                                                <StackPanel Grid.Column="7" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0">
+                                                    <Button Style="{StaticResource RowReviewPillButtonStyle}" ToolTip="打开波形回溯" Click="OnOpenReviewClick" IsEnabled="{Binding CanReview}">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Path Data="M 1,8 L 4,8 L 6,3 L 9,13 L 12,6 L 14,10 L 16,8 L 19,8"
+                                                                  Width="13" Height="11" Stretch="Uniform" Stroke="{StaticResource BlueBrandPrimaryBrush}"
+                                                                  StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                                  Margin="0,0,5,0" VerticalAlignment="Center" />
+                                                            <TextBlock Text="回溯" VerticalAlignment="Center" />
+                                                        </StackPanel>
                                                     </Button>
-                                                    <Button Style="{StaticResource RowActionIconBtn}" ToolTip="波形回溯" Click="OnOpenReviewClick" IsEnabled="{Binding CanReview}">
-                                                        <Path Data="M 1,8 L 4,8 L 6,3 L 9,13 L 12,6 L 14,10 L 16,8 L 19,8"
-                                                              Width="15" Height="13" Stretch="Uniform" Stroke="{StaticResource BlueBrandPrimaryBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                                    </Button>
-                                                    <Button Style="{StaticResource RowActionIconBtn}" ToolTip="更多选项" Click="OnOpenRecordingMoreMenuClick" IsEnabled="{Binding CanManage}">
+                                                    <Button Style="{StaticResource RowActionIconBtn}" ToolTip="更多选项" Click="OnOpenRecordingMoreMenuClick"
+                                                            IsEnabled="{Binding CanManage}" Margin="6,0,0,0">
                                                         <Button.ContextMenu>
                                                             <ContextMenu Style="{StaticResource ModernContextMenuStyle}">
                                                                 <MenuItem Style="{StaticResource ModernMenuItemStyle}" Header="编辑记录信息" Click="OnRenameRecordingClick">

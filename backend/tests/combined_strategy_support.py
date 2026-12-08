@@ -5,6 +5,7 @@ import json
 import numpy as np
 
 from app.models.run import RunCreateRequest
+from app.services.analysis.window_evidence import decode_window_evidence
 from on_demand_fixtures import configure_api
 
 
@@ -165,8 +166,7 @@ def compare_preview(preview, summary, arrays):
             if key == "time_s":
                 expected_axis = expected_axis[index:index + 1]
             compare_arrays({key: values}, {key: expected_axis})
-        evidence = json.loads(str(arrays["window_evidence_json"].item()))
-        assert result["evidence"] == evidence[index]
+        assert result["evidence"] == decode_window_evidence(arrays["window_evidence_json"])[index]
     else:
         frame = next(point for point in summary["metric"]["series"] if point["window_end_s"] == end_s)
         assert frame["window_start_s"] == preview["range"]["start_s"]

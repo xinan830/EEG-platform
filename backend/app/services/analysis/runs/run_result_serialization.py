@@ -11,6 +11,7 @@ from app.algorithm_runtime.contracts import (
     AlgorithmStructuredSeriesResult, AlgorithmSeriesResult,
 )
 from app.models.official_algorithm_run import OfficialAlgorithmRunConfig
+from app.services.analysis.window_evidence import encode_window_evidence
 
 
 def _public_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
@@ -169,12 +170,10 @@ def _serialize_structured_series_result(
     algorithm_id: str,
     label: str,
 ) -> tuple[dict[str, object], dict[str, np.ndarray]]:
-    """Persist dynamic matrices while keeping window evidence out of arrays."""
+    """Persist dynamic matrices and per-window JSON evidence in the artifact."""
     evidence = _public_evidence(result.evidence)
     arrays, array_units, axis_metadata = _structured_artifact_arrays(result)
-    arrays["window_evidence_json"] = np.asarray(json.dumps(
-        [window.evidence for window in result.windows], ensure_ascii=False, sort_keys=True,
-    ))
+    arrays["window_evidence_json"] = encode_window_evidence(result.windows)
     array_units["window_evidence_json"] = "json"
     quality = {"status": result.quality, "reasons": [result.failure.code] if result.failure else []}
     state_counts: dict[str, int] = {}

@@ -116,8 +116,13 @@ try {
         --collect-submodules app `
         --collect-submodules mne `
         --collect-submodules pyedflib `
+        --collect-submodules yasa `
+        --collect-submodules lightgbm `
+        --collect-submodules antropy `
         --collect-data app `
         --collect-data mne `
+        --collect-data yasa `
+        --collect-binaries lightgbm `
         --hidden-import app.main `
         $EntryScript
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }

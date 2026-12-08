@@ -27,6 +27,7 @@
             <DataTemplate x:Key="SpectralValuesPanelTemplate"><analysis:ReviewSpectralValuesPanel /></DataTemplate>
             <DataTemplate x:Key="CustomFrequencyInspectionPanelTemplate"><analysis:ReviewCustomFrequencyInspectionPanel /></DataTemplate>
             <DataTemplate x:Key="ConnectivityPanelTemplate"><analysis:ConnectivityReviewAnalysisPanel /></DataTemplate>
+            <DataTemplate x:Key="SleepStagingPanelTemplate"><analysis:SleepStagingReviewAnalysisPanel /></DataTemplate>
             <Style x:Key="ReviewAnalysisPanelContentStyle" TargetType="ContentControl">
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Individualized}">
@@ -52,6 +53,9 @@
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Connectivity}">
                         <Setter Property="ContentTemplate" Value="{StaticResource ConnectivityPanelTemplate}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.SleepStaging}">
+                        <Setter Property="ContentTemplate" Value="{StaticResource SleepStagingPanelTemplate}" />
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Scalar}">
                         <Setter Property="ContentTemplate" Value="{StaticResource ScalarPanelTemplate}" />

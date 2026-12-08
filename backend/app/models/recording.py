@@ -30,6 +30,7 @@ class RecordingSummary:
     import_acquisition_montage_snapshot_json: str | None = None
     import_montage_configuration_snapshot_json: str | None = None
     import_montage_catalogue_snapshot_json: str | None = None
+    import_physical_range_overrides_json: str | None = None
     analysis_channels: tuple[str, ...] = ()
     channel_identities: tuple[tuple[object, ...], ...] = ()
 
@@ -55,6 +56,7 @@ class ImportedProjectRecordingResponse(BaseModel):
     import_acquisition_montage_snapshot_json: str | None = None
     import_montage_configuration_snapshot_json: str | None = None
     import_montage_catalogue_snapshot_json: str | None = None
+    import_physical_range_overrides_json: str | None = None
 
 
 class RawSampleRangeResponse(BaseModel):

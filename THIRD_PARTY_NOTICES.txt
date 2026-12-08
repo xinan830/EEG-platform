@@ -684,3 +684,21 @@ Modifications:
     in `gnm_native`. The stored scalp containment value measures margin against
     the GNM scalp convex hull, not distance to its triangle surface or proof of
     anatomical registration.
+
+
+================================================================================
+SECTION 6: YASA & LIGHTGBM (SLEEP STAGING ENGINE)
+================================================================================
+Applies to: Offline Sleep Staging (`backend/app/scientific/primitives/sleep_staging.py`)
+
+1) YASA v0.7.0 (BSD-3-Clause)
+   - Upstream: https://github.com/raphaelvallat/yasa
+   - Citation: Vallat, R., & Walker, M. P. (2021). An open-source, high-performance
+     tool for automated sleep staging. eLife, 10, e70092.
+   - Bundled classifier assets (`yasa/classifiers/clf_eeg*_lgb_0.5.0.joblib`):
+     Redistributed under YASA's BSD-3-Clause license.
+
+2) LightGBM (MIT License)
+   - Upstream: https://github.com/microsoft/LightGBM
+   - Copyright (c) Microsoft Corporation.
+   - Distributed under the MIT License for gradient-boosted tree inference.

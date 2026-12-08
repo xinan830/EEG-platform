@@ -24,18 +24,21 @@ class ApiError(BaseModel):
     message: str
     request_id: str
     detail: str
+    details: dict[str, object] | None = None
 
 
 def _request_id(request: Request) -> str:
     return str(getattr(request.state, "request_id", "unknown"))
 
 
-def error_response(request: Request, status_code: int, code: str, message: str) -> JSONResponse:
+def error_response(request: Request, status_code: int, code: str, message: str,
+                   details: dict[str, object] | None = None) -> JSONResponse:
     payload = ApiError(
         code=code,
         message=message,
         request_id=_request_id(request),
         detail=message,
+        details=details,
     ).model_dump()
     return JSONResponse(status_code=status_code, content=payload)
 

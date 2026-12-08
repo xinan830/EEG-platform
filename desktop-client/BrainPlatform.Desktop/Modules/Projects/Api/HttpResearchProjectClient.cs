@@ -56,7 +56,8 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
 
     public async Task<BackendImportedRecording> ImportRecordingAsync(string projectId, string filePath, string? subjectId,
         string? newSubjectLocalCode, string? channelConfigurationSnapshotJson, IProgress<long>? progress,
-        CancellationToken cancellationToken, string? newSubjectName = null, string? newSubjectSex = null, int? ageAtRecordingYears = null)
+        CancellationToken cancellationToken, string? newSubjectName = null, string? newSubjectSex = null,
+        int? ageAtRecordingYears = null, string? physicalRangeOverridesJson = null)
     {
         using var file = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         using var content = new MultipartFormDataContent();
@@ -71,6 +72,8 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
             content.Add(new StringContent(ageAtRecordingYears.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)), "age_at_recording_years");
         if (channelConfigurationSnapshotJson is not null)
             content.Add(new StringContent(channelConfigurationSnapshotJson), "channel_configuration_snapshot_json");
+        if (physicalRangeOverridesJson is not null)
+            content.Add(new StringContent(physicalRangeOverridesJson), "physical_range_overrides_json");
         var channelIdentity = await ReadExportChannelIdentityAsync(filePath, cancellationToken).ConfigureAwait(false);
         if (channelIdentity is not null)
             content.Add(new StringContent(channelIdentity), "export_channel_identity_json");
@@ -149,6 +152,7 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
             _ => "PROJECT_API_ERROR",
         };
         var message = $"项目服务请求失败（HTTP {(int)response.StatusCode}）。";
+        JsonElement? details = null;
         try
         {
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
@@ -158,10 +162,12 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
                     code = errorCode.GetString() ?? code;
                 if (document.RootElement.TryGetProperty("message", out var errorMessage) && errorMessage.ValueKind == JsonValueKind.String)
                     message = errorMessage.GetString() ?? message;
+                if (document.RootElement.TryGetProperty("details", out var errorDetails) && errorDetails.ValueKind == JsonValueKind.Object)
+                    details = errorDetails.Clone();
             }
         }
         catch (JsonException) { }
-        return new ResearchProjectApiException(response.StatusCode, code, message);
+        return new ResearchProjectApiException(response.StatusCode, code, message, details);
     }
 
     private static string Escape(string value) =>

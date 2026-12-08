@@ -12,6 +12,7 @@ from typing import Any, Callable, Protocol
 
 import numpy as np
 
+from app.services.recordings.physiological_identity_sources import edf_auxiliary_type
 from app.services.recordings.wpf_recording import (
     WpfRecordingError,
     WpfRecordingFacts,
@@ -235,17 +236,24 @@ class WpfSampleReader:
 
 
 class EdfSampleReader:
-    def __init__(self, raw: Any):
+    def __init__(self, raw: Any, physical_range_overrides_json: str | None = None):
         self.raw = raw
         self.sfreq = float(raw.info["sfreq"])
         self.names = tuple(raw.ch_names)
         self.sample_count = int(raw.n_times)
+        from app.services.recordings.recording_calibration import calibration_coefficients
+        self._calibration_scale, self._calibration_offset = calibration_coefficients(raw, physical_range_overrides_json)
 
     def read(self, start: int, stop: int, channels: list[int] | None = None,
              check_cancelled: Callable[[], None] | None = None) -> np.ndarray:
         if check_cancelled is not None:
             check_cancelled()
         values = self.raw.get_data(picks=channels, start=start, stop=stop).T
+        if self._calibration_scale:
+            for column, source_index in enumerate(channels or range(len(self.names))):
+                if source_index in self._calibration_scale:
+                    values[:, column] = (values[:, column] * self._calibration_scale[source_index]
+                                         + self._calibration_offset[source_index])
         if check_cancelled is not None:
             check_cancelled()
         return values
@@ -257,7 +265,7 @@ class EdfSampleReader:
         self.raw.close()
 
 
-def read_edf_bdf_metadata(path: Path) -> tuple[float, float, list[str], list[str], list[str]]:
+def read_edf_bdf_metadata(path: Path, *, resolve_type_prefixes: bool = True) -> tuple[float, float, list[str], list[str], list[str]]:
     """Read channel metadata without loading the signal samples."""
     import mne
 
@@ -267,11 +275,15 @@ def read_edf_bdf_metadata(path: Path) -> tuple[float, float, list[str], list[str
         names = list(raw.ch_names)
         original_units = getattr(raw, "_orig_units", {}) or {}
         units = [str(original_units.get(name, "unknown")) for name in names]
+        types = list(raw.get_channel_types())
+        # MNE's infer_types would also strip prefixes, changing stored source labels.
+        if resolve_type_prefixes:
+            types = [edf_auxiliary_type(label, kind) for label, kind in zip(names, types, strict=True)]
         return (
             float(raw.info["sfreq"]),
             float(raw.n_times / raw.info["sfreq"]),
             names,
-            list(raw.get_channel_types()),
+            types,
             units,
         )
     finally:

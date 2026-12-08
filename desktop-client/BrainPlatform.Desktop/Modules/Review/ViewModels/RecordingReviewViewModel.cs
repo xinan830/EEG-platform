@@ -123,6 +123,7 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
         InitializeSpectralValues();
         InitializeCustomFrequencyInspection();
         InitializeConnectivityAnalysis();
+        InitializeSleepStagingAnalysis();
         InitializePreprocessing(algorithmClient);
         OpenFaaAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("faa"), ReportCommandError);
         OpenIapfAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("iapf"), ReportCommandError);
@@ -426,6 +427,7 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
         DisposePreprocessing();
         CustomFrequencyInspection.PropertyChanged -= OnCustomFrequencyInspectionChanged;
         ConnectivityAnalysis.PropertyChanged -= OnConnectivityAnalysisPropertyChanged;
+        SleepStagingAnalysis.PropertyChanged -= OnSleepStagingAnalysisPropertyChanged;
         foreach (var parameters in analysisPanels.Values.Select(item => item.Configuration).Distinct())
             parameters.PropertyChanged -= OnAnalysisConfigurationChanged;
         TimeDisplay.PropertyChanged -= OnTimeDisplayChanged;

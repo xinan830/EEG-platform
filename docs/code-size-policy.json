@@ -360,8 +360,8 @@
     },
     "backend/app/services/recordings/recording_import.py": {
       "decision": "keep",
-      "reason": "448 physical lines. Atomic publication and native bindings retain one rollback boundary. Geometry and physiological validation delegate to focused owners; reject malformed geometry before publication. Extract sidecar binding before a further metadata family.",
-      "max_lines": 450
+      "reason": "Import lifecycle owns staging, atomic publication and metadata orchestration. Snapshot and export-sidecar column binding now lives in recording_import_bindings.py; calibration validation lives in recording_calibration.py.",
+      "max_lines": 280
     },
     "backend/app/services/recordings/recording_access.py": {
       "decision": "keep",

@@ -7,6 +7,7 @@ import zipfile
 from unittest.mock import Mock
 
 import numpy as np
+from app.services.analysis.window_evidence import decode_window_evidence
 import pytest
 
 from app.algorithm_runtime.on_demand import DynamicWindowResponse
@@ -55,7 +56,7 @@ def test_real_wpf_service_api_matches_every_full_psd_window(tmp_path, gap, rejec
         artifact_path = runs.base.artifacts.root / runs.list_artifacts(run.run_id)[0].relative_path
         artifact_before = artifact_path.read_bytes()
         artifact_arrays = runs.base.artifacts.read_npz(runs.list_artifacts(run.run_id)[0])
-        window_evidence = json.loads(str(artifact_arrays["window_evidence_json"].item()))
+        window_evidence = decode_window_evidence(artifact_arrays["window_evidence_json"])
         for index, frame in enumerate(full["windows"]):
             ensured = client.post("/api/analysis-windows/ensure", json={
                 "recording_id": recording.id, "algorithm_id": "psd", "config": config,

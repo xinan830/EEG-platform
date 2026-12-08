@@ -15,7 +15,7 @@ public sealed partial class RecordingReviewViewModel
 
     internal async Task OpenAnalysisAsync(string algorithmId)
     {
-        if (algorithmId == ConnectivityPanelId)
+        if (algorithmId is ConnectivityPanelId or SleepStagingPanelId)
         {
             if (analysisCoordinators.Count == 0) throw new InvalidOperationException("回放页未配置后端分析协调器。");
         }
@@ -28,6 +28,7 @@ public sealed partial class RecordingReviewViewModel
         {
             FocusAnalysisSlot(algorithmId);
             if (existing.IsConnectivity) await RefreshConnectivitySlotAsync(existing);
+            else if (existing.IsSleepStaging) await RefreshSleepStagingSlotAsync(existing);
             else if (existing.IsStale || !existing.IsAnalysisAttached)
             {
                 existing.AnalysisPanelStartSeconds = PositionSeconds;
@@ -97,23 +98,16 @@ public sealed partial class RecordingReviewViewModel
     private ReviewAnalysisCardViewModel CreateSlot(string algorithmId)
     {
         var sourceId = algorithmId is SpectralValuesPanelId or CustomFrequencyInspectionPanelId ? "psd"
-            : algorithmId == ConnectivityPanelId ? analysisCoordinators.Keys.First() : algorithmId;
+            : algorithmId is ConnectivityPanelId or SleepStagingPanelId ? analysisCoordinators.Keys.First() : algorithmId;
         var coordinator = CreateSlotCoordinator(sourceId);
         if (algorithmId == SpectralValuesPanelId)
-        {
-            return new ReviewAnalysisCardViewModel(this, algorithmId, "频段数值核查",
-                ReviewAnalysisPanelKind.SpectralValues, null, coordinator, PositionSeconds);
-        }
+            return new ReviewAnalysisCardViewModel(this, algorithmId, "频段数值核查", ReviewAnalysisPanelKind.SpectralValues, null, coordinator, PositionSeconds);
         if (algorithmId == CustomFrequencyInspectionPanelId)
-        {
-            return new ReviewAnalysisCardViewModel(this, algorithmId, "自定义频段",
-                ReviewAnalysisPanelKind.CustomFrequencyInspection, null, coordinator, PositionSeconds);
-        }
+            return new ReviewAnalysisCardViewModel(this, algorithmId, "自定义频段", ReviewAnalysisPanelKind.CustomFrequencyInspection, null, coordinator, PositionSeconds);
         if (algorithmId == ConnectivityPanelId)
-        {
-            return new ReviewAnalysisCardViewModel(this, algorithmId, "功能连接",
-                ReviewAnalysisPanelKind.Connectivity, null, analysisCoordinators.Values.First(), PositionSeconds);
-        }
+            return new ReviewAnalysisCardViewModel(this, algorithmId, "功能连接", ReviewAnalysisPanelKind.Connectivity, null, analysisCoordinators.Values.First(), PositionSeconds);
+        if (algorithmId == SleepStagingPanelId)
+            return new ReviewAnalysisCardViewModel(this, algorithmId, "睡眠分期", ReviewAnalysisPanelKind.SleepStaging, null, analysisCoordinators.Values.First(), PositionSeconds);
         var registration = analysisPanels[algorithmId];
         return new ReviewAnalysisCardViewModel(this, algorithmId, registration.DisplayName,
             registration.PanelKind, registration, coordinator, PositionSeconds);
@@ -144,6 +138,7 @@ public sealed partial class RecordingReviewViewModel
         if (slot.AlgorithmId == SpectralValuesPanelId) ClearSpectralValuesSlot(slot);
         if (slot.AlgorithmId == CustomFrequencyInspectionPanelId) ClearCustomFrequencySlot(slot);
         if (slot.IsConnectivity) ClearConnectivitySlot(slot);
+        if (slot.IsSleepStaging) ClearSleepStagingSlot(slot);
         slot.ApplyPresentation(null);
     }
 
@@ -189,6 +184,7 @@ public sealed partial class RecordingReviewViewModel
                 token.ThrowIfCancellationRequested();
                 if (slot.IsClosed || revision != slot.ConfigurationRevision) return;
                 if (slot.IsConnectivity) { await RefreshConnectivitySlotAsync(slot, externalToken: token); return; }
+                if (slot.IsSleepStaging) { await RefreshSleepStagingSlotAsync(slot, externalToken: token); return; }
 
                 slot.AnalysisPreparationText = $"正在准备 {slot.Coordinator.AlgorithmDisplayName}…";
                 RaiseActiveSlotPreparationIfSame(slot);
@@ -329,37 +325,37 @@ public sealed partial class RecordingReviewViewModel
     private void InvalidateSlots(IReadOnlyList<ReviewAnalysisCardViewModel> slots)
     {
         if (slots.Count == 0) return;
+        var scientificBlock = Preprocessing.AreScientificInputsBlocked
+            ? Preprocessing.HasUnsavedChannelIdentities ? "通道身份尚未保存，分析已暂停。" : Preprocessing.ReferenceStatusText
+            : null;
+        var shouldSchedule = false;
         foreach (var slot in slots)
         {
             slot.PreparationCancellation?.Cancel();
             if (slot.AlgorithmId == SpectralValuesPanelId) InvalidateSpectralSlot(slot);
             if (slot.AlgorithmId == CustomFrequencyInspectionPanelId) InvalidateSpectralSlot(slot);
             if (slot.IsConnectivity) CancelConnectivityRequest();
+            var blocked = slot.IsSleepStaging ? SleepStagingIdentityBlockReason : scientificBlock;
+            slot.AnalysisPreparationText = blocked ?? "参数已改变，等待自动分析。";
+            if (slot.IsSleepStaging)
+            {
+                CancelSleepStagingRequest();
+                SleepStagingAnalysis.Clear(slot.AnalysisPreparationText);
+            }
             slot.Binding?.DetachRun();
             slot.ConfigurationRevision++;
             slot.IsStale = true;
             slot.ApplyPresentation(null);
-            slot.AnalysisPreparationText = "参数已改变，等待自动分析。";
-        }
-        RaiseAnalysisPropertiesChanged();
-        if (Preprocessing.AreScientificInputsBlocked)
-        {
-            var blocked = Preprocessing.HasUnsavedChannelIdentities ? "通道身份尚未保存，分析已暂停。" : Preprocessing.ReferenceStatusText;
-            foreach (var slot in slots)
+            if (blocked is not null || analysisLifetime.IsCancellationRequested)
             {
                 pendingAnalysisRefreshes.Remove(slot);
-                slot.AnalysisPreparationText = blocked;
+                continue;
             }
-            RaisePropertyChanged(nameof(AnalysisPreparationText));
-            return;
-        }
-        if (analysisLifetime.IsCancellationRequested)
-        {
-            foreach (var slot in slots) pendingAnalysisRefreshes.Remove(slot);
-            return;
-        }
-        foreach (var slot in slots)
             pendingAnalysisRefreshes[slot] = slot.ConfigurationRevision;
+            shouldSchedule = true;
+        }
+        RaiseAnalysisPropertiesChanged();
+        if (!shouldSchedule) return;
         analysisUpdater.Schedule(TimeSpan.FromMilliseconds(300), async token =>
         {
             var snapshots = pendingAnalysisRefreshes

@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 
+from app.services.analysis.window_evidence import decode_window_evidence
 from on_demand_fixtures import configure_api
 from test_on_demand_psd_api import wait_window
 
@@ -55,7 +56,7 @@ def test_full_stft_reuses_complete_on_demand_window_with_relative_time_axis(tmp_
         np.testing.assert_array_equal(arrays["axis_frequency_hz"], on_demand["result"]["axes"]["frequency_hz"])
         np.testing.assert_allclose(arrays["power_linear"][index], on_demand["result"]["arrays"]["power_linear"], rtol=1e-12, atol=1e-24)
         np.testing.assert_allclose(arrays["power_db"][index], on_demand["result"]["arrays"]["power_db"], rtol=1e-12, atol=1e-12)
-        assert json.loads(str(arrays["window_evidence_json"].item()))[index] == on_demand["result"]["evidence"]
+        assert decode_window_evidence(arrays["window_evidence_json"])[index] == on_demand["result"]["evidence"]
     finally:
         windows.close()
         client.close()

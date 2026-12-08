@@ -242,17 +242,25 @@ public sealed class ProjectRecordingImportTests
                 System.Windows.Threading.Dispatcher.PushFrame(frame);
                 var subjects = Assert.IsType<System.Windows.Controls.ComboBox>(picker.FindName("SubjectsComboBox"));
                 Assert.Equal("不关联受试者", Assert.IsType<BackendResearchSubject>(subjects.SelectedItem).DisplayText);
-                subjects.SelectedIndex = 1;
-                var nameInput = Assert.IsType<System.Windows.Controls.TextBox>(picker.FindName("NewNameBox"));
-                Assert.False(nameInput.IsReadOnly);
-                nameInput.Text = "仅姓名";
-                var sexInput = Assert.IsType<System.Windows.Controls.ComboBox>(picker.FindName("SexComboBox"));
-                sexInput.SelectedValue = "female";
+                var agePanel = Assert.IsType<System.Windows.Controls.StackPanel>(picker.FindName("AgeFieldPanel"));
+                var createButton = Assert.IsType<System.Windows.Controls.Button>(picker.FindName("CreateSubjectButton"));
+                Assert.Equal(System.Windows.Visibility.Collapsed, agePanel.Visibility);
+                Assert.Equal(System.Windows.Visibility.Visible, createButton.Visibility);
+
+                subjects.SelectedIndex = 2;
+                Assert.Equal(System.Windows.Visibility.Visible, agePanel.Visibility);
                 var ageInput = Assert.IsType<System.Windows.Controls.TextBox>(picker.FindName("AgeBox"));
                 ageInput.Text = "25";
                 var model = picker.Model;
-                Assert.Equal("female", model.Selection.Sex);
+                Assert.Equal("subject-1", model.Selection.SubjectId);
                 Assert.Equal(25, model.Selection.AgeAtRecordingYears);
+
+                var editorDialog = new BrainPlatform.Desktop.Modules.Projects.Views.SubjectEditorDialog(model, isEdit: false);
+                var editorContent = Assert.IsAssignableFrom<System.Windows.FrameworkElement>(editorDialog.Content);
+                editorContent.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+                Assert.NotNull(editorDialog.FindName("NewCodeBox"));
+                Assert.NotNull(editorDialog.FindName("NewNameBox"));
+                Assert.NotNull(editorDialog.FindName("SexComboBox"));
             });
         }
         finally
@@ -347,7 +355,8 @@ public sealed class ProjectRecordingImportTests
         }
         public Task<BackendImportedRecording> ImportRecordingAsync(string projectId, string filePath, string? subjectId,
             string? newSubjectLocalCode, string? channelConfigurationSnapshotJson, IProgress<long>? progress,
-            CancellationToken cancellationToken, string? newSubjectName = null, string? newSubjectSex = null, int? ageAtRecordingYears = null)
+            CancellationToken cancellationToken, string? newSubjectName = null, string? newSubjectSex = null,
+            int? ageAtRecordingYears = null, string? physicalRangeOverridesJson = null)
         {
             LastNewSubjectName = newSubjectName;
             LastImportProjectId = projectId;

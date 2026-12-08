@@ -153,6 +153,7 @@ async def import_project_recording(
     age_at_recording_years: int | None = Form(None, ge=0, le=150),
     channel_configuration_snapshot_json: str | None = Form(None),
     export_channel_identity_json: str | None = Form(None),
+    physical_range_overrides_json: str | None = Form(None),
 ):
     staged = None
     try:
@@ -164,10 +165,11 @@ async def import_project_recording(
             age_at_recording_years=age_at_recording_years,
             channel_configuration_snapshot_json=channel_configuration_snapshot_json,
             export_channel_identity_json=export_channel_identity_json,
+            physical_range_overrides_json=physical_range_overrides_json,
             check_cancelled=check,
         ))
     except RecordingImportError as exc:
-        return error_response(request, exc.status_code, exc.code, str(exc))
+        return error_response(request, exc.status_code, exc.code, str(exc), exc.details)
     except OSError:
         return error_response(request, 507, "RECORDING_IMPORT_STORAGE_FAILED", "无法暂存录制文件，请检查磁盘空间和权限。")
     finally:
@@ -194,6 +196,7 @@ async def import_project_recording(
         import_acquisition_montage_snapshot_json=recording.import_acquisition_montage_snapshot_json,
         import_montage_configuration_snapshot_json=recording.import_montage_configuration_snapshot_json,
         import_montage_catalogue_snapshot_json=recording.import_montage_catalogue_snapshot_json,
+        import_physical_range_overrides_json=recording.import_physical_range_overrides_json,
     )
 
 

@@ -16,7 +16,8 @@ public interface IResearchProjectClient
     Task<BackendProjectRecordingDeletion> DeleteImportedRecordingAsync(string projectId, string sessionId, CancellationToken cancellationToken);
     Task<BackendImportedRecording> ImportRecordingAsync(string projectId, string filePath, string? subjectId,
         string? newSubjectLocalCode, string? channelConfigurationSnapshotJson, IProgress<long>? progress,
-        CancellationToken cancellationToken, string? newSubjectName = null, string? newSubjectSex = null, int? ageAtRecordingYears = null);
+        CancellationToken cancellationToken, string? newSubjectName = null, string? newSubjectSex = null,
+        int? ageAtRecordingYears = null, string? physicalRangeOverridesJson = null);
     Task<BackendRecording> GetRecordingAsync(string recordingId, CancellationToken cancellationToken);
     Task<BackendRawSampleRange> ReadRawSamplesAsync(string recordingId, long startSample, long endSample,
         CancellationToken cancellationToken);
