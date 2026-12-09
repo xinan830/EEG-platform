@@ -12,7 +12,10 @@ from app.algorithm_runtime.on_demand_result_validation import validate_window_re
 from app.algorithm_runtime.registry import AlgorithmRegistry
 from app.algorithm_runtime.result_validation import validate_algorithm_result
 from app.algorithms.rbp.config import RbpConfig
+from app.algorithms.rbp.official import five_band_shares, five_band_shares_batch
 from app.algorithms.rbp.runner import RbpAlgorithm
+from app.services.analysis.runs.run_execution_context import RunExecutionContext
+from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
 from app.scientific.quality import SpectralQualityGateError
 
 
@@ -37,6 +40,28 @@ def recording(outcome):
 
     return SimpleNamespace(id="rbp-parity", channel_names=["F4-REF", "F3-REF"],
         sfreq_hz=200.0, duration_s=6.0, load_spectrum=load_spectrum), calls
+
+
+def test_batched_rbp_band_integrals_match_scalar_with_interpolated_edges():
+    frequencies = np.arange(0.0, 60.0, 0.3)
+    density = np.random.default_rng(537).uniform(0.1, 2.0, (3, frequencies.size))
+    density[2, 10] = np.nan
+
+    powers, shares, valid, errors = five_band_shares_batch(frequencies, density)
+
+    assert valid.tolist() == [True, True, False]
+    assert errors[:2] == [None, None]
+    assert errors[2] == "RBP 频谱未完整覆盖 1–50 Hz"
+    for row in range(2):
+        expected_power, expected_share = five_band_shares(
+            SimpleNamespace(freqs=frequencies, psd=density[row:row + 1]),
+        )
+        np.testing.assert_allclose(
+            powers[row], list(expected_power.values()), rtol=1e-13, atol=1e-13,
+        )
+        np.testing.assert_allclose(
+            shares[row], list(expected_share.values()), rtol=1e-13, atol=1e-13,
+        )
 
 
 def window(algorithm, inputs, config, check=None):
@@ -119,3 +144,26 @@ def test_channel_set_contract_still_rejects_order_and_dimension_mismatch():
     result.channel_order = ["F4-REF"]
     with pytest.raises(InvalidAlgorithmResultError, match="shape"):
         validate_algorithm_result(result, algorithm.manifest, "static", ["F4-REF"])
+
+
+def test_parallel_dynamic_matches_serial_rbp_values_evidence_and_order():
+    source, _ = recording("clean")
+    algorithm = RbpAlgorithm()
+    source.duration_s = 8.0
+    config = RbpConfig(channel="F4-REF", channels=["F4-REF", "F3-REF"], mode="dynamic",
+                       start_s=0, end_s=8, window_s=5, step_s=1)
+    serial_inputs = algorithm.resolve_inputs(source, config)
+    parallel_inputs = algorithm.resolve_inputs(source, config)
+    parallel_inputs.execution_context = RunExecutionContext(
+        lambda: False, lambda _count: None, 4,
+        compute_coordinator=ScientificComputeCoordinator(max_active=2),
+    )
+
+    serial = algorithm.execute_dynamic(serial_inputs, config)
+    parallel = algorithm.execute_dynamic(parallel_inputs, config)
+
+    assert parallel.axes["time_s"].tolist() == serial.axes["time_s"].tolist() == [4.0, 5.0, 6.0, 7.0, 8.0]
+    assert parallel.windows == serial.windows
+    assert parallel.evidence == serial.evidence
+    for name in serial.arrays:
+        np.testing.assert_array_equal(parallel.arrays[name], serial.arrays[name])

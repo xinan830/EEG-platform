@@ -5,14 +5,16 @@ from __future__ import annotations
 import csv
 import io
 import json
+import threading
 import zipfile
+from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
 
 from app.models.run import AnalysisRun
 from app.services.analysis.runs.artifacts import ArtifactIntegrityError, WindowIndexUnavailable
-from app.services.analysis.window_evidence import decode_window_evidence
+from app.algorithm_runtime.window_evidence import decode_window_evidence
 from app.core.recording_time import cursor_sample_from_seconds
 from app.models.result_window import SavedResultWindow, WindowSelection
 from app.services.analysis.results.result_window_index import SavedWindowIndex
@@ -34,6 +36,28 @@ class ResultService:
 
     def __init__(self, runs: PersistentRunQueue, validations: ValidationService):
         self.runs, self.validations = runs, validations
+        self._run_cache_lock = threading.Lock()
+        self._completed_run_cache: OrderedDict[str, tuple[str, AnalysisRun]] = OrderedDict()
+
+    def get_run_cached(self, run_id: str) -> AnalysisRun:
+        """Reuse parsed completed-run metadata across paged reads when DB stamp is unchanged."""
+        repo = self.runs.repository
+        stamp_fn = getattr(repo, "get_status_stamp", None)
+        stamp = stamp_fn(run_id) if callable(stamp_fn) else None
+        if stamp is not None and stamp[0] == "completed":
+            with self._run_cache_lock:
+                cached = self._completed_run_cache.get(run_id)
+                if cached is not None and cached[0] == stamp[1]:
+                    self._completed_run_cache.move_to_end(run_id)
+                    return cached[1]
+        run = self.runs.get(run_id)
+        if run.status.value == "completed":
+            with self._run_cache_lock:
+                self._completed_run_cache[run_id] = (run.updated_at, run)
+                self._completed_run_cache.move_to_end(run_id)
+                while len(self._completed_run_cache) > 4:
+                    self._completed_run_cache.popitem(last=False)
+        return run
 
     def view(self, run_id: str) -> dict[str, object]:
         run = self.runs.get(run_id)
@@ -61,7 +85,8 @@ class ResultService:
         artifact = artifacts[0]
         arrays = self.runs.base.artifacts.read_npz(artifact)
         numeric_names = [name for name, value in arrays.items()
-                         if name != "window_evidence_json" and np.issubdtype(np.asarray(value).dtype, np.number)]
+                         if name != "window_evidence_json" and not name.startswith("__")
+                         and np.issubdtype(np.asarray(value).dtype, np.number)]
         numeric_cells = sum(int(np.asarray(arrays[name]).size) for name in numeric_names)
         if numeric_cells > max_cells:
             raise ValueError("structured preview exceeds the requested cell limit")
@@ -78,8 +103,20 @@ class ResultService:
         }
         windows = structured.get("windows", [])
         window_evidence = arrays.get("window_evidence_json")
+        if window_evidence is None and isinstance(windows, list) and windows:
+            evidence_items = []
+            for row in self.runs.base.artifacts.iter_windows(artifact, 0, len(windows)):
+                evidence_blob = row.get("window_evidence_json")
+                if evidence_blob is not None:
+                    evidence_items.extend(decode_window_evidence(
+                        evidence_blob, row.get("__window_evidence_psd"),
+                    ))
+            window_evidence = evidence_items
         if window_evidence is not None and isinstance(windows, list):
-            evidence_items = decode_window_evidence(window_evidence)
+            evidence_items = (window_evidence if isinstance(window_evidence, list)
+                              else decode_window_evidence(
+                                  window_evidence, arrays.get("__window_evidence_psd"),
+                              ))
             if isinstance(evidence_items, list) and len(evidence_items) == len(windows):
                 windows = [
                     {**window, "evidence": evidence}
@@ -107,8 +144,23 @@ class ResultService:
             "implementation_version": run.implementation_version,
         }
 
-    def structured_preview_page(self, run_id: str, *, start_window: int = 0, max_cells: int = 100_000):
-        return structured_preview_page(self, run_id, start_window=start_window, max_cells=max_cells)
+    def structured_preview_page(
+        self,
+        run_id: str,
+        *,
+        start_window: int = 0,
+        max_cells: int = 100_000,
+        evidence_mode: str = "full",
+        array_keys: list[str] | None = None,
+    ):
+        return structured_preview_page(
+            self,
+            run_id,
+            start_window=start_window,
+            max_cells=max_cells,
+            evidence_mode=evidence_mode,
+            array_keys=array_keys,
+        )
 
     def window_preview(
         self,
@@ -152,15 +204,19 @@ class ResultService:
         }
         response["arrays"] = {
             name: self._json_values(value) for name, value in arrays.items()
-            if name != "window_evidence_json"
+            if name != "window_evidence_json" and not name.startswith("__")
         }
         response["array_metadata"] = structured.get("arrays", {})
         response["axis_metadata"] = structured.get("axes", {})
         evidence_blob = arrays.get("window_evidence_json")
+        evidence_psd = arrays.get("__window_evidence_psd")
         if evidence_blob is None:
             evidence_blob = axes.get("window_evidence_json")
+            evidence_psd = axes.get("__window_evidence_psd")
         if evidence_blob is not None:
-            evidence_items = decode_window_evidence(evidence_blob)
+            evidence_items = decode_window_evidence(
+                evidence_blob, evidence_psd,
+            )
             evidence_index = selection.window.window_index if len(evidence_items) > 1 else 0
             if evidence_index < len(evidence_items):
                 response["evidence"] = evidence_items[evidence_index]
@@ -237,9 +293,27 @@ class ResultService:
             scalar = array.item()
             return float(scalar) if np.isfinite(scalar) else None
         finite = np.isfinite(array)
-        if array.ndim == 1:
-            return [float(item) if finite[index] else None for index, item in enumerate(array)]
-        return [ResultService._json_values(item) for item in array]
+        if finite.all():
+            return array.tolist()
+        if array.ndim >= 2:
+            axes = tuple(range(1, array.ndim))
+            row_all_finite = finite.all(axis=axes)
+            row_all_nan = (~finite).all(axis=axes)
+            none_template = np.full(array.shape[1:], None, dtype=object).tolist()
+            out: list[object] = []
+            for i in range(array.shape[0]):
+                if row_all_finite[i]:
+                    out.append(array[i].tolist())
+                elif row_all_nan[i]:
+                    out.append(none_template)
+                else:
+                    obj = array[i].astype(object)
+                    obj[~finite[i]] = None
+                    out.append(obj.tolist())
+            return out
+        obj = array.astype(object)
+        obj[~finite] = None
+        return obj.tolist()
 
     def export(self, run_id: str, validation_id: str | None = None) -> bytes:
         run = self.runs.get(run_id)

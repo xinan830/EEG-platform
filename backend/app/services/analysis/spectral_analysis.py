@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
+from app.scientific.contracts.types import SampleRange
 from app.scientific.contracts.spectrogram import STFT_PREPROCESSING_VERSION
 from app.core.provenance import implementation_version
 from app.scientific.quality import SpectralQualityGateError
@@ -222,11 +223,11 @@ class SpectralAnalysisService:
         validate_recording_analysis_input(
             duration_s, sfreq, names, requested_start, requested_end, requested_names,
         )
-        actual_start = bounded_start_sample / sfreq if bounded_start_sample is not None else requested_start
-        start_index = 0 if bounded else int(np.floor(actual_start * sfreq))
-        stop_index = len(filtered_all) if bounded else min(
-            len(filtered_all), start_index + int(round(float(window_s) * sfreq)),
-        )
+        range_start = bounded_start_sample / sfreq if bounded_start_sample is not None else requested_start
+        sample_range = SampleRange.from_seconds(range_start, requested_end, sfreq)
+        start_index = 0 if bounded else sample_range.start_sample
+        stop_index = len(filtered_all) if bounded else min(len(filtered_all), sample_range.end_sample)
+        actual_start = range_start if bounded else start_index / sfreq
         window = filtered_all[start_index:stop_index, :] if indexes == list(range(len(names))) else filtered_all[start_index:stop_index, :][:, indexes]
         if bounded_evidence and bounded_evidence.get("artifact_removal"):
             from app.scientific.artifact_removal_validity import project_application_validity
@@ -406,7 +407,7 @@ class SpectralAnalysisService:
             self.spectral_gateway, window, sfreq, quality_policy=quality_policy,
             include_welch_segments=include_welch_segments, segment_cache=seg_cache,
             source_array=filtered_all, channel_names=requested_names,
-            window_start_sample=int(np.floor(actual_start * sfreq)), **estimator_args,
+            window_start_sample=int(round(actual_start * sfreq)), **estimator_args,
         )
         return self._build_spectrum_response(
             recording, window=window, sfreq=sfreq, actual_start=actual_start,

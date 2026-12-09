@@ -140,7 +140,10 @@ def test_full_dynamic_run_publishes_complete_window_index_and_coverage(tmp_path)
         artifact = runs.list_artifacts(run.run_id)[0]
         index_path = runs.base.artifacts._window_index_path(artifact)
         assert index_path.is_file()
-        assert len(json.loads(index_path.read_text(encoding="utf-8"))["windows"]) == coverage["planned_windows"]
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        indexed_windows = (sum(chunk["window_count"] for chunk in index["chunks"])
+                           if index["format"].endswith("chunked") else len(index["windows"]))
+        assert indexed_windows == coverage["planned_windows"]
         first = runs.base.artifacts.read_window(artifact, 0)
         assert {"psd", "band_share"} <= set(first)
     finally:
@@ -174,7 +177,7 @@ def test_full_first_publishes_windows_for_later_on_demand_reuse(tmp_path):
 def test_full_window_publisher_heartbeats_long_batches(tmp_path, monkeypatch):
     from types import SimpleNamespace
     import itertools
-    import app.services.analysis.windows.offline_window_reuse as module
+    import app.services.analysis.runs.offline_window_reuse as module
 
     client, recording, windows, runs, _ = configure_api(tmp_path)
     config = psd_config(recording)
@@ -203,7 +206,7 @@ def test_full_window_publisher_heartbeats_long_batches(tmp_path, monkeypatch):
 
 
 def test_full_window_publication_removes_artifacts_when_batch_commit_loses_lease(tmp_path, monkeypatch):
-    import app.services.analysis.windows.offline_window_reuse as module
+    import app.services.analysis.runs.offline_window_reuse as module
 
     client, recording, windows, runs, _ = configure_api(tmp_path)
     config = psd_config(recording)

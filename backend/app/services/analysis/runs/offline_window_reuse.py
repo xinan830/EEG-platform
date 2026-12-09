@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import json
 from datetime import datetime, timedelta, timezone
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from app.algorithm_runtime.offline_execution import scientific_configuration_sha
 from app.core.provenance import sha256_json
 from app.algorithm_runtime.on_demand import DynamicSessionIdentity, DynamicWindowIdentity, DynamicWindowResult
 from app.algorithm_runtime.on_demand_result_validation import validate_window_result
+from app.services.analysis.runs.artifacts import ArtifactStore
 from app.persistence.repositories.dynamic_window import DynamicWindowRepository
 from app.services.analysis.windows.dynamic_window_artifacts import DynamicWindowArtifactStore
 from app.services.analysis.windows.full_window_batch_publish import (
@@ -23,7 +25,7 @@ from app.services.analysis.windows.full_window_batch_publish import (
     fail_claimed_full_windows,
     heartbeat_full_windows_batch,
 )
-from app.services.analysis.window_evidence import decode_window_evidence
+from app.algorithm_runtime.window_evidence import decode_window_evidence
 
 
 class OfflineWindowReuse:
@@ -75,9 +77,12 @@ class OfflineWindowReuse:
         )
         windows = {(item.start_sample, item.end_sample): item for item in self.repository.latest_windows(session.session_id)}
         miss_reasons: dict[str, int] = {}
+        state_lock = threading.Lock()
+        last_refresh = time.monotonic()
 
         def miss(reason: str) -> None:
-            miss_reasons[reason] = miss_reasons.get(reason, 0) + 1
+            with state_lock:
+                miss_reasons[reason] = miss_reasons.get(reason, 0) + 1
 
         def get_cached(
             start_sample: int,
@@ -85,17 +90,22 @@ class OfflineWindowReuse:
             *,
             check_cancelled: Callable[[], None] | None = None,
         ) -> DynamicWindowResult | None:
+            nonlocal windows, last_refresh
             if check_cancelled is not None:
                 check_cancelled()
-            row = windows.get((start_sample, end_sample))
+            key = (start_sample, end_sample)
+            with state_lock:
+                row = windows.get(key)
+                should_refresh = row is None and (time.monotonic() - last_refresh) >= 0.5
+            if should_refresh:
+                refreshed = {(item.start_sample, item.end_sample): item for item in self.repository.latest_windows(session.session_id)}
+                with state_lock:
+                    windows = refreshed
+                    last_refresh = time.monotonic()
+                    row = windows.get(key)
             if row is None:
-                row = self.repository.latest_window(
-                    session.session_id, start_sample=start_sample, end_sample=end_sample,
-                )
-                if row is None:
-                    miss("not_cached")
-                    return None
-                windows[(start_sample, end_sample)] = row
+                miss("not_cached")
+                return None
             # When the combined strategy starts full analysis immediately
             # after the preview request, let the existing on-demand producer
             # finish this exact window before deciding to recompute it.  The
@@ -124,7 +134,8 @@ class OfflineWindowReuse:
                 if row is None:
                     miss("window_disappeared")
                     return None
-                windows[(start_sample, end_sample)] = row
+                with state_lock:
+                    windows[key] = row
             if row.state != "ready" or not row.result_artifact_id:
                 miss("not_reusable_state")
                 return None
@@ -205,6 +216,14 @@ class OfflineWindowReuse:
         if (not callable(getattr(module, "can_reuse_offline_window", None)) or
                 "window_output_kind" not in module.manifest.output_schema):
             return 0
+        structured = result.get("structured") if isinstance(result, dict) else None
+        if not isinstance(structured, dict) or not isinstance(structured.get("windows"), list):
+            return 0
+        window_items = [item for item in structured["windows"] if isinstance(item, dict)]
+        if len(window_items) > ArtifactStore.MAX_WINDOWS_PER_CHUNK:
+            # Large completed Runs already have digest-protected canonical chunks.
+            # Keep on-demand artifacts for small Runs where they remain cheap.
+            return 0
         identity = self._session_identity(run, resolved, module, source_sha256)
         # A full run may be the first producer for this scientific identity.
         # Create the shared session here so its published windows are visible
@@ -213,10 +232,6 @@ class OfflineWindowReuse:
             identity,
             configuration={**config, "_scientific_context": resolved["scientific_context"]},
         )
-        structured = result.get("structured") if isinstance(result, dict) else None
-        if not isinstance(structured, dict) or not isinstance(structured.get("windows"), list):
-            return 0
-        window_items = [item for item in structured["windows"] if isinstance(item, dict)]
         axis_values: dict[str, np.ndarray] = {}
         for name, metadata in (structured.get("axes") or {}).items():
             key = metadata.get("array_key") if isinstance(metadata, dict) else None
@@ -227,7 +242,9 @@ class OfflineWindowReuse:
         raw_evidence = arrays.get("window_evidence_json")
         if raw_evidence is not None:
             try:
-                evidence_values = decode_window_evidence(raw_evidence)
+                evidence_values = decode_window_evidence(
+                    raw_evidence, arrays.get("__window_evidence_psd"),
+                )
             except (IndexError, TypeError, ValueError, json.JSONDecodeError):
                 evidence_values = []
         worker_id = f"full-publisher-{run.run_id}"
@@ -260,7 +277,7 @@ class OfflineWindowReuse:
         array_units_map = {
             name: str((structured.get("arrays") or {}).get(name, {}).get("unit", ""))
             for name in arrays
-            if not name.startswith("axis_") and name != "window_evidence_json"
+            if not name.startswith("axis_") and name != "window_evidence_json" and not name.startswith("__")
         }
         output_kind = str(structured.get("output", {}).get("kind", "series"))
         identity_dict = identity.model_dump()
@@ -293,7 +310,7 @@ class OfflineWindowReuse:
                     payload_axes = axis_values
                     payload_arrays = {}
                     for name, value in arrays.items():
-                        if name.startswith("axis_") or name == "window_evidence_json":
+                        if name.startswith("axis_") or name == "window_evidence_json" or name.startswith("__"):
                             continue
                         matrix = np.asarray(value)
                         if matrix.ndim == 0:

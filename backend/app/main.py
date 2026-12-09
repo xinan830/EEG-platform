@@ -35,6 +35,7 @@ from app.services.analysis.results.results import ResultService
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
 from app.services.analysis.spectral_analysis import SpectralAnalysisService
 from app.services.analysis.runs.independent_spectral_reference import IndependentSpectralReferenceService
+from app.services.analysis.runs.completed_run_window_fallback import try_materialize_from_completed_run
 from app.services.workspace.extension_governance import ExtensionGovernanceService
 from app.api.extensions import router as extensions_router
 from app.api.algorithms import router as algorithms_router
@@ -69,6 +70,7 @@ from app.services.analysis.windows.on_demand_dynamic import DynamicWindowService
 from app.services.analysis.windows.cache_maintenance import CacheMaintenanceService
 from app.core.cache_maintenance_gate import CacheMaintenanceGate, CacheMaintenanceMiddleware
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
+from app.scientific.primitives.spectral import default_scientific_workers
 from app.services.analysis.results.topomap import TopomapService
 from app.services.analysis.results.result_scalars import ResultScalarsService
 from app.services.analysis.results.custom_frequency_inspection import CustomFrequencyInspectionService
@@ -143,7 +145,9 @@ app.state.waveform_playback_service = WaveformPlaybackService(app.state.recordin
 app.state.audit_service = AuditService()
 app.state.event_marker_service = EventMarkerService()
 app.state.report_snapshot_service = ReportSnapshotService()
-app.state.scientific_compute_coordinator = ScientificComputeCoordinator()
+app.state.scientific_compute_coordinator = ScientificComputeCoordinator(
+    max_active=min(4, default_scientific_workers())
+)
 app.state.algorithm_runtime_registry = build_builtin_registry()
 app.state.run_service = PersistentRunQueue(
     app.state.recording_service,
@@ -202,6 +206,7 @@ app.state.dynamic_window_service = DynamicWindowService(
     },
     compute_coordinator=app.state.scientific_compute_coordinator,
     spectral_analysis=app.state.spectral_analysis_service,
+    completed_run_fallback=try_materialize_from_completed_run,
 )
 app.state.topomap_service = TopomapService(
     app.state.result_service, app.state.run_service, app.state.dynamic_window_service,

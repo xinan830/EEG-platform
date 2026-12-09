@@ -11,11 +11,26 @@ from app.algorithm_runtime.contracts import (
     AlgorithmStructuredSeriesResult, AlgorithmSeriesResult,
 )
 from app.models.official_algorithm_run import OfficialAlgorithmRunConfig
-from app.services.analysis.window_evidence import encode_window_evidence
+from app.algorithm_runtime.window_evidence import encode_window_evidence_arrays
+
+
+_EVIDENCE_KEYS = frozenset({"source_quality", "spectral_evidence", "calculation_trace", "extensions"})
 
 
 def _public_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
     """Expose common evidence plus named extensions without leaking a generic bag."""
+    if (
+        isinstance(evidence, dict)
+        and evidence.keys() <= _EVIDENCE_KEYS
+        and all(isinstance(value, dict) for value in evidence.values())
+        and all(isinstance(value, dict) for value in evidence.get("extensions", {}).values())
+    ):
+        return {
+            "source_quality": evidence.get("source_quality", {}),
+            "spectral_evidence": evidence.get("spectral_evidence", {}),
+            "calculation_trace": evidence.get("calculation_trace", {}),
+            **evidence.get("extensions", {}),
+        }
     parsed = AlgorithmEvidence.model_validate(evidence)
     return {
         "source_quality": parsed.source_quality,
@@ -173,8 +188,10 @@ def _serialize_structured_series_result(
     """Persist dynamic matrices and per-window JSON evidence in the artifact."""
     evidence = _public_evidence(result.evidence)
     arrays, array_units, axis_metadata = _structured_artifact_arrays(result)
-    arrays["window_evidence_json"] = encode_window_evidence(result.windows)
+    arrays.update(encode_window_evidence_arrays(result.windows, algorithm_id=algorithm_id))
     array_units["window_evidence_json"] = "json"
+    if "__window_evidence_psd" in arrays:
+        array_units["__window_evidence_psd"] = "uV^2/Hz"
     quality = {"status": result.quality, "reasons": [result.failure.code] if result.failure else []}
     state_counts: dict[str, int] = {}
     for window in result.windows:
@@ -185,8 +202,26 @@ def _serialize_structured_series_result(
         "requested_range": result.requested_range,
         "actual_range": result.actual_range,
         "axes": axis_metadata,
-        "arrays": {name: {"unit": array_units[name], "shape": list(value.shape)} for name, value in arrays.items()},
-        "windows": [window.model_dump(mode="json", exclude={"evidence"}) for window in result.windows],
+        "arrays": {
+            name: {
+                "unit": array_units[name],
+                "shape": [] if name == "window_evidence_json" else list(value.shape),
+            }
+            for name, value in arrays.items() if not name.startswith("__")
+        },
+        "windows": [
+            {
+                "start_sample": window.start_sample,
+                "end_sample": window.end_sample,
+                "start_s": window.start_s,
+                "end_s": window.end_s,
+                "state": window.state,
+                "quality": window.quality,
+                "failure": window.failure.model_dump(mode="json") if window.failure is not None else None,
+                "provenance": window.provenance,
+            }
+            for window in result.windows
+        ],
         "window_state_counts": state_counts,
         "source_quality": evidence["source_quality"],
         "spectral_evidence": evidence["spectral_evidence"],

@@ -82,7 +82,10 @@ def compare_value(actual, expected, *, path="$", errors=None):
     elif isinstance(expected, (float, int)) and not isinstance(expected, bool):
         # Coordinates, counts and identities must remain exact. Only output
         # scientific values/intermediates may use the frozen numerical tolerance.
-        numeric = any(part in path for part in (".value", "power", "ratio", "peak_hz", "cog", "r_squared", "error"))
+        numeric = any(part in path for part in (
+            ".value", "power", "psd", "band_power", "ratio", "peak_hz", "cog", "r_squared", "error",
+            "denominator_uv2", "alpha_relative_excess",
+        ))
         if numeric:
             passed = bool(np.isclose(actual, expected, rtol=1e-10, atol=1e-20, equal_nan=True))
             delta = abs(actual - expected)

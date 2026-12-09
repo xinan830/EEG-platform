@@ -1,5 +1,8 @@
 """Read-only analysis result and reproducible export resources."""
 
+from typing import Literal
+
+import pydantic_core
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 
@@ -53,11 +56,19 @@ def structured_preview_page(
     run_id: str, request: Request,
     start_window: int = Query(default=0, ge=0),
     max_cells: int = Query(default=100_000, ge=1, le=1_000_000),
+    evidence_mode: Literal["full", "compact", "none"] = Query(default="full"),
+    array_keys: str | None = Query(default=None),
 ):
+    parsed_keys = [item.strip() for item in array_keys.split(",") if item.strip()] if array_keys is not None else None
     try:
-        return request.app.state.result_service.structured_preview_page(
-            run_id, start_window=start_window, max_cells=max_cells,
+        payload = request.app.state.result_service.structured_preview_page(
+            run_id,
+            start_window=start_window,
+            max_cells=max_cells,
+            evidence_mode=evidence_mode,
+            array_keys=parsed_keys,
         )
+        return Response(content=pydantic_core.to_json(payload), media_type="application/json")
     except KeyError:
         return error_response(request, 404, "RUN_NOT_FOUND", "分析运行不存在")
     except ArtifactIntegrityError:

@@ -48,7 +48,7 @@ def identity_signature(storage_dir, recording):
         return None
     try:
         stat = identity_path(storage_dir, recording).stat()
-        return stat.st_size, stat.st_mtime_ns, stat.st_ino
+        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
     except FileNotFoundError:
         return None
 

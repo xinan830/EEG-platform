@@ -9,7 +9,8 @@ internal static class ReviewFullRunResultLoader
 {
     public static async Task<StructuredPreviewResponse> LoadAsync(IAlgorithmClient client, string runId,
         int maxCells, CancellationToken cancellationToken,
-        IProgress<(int LoadedWindows, int TotalWindows)>? progress = null)
+        IProgress<(int LoadedWindows, int TotalWindows)>? progress = null,
+        string? evidenceMode = null, string? arrayKeys = null)
     {
         StructuredPreviewResponse? first = null;
         var arrays = new Dictionary<string, List<JsonElement>>();
@@ -20,7 +21,8 @@ internal static class ReviewFullRunResultLoader
         do
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var page = await client.GetStructuredPreviewPageAsync(runId, offset, maxCells, cancellationToken);
+            var page = await client.GetStructuredPreviewPageAsync(
+                runId, offset, maxCells, evidenceMode, arrayKeys, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             var preview = page.Preview;
             var end = checked(offset + preview.Windows.Count);

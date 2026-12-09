@@ -16,12 +16,21 @@ public sealed partial class HttpAlgorithmClient
     }
 
     public Task<StructuredPreviewPage> GetStructuredPreviewPageAsync(
-        string runId, int startWindow, int maxCells, CancellationToken cancellationToken)
+        string runId, int startWindow, int maxCells, CancellationToken cancellationToken) =>
+        GetStructuredPreviewPageAsync(runId, startWindow, maxCells, null, null, cancellationToken);
+
+    public Task<StructuredPreviewPage> GetStructuredPreviewPageAsync(
+        string runId, int startWindow, int maxCells, string? evidenceMode, string? arrayKeys, CancellationToken cancellationToken)
     {
         if (startWindow < 0) throw new ArgumentOutOfRangeException(nameof(startWindow));
         if (maxCells is < 1 or > 1_000_000) throw new ArgumentOutOfRangeException(nameof(maxCells));
+        var query = $"start_window={startWindow}&max_cells={maxCells}";
+        if (!string.IsNullOrWhiteSpace(evidenceMode))
+            query += $"&evidence_mode={Uri.EscapeDataString(evidenceMode)}";
+        if (!string.IsNullOrWhiteSpace(arrayKeys))
+            query += $"&array_keys={Uri.EscapeDataString(arrayKeys)}";
         return SendAsync<StructuredPreviewPage>(HttpMethod.Get,
-            $"api/runs/{Uri.EscapeDataString(RequireId(runId))}/structured-preview-page?start_window={startWindow}&max_cells={maxCells}",
+            $"api/runs/{Uri.EscapeDataString(RequireId(runId))}/structured-preview-page?{query}",
             null, cancellationToken);
     }
 }

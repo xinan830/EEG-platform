@@ -20,20 +20,32 @@ def test_combined_matches_uncached_full_and_isolates_preview_cancellation(tmp_pa
     client, recording, windows, runs, root = services
     before = source_hashes(root)
     entered, release = threading.Event(), threading.Event()
-    original = RunExecutionContext.window_completed
+    original_window_completed = RunExecutionContext.window_completed
+    original_advance_completed = RunExecutionContext.advance_completed
     pool = ThreadPoolExecutor(max_workers=1)
     try:
         request, expected, arrays = uncached_full(runs, recording, config)
 
         # Pause after a real numerical frame and after releasing its compute lease.
         # Preview work therefore joins an already-progressing full calculation.
-        def overlapping_window_completed(control):
-            original(control)
-            if control.completed == 1:
+        paused = threading.Event()
+
+        def pause_after_progress(control):
+            if not paused.is_set() and control.completed > 0:
+                paused.set()
                 entered.set()
                 assert release.wait(20), "preview did not release background execution"
 
+        def overlapping_window_completed(control):
+            original_window_completed(control)
+            pause_after_progress(control)
+
+        def overlapping_advance_completed(control, count):
+            original_advance_completed(control, count)
+            pause_after_progress(control)
+
         monkeypatch.setattr(RunExecutionContext, "window_completed", overlapping_window_completed)
+        monkeypatch.setattr(RunExecutionContext, "advance_completed", overlapping_advance_completed)
         queued = runs.enqueue(request)
         future = pool.submit(runs.process_next)
         assert entered.wait(10), "background did not enter execution"
@@ -45,7 +57,7 @@ def test_combined_matches_uncached_full_and_isolates_preview_cancellation(tmp_pa
             assert preview["quality"] == "partial"
             assert preview["result"]["evidence"]["extensions"]["channel_warnings"]["by_channel"]
         assert runs.get(queued.run_id).status.value == "running"
-        assert runs.get(queued.run_id).progress_completed == 1
+        assert runs.get(queued.run_id).progress_completed > 0
         end_s = config["dynamic_window_s"]
         assert preview["range"] == {"start_sample": 0, "end_sample": int(end_s * recording.sfreq),
                                     "start_s": 0.0, "end_s": float(end_s)}
@@ -68,7 +80,9 @@ def test_combined_matches_uncached_full_and_isolates_preview_cancellation(tmp_pa
         compare_summary(full.result_summary, expected)
         provenance = full.result_summary["execution_provenance"]
         assert provenance["execution_mode"] == "full"
-        assert provenance["reused_on_demand_window_count"] == (1 if not rejected and algorithm_id in {"psd", "stft"} else 0)
+        # The preview is requested only after the first full frame has completed,
+        # so it cannot be reused by that already-computed frame.
+        assert provenance["reused_on_demand_window_count"] == 0
         assert hashlib.sha256((runs.base.artifacts.root / artifact.relative_path).read_bytes()).hexdigest() == artifact.sha256
         assert source_hashes(root) == before
     finally:
@@ -83,18 +97,30 @@ def test_combined_background_cancellation_preserves_ready_preview(tmp_path, monk
     services, config = setup_strategy(tmp_path, algorithm_id)
     client, recording, windows, runs, _ = services
     entered, release = threading.Event(), threading.Event()
-    original = RunExecutionContext.window_completed
+    original_window_completed = RunExecutionContext.window_completed
+    original_advance_completed = RunExecutionContext.advance_completed
     pool = ThreadPoolExecutor(max_workers=1)
     try:
         request, expected, arrays = uncached_full(runs, recording, config)
 
-        def overlapping_window_completed(control):
-            original(control)
-            if control.completed == 1:
+        paused = threading.Event()
+
+        def pause_after_progress(control):
+            if not paused.is_set() and control.completed > 0:
+                paused.set()
                 entered.set()
                 assert release.wait(20)
 
+        def overlapping_window_completed(control):
+            original_window_completed(control)
+            pause_after_progress(control)
+
+        def overlapping_advance_completed(control, count):
+            original_advance_completed(control, count)
+            pause_after_progress(control)
+
         monkeypatch.setattr(RunExecutionContext, "window_completed", overlapping_window_completed)
+        monkeypatch.setattr(RunExecutionContext, "advance_completed", overlapping_advance_completed)
         queued = runs.enqueue(request)
         future = pool.submit(runs.process_next)
         assert entered.wait(10)

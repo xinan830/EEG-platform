@@ -252,23 +252,24 @@ class DynamicWindowRepository(DynamicAttemptRepositoryMixin):
         assert updated is not None
         return self._window(updated)
 
-    def publish_ready_window(self, window_id: str, artifact_id: str, *, quality: str = "clean") -> DynamicWindowRecord:
-        """Commit a verified artifact reference and READY state together."""
+    def publish_cached_window(self, window_id: str, artifact_id: str, *, quality: str) -> DynamicWindowRecord | None:
+        """Publish a verified cached result only if no producer owns the queued window."""
         if not artifact_id:
             raise ValueError("ready dynamic window requires an artifact identity")
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute("SELECT * FROM dynamic_analysis_windows WHERE window_id = ?", (window_id,)).fetchone()
-            if row is None:
-                raise KeyError("dynamic window not found")
-            require_transition(str(row["state"]), "ready")
             now = utc_now()
-            connection.execute(
+            changed = connection.execute(
                 """UPDATE dynamic_analysis_windows SET state = 'ready', quality = ?,
                    result_artifact_id = ?, updated_at = ?, completed_at = ?
-                   WHERE window_id = ?""",
+                   WHERE window_id = ? AND state = 'queued' AND NOT EXISTS (
+                       SELECT 1 FROM dynamic_analysis_attempts
+                       WHERE window_id = dynamic_analysis_windows.window_id AND state IN ('queued', 'running')
+                   )""",
                 (quality, artifact_id, now, now, window_id),
-            )
+            ).rowcount
+            if not changed:
+                return None
             updated = connection.execute("SELECT * FROM dynamic_analysis_windows WHERE window_id = ?", (window_id,)).fetchone()
         assert updated is not None
         return self._window(updated)

@@ -142,7 +142,7 @@ def test_twenty_second_window_averages_nine_accepted_welch_psds():
     mask = (freqs >= 1.0) & (freqs <= 50.0)
     np.testing.assert_allclose(spectrum.freqs, freqs[mask])
     np.testing.assert_allclose(spectrum.psd[0], np.maximum(np.mean(expected, axis=0), 1e-20)[mask])
-    np.testing.assert_allclose(spectrum.welch_segments_psd[:, 0], np.asarray(expected)[:, mask])
+    np.testing.assert_allclose(spectrum.welch_segments_psd[:, 0], np.asarray(expected)[:, mask], rtol=1e-12, atol=1e-24)
 
 
 def test_twenty_second_window_averages_only_accepted_segments_at_quality_threshold():

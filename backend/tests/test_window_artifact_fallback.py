@@ -50,10 +50,19 @@ def _damage(saved, defect):
         index["artifact_sha256" if defect == "stale" else "format"] = "old"
         path.write_text(json.dumps(index), encoding="utf-8")
     elif defect == "wrong_row":
-        index["windows"][0]["window_index"] = 1
+        if index["format"].endswith("chunked"):
+            index["chunks"][0]["start_window"] = 1
+        else:
+            index["windows"][0]["window_index"] = 1
         path.write_text(json.dumps(index), encoding="utf-8")
     else:
-        file = store.root / (index["static_path"] if defect.endswith("axes") else index["windows"][0]["path"])
+        if defect.endswith("axes"):
+            relative = index["static_path"]
+        elif index["format"].endswith("chunked"):
+            relative = index["chunks"][0]["path"]
+        else:
+            relative = index["windows"][0]["path"]
+        file = store.root / relative
         if defect.startswith("missing"):
             file.unlink()
         else:

@@ -14,7 +14,7 @@ from app.algorithm_runtime.contracts import (
 )
 from app.algorithm_runtime.parameter_schema import AlgorithmParameter, ParameterOption, ParameterSchema
 from app.algorithms.spectral_snapshot import spectral_execution_snapshot
-from app.algorithm_runtime.windows import build_dynamic_analysis_frames, controlled_frames
+from app.algorithm_runtime.windows import build_dynamic_analysis_frames, execute_ordered_frames
 from app.scientific.contracts.types import SampleRange
 from app.scientific.contracts.spectrogram import stft_context_s
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
@@ -35,6 +35,7 @@ def _has_active_artifact_removal(config: Any) -> bool:
 
 class StftAlgorithm(StftWindowCapability):
     manifest = MANIFEST
+    windows_independent = True
     on_demand_default_enabled = True
     config_model = StftConfig
     output_schema = MANIFEST.output_schema
@@ -144,10 +145,13 @@ class StftAlgorithm(StftWindowCapability):
             raise ValueError("STFT 动态分析区间没有可执行窗口")
         inner_times = relative_time_axis(inputs.sfreq_hz, window_s)
         frequencies = frequency_axis(inputs.sfreq_hz, config.low_hz, config.high_hz)
-        rows: dict[str, list[np.ndarray]] = {"power_linear": [], "power_db": []}
-        windows: list[StructuredSeriesWindow] = []
         context = inputs.execution_context
-        for planned in controlled_frames(frames, context):
+        from app.services.analysis.batch_stft_source import can_use_batch_stft, iter_batch_stft_frames
+
+        if can_use_batch_stft(inputs, config, len(frames)):
+            return self._execute_dynamic_batch(inputs, config, frames, inner_times, frequencies, context, window_s, step_s, iter_batch_stft_frames)
+
+        def execute_frame(planned: Any) -> tuple[dict[str, np.ndarray], StructuredSeriesWindow]:
             sample_range = SampleRange.from_seconds(planned.window_start_s, planned.window_end_s, inputs.sfreq_hz)
             cached = context.cached_window(sample_range.start_sample, sample_range.end_sample) if (
                 context is not None and hasattr(context, "cached_window")
@@ -171,17 +175,25 @@ class StftAlgorithm(StftWindowCapability):
                 evidence, provenance = frame.evidence, frame.provenance
             if context is not None:
                 context.check_cancelled()
-            for name in rows:
+            padded_rows: dict[str, np.ndarray] = {}
+            for name in ("power_linear", "power_db"):
                 padded = np.full((inner_times.size, frequencies.size), np.nan)
                 if name in arrays:
                     values = np.asarray(arrays[name], dtype=float)
                     padded[:len(values)] = values
-                rows[name].append(padded)
-            windows.append(StructuredSeriesWindow(
+                padded_rows[name] = padded
+            window = StructuredSeriesWindow.model_construct(
                 start_sample=sample_range.start_sample, end_sample=sample_range.end_sample,
                 start_s=planned.window_start_s, end_s=planned.window_end_s,
                 state=state, quality=quality, failure=failure, evidence=evidence, provenance=provenance,
-            ))
+            )
+            return padded_rows, window
+
+        results = execute_ordered_frames(
+            frames, execute_frame, context, independent=self.windows_independent,
+        )
+        windows = [result[1] for result in results]
+        rows = {name: [result[0][name] for result in results] for name in ("power_linear", "power_db")}
         return AlgorithmStructuredSeriesResult(
             output_kind="time_frequency", channel_order=[inputs.channel],
             axes={"time_center_s": inner_times, "frequency_hz": frequencies},
@@ -195,6 +207,93 @@ class StftAlgorithm(StftWindowCapability):
                      else "partial" if any(window.quality != "clean" for window in windows) else "clean"),
             failure=(next((window.failure for window in windows if window.failure is not None), None)
                      if all(window.quality == "gate_failed" for window in windows) else None),
+            evidence={"source_quality": {}, "spectral_evidence": {}, "calculation_trace": {
+                "spectrogram_contract_version": MANIFEST.scientific_version, "window_s": window_s,
+                "step_s": step_s, "inner_time_padding": "nan_unavailable",
+            }},
+        )
+
+    def _execute_dynamic_batch(
+        self,
+        inputs: AlgorithmInputs,
+        config: StftConfig,
+        frames: list[Any],
+        inner_times: np.ndarray,
+        frequencies: np.ndarray,
+        context: Any,
+        window_s: float,
+        step_s: float,
+        iter_batch_stft_frames: Any,
+    ) -> AlgorithmStructuredSeriesResult:
+        n_frames = len(frames)
+        power_linear = np.full((n_frames, inner_times.size, frequencies.size), np.nan, dtype=np.float64)
+        power_db = np.full_like(power_linear, np.nan)
+        windows: list[StructuredSeriesWindow | None] = [None] * n_frames
+        uncached: list[tuple[int, int, int, float, float, str]] = []
+        dumped_config = config.model_dump()
+        has_cache = context is not None and hasattr(context, "cached_window")
+        reused_count = 0
+
+        for idx, planned in enumerate(frames):
+            sample_range = SampleRange.from_seconds(planned.window_start_s, planned.window_end_s, inputs.sfreq_hz)
+            cached = context.cached_window(
+                sample_range.start_sample, sample_range.end_sample, acquire_on_miss=False,
+            ) if has_cache else None
+            if cached is not None and self.can_reuse_offline_window(
+                cached, sampling_rate_hz=inputs.sfreq_hz, config=dumped_config,
+            ) and planned.state == "Complete":
+                for name, dst in (("power_linear", power_linear), ("power_db", power_db)):
+                    if name in cached.arrays:
+                        vals = np.asarray(cached.arrays[name], dtype=np.float64)
+                        dst[idx, :len(vals)] = vals
+                windows[idx] = StructuredSeriesWindow.model_construct(
+                    start_sample=sample_range.start_sample, end_sample=sample_range.end_sample,
+                    start_s=planned.window_start_s, end_s=planned.window_end_s,
+                    state=planned.state, quality=cached.quality, failure=None,
+                    evidence=dict(cached.evidence), provenance=dict(cached.provenance),
+                )
+                reused_count += 1
+            else:
+                uncached.append((
+                    idx, sample_range.start_sample, sample_range.end_sample,
+                    float(planned.window_start_s), float(planned.window_end_s), str(planned.state),
+                ))
+
+        if reused_count and context is not None and hasattr(context, "advance_completed"):
+            context.advance_completed(reused_count)
+
+        if uncached:
+            for batch in iter_batch_stft_frames(inputs, config, uncached):
+                for res in batch:
+                    if res.power_linear is not None:
+                        power_linear[res.index, :len(res.power_linear)] = res.power_linear
+                    if res.power_db is not None:
+                        power_db[res.index, :len(res.power_db)] = res.power_db
+                    windows[res.index] = StructuredSeriesWindow.model_construct(
+                        start_sample=res.start_sample, end_sample=res.end_sample,
+                        start_s=res.start_s, end_s=res.end_s,
+                        state=res.state, quality=res.quality, failure=res.failure,
+                        evidence=res.evidence, provenance=res.provenance,
+                    )
+                if context is not None:
+                    if hasattr(context, "advance_completed"):
+                        context.advance_completed(len(batch))
+                    context.check_cancelled()
+
+        final_windows = [w for w in windows if w is not None]
+        return AlgorithmStructuredSeriesResult(
+            output_kind="time_frequency", channel_order=[inputs.channel],
+            axes={"time_center_s": inner_times, "frequency_hz": frequencies},
+            axis_units={"time_center_s": "s", "frequency_hz": "Hz"},
+            arrays={"power_linear": power_linear, "power_db": power_db},
+            array_units={"power_linear": "V^2/Hz", "power_db": "dB re 1 uV^2/Hz"},
+            windows=final_windows,
+            requested_range={"start_s": config.start_s, "end_s": config.end_s},
+            actual_range={"start_s": final_windows[0].start_s, "end_s": final_windows[-1].end_s},
+            quality=("gate_failed" if all(w.quality == "gate_failed" for w in final_windows)
+                     else "partial" if any(w.quality != "clean" for w in final_windows) else "clean"),
+            failure=(next((w.failure for w in final_windows if w.failure is not None), None)
+                     if all(w.quality == "gate_failed" for w in final_windows) else None),
             evidence={"source_quality": {}, "spectral_evidence": {}, "calculation_trace": {
                 "spectrogram_contract_version": MANIFEST.scientific_version, "window_s": window_s,
                 "step_s": step_s, "inner_time_padding": "nan_unavailable",

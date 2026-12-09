@@ -20,7 +20,7 @@ from app.models.sleep_staging import (
     SleepStagingResponse,
     SleepStagingStatistics,
 )
-from app.scientific.primitives.sleep_staging import (
+from app.scientific.primitives import (
     MIN_SLEEP_DURATION_S,
     MIN_SLEEP_EPOCHS,
     MIN_SLEEP_SFREQ_HZ,
@@ -30,7 +30,7 @@ from app.scientific.primitives.sleep_staging import (
     complete_sleep_epoch_extent,
     run_yasa_sleep_staging,
 )
-from app.scientific.quality.sleep_staging import LOW_INPUT_STD_UV
+from app.scientific.quality import LOW_INPUT_STD_UV
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
 from app.services.analysis.sleep_staging_roles import (
     build_modality_warnings,

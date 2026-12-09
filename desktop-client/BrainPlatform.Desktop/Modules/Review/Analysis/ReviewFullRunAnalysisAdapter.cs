@@ -73,12 +73,23 @@ public class ReviewFullRunAnalysisAdapter : ReviewWindowAnalysisAdapter
 
     public override Task<StructuredPreviewResponse> LoadStructuredPreviewAsync(
         string runId, int maxCells, CancellationToken cancellationToken) =>
-        ReviewFullRunResultLoader.LoadAsync(client, runId, maxCells, cancellationToken, null);
+        ReviewFullRunResultLoader.LoadAsync(client, runId, maxCells, cancellationToken, null,
+            FullRunEvidenceMode(AlgorithmId), FullRunArrayKeys(AlgorithmId));
 
     public override Task<StructuredPreviewResponse> LoadStructuredPreviewAsync(
         string runId, int maxCells, CancellationToken cancellationToken,
         IProgress<(int LoadedWindows, int TotalWindows)>? progress) =>
-        ReviewFullRunResultLoader.LoadAsync(client, runId, maxCells, cancellationToken, progress);
+        ReviewFullRunResultLoader.LoadAsync(client, runId, maxCells, cancellationToken, progress,
+            FullRunEvidenceMode(AlgorithmId), FullRunArrayKeys(AlgorithmId));
+
+    private static string? FullRunEvidenceMode(string algorithmId) => algorithmId switch
+    {
+        "rbp" => "compact",
+        "stft" => "none",
+        _ => null,
+    };
+
+    private static string? FullRunArrayKeys(string algorithmId) => algorithmId == "stft" ? "power_db" : null;
 
     public override Task<PsdRunSummaryResponse> LoadPsdSummaryAsync(
         string runId, CancellationToken cancellationToken) =>

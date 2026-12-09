@@ -94,6 +94,14 @@ DEFAULT_SPECTRAL_GATEWAY = ScientificSpectralGateway()
 _DEFAULT_WELCH_ANNOTATED_CHANNELS = ScientificSpectralGateway.welch_annotated_channels
 
 
+def uses_default_annotated_gateway(gateway: Any) -> bool:
+    """Batch paths may bypass only the unchanged canonical annotated estimator."""
+    return (
+        type(gateway).welch_annotated_channels is _DEFAULT_WELCH_ANNOTATED_CHANNELS
+        and "welch_annotated_channels" not in getattr(gateway, "__dict__", {})
+    )
+
+
 def call_spectrum_estimator(
     gateway: Any,
     window: np.ndarray,
@@ -113,11 +121,7 @@ def call_spectrum_estimator(
         return gateway.welch(window, sfreq_hz, low_hz=low_hz, high_hz=high_hz, include_segments=True)
     if quality_policy != "per_channel_annotation":
         return gateway.welch(window, sfreq_hz, low_hz=low_hz, high_hz=high_hz)
-    is_default = (
-        type(gateway).welch_annotated_channels is _DEFAULT_WELCH_ANNOTATED_CHANNELS
-        and "welch_annotated_channels" not in getattr(gateway, "__dict__", {})
-    )
-    if is_default and segment_cache is not None and source_array is not None and window_start_sample is not None:
+    if uses_default_annotated_gateway(gateway) and segment_cache is not None and source_array is not None and window_start_sample is not None:
         source_id = segment_cache.pin_source(source_array)
         return gateway.welch_annotated_channels(
             window, sfreq_hz, low_hz=low_hz, high_hz=high_hz,
@@ -128,4 +132,7 @@ def call_spectrum_estimator(
     return gateway.welch_annotated_channels(window, sfreq_hz, low_hz=low_hz, high_hz=high_hz)
 
 
-__all__ = ["DEFAULT_SPECTRAL_GATEWAY", "ScientificSpectralGateway", "call_spectrum_estimator"]
+__all__ = [
+    "DEFAULT_SPECTRAL_GATEWAY", "ScientificSpectralGateway",
+    "call_spectrum_estimator", "uses_default_annotated_gateway",
+]

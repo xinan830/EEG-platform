@@ -252,8 +252,8 @@
     },
     "backend/app/algorithms/psd/runner.py": {
       "decision": "keep",
-      "max_lines": 470,
-      "reason": "当前 464 行。PSD 静态、动态和按需执行共享同一 Welch 配置、通道校验、频率轴及逐通道质量投影；拆开会分散同一算法的结果契约。本次仅扩展显式通道维度和每通道状态，未改变科学计算公式；继续增加执行策略前重新评估。"
+      "max_lines": 500,
+      "reason": "当前 474 行。PSD 静态、动态和按需执行共享同一 Welch 配置、通道校验、频率轴及逐通道质量投影；拆开会分散同一算法的结果契约。动态窗口通过共享有界执行器并行、保序汇总；继续增加职责前重新评估。"
     },
     "desktop-client/BrainPlatform.Desktop/Modules/Review/ViewModels/RecordingReviewViewModel.cs": {
       "decision": "split",
@@ -332,10 +332,15 @@
       "max_lines": 440,
       "reason": "431-line WebView2 3D topomap host owning shared environment initialization, WebView message lifecycle, and WPF fallback wiring; incremental change adds only CustomElectrodeLocations and ShowElectrodeLabels properties."
     },
-    "backend/app/services/analysis/windows/on_demand_dynamic.py": {
+      "backend/app/persistence/repositories/dynamic_window.py": {
+        "decision": "keep",
+        "max_lines": 410,
+        "reason": "401-line repository owns transactional session, window-generation, subscription, and published-artifact records; attempt leasing and recovery already live in DynamicAttemptRepositoryMixin. Splitting the remaining row transitions would separate closely related SQLite transaction boundaries."
+      },
+      "backend/app/services/analysis/windows/on_demand_dynamic.py": {
       "decision": "keep",
-      "max_lines": 400,
-      "reason": "已执行既定职责拆分：请求配置、导联及科学上下文校验和窗口规划移至 dynamic_window_planning.py（215 行），在准入锁外执行。当前服务 372 行，只保留 attempt/subscription 准入、执行器所有权、恢复和结果交付；数据库容量、租约及发布 fencing 保持原有语义。"
+        "max_lines": 450,
+        "reason": "请求配置、导联及科学上下文校验和窗口规划已移至 dynamic_window_planning.py。当前 441 行服务保留 attempt/subscription 准入、执行器与工件存储生命周期、恢复和结果交付；本次关闭竞态需要统一检查 admission、pending 两类所有权，继续拆分会把同一生命周期状态拆散。超过 450 行时重新评估职责边界。"
     },
     "backend/app/services/analysis/spectral_analysis.py": {
       "decision": "keep",
@@ -403,6 +408,11 @@
       "decision": "keep",
       "max_lines": 460,
       "reason": "438 lines. Owns WPF acquisition montage snapshot validation and its projection into ordered source signals and provenance; these steps form one trust-boundary conversion, so keep together and reassess only if a separate consumer or responsibility appears."
+    },
+    "backend/app/services/analysis/runs/artifacts.py": {
+      "decision": "keep",
+      "max_lines": 450,
+      "reason": "435 lines. The artifact store owns canonical NPZ publication, digest verification, atomic chunk sidecars, and compatible paged reads as one durability boundary; split only if an independent artifact format gains a second owner."
     }
   }
 }

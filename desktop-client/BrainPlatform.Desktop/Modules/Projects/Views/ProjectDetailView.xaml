@@ -23,7 +23,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- 1. 返回操作与页面标题放在同一行 -->
@@ -206,30 +206,22 @@
                 </Grid>
             </Border>
 
-            <!-- 4. 数据记录列表卡片 (响应式全宽拉伸自适应，表头与每一行使用完全一致的自适应列定义) -->
-            <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="18">
+            <!-- 4. 数据记录 -->
+            <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="16">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <!-- Tab 栏与操作 -->
-                    <Grid Grid.Row="0" Margin="0,0,0,14">
+                    <Grid Grid.Row="0" Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <!-- 左侧 Tabs -->
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
-                            <StackPanel Margin="0,0,24,0">
-                                <TextBlock Text="{Binding Projects.Recordings.Count, StringFormat=数据记录 ({0})}" FontSize="14" FontWeight="Bold" Foreground="{StaticResource BlueBrandPrimaryBrush}" Margin="4,0,4,6" />
-                                <Border Height="2.5" Background="{StaticResource BlueBrandPrimaryBrush}" CornerRadius="1.5" />
-                            </StackPanel>
-                            <TextBlock Text="项目信息与备注" FontSize="14" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,0,6" Cursor="Hand" />
-                        </StackPanel>
+                        <TextBlock Text="数据记录" FontSize="15" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" />
 
                         <!-- 右侧按钮 (回溯数据) -->
                         <Button Grid.Column="1" Style="{StaticResource OutlineActionButtonStyle}" Click="OnOpenSelectedReviewClick"
@@ -244,40 +236,41 @@
 
                     <!-- 表格容器 -->
                     <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
-                        <ScrollViewer x:Name="RecordingsScrollViewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-                            <Grid MinWidth="{Binding ViewportWidth, ElementName=RecordingsScrollViewer}" HorizontalAlignment="Stretch" Grid.IsSharedSizeScope="True"
+                        <ScrollViewer x:Name="RecordingsScrollViewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                                      Focusable="False">
+                            <Grid Width="{Binding ViewportWidth, ElementName=RecordingsScrollViewer}" MinWidth="930"
                                   UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="40" />
-                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="36" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
                                 <!-- 表头 (浅灰底色 #F8FAFC，与每一行使用完全一致的列定义与对齐方式) -->
                                 <Border Grid.Row="0" Background="#F8FAFC" BorderThickness="0,0,0,1" BorderBrush="#E2E8F0" CornerRadius="8,8,0,0">
                                     <Grid Margin="16,0" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="2.3*" MinWidth="180" />
-                                            <ColumnDefinition Width="1.5*" MinWidth="124" />
+                                            <ColumnDefinition Width="2.5*" MinWidth="172" />
+                                            <ColumnDefinition Width="*" MinWidth="100" />
+                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="156" />
+                                            <ColumnDefinition Width="80" />
+                                            <ColumnDefinition Width="82" />
                                             <ColumnDefinition Width="98" />
-                                            <ColumnDefinition Width="1.5*" MinWidth="148" />
-                                            <ColumnDefinition Width="92" />
-                                            <ColumnDefinition Width="84" />
-                                            <ColumnDefinition Width="104" />
-                                            <ColumnDefinition Width="118" />
+                                            <ColumnDefinition Width="114" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="记录名称" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Left" Margin="4,0,8,0" />
-                                        <TextBlock Grid.Column="1" Text="受试者" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Left" Margin="8,0" />
-                                        <TextBlock Grid.Column="2" Text="记录状态" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" />
-                                        <TextBlock Grid.Column="3" Text="采集时间" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Left" Margin="8,0" />
-                                        <TextBlock Grid.Column="4" Text="时长" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Right" Margin="0,0,8,0" />
-                                        <TextBlock Grid.Column="5" Text="采样率" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Right" Margin="0,0,8,0" />
-                                        <TextBlock Grid.Column="6" Text="信号通道数" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Right" Margin="0,0,12,0" />
-                                        <TextBlock Grid.Column="7" Text="操作" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Right" Margin="0,0,4,0" />
+                                        <TextBlock Grid.Column="0" Text="记录名称" Style="{StaticResource TableHeaderText}" Margin="6,0" />
+                                        <TextBlock Grid.Column="1" Text="受试者" Style="{StaticResource TableHeaderText}" Margin="6,0" />
+                                        <TextBlock Grid.Column="2" Text="记录状态" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" Margin="6,0" />
+                                        <TextBlock Grid.Column="3" Text="采集时间" Style="{StaticResource TableHeaderText}" Margin="6,0" />
+                                        <TextBlock Grid.Column="4" Text="时长" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Right" Margin="6,0" />
+                                        <TextBlock Grid.Column="5" Text="采样率" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Right" Margin="6,0" />
+                                        <TextBlock Grid.Column="6" Text="信号通道数" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Right" Margin="6,0" />
+                                        <TextBlock Grid.Column="7" Text="操作" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Right" Margin="6,0" />
                                     </Grid>
                                 </Border>
 
                                 <!-- 表格真实数据行 (主次分明：记录名称/受试者/状态/操作为主，时间/时长/采样率/通道数为辅) -->
-                                <ListBox Grid.Row="1" BorderThickness="0" Background="Transparent"
+                                <ListBox Grid.Row="1" BorderThickness="0" Background="Transparent" FocusVisualStyle="{x:Null}"
                                          ItemContainerStyle="{StaticResource RecordingRowStyle}"
                                          ItemsSource="{Binding Projects.PagedRecordings}"
                                          SelectedItem="{Binding Projects.SelectedRecording, Mode=TwoWay}"
@@ -286,20 +279,20 @@
                                          ScrollViewer.VerticalScrollBarVisibility="Disabled">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
-                                            <Grid Height="50" Margin="16,0" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                                            <Grid Height="44" Margin="16,0" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="2.3*" MinWidth="180" />
-                                                    <ColumnDefinition Width="1.5*" MinWidth="124" />
+                                                    <ColumnDefinition Width="2.5*" MinWidth="172" />
+                                                    <ColumnDefinition Width="*" MinWidth="100" />
+                                                    <ColumnDefinition Width="96" />
+                                                    <ColumnDefinition Width="156" />
+                                                    <ColumnDefinition Width="80" />
+                                                    <ColumnDefinition Width="82" />
                                                     <ColumnDefinition Width="98" />
-                                                    <ColumnDefinition Width="1.5*" MinWidth="148" />
-                                                    <ColumnDefinition Width="92" />
-                                                    <ColumnDefinition Width="84" />
-                                                    <ColumnDefinition Width="104" />
-                                                    <ColumnDefinition Width="118" />
+                                                    <ColumnDefinition Width="114" />
                                                 </Grid.ColumnDefinitions>
 
                                                 <!-- 0. 记录名称 + 来源标签 -->
-                                                <Grid Grid.Column="0" VerticalAlignment="Center" Margin="4,0,8,0">
+                                                <Grid Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
@@ -334,8 +327,8 @@
 
                                                 <!-- 1. 受试者 -->
                                                 <TextBlock Grid.Column="1" Text="{Binding SubjectText}" ToolTip="{Binding SubjectDetailsText}"
-                                                           FontSize="12.5" VerticalAlignment="Center" HorizontalAlignment="Left"
-                                                           TextTrimming="CharacterEllipsis" Margin="8,0">
+                                                           FontSize="12.5" VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis" Margin="6,0">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
                                                             <Setter Property="Foreground" Value="#1E293B" />
@@ -396,22 +389,22 @@
 
                                                 <!-- 3. 采集时间 -->
                                                 <TextBlock Grid.Column="3" Text="{Binding StartedAtText}" FontSize="12.5" Foreground="#475569"
-                                                           VerticalAlignment="Center" HorizontalAlignment="Left" Margin="8,0" />
+                                                           VerticalAlignment="Center" Margin="6,0" />
 
                                                 <!-- 4. 时长 -->
                                                 <TextBlock Grid.Column="4" Text="{Binding DurationText}" FontSize="12.5" FontWeight="Medium" Foreground="#334155"
-                                                           VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
+                                                           VerticalAlignment="Center" HorizontalAlignment="Right" Margin="6,0" />
 
                                                 <!-- 5. 采样率 -->
                                                 <TextBlock Grid.Column="5" Text="{Binding SamplingRateText}" FontSize="12.5" Foreground="#64748B"
-                                                           VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" />
+                                                           VerticalAlignment="Center" HorizontalAlignment="Right" Margin="6,0" />
 
                                                 <!-- 6. 信号通道数 -->
                                                 <TextBlock Grid.Column="6" Text="{Binding ChannelCountText}" FontSize="12.5" Foreground="#64748B"
-                                                           VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0" />
+                                                           VerticalAlignment="Center" HorizontalAlignment="Right" Margin="6,0" />
 
                                                 <!-- 7. 操作组 (主按钮“回溯” + 更多菜单) -->
-                                                <StackPanel Grid.Column="7" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0">
+                                                <StackPanel Grid.Column="7" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0">
                                                     <Button Style="{StaticResource RowReviewPillButtonStyle}" ToolTip="打开波形回溯" Click="OnOpenReviewClick" IsEnabled="{Binding CanReview}">
                                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                             <Path Data="M 1,8 L 4,8 L 6,3 L 9,13 L 12,6 L 14,10 L 16,8 L 19,8"
@@ -451,7 +444,7 @@
                                 </ListBox>
 
                                 <!-- 空数据状态 (严谨业务无假数据) -->
-                                <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,48">
+                                <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,24">
                                     <StackPanel.Style>
                                         <Style TargetType="StackPanel">
                                             <Setter Property="Visibility" Value="Collapsed" />
@@ -468,7 +461,7 @@
                     </Border>
 
                     <!-- 底部统计与翻页器 -->
-                    <Grid Grid.Row="2" Margin="0,16,0,0">
+                    <Grid Grid.Row="2" Margin="0,12,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -480,7 +473,17 @@
                             </ComboBox>
                             <shared:PaginationControl CurrentPage="{Binding Projects.RecordingCurrentPage}"
                                                      TotalPages="{Binding Projects.RecordingTotalPages}"
-                                                     PageRequested="OnRecordingPageRequested" />
+                                                     PageRequested="OnRecordingPageRequested">
+                                <shared:PaginationControl.Style>
+                                    <Style TargetType="shared:PaginationControl">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Projects.RecordingTotalPages}" Value="1">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </shared:PaginationControl.Style>
+                            </shared:PaginationControl>
                         </StackPanel>
                     </Grid>
                 </Grid>

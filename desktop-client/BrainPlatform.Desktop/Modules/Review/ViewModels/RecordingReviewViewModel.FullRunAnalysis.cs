@@ -6,7 +6,7 @@ namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
 /// <summary>Full-recording precomputed Review lifecycle for PSD, RBP, and STFT panels.</summary>
 public sealed partial class RecordingReviewViewModel
 {
-    private const int FullRunStructuredMaxCells = 100_000;
+    private const int FullRunStructuredMaxCells = 500_000;
 
     private async Task AttachFullRunSlotAsync(ReviewAnalysisCardViewModel slot, AnalysisRunRequest request,
         CancellationToken cancellationToken)

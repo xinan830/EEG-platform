@@ -6,8 +6,7 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from app.models.sleep_staging import SleepModalityMode, SleepStagingChannelCandidate
-from app.scientific.primitives.connectivity import canonical_channel_key
-from app.scientific.primitives.sleep_staging import SleepStagingUnavailableError
+from app.scientific.primitives import canonical_channel_key, SleepStagingUnavailableError
 from app.services.recordings.physiological_channel_identity import ResolvedChannelRole
 
 PREFERRED_EEG_KEYS = ("C4", "C3", "F4", "F3", "CZ", "O2", "O1")

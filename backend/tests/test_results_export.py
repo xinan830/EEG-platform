@@ -176,6 +176,36 @@ def test_structured_preview_attaches_per_window_channel_failure_evidence(tmp_pat
     assert preview["windows"][0]["evidence"] == window_evidence[0]
 
 
+def test_structured_preview_reads_compacted_window_evidence_from_chunks(tmp_path):
+    queue, recording_id = _queue(tmp_path)
+    run = queue.enqueue(_request(recording_id))
+    evidence = {"quality": "clean", "channel": "C4"}
+    queue.base.artifacts.write_npz(
+        run.run_id,
+        "official_algorithm",
+        {"axis_time_s": np.array([4.0]), "rbp": np.array([[0.2]]),
+         "window_evidence_json": np.asarray([json.dumps(evidence).encode("utf-8")])},
+        "ratio",
+        window_ranges=[{"start_sample": 0, "end_sample": 400}],
+    )
+    queue.repository.update_status(run.run_id, RunStatus.RUNNING)
+    queue.repository.update_status(run.run_id, RunStatus.COMPLETED,
+        actual_range={"start_s": 0.0, "end_s": 4.0}, result_summary={"structured": {
+            "output": {"id": "rbp", "label": "RBP", "kind": "algorithm_group", "mode": "dynamic"},
+            "channel_order": ["C4"], "requested_range": {"start_s": 0.0, "end_s": 4.0},
+            "actual_range": {"start_s": 0.0, "end_s": 4.0},
+            "axes": {"time_s": {"array_key": "axis_time_s", "unit": "s", "length": 1}},
+            "arrays": {"rbp": {"unit": "ratio", "shape": [1, 1]}},
+            "windows": [{"start_sample": 0, "end_sample": 400, "start_s": 0.0, "end_s": 4.0,
+                         "state": "Complete", "quality": "clean"}],
+            "window_state_counts": {"Complete": 1}, "quality": "clean",
+        }})
+
+    preview = ResultService(queue, ValidationService(queue.repository.database_path)).structured_preview(run.run_id)
+
+    assert preview["windows"][0]["evidence"] == evidence
+
+
 def test_window_preview_selects_saved_window_and_returns_derived_chunk(tmp_path):
     queue, recording_id = _queue(tmp_path)
     run = queue.enqueue(_request(recording_id))

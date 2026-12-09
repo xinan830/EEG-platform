@@ -6,6 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
+from app.services.analysis.window_evidence import decode_window_evidence
+
 from app.bootstrap import build_builtin_registry
 from app.models.run import RunCreateRequest
 from app.services.analysis.results.analysis_provenance import build_analysis_provenance
@@ -101,15 +103,25 @@ def snapshot_run(service, run, config, aliases):
     result = copy.deepcopy(run.result_summary)
     result.pop("artifacts", None)
     arrays = {}
+    window_evidence_json = None
+    window_evidence_psd = None
     for artifact in service.list_artifacts(run.run_id):
         service.artifacts.verify(artifact)
         for key, array in service.artifacts.read_npz(artifact).items():
             if key == "window_evidence_json":
-                result["window_evidence"] = json.loads(str(array.item()))
+                window_evidence_json = array
+            elif key == "__window_evidence_psd":
+                window_evidence_psd = array
+            elif key.startswith("__"):
+                continue
             elif key in arrays:
                 raise ValueError("Duplicate artifact array")
             else:
                 arrays[key] = array
+    if window_evidence_json is not None:
+        result["window_evidence"] = decode_window_evidence(
+            window_evidence_json, window_evidence_psd,
+        )
     replacements = aliases | {run.run_id: "run", run.definition_id: "definition",
                                run.cache_key: "scientific-cache", run.config_sha256: "config-digest"}
     value = dict(status=run.status.value, config=run.config, result=result,

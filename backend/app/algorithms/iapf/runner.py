@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+
+import numpy as np
 
 from app.algorithm_runtime.contracts import AlgorithmConfigBase, AlgorithmExecutionSnapshot, AlgorithmInputs, AlgorithmFailure, AlgorithmResult
 from app.algorithms.iapf.diagnostics import IapfAlgorithmSeriesResult
 from app.algorithm_runtime.parameter_schema import AlgorithmParameter, ParameterOption, ParameterSchema
-from app.algorithm_runtime.windows import build_dynamic_analysis_frames, controlled_frames
+from app.algorithm_runtime.windows import build_dynamic_analysis_frames, execute_ordered_frames
 from app.algorithm_runtime.scalar_window import ScalarDynamicWindowCapability
+from app.scientific.primitives.spectral import default_scientific_workers
+from app.scientific.contracts.types import SampleRange
 from app.scientific.quality import SpectralQualityGateError
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
 from app.algorithms.spectral_snapshot import spectral_execution_snapshot
@@ -21,6 +26,7 @@ from .official import model_evidence
 class IapfAlgorithm(ScalarDynamicWindowCapability):
     window_preprocessing_scope = "whole_recording_before_window_slice"
     manifest = MANIFEST
+    windows_independent = True
     on_demand_default_enabled = True
     config_model = IapfConfig
 
@@ -117,41 +123,122 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
             minimum_window_s=policy.minimum_window_s,
             allow_warmup=policy.allow_warmup,
         )
-        results: list[AlgorithmResult] = []
-        for frame in controlled_frames(frames, inputs.execution_context):
-            requested_range = {"start_s": frame.window_start_s, "end_s": frame.window_end_s}
-            try:
-                spectrum, roi_info = self._load(
-                    inputs.payload, channel=inputs.channel,
-                    start_s=frame.window_start_s, window_s=frame.actual_window_s,
-                    notch_hz=config.notch_hz,
-                )
-                results.append(compute_iapf(
-                    spectrum, channel=inputs.channel,
+        if (
+            callable(getattr(inputs.payload, "iter_batch_strict_spectra", None))
+            and type(self)._load is IapfAlgorithm._load
+            and "load_spectrum" not in getattr(getattr(inputs.payload, "_spectral_analysis", None), "__dict__", {})
+        ):
+            sfreq = float(inputs.sfreq_hz)
+            total_samples = int(round(inputs.duration_s * sfreq))
+            frame_bounds = [
+                (sample_range.start_sample, min(total_samples, sample_range.end_sample))
+                for f in frames
+                for sample_range in (SampleRange.from_seconds(f.window_start_s, f.window_end_s, sfreq),)
+            ]
+            low_hz, high_hz = (float(v) for v in ANALYSIS_CONTRACT["bandpass_hz"])
+            use_roi = hasattr(inputs.payload, "load_posterior_roi_spectrum")
+            if use_roi:
+                from app.services.analysis.batch_strict_spectral_source import resolve_batch_posterior_roi
+
+                roi_plan = resolve_batch_posterior_roi(inputs.payload, inputs.channel)
+                roi_info = roi_plan.to_evidence()
+                channels = list(roi_plan.source_channels)
+            else:
+                roi_plan = None
+                roi_info = None
+                channels = [inputs.channel]
+
+            def _eval_iapf(item: tuple[int, Any]) -> AlgorithmResult:
+                global_w, spec_or_exc = item
+                frame = frames[global_w]
+                requested_range = {"start_s": frame.window_start_s, "end_s": frame.window_end_s}
+                if isinstance(spec_or_exc, SpectralQualityGateError):
+                    quality = dict(spec_or_exc.quality)
+                    return AlgorithmResult(
+                        value=None, unit="Hz", channel=inputs.channel,
+                        requested_range=requested_range, actual_range=requested_range,
+                        quality="gate_failed",
+                        failure=AlgorithmFailure(
+                            code="PSD_QUALITY_GATE_FAILED",
+                            message="当前动态窗口未通过 PSD 质量门",
+                            detail=quality,
+                        ),
+                        evidence={
+                            "source_quality": {key: quality[key] for key in (
+                                "clean_segments", "total_segments", "clean_ratio",
+                                "gate_failed", "rejected_reasons",
+                            ) if key in quality},
+                            "spectral_evidence": dict(quality.get("evidence", {})),
+                        },
+                    )
+                return compute_iapf(
+                    spec_or_exc, channel=inputs.channel,
                     requested_range=requested_range, actual_range=requested_range,
                     roi_info=roi_info,
-                ))
-            except SpectralQualityGateError as exc:
-                # A rejected dynamic window is evidence for that point, not a
-                # reason to discard all later windows in the same recording.
-                quality = dict(exc.quality)
-                results.append(AlgorithmResult(
-                    value=None, unit="Hz", channel=inputs.channel,
-                    requested_range=requested_range, actual_range=requested_range,
-                    quality="gate_failed",
-                    failure=AlgorithmFailure(
-                        code="PSD_QUALITY_GATE_FAILED",
-                        message="当前动态窗口未通过 PSD 质量门",
-                        detail=quality,
-                    ),
-                    evidence={
-                        "source_quality": {key: quality[key] for key in (
-                            "clean_segments", "total_segments", "clean_ratio",
-                            "gate_failed", "rejected_reasons",
-                        ) if key in quality},
-                        "spectral_evidence": dict(quality.get("evidence", {})),
-                    },
-                ))
+                )
+
+            results = []
+            for chunk in inputs.payload.iter_batch_strict_spectra(
+                frame_bounds, channels=channels,
+                filter_low_hz=low_hz, filter_high_hz=high_hz,
+                output_low_hz=1.0, output_high_hz=30.0, notch_hz=config.notch_hz,
+                posterior_roi_plan=roi_plan,
+            ):
+                chunk_items = []
+                for local_w in range(chunk.stop_index - chunk.start_index):
+                    global_w = chunk.start_index + local_w
+                    s_sample, e_sample = frame_bounds[global_w]
+                    try:
+                        spec_obj: Any = chunk.build_window_estimate(local_w, s_sample, e_sample)
+                    except SpectralQualityGateError as exc:
+                        spec_obj = exc
+                    chunk_items.append((global_w, spec_obj))
+                if len(chunk_items) >= 8:
+                    with ThreadPoolExecutor(max_workers=default_scientific_workers(), thread_name_prefix="iapf-fit") as pool:
+                        results.extend(pool.map(_eval_iapf, chunk_items))
+                else:
+                    results.extend(_eval_iapf(item) for item in chunk_items)
+                if inputs.execution_context is not None and hasattr(inputs.execution_context, "advance_completed"):
+                    inputs.execution_context.advance_completed(chunk.stop_index - chunk.start_index)
+        else:
+            def execute_frame(frame: Any) -> AlgorithmResult:
+                requested_range = {"start_s": frame.window_start_s, "end_s": frame.window_end_s}
+                try:
+                    spectrum, roi_info = self._load(
+                        inputs.payload, channel=inputs.channel,
+                        start_s=frame.window_start_s, window_s=frame.actual_window_s,
+                        notch_hz=config.notch_hz,
+                    )
+                    return compute_iapf(
+                        spectrum, channel=inputs.channel,
+                        requested_range=requested_range, actual_range=requested_range,
+                        roi_info=roi_info,
+                    )
+                except SpectralQualityGateError as exc:
+                    # A rejected dynamic window is evidence for that point, not a
+                    # reason to discard all later windows in the same recording.
+                    quality = dict(exc.quality)
+                    return AlgorithmResult(
+                        value=None, unit="Hz", channel=inputs.channel,
+                        requested_range=requested_range, actual_range=requested_range,
+                        quality="gate_failed",
+                        failure=AlgorithmFailure(
+                            code="PSD_QUALITY_GATE_FAILED",
+                            message="当前动态窗口未通过 PSD 质量门",
+                            detail=quality,
+                        ),
+                        evidence={
+                            "source_quality": {key: quality[key] for key in (
+                                "clean_segments", "total_segments", "clean_ratio",
+                                "gate_failed", "rejected_reasons",
+                            ) if key in quality},
+                            "spectral_evidence": dict(quality.get("evidence", {})),
+                        },
+                    )
+            results = execute_ordered_frames(
+                frames, execute_frame, inputs.execution_context,
+                independent=self.windows_independent,
+            )
         return IapfAlgorithmSeriesResult(
             values=[result.value for result in results],
             time_s=[frame.time_s for frame in frames],

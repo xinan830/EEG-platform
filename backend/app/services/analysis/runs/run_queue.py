@@ -25,7 +25,7 @@ from app.algorithm_runtime.windows import build_dynamic_analysis_frames
 from app.algorithm_runtime.errors import InvalidAlgorithmResultError
 from app.models.official_algorithm_run import OfficialAlgorithmRunConfig
 from app.services.analysis.runs.run_worker import RunWorker
-from app.services.analysis.windows.offline_window_reuse import OfflineWindowReuse
+from app.services.analysis.runs.offline_window_reuse import OfflineWindowReuse
 from app.algorithm_runtime.offline_execution import execution_provenance
 from app.scientific.contracts.types import SampleRange
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
@@ -140,13 +140,13 @@ class PersistentRunQueue:
             run.run_id, run.recording_id, run.analysis_type, lane,
         )
         execution_context: RunExecutionContext | None = None
+        stage_timings_ms: dict[str, float] = {}
         try:
             if self._is_cancelled(run.run_id):
                 logger.info("run_cancelled_before_execution run_id=%s", run.run_id)
                 return self.repository.update_status(run.run_id, RunStatus.CANCELLED)
             recording = self.recordings.require_recording(run.recording_id)
-            request = RunCreateRequest(recording_id=run.recording_id, analysis_type=run.analysis_type, config=run.config,
-                                       definition_id=run.definition_id, definition_version=run.definition_version)
+            request = RunCreateRequest(recording_id=run.recording_id, analysis_type=run.analysis_type, config=run.config, definition_id=run.definition_id, definition_version=run.definition_version)
             recording = self.base._recording_for_request(request, recording)
             resolved = self.base._resolve_request(request, recording)
             if resolved["channel_mapping"] != run.channel_mapping:
@@ -173,16 +173,17 @@ class PersistentRunQueue:
                 logger.info("run_completed run_id=%s outcome=reused elapsed_ms=%.1f", run.run_id, _elapsed_ms(started))
                 return self.repository.update_status(run.run_id, RunStatus.COMPLETED, actual_range=cached.actual_range,
                                                      result_summary=cached.result_summary, reused_from_run_id=artifact_source_run_id)
+            stage_started = time.perf_counter()
             result, arrays, unit = self.base.executor.execute(run.analysis_type, recording, resolved)
+            stage_timings_ms["execute_and_serialize"] = _elapsed_ms(stage_started)
             if self.recordings.analysis_signal_provenance(recording) != resolved["channel_mapping"]["signal_source"]:
                 raise ValueError("CHANNEL_IDENTITY_CHANGED: 分析期间通道身份已变化，请重新提交分析")
-            coverage, window_ranges = self._validate_full_coverage(
-                run, recording, resolved, result, execution_context, total,
-            )
-            published_windows = self._offline_window_reuse.publish_full_windows(
-                run=run, resolved=resolved, registry=self.base.algorithm_runtime_registry,
-                source_sha256=recording.source_sha256 or "", result=result, arrays=arrays,
-            )
+            stage_started = time.perf_counter()
+            coverage, window_ranges = self._validate_full_coverage(run, recording, resolved, result, execution_context, total)
+            stage_timings_ms["coverage_validation"] = _elapsed_ms(stage_started)
+            stage_started = time.perf_counter()
+            published_windows = self._offline_window_reuse.publish_full_windows(run=run, resolved=resolved, registry=self.base.algorithm_runtime_registry, source_sha256=recording.source_sha256 or "", result=result, arrays=arrays)
+            stage_timings_ms["full_window_publish"] = _elapsed_ms(stage_started)
             if published_windows:
                 logger.info("full_windows_published run_id=%s count=%s", run.run_id, published_windows)
             if execution_context.reused_window_count:
@@ -214,13 +215,21 @@ class PersistentRunQueue:
                 self.repository.update_progress(run.run_id, total, total, stage="persisting", message="正在保存结果")
             if self._is_cancelled(run.run_id):
                 return self.repository.update_status(run.run_id, RunStatus.CANCELLED, actual_range=resolved["actual_range"])
+            stage_started = time.perf_counter()
             artifact = self.base.artifacts.write_npz(
                 run.run_id, run.analysis_type, arrays, unit,
                 window_ranges=window_ranges,
             )
+            stage_timings_ms["artifact_and_index_write"] = _elapsed_ms(stage_started)
+            stage_started = time.perf_counter()
             self.base.artifacts.verify(artifact)
-            final = self.repository.update_status(run.run_id, RunStatus.COMPLETED, actual_range=resolved["actual_range"],
-                                                 result_summary={**result, "artifacts": [artifact.model_dump(mode="json")]})
+            stage_timings_ms["artifact_verify"] = _elapsed_ms(stage_started)
+            stage_started = time.perf_counter()
+            final = self.repository.update_status(
+                run.run_id, RunStatus.COMPLETED, actual_range=resolved["actual_range"],
+                result_summary={**result, "artifacts": [artifact.model_dump(mode="json")]},
+            )
+            stage_timings_ms["status_persist"] = _elapsed_ms(stage_started)
             if final.status is RunStatus.CANCELLED:
                 self.base.artifacts.discard_cancelled_write(artifact)
             logger.info("run_completed run_id=%s outcome=%s elapsed_ms=%.1f", run.run_id, final.status.value, _elapsed_ms(started))
@@ -261,6 +270,7 @@ class PersistentRunQueue:
                 error=StructuredRunError(code="ANALYSIS_EXECUTION_FAILED", message=str(exc) or f"分析执行抛出 {type(exc).__name__}", stage="analysis",
                                          details={"exception_type": type(exc).__name__, "exception_message": str(exc)}))
         finally:
+            logger.info("run_stage_timings run_id=%s timings_ms=%s", run.run_id, stage_timings_ms)
             # A failed or cancelled full Run must not leave queued producer
             # markers blocking later on-demand ownership takeover.
             self._offline_window_reuse.repository.release_producers(run.run_id)
@@ -327,10 +337,12 @@ class PersistentRunQueue:
                     if not index_path.is_file():
                         return False
                     index = json.loads(index_path.read_text(encoding="utf-8"))
-                    windows = index.get("windows")
-                    if index.get("format") != "result-window-index-v1" or not isinstance(windows, list):
+                    window_count = (len(index["windows"]) if index.get("format") == "result-window-index-v1"
+                                    and isinstance(index.get("windows"), list) else index.get("window_count"))
+                    if (index.get("format") not in {"result-window-index-v1", "result-window-index-v2-chunked"}
+                            or type(window_count) is not int):
                         return False
-                    if len(windows) != run.progress_total or index.get("artifact_sha256") != artifacts[0].sha256:
+                    if window_count != run.progress_total or index.get("artifact_sha256") != artifacts[0].sha256:
                         return False
         except (OSError, ValueError, RuntimeError):
             return False

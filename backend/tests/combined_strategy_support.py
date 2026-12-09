@@ -68,7 +68,10 @@ def compare_arrays(actual, expected):
         wanted = np.asarray(wanted)
         assert got.shape == wanted.shape, key
         if got.dtype.kind in "USO":
-            assert [json.loads(str(x)) for x in got.ravel()] == [json.loads(str(x)) for x in wanted.ravel()], key
+            def _text(item):
+                return bytes(item).decode("utf-8") if isinstance(item, (bytes, np.bytes_)) else str(item)
+
+            assert [json.loads(_text(x)) for x in got.ravel()] == [json.loads(_text(x)) for x in wanted.ravel()], key
             continue
         if got.dtype.kind == "b" or wanted.dtype.kind == "b":
             passing = got == wanted
@@ -91,6 +94,22 @@ def compare_arrays(actual, expected):
                             "failed_coordinates": failures[:10], "point_count": int(got.size)}
         assert passing.all(), (key, diagnostics[key])
     return diagnostics
+
+
+def assert_evidence_equal(actual, expected, path="evidence"):
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        assert actual.keys() == expected.keys(), path
+        for key in actual:
+            assert_evidence_equal(actual[key], expected[key], f"{path}.{key}")
+    elif isinstance(actual, list) and isinstance(expected, list):
+        assert len(actual) == len(expected), path
+        for index, (left, right) in enumerate(zip(actual, expected)):
+            assert_evidence_equal(left, right, f"{path}[{index}]")
+    elif (isinstance(actual, (int, float)) and not isinstance(actual, bool)
+          and isinstance(expected, (int, float)) and not isinstance(expected, bool)):
+        assert np.isclose(actual, expected, rtol=RTOL, atol=ATOL), (path, actual, expected)
+    else:
+        assert actual == expected, (path, actual, expected)
 
 
 def validation_context(recording, config, full, artifact):
@@ -166,7 +185,10 @@ def compare_preview(preview, summary, arrays):
             if key == "time_s":
                 expected_axis = expected_axis[index:index + 1]
             compare_arrays({key: values}, {key: expected_axis})
-        assert result["evidence"] == decode_window_evidence(arrays["window_evidence_json"])[index]
+        expected_evidence = decode_window_evidence(
+            arrays["window_evidence_json"], arrays.get("__window_evidence_psd"),
+        )[index]
+        assert_evidence_equal(result["evidence"], expected_evidence)
     else:
         frame = next(point for point in summary["metric"]["series"] if point["window_end_s"] == end_s)
         assert frame["window_start_s"] == preview["range"]["start_s"]

@@ -1,6 +1,9 @@
 import json
 import hashlib
+import threading
+from collections import OrderedDict
 from collections.abc import Callable
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -27,6 +30,8 @@ class RecordingService:
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self._wpf_recording_facts = WpfRecordingFactsCache()
+        self._analysis_provenance_lock = threading.RLock()
+        self._analysis_provenance_cache: OrderedDict[tuple, dict] = OrderedDict()
         from app.services.recordings.analysis_montage_snapshots import AnalysisMontageSnapshots
         self._analysis_montage_snapshots = AnalysisMontageSnapshots(self.database_path)
         self._recording_access = RecordingAccessService(self.storage_dir, self._wpf_recording_facts,
@@ -39,6 +44,9 @@ class RecordingService:
         self._delete_listeners.append(listener)
 
     def invalidate_recording(self, recording_id: str) -> None:
+        with self._analysis_provenance_lock:
+            for key in [key for key in self._analysis_provenance_cache if key[0] == recording_id]:
+                self._analysis_provenance_cache.pop(key, None)
         for listener in self._delete_listeners:
             listener(recording_id)
 
@@ -184,16 +192,53 @@ class RecordingService:
         })
 
     def analysis_signal_provenance(self, recording: RecordingSummary) -> dict:
-        from app.services.recordings.recording_channel_roles import role_fingerprint
         if not hasattr(recording, "stored_name"):
             recording = self.require_recording(recording.id)
-        provenance = self._analysis_signal_provenance(recording)
-        from app.services.recordings.recording_geometry import recording_electrode_geometry
-        geometry = recording_electrode_geometry(recording, storage_dir=self.storage_dir)
-        if geometry is not None:
-            provenance = {**provenance, "electrode_geometry": geometry}
-        fingerprint = role_fingerprint(self.storage_dir, recording) if hasattr(recording, "extension") else None
-        return {**provenance, "channel_identity_sha256": fingerprint} if fingerprint else provenance
+        from app.services.recordings.recording_channel_roles import role_fingerprint
+
+        key = self._analysis_provenance_key(recording)
+        with self._analysis_provenance_lock:
+            cached = self._analysis_provenance_cache.get(key)
+            if cached is None:
+                provenance = self._analysis_signal_provenance(recording)
+                from app.services.recordings.recording_geometry import recording_electrode_geometry
+                geometry = recording_electrode_geometry(recording, storage_dir=self.storage_dir)
+                if geometry is not None:
+                    provenance = {**provenance, "electrode_geometry": geometry}
+                fingerprint = role_fingerprint(self.storage_dir, recording) if hasattr(recording, "extension") else None
+                if fingerprint:
+                    provenance = {**provenance, "channel_identity_sha256": fingerprint}
+                if key != self._analysis_provenance_key(recording):
+                    raise ValueError("CHANNEL_IDENTITY_CHANGED: 录音源在分析期间发生变化")
+                self._analysis_provenance_cache[key] = provenance
+                while len(self._analysis_provenance_cache) > 16:
+                    self._analysis_provenance_cache.popitem(last=False)
+                cached = provenance
+            else:
+                self._analysis_provenance_cache.move_to_end(key)
+                if key != self._analysis_provenance_key(recording):
+                    raise ValueError("CHANNEL_IDENTITY_CHANGED: 录音源在分析期间发生变化")
+        return deepcopy(cached)
+
+    def _analysis_provenance_key(self, recording: RecordingSummary) -> tuple:
+        from app.services.recordings.recording_channel_roles import identity_signature
+
+        source_signature = None
+        if getattr(recording, "extension", None) == ".wpf":
+            from app.services.recordings.acquisition_analysis_signals import _resolve_manifest_path
+
+            stat = _resolve_manifest_path(recording.stored_name.split(":", 1)[1]).stat()
+            source_signature = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        return (recording.id, recording.stored_name, recording.source_sha256,
+                recording.selected_montage_id, source_signature,
+                identity_signature(self.storage_dir, recording),
+                recording.import_channel_configuration_snapshot_json,
+                recording.import_channel_column_mapping_json,
+                recording.import_montage_configuration_snapshot_json,
+                recording.import_acquisition_montage_snapshot_json,
+                recording.import_montage_catalogue_snapshot_json,
+                recording.import_physical_range_overrides_json,
+                repr(recording.channel_identities))
 
     def _analysis_signal_provenance(self, recording: RecordingSummary) -> dict:
         if not hasattr(recording, "stored_name"):

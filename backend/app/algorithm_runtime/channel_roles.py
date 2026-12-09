@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Sequence
 
-from app.services.recordings.physiological_channel_identity import ResolvedChannelRole
+from app.models.physiological_channel_identity import ResolvedChannelRole
 
 
 @dataclass(frozen=True)

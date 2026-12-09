@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 from app.algorithm_runtime.on_demand import (
     DynamicWindowIdentity,
@@ -51,7 +52,8 @@ class DynamicWindowService:
                  max_pending_windows: int = 16,
                  resource_policy: DynamicWindowResourcePolicy | None = None,
                  compute_coordinator: ScientificComputeCoordinator | None = None,
-                 spectral_analysis: Any = None) -> None:
+                 spectral_analysis: Any = None,
+                 completed_run_fallback: Any = None) -> None:
         if type(max_pending_windows) is not int or max_pending_windows < 1:
             raise ValueError("max_pending_windows must be a positive integer")
         self.recordings = recordings
@@ -70,6 +72,9 @@ class DynamicWindowService:
                                              self._projects, self._identity_resolver,
                                              spectral_analysis=spectral_analysis)
         self.artifacts_dir = Path(artifacts_dir) / "dynamic-windows"
+        self._database_path = Path(database_path)
+        self._root_artifacts_dir = Path(artifacts_dir)
+        self._completed_run_fallback = completed_run_fallback
         self.artifacts_dir.mkdir(parents=True, exist_ok=True)
         from app.services.analysis.windows.stateful_replay import StatefulReplayStore
         self._planner.stateful_replay_store = StatefulReplayStore(self.artifacts_dir)
@@ -79,6 +84,8 @@ class DynamicWindowService:
         self._artifact_store.cleanup()
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="dynamic-window")
         self._lock = threading.RLock()
+        self._window_locks = WeakValueDictionary()
+        self._active_admissions = 0
         self._pending: dict[str, Any] = {}
         self._max_pending_windows = max_pending_windows
         self._stop = threading.Event()
@@ -92,9 +99,14 @@ class DynamicWindowService:
             self._executor.shutdown(wait=False, cancel_futures=True)
         self._recovery_thread.join(timeout=5)
         if wait:
-            # Do not hold the gate: execution cleanup removes its pending entry.
+            # Do not hold the gate; completion callbacks remove pending work.
             self._executor.shutdown(wait=True, cancel_futures=True)
-        self._artifact_store.close()
+        self._close_artifact_store_if_idle()
+
+    def _close_artifact_store_if_idle(self) -> None:
+        with self._lock:
+            if self._stop.is_set() and not self._pending and not self._active_admissions:
+                self._artifact_store.close()
 
     def ensure(self, payload: DynamicWindowRequest) -> dict[str, Any]:
         require_active_algorithm_id(payload.algorithm_id)
@@ -104,26 +116,46 @@ class DynamicWindowService:
         with performance_trace("dynamic_window_admission_perf",
                 request_id=payload.request_id, algorithm_id=payload.algorithm_id,
                 recording_id=payload.recording_id, cursor_sample=payload.cursor_sample) as trace:
-            if self._stop.is_set():
-                raise DynamicWindowCapacityExceededError("动态分析服务正在关闭。")
-            with measure_performance("request_planning"):
-                prepared = self._planner.prepare(payload, recovering=recovering)
             waiting = time.perf_counter()
             with self._lock:
                 trace.add("lock_wait", (time.perf_counter() - waiting) * 1000)
-                held = time.perf_counter()
+                if self._stop.is_set():
+                    raise DynamicWindowCapacityExceededError("动态分析服务正在关闭。")
+                self._active_admissions += 1
+            try:
+                with measure_performance("request_planning"):
+                    prepared = self._planner.prepare(payload, recovering=recovering)
+                ownership = {"transferred": False}
                 try:
-                    if self._stop.is_set():
-                        if hasattr(prepared.inputs.payload, "close"):
-                            prepared.inputs.payload.close()
-                        raise DynamicWindowCapacityExceededError("动态分析服务正在关闭。")
-                    value = self._ensure_locked(payload, prepared, recovering=recovering)
+                    plan = prepared.plan
+                    key = (prepared.session.session_id, plan.start_sample, plan.end_sample)
+                    with self._lock:
+                        window_lock = self._window_locks.get(key)
+                        if window_lock is None:
+                            window_lock = self._window_locks[key] = threading.Lock()
+                    with window_lock:
+                        if self._stop.is_set():
+                            raise DynamicWindowCapacityExceededError("动态分析服务正在关闭。")
+                        value = self._admit_window(
+                            payload, prepared, recovering=recovering, ownership=ownership,
+                        )
                     trace.identity.update(window_id=value["window_id"], state=value["state"])
                     return value
                 finally:
-                    trace.add("lock_held", (time.perf_counter() - held) * 1000)
+                    if not ownership["transferred"]:
+                        close = getattr(prepared.inputs.payload, "close", None)
+                        if callable(close):
+                            close()
+            finally:
+                with self._lock:
+                    self._active_admissions -= 1
+                self._close_artifact_store_if_idle()
 
-    def _ensure_locked(self, payload: DynamicWindowRequest, prepared: PreparedDynamicWindow, *, recovering: DynamicWindowRecord | None = None) -> dict[str, Any]:
+    def _admit_window(
+        self, payload: DynamicWindowRequest, prepared: PreparedDynamicWindow, *,
+        recovering: DynamicWindowRecord | None = None,
+        ownership: dict[str, bool],
+    ) -> dict[str, Any]:
         session, capability = prepared.session, prepared.capability
         typed_config, inputs, plan = prepared.config, prepared.inputs, prepared.plan
         session_identity = plan.session_identity
@@ -177,6 +209,29 @@ class DynamicWindowService:
             return response(session.session_id, window, plan, request_id, subscription_id=subscription_id,
                                   scientific_cache_key=session_cache_key(session),
                                   scientific_configuration_json=session_scientific_configuration_json(session))
+        if (self._completed_run_fallback is not None and window.state == "queued"
+                and not payload.retry and recovering is None
+                and self.repository.get_active_attempt(window.window_id) is None):
+            fallback = self._completed_run_fallback
+            materialized = fallback(
+                session=session, plan=plan, identity=identity, capability=capability,
+                database_path=self._database_path, artifacts_root=self._root_artifacts_dir,
+                dynamic_artifact_store=self._artifact_store, dynamic_repository=self.repository,
+                window_record=window,
+            ) if callable(fallback) else None
+            if materialized is not None:
+                ready_window, result = materialized
+                subscription_id = self.repository.create_subscription(
+                    ready_window.window_id, request_id, project_id=payload.project_id,
+                ).subscription_id
+                self._logger.info(
+                    "dynamic_window_completed_run_hit algorithm_id=%s recording_id=%s request_id=%s window_id=%s admission_ms=%.1f",
+                    identity.algorithm_id, identity.recording_id, request_id,
+                    ready_window.window_id, (time.perf_counter() - started) * 1000,
+                )
+                return response(session.session_id, ready_window, plan, request_id, result=result, subscription_id=subscription_id,
+                                scientific_cache_key=session_cache_key(session),
+                                scientific_configuration_json=session_scientific_configuration_json(session))
         # Fence leases left by a crashed process. The current ensure request
         # supplies the immutable inputs needed to submit the recovery attempt.
         self.repository.recover_expired_attempts()
@@ -217,12 +272,19 @@ class DynamicWindowService:
         # release it through the shared coordinator.
         if attempt.state == "queued" and attempt.producer_mode != "full":
             with self._lock:
+                if self._stop.is_set():
+                    raise DynamicWindowCapacityExceededError("动态分析服务正在关闭。")
                 if attempt.attempt_id not in self._pending:
                     future = self._executor.submit(
                         self._execute, window.window_id, session.session_id, capability,
                         typed_config, inputs, identity, plan, attempt.attempt_id,
                         attempt_request_id, time.perf_counter())
                     self._pending[attempt.attempt_id] = future
+                    future.add_done_callback(
+                        lambda completed, attempt_id=attempt.attempt_id, worker_inputs=inputs:
+                            self._worker_completed(attempt_id, worker_inputs, completed)
+                    )
+                    ownership["transferred"] = True
                     self._logger.info(
                         "dynamic_window_queued algorithm_id=%s recording_id=%s request_id=%s window_id=%s attempt_id=%s target_samples=%s:%s context_samples=%s:%s state=%s admission_ms=%.1f planning_ms=%.1f input_resolution_ms=%.1f window_planning_ms=%.1f",
                         identity.algorithm_id, identity.recording_id, attempt_request_id,
@@ -238,37 +300,45 @@ class DynamicWindowService:
     def _recover_loop(self) -> None:
         while not self._stop.wait(1):
             try:
-                with self._lock:
-                    self._recover_pending()
+                self._recover_pending()
             except Exception:
                 self._logger.exception("dynamic_window_recovery_failed")
 
     def _recover_pending(self) -> None:
-        """Recovery shares the admission owner lock with exclusive cache maintenance."""
-        self.repository.recover_expired_attempts()
-        self.repository.recover_orphaned_full_producers()
-        for window in self.repository.recoverable_windows(self._max_pending_windows):
+        """Count background recovery as an owner while maintenance clears caches."""
+        with self._lock:
             if self._stop.is_set():
                 return
-            session = self.repository.get_session(window.session_id)
-            if session.algorithm_id not in {item.manifest.algorithm_id for item in self.capabilities.list()}:
-                continue
-            payload = DynamicWindowRequest(
-                recording_id=session.recording_id, algorithm_id=session.algorithm_id,
-                definition_id=session.definition_id, definition_version=session.definition_version,
-                config=session.configuration, cursor_sample=window.end_sample,
-                project_id=session.project_id, request_id=f"recovery-{uuid4().hex}",
-            )
-            try:
-                self._ensure(payload, recovering=window)
-            except DynamicWindowCapacityExceededError:
-                break
-            except (KeyError, ValueError) as exc:
-                self._logger.exception("dynamic_window_recovery_invalid window_id=%s", window.window_id)
-                current = self.repository.get_window(window.window_id)
-                if current.state == "queued":
-                    self.repository.transition_window(window.window_id, "failed", quality="failed",
-                        failure={"code": "WINDOW_RECOVERY_IDENTITY_INVALID", "message": str(exc)})
+            self._active_admissions += 1
+        try:
+            self.repository.recover_expired_attempts()
+            self.repository.recover_orphaned_full_producers()
+            for window in self.repository.recoverable_windows(self._max_pending_windows):
+                if self._stop.is_set():
+                    return
+                session = self.repository.get_session(window.session_id)
+                if session.algorithm_id not in {item.manifest.algorithm_id for item in self.capabilities.list()}:
+                    continue
+                payload = DynamicWindowRequest(
+                    recording_id=session.recording_id, algorithm_id=session.algorithm_id,
+                    definition_id=session.definition_id, definition_version=session.definition_version,
+                    config=session.configuration, cursor_sample=window.end_sample,
+                    project_id=session.project_id, request_id=f"recovery-{uuid4().hex}",
+                )
+                try:
+                    self._ensure(payload, recovering=window)
+                except DynamicWindowCapacityExceededError:
+                    break
+                except (KeyError, ValueError) as exc:
+                    self._logger.exception("dynamic_window_recovery_invalid window_id=%s", window.window_id)
+                    current = self.repository.get_window(window.window_id)
+                    if current is not None and current.state == "queued":
+                        self.repository.transition_window(window.window_id, "failed", quality="failed",
+                            failure={"code": "WINDOW_RECOVERY_IDENTITY_INVALID", "message": str(exc)})
+        finally:
+            with self._lock:
+                self._active_admissions -= 1
+            self._close_artifact_store_if_idle()
 
     def get(self, window_id: str, *, project_id: str | None = None,
             include_projection_source: bool = False) -> dict[str, Any]:
@@ -318,8 +388,18 @@ class DynamicWindowService:
                     compute_coordinator=self.compute_coordinator,
                 )
         finally:
-            with self._lock:
-                self._pending.pop(attempt_id, None)
+            close = getattr(inputs.payload, "close", None)
+            if callable(close):
+                close()
+
+    def _worker_completed(self, attempt_id: str, inputs: Any, future: Any) -> None:
+        with self._lock:
+            self._pending.pop(attempt_id, None)
+        if future.cancelled():
+            close = getattr(inputs.payload, "close", None)
+            if callable(close):
+                close()
+        self._close_artifact_store_if_idle()
 
     def _write_artifact(self, window_id: str, result: DynamicWindowResult) -> str:
         window = self.repository.get_window(window_id)

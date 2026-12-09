@@ -43,6 +43,24 @@ public sealed class ReviewFullRunHttpTests
         Assert.Equal("ARTIFACT_INTEGRITY_FAILED", error.Code);
     }
 
+    [Fact]
+    public async Task Paged_preview_with_compact_and_array_filter_appends_expected_query_params()
+    {
+        var preview = ReviewFullRunAnalysisTests.BuildStftStructuredPreview();
+        using var http = new HttpClient(new Handler(request =>
+        {
+            Assert.Contains("evidence_mode=none", request.RequestUri!.Query);
+            Assert.Contains("array_keys=power_db", request.RequestUri.Query);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new StructuredPreviewPage(preview, 0, 4, null)),
+            };
+        })) { BaseAddress = new Uri("http://localhost/") };
+        var result = await new HttpAlgorithmClient(http).GetStructuredPreviewPageAsync(
+            preview.RunId, 0, 500_000, "none", "power_db", CancellationToken.None);
+        Assert.Equal(preview.RunId, result.Preview.RunId);
+    }
+
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>

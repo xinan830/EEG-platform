@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
+
 from .contracts import (
     AlgorithmEvidence,
     AlgorithmModule,
@@ -16,6 +18,46 @@ from .errors import UnsupportedAlgorithmModeError
 from .execution_control import ExecutionControl
 from .evidence import with_sample_coordinate
 from .result_validation import validate_algorithm_result
+
+_EVIDENCE_KEYS = frozenset({"source_quality", "spectral_evidence", "calculation_trace", "extensions"})
+
+
+def _normalize_window_evidence(
+    evidence: dict[str, Any], start_s: float, end_s: float, sfreq_hz: float,
+) -> dict[str, Any]:
+    ev = _normalize_numpy_values(
+        with_sample_coordinate(evidence, {"start_s": start_s, "end_s": end_s}, sfreq_hz)
+    )
+    if (
+        not isinstance(ev, dict)
+        or not ev.keys() <= _EVIDENCE_KEYS
+        or any(not isinstance(v, dict) for v in ev.values())
+        or any(not isinstance(v, dict) for v in ev.get("extensions", {}).values())
+    ):
+        return AlgorithmEvidence.model_validate(ev).model_dump(mode="json")
+    sq = ev.get("source_quality", {})
+    if isinstance(sq.get("rejected_reasons"), tuple):
+        sq = {**sq, "rejected_reasons": list(sq["rejected_reasons"])}
+    return {
+        "source_quality": sq,
+        "spectral_evidence": ev.get("spectral_evidence", {}),
+        "calculation_trace": ev.get("calculation_trace", {}),
+        "extensions": ev.get("extensions", {}),
+    }
+
+
+def _normalize_numpy_values(value: Any) -> Any:
+    if isinstance(value, np.ndarray):
+        return _normalize_numpy_values(value.tolist())
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, dict):
+        normalized = {key: _normalize_numpy_values(item) for key, item in value.items()}
+        return value if all(normalized[key] is item for key, item in value.items()) else normalized
+    if isinstance(value, (list, tuple)):
+        normalized = [_normalize_numpy_values(item) for item in value]
+        return value if all(new is old for new, old in zip(normalized, value)) else normalized
+    return value
 
 
 class AlgorithmRuntime:
@@ -62,25 +104,21 @@ class AlgorithmRuntime:
                 self._with_sample_coordinate(result.evidence, result.actual_range, inputs.sfreq_hz)
             ).model_dump(mode="json")
             for window in result.windows:
-                window.evidence = AlgorithmEvidence.model_validate(
-                    self._with_sample_coordinate(
-                        window.evidence,
-                        {"start_s": window.start_s, "end_s": window.end_s},
-                        inputs.sfreq_hz,
-                    )
-                ).model_dump(mode="json")
+                window.evidence = _normalize_window_evidence(
+                    window.evidence, window.start_s, window.end_s, inputs.sfreq_hz,
+                )
             return result
         validate_algorithm_result(result, module.manifest, "dynamic", module.requested_channels(typed_config))
-        result.point_evidence = [
-            AlgorithmEvidence.model_validate(
-                self._with_sample_coordinate(
-                    item,
-                    result.windows[index] if index < len(result.windows) else None,
-                    inputs.sfreq_hz,
-                )
-            ).model_dump(mode="json")
-            for index, item in enumerate(result.point_evidence)
-        ]
+        point_evidence = []
+        for index, item in enumerate(result.point_evidence):
+            win = result.windows[index] if index < len(result.windows) else None
+            if isinstance(win, dict) and "start_s" in win and "end_s" in win:
+                point_evidence.append(_normalize_window_evidence(item, win["start_s"], win["end_s"], inputs.sfreq_hz))
+            else:
+                point_evidence.append(AlgorithmEvidence.model_validate(
+                    self._with_sample_coordinate(item, win, inputs.sfreq_hz)
+                ).model_dump(mode="json"))
+        result.point_evidence = point_evidence
         return result
 
     @staticmethod

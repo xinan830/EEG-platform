@@ -25,7 +25,7 @@ from app.algorithms.spectral_snapshot import spectral_execution_snapshot
 from app.scientific.primitives.spectral import band_power
 from app.algorithm_runtime.windows import (
     build_dynamic_analysis_frames,
-    controlled_frames,
+    execute_ordered_frames,
     latest_dynamic_analysis_frame_at_or_before,
 )
 from app.scientific.contracts.types import SampleRange
@@ -38,6 +38,7 @@ from .manifest import MANIFEST
 
 class PsdAlgorithm:
     manifest = MANIFEST
+    windows_independent = True
     on_demand_default_enabled = True
     config_model = PsdConfig
     output_schema = MANIFEST.output_schema
@@ -347,7 +348,18 @@ class PsdAlgorithm:
         if trend_high_hz >= inputs.sfreq_hz / 2.0:
             raise ValueError("动态 PSD 的固定趋势范围 1–50 Hz 超出奈奎斯特频率")
         frequencies = self._frequency_axis(inputs.sfreq_hz, trend_low_hz, trend_high_hz)
-        for frame in controlled_frames(frames, inputs.execution_context):
+        if (
+            callable(getattr(inputs.payload, "iter_batch_annotated_spectra", None))
+            and type(self)._load is PsdAlgorithm._load
+            and "load_spectrum" not in getattr(getattr(inputs.payload, "_spectral_analysis", None), "__dict__", {})
+        ):
+            from .batch_runner import execute_psd_dynamic_batch
+
+            return execute_psd_dynamic_batch(
+                self, inputs, config, frames, window_s=window_s, step_s=step_s,
+                frequencies=frequencies, trend_low_hz=trend_low_hz, trend_high_hz=trend_high_hz,
+            )
+        def execute_frame(frame: Any) -> tuple[np.ndarray, np.ndarray, StructuredSeriesWindow]:
             sample_range = SampleRange.from_seconds(frame.window_start_s, frame.window_end_s, inputs.sfreq_hz)
             failure = None
             quality = "clean"
@@ -360,15 +372,13 @@ class PsdAlgorithm:
                 if cached is not None:
                     if cached.state == "ready":
                         row = np.asarray(cached.arrays["psd"], dtype=float)
-                        band_share_rows.append(np.asarray(cached.arrays["band_share"], dtype=float))
                         evidence = dict(cached.evidence)
-                        rows.append(row)
-                        windows.append(StructuredSeriesWindow(
+                        window = StructuredSeriesWindow(
                             start_sample=sample_range.start_sample, end_sample=sample_range.end_sample,
                             start_s=frame.window_start_s, end_s=frame.window_end_s,
                             state=frame.state, quality=cached.quality, evidence=evidence,
-                        ))
-                        continue
+                        )
+                        return row, np.asarray(cached.arrays["band_share"], dtype=float), window
                     if cached.state == "rejected":
                         raise SpectralQualityGateError((cached.failure or {}).get("details", {}))
                     raise ValueError((cached.failure or {}).get("message", "cached PSD window unavailable"))
@@ -385,7 +395,6 @@ class PsdAlgorithm:
                 row, band_share, channel_quality = self._channel_rows(
                     spectrum, inputs.channels, current_frequencies,
                 )
-                band_share_rows.append(band_share)
                 evidence = self._dynamic_evidence(spectrum)
                 evidence["extensions"] = {"channel_quality": {"by_channel": dict(zip(inputs.channels, channel_quality, strict=True))}}
                 if all(item.get("status") == "unavailable" for item in channel_quality):
@@ -399,7 +408,7 @@ class PsdAlgorithm:
                     quality = "clean" if all(item.get("status") == "clean" for item in channel_quality) else "partial"
             except SpectralQualityGateError as exc:
                 row = np.full((len(inputs.channels), frequencies.size), np.nan, dtype=float)
-                band_share_rows.append(np.full((len(inputs.channels), 5), np.nan, dtype=float))
+                band_share = np.full((len(inputs.channels), 5), np.nan, dtype=float)
                 quality = "gate_failed"
                 state = "Rejected"
                 evidence = {"source_quality": dict(exc.quality), "spectral_evidence": dict(exc.quality.get("evidence", {}))}
@@ -410,16 +419,24 @@ class PsdAlgorithm:
                 )
             except ValueError as exc:
                 row = np.full((len(inputs.channels), frequencies.size), np.nan, dtype=float)
-                band_share_rows.append(np.full((len(inputs.channels), 5), np.nan, dtype=float))
+                band_share = np.full((len(inputs.channels), 5), np.nan, dtype=float)
                 quality = "unavailable"
                 state = "Unavailable"
                 failure = AlgorithmFailure(code="PSD_WINDOW_UNAVAILABLE", message=str(exc))
-            rows.append(row)
-            windows.append(StructuredSeriesWindow(
+            window = StructuredSeriesWindow(
                 start_sample=sample_range.start_sample, end_sample=sample_range.end_sample,
                 start_s=frame.window_start_s, end_s=frame.window_end_s,
                 state=state, quality=quality, failure=failure, evidence=evidence,
-            ))
+            )
+            return row, band_share, window
+
+        results = execute_ordered_frames(
+            frames, execute_frame, inputs.execution_context,
+            independent=self.windows_independent,
+        )
+        rows = [result[0] for result in results]
+        band_share_rows = [result[1] for result in results]
+        windows = [result[2] for result in results]
 
         state_values = {window.state for window in windows}
         overall = "clean" if state_values == {"Complete"} else "partial"

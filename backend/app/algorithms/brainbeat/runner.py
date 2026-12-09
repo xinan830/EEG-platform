@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+
+import numpy as np
 
 from app.algorithm_runtime.contracts import (
     AlgorithmConfigBase, AlgorithmExecutionSnapshot, AlgorithmFailure,
@@ -8,6 +11,8 @@ from app.algorithm_runtime.contracts import (
 )
 from app.algorithm_runtime.parameter_schema import AlgorithmParameter, ParameterOption, ParameterSchema
 from app.algorithm_runtime.windows import build_dynamic_analysis_frames, controlled_frames
+from app.scientific.primitives.spectral import default_scientific_workers
+from app.scientific.contracts.types import SampleRange
 from app.scientific.quality import SpectralQualityGateError
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
 from app.algorithms.spectral_snapshot import spectral_execution_snapshot
@@ -23,6 +28,7 @@ from .window import BrainbeatWindowCapability
 class BrainbeatAlgorithm(BrainbeatWindowCapability):
     manifest = MANIFEST
     individualized = False
+    windows_independent = True
     on_demand_default_enabled = True
     config_model = BrainbeatConfig
 
@@ -97,27 +103,108 @@ class BrainbeatAlgorithm(BrainbeatWindowCapability):
             window_s=window_s, step_s=step_s, minimum_window_s=self.manifest.dynamic_policy.minimum_window_s,
             allow_warmup=self.manifest.dynamic_policy.allow_warmup)
         results: list[AlgorithmResult] = []
-        for frame in controlled_frames(frames, inputs.execution_context):
-            requested_range = {"start_s": frame.window_start_s, "end_s": frame.window_end_s}
-            try:
-                spectrum = load_brainbeat_spectrum(
-                    inputs, fz_channel=inputs.channel, pz_channel=config.pz_channel,
-                    start_s=frame.window_start_s, end_s=frame.window_end_s,
-                    notch_hz=config.notch_hz,
+        if (
+            callable(getattr(inputs.payload, "iter_batch_strict_spectra", None))
+            and hasattr(inputs.payload, "load_spectral_source")
+            and getattr(load_brainbeat_spectrum, "__module__", "") == "app.algorithms.brainbeat.signal_source"
+            and "load_spectrum" not in getattr(getattr(inputs.payload, "_spectral_analysis", None), "__dict__", {})
+        ):
+            sfreq = float(inputs.sfreq_hz)
+            total_samples = int(round(inputs.duration_s * sfreq))
+            frame_bounds = [
+                (sample_range.start_sample, min(total_samples, sample_range.end_sample))
+                for f in frames
+                for sample_range in (SampleRange.from_seconds(f.window_start_s, f.window_end_s, sfreq),)
+            ]
+            low_hz, high_hz = (float(v) for v in ANALYSIS_CONTRACT["bandpass_hz"])
+            ch_iter = inputs.payload.iter_batch_strict_spectra(
+                frame_bounds, channels=[inputs.channel, config.pz_channel],
+                filter_low_hz=low_hz, filter_high_hz=high_hz,
+                output_low_hz=1.0, output_high_hz=30.0, notch_hz=config.notch_hz,
+                roles=("Fz", "Pz"),
+            )
+            use_roi = self.individualized and hasattr(inputs.payload, "load_posterior_roi_spectrum")
+            if use_roi:
+                from app.services.analysis.batch_strict_spectral_source import resolve_batch_posterior_roi
+
+                roi_plan = resolve_batch_posterior_roi(inputs.payload, config.pz_channel)
+                roi_info = roi_plan.to_evidence()
+                roi_iter = inputs.payload.iter_batch_strict_spectra(
+                    frame_bounds, channels=list(roi_plan.source_channels),
+                    filter_low_hz=low_hz, filter_high_hz=high_hz,
+                    output_low_hz=1.0, output_high_hz=30.0, notch_hz=config.notch_hz,
+                    posterior_roi_plan=roi_plan,
                 )
-                iapf_spectrum, iapf_roi_info = self._load_iapf_roi(
-                    inputs, config, frame.window_start_s, frame.window_end_s,
-                )
-                results.append(compute_brainbeat(spectrum, fz_channel=inputs.channel, pz_channel=config.pz_channel,
+            else:
+                roi_info = None
+                roi_iter = None
+
+            def _eval_brainbeat(item: tuple[int, Any, Any]) -> AlgorithmResult:
+                global_w, spec_or_exc, roi_or_exc = item
+                frame = frames[global_w]
+                requested_range = {"start_s": frame.window_start_s, "end_s": frame.window_end_s}
+                for exc in (spec_or_exc, roi_or_exc):
+                    if isinstance(exc, SpectralQualityGateError):
+                        quality = dict(exc.quality)
+                        return AlgorithmResult(
+                            value=None, unit="ratio", channel=f"{inputs.channel}/{config.pz_channel}",
+                            requested_range=requested_range, actual_range=requested_range, quality="gate_failed",
+                            failure=AlgorithmFailure(code="PSD_QUALITY_GATE_FAILED", message="当前 Brainbeat 动态窗口未通过 PSD 质量门", detail=quality),
+                            evidence={"source_quality": quality, "spectral_evidence": dict(quality.get("evidence", {}))},
+                        )
+                return compute_brainbeat(
+                    spec_or_exc, fz_channel=inputs.channel, pz_channel=config.pz_channel,
                     requested_range=requested_range, actual_range=requested_range,
                     individualized=self.individualized,
-                    iapf_spectrum=iapf_spectrum, iapf_roi_info=iapf_roi_info))
-            except SpectralQualityGateError as exc:
-                quality = dict(exc.quality)
-                results.append(AlgorithmResult(value=None, unit="ratio", channel=f"{inputs.channel}/{config.pz_channel}",
-                    requested_range=requested_range, actual_range=requested_range, quality="gate_failed",
-                    failure=AlgorithmFailure(code="PSD_QUALITY_GATE_FAILED", message="当前 Brainbeat 动态窗口未通过 PSD 质量门", detail=quality),
-                    evidence={"source_quality": quality, "spectral_evidence": dict(quality.get("evidence", {}))}))
+                    iapf_spectrum=roi_or_exc, iapf_roi_info=roi_info if roi_or_exc is not None else None,
+                )
+
+            for ch_chunk in ch_iter:
+                roi_chunk = next(roi_iter) if roi_iter is not None else None
+                chunk_items = []
+                for local_w in range(ch_chunk.stop_index - ch_chunk.start_index):
+                    global_w = ch_chunk.start_index + local_w
+                    s_sample, e_sample = frame_bounds[global_w]
+                    try:
+                        spec_obj: Any = ch_chunk.build_window_estimate(local_w, s_sample, e_sample)
+                    except SpectralQualityGateError as exc:
+                        spec_obj = exc
+                    roi_obj: Any = None
+                    if roi_chunk is not None and not isinstance(spec_obj, SpectralQualityGateError):
+                        try:
+                            roi_obj = roi_chunk.build_window_estimate(local_w, s_sample, e_sample)
+                        except SpectralQualityGateError as exc:
+                            roi_obj = exc
+                    chunk_items.append((global_w, spec_obj, roi_obj))
+                if use_roi and len(chunk_items) >= 8:
+                    with ThreadPoolExecutor(max_workers=default_scientific_workers(), thread_name_prefix="brainbeat") as pool:
+                        results.extend(pool.map(_eval_brainbeat, chunk_items))
+                else:
+                    results.extend(_eval_brainbeat(item) for item in chunk_items)
+                if inputs.execution_context is not None and hasattr(inputs.execution_context, "advance_completed"):
+                    inputs.execution_context.advance_completed(ch_chunk.stop_index - ch_chunk.start_index)
+        else:
+            for frame in controlled_frames(frames, inputs.execution_context):
+                requested_range = {"start_s": frame.window_start_s, "end_s": frame.window_end_s}
+                try:
+                    spectrum = load_brainbeat_spectrum(
+                        inputs, fz_channel=inputs.channel, pz_channel=config.pz_channel,
+                        start_s=frame.window_start_s, end_s=frame.window_end_s,
+                        notch_hz=config.notch_hz,
+                    )
+                    iapf_spectrum, iapf_roi_info = self._load_iapf_roi(
+                        inputs, config, frame.window_start_s, frame.window_end_s,
+                    )
+                    results.append(compute_brainbeat(spectrum, fz_channel=inputs.channel, pz_channel=config.pz_channel,
+                        requested_range=requested_range, actual_range=requested_range,
+                        individualized=self.individualized,
+                        iapf_spectrum=iapf_spectrum, iapf_roi_info=iapf_roi_info))
+                except SpectralQualityGateError as exc:
+                    quality = dict(exc.quality)
+                    results.append(AlgorithmResult(value=None, unit="ratio", channel=f"{inputs.channel}/{config.pz_channel}",
+                        requested_range=requested_range, actual_range=requested_range, quality="gate_failed",
+                        failure=AlgorithmFailure(code="PSD_QUALITY_GATE_FAILED", message="当前 Brainbeat 动态窗口未通过 PSD 质量门", detail=quality),
+                        evidence={"source_quality": quality, "spectral_evidence": dict(quality.get("evidence", {}))}))
         return AlgorithmSeriesResult(values=[item.value for item in results], time_s=[frame.time_s for frame in frames], unit="ratio",
             channel=f"{inputs.channel}/{config.pz_channel}", windows=[{"start_s": frame.window_start_s, "end_s": frame.window_end_s} for frame in frames],
             quality=[item.quality for item in results], failures=[item.failure for item in results],

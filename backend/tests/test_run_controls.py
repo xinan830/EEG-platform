@@ -3,7 +3,7 @@ import threading
 
 import pytest
 
-from app.algorithm_runtime.windows import build_dynamic_analysis_frames, controlled_frames
+from app.algorithm_runtime.windows import build_dynamic_analysis_frames, controlled_frames, execute_ordered_frames
 from app.models.run import RunCreateRequest, RunStatus
 from app.services.analysis.runs.run_execution_context import RunCancelledError, RunExecutionContext
 from app.services.analysis.runs.run_worker import RunWorker
@@ -58,6 +58,24 @@ def test_unhandled_window_error_does_not_count_or_mask_error():
         for _ in controlled_frames(frames, context):
             raise ValueError("original")
     assert progress == []
+
+
+def test_ordered_window_executor_bounds_concurrency_and_preserves_results():
+    import time
+    from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
+
+    progress = []
+    frames = build_dynamic_analysis_frames(0, 13, duration_s=13, window_s=5, step_s=1, allow_warmup=False)
+    context = RunExecutionContext(lambda: False, progress.append, len(frames),
+                                  compute_coordinator=ScientificComputeCoordinator(max_active=2))
+    context.window_parallelism = 2
+    results = execute_ordered_frames(
+        frames, lambda frame: (time.sleep((13 - frame.time_s) * 0.0005), frame.time_s)[1],
+        context, independent=True,
+    )
+    assert results == [frame.time_s for frame in frames]
+    assert context.completed == len(frames)
+    assert progress[-1] == len(frames)
 
 
 def test_cancellation_after_first_window_preserves_progress_and_no_artifact(tmp_path, monkeypatch):

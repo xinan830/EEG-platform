@@ -188,6 +188,14 @@ class _RecordingAlgorithmContext:
         )
         return self.load_spectral_source(request, role_to_channel=dict(zip(channels, channels)), include_welch_segments=include_welch_segments)
 
+    def iter_batch_annotated_spectra(self, frame_bounds: list[tuple[int, int]], **kwargs: Any) -> Any:
+        from app.services.analysis.batch_spectral_source import iter_batch_annotated_spectra
+        return iter_batch_annotated_spectra(self, frame_bounds, **kwargs)
+
+    def iter_batch_strict_spectra(self, frame_bounds: list[tuple[int, int]], **kwargs: Any) -> Any:
+        from app.services.analysis.batch_strict_spectral_source import iter_batch_strict_spectra
+        return iter_batch_strict_spectra(self, frame_bounds, **kwargs)
+
     def load_posterior_roi_spectrum(self, **kwargs: Any) -> Any:
         from app.services.analysis.posterior_roi_source import load_posterior_roi_spectrum
         return load_posterior_roi_spectrum(self, **kwargs)

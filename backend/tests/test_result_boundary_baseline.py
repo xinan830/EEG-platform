@@ -9,6 +9,7 @@ import pytest
 
 from result_boundary_support import compare_value, snapshot_run, validate_current_scalar_reference
 from app.core.provenance import sha256_json
+from app.algorithm_runtime.window_evidence import decode_window_evidence
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,9 +29,17 @@ def test_current_run_and_artifact_match_frozen_boundary(tmp_path, case, record_p
         expected = json.loads(str(baseline[prefix + "snapshot_json"].item()))
         assert actual["analysis_provenance"]["config_sha256"] == sha256_json(actual["resolved_config"])
         errors = compare_value(actual, expected)
-        assert set(arrays) == set(case["array_keys"])
-        for name, values in arrays.items():
+        public_arrays = {name: values for name, values in arrays.items() if not name.startswith("__")}
+        assert set(public_arrays) == set(case["array_keys"])
+        for name, values in public_arrays.items():
             wanted = baseline[prefix + name]
+            if name == "window_evidence_json":
+                errors.extend(compare_value(
+                    decode_window_evidence(values, arrays.get("__window_evidence_psd")),
+                    decode_window_evidence(wanted),
+                    path=name,
+                ))
+                continue
             assert values.shape == wanted.shape, name
             if values.dtype.kind in "US":
                 errors.extend(compare_value(

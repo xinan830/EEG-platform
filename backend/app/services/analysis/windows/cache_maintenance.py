@@ -33,7 +33,7 @@ class CacheMaintenanceService:
         # Recovery and admission share this owner lock; finishing cancelled jobs
         # still count as pending even after their SQLite state becomes terminal.
         with self.windows._lock:
-            if self.windows._pending:
+            if self.windows._pending or self.windows._active_admissions:
                 raise CacheMaintenanceError("CACHE_BUSY", "算法任务尚未结束，请关闭回放并等待分析完成后重试。")
             files = self._cache_files()
             counts = self._clear_records()

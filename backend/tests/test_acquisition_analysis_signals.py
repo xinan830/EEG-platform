@@ -306,6 +306,33 @@ def test_source_projection_enters_cache_identity(tmp_path):
     assert changed["definition_sha256"] != resolved["definition_sha256"]
 
 
+def test_analysis_signal_provenance_reuses_verified_snapshot_and_invalidates_on_manifest_change(tmp_path):
+    root = tmp_path / "recording"
+    fixture_recording(root)
+    service = RecordingService(tmp_path / "stored", tmp_path / "db.sqlite3")
+    recording = service.register_wpf_recording(str(root), signal_mode="acquisition_montage")
+    original = service._analysis_signal_provenance
+    calls = 0
+
+    def count_resolutions(value):
+        nonlocal calls
+        calls += 1
+        return original(value)
+
+    service._analysis_signal_provenance = count_resolutions
+    first = service.analysis_signal_provenance(recording)
+    first["source_mapping"].clear()
+    assert service.analysis_signal_provenance(recording)["source_mapping"]
+    assert calls == 1
+
+    manifest_path = root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["provenance_cache_test"] = True
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    service.analysis_signal_provenance(recording)
+    assert calls == 2
+
+
 def test_official_run_rejects_stale_historical_montage_identity(tmp_path):
     root = tmp_path / "recording"
     fixture_recording(root)

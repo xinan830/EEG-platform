@@ -70,7 +70,8 @@ def test_api_cursor_validation_missing_run_and_corruption(tmp_path, monkeypatch,
         store = service.runs.base.artifacts
         if dynamic:
             index = store._read_window_index(artifact)
-            path = store.root / index["windows"][0]["path"]
+            chunk = index["chunks"][0] if index["format"].endswith("chunked") else index["windows"][0]
+            path = store.root / chunk["path"]
         else:
             path = store.root / artifact.relative_path
         path.write_bytes(b"corrupt")

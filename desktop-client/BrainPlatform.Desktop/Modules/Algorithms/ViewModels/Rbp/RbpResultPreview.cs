@@ -53,41 +53,77 @@ public sealed partial class RbpResultPreview
     {
         if (preview.ScientificVersion != "official-rbp-v4" || preview.ChannelOrder is null || preview.ChannelOrder.Count == 0)
             throw new InvalidOperationException("RBP 结构化结果缺少当前 v4 导联顺序。");
-        var channelWindows = new List<RbpChannelWindowPoint>();
+        var channelWindows = new List<RbpChannelWindowPoint>(preview.ChannelOrder.Count * preview.Windows.Count);
         var timeAxis = ReadVector(preview.Axes, "time_s");
         var bandMatrices = CurrentBands.ToDictionary(band => band.Key, band => ReadMatrix(preview.Arrays, band.Key), StringComparer.Ordinal);
-        var windowsByEnd = preview.Windows.GroupBy(window => Number(window, "end_s"))
-            .ToDictionary(group => group.Key, group => group.First());
+        var windowsByEnd = new Dictionary<double, JsonElement>(preview.Windows.Count);
+        foreach (var item in preview.Windows)
+            windowsByEnd.TryAdd(Number(item, "end_s"), item);
         var channelIndexValues = ReadVector(preview.Axes, "channel_index");
         if (channelIndexValues.Length != preview.ChannelOrder.Count || CurrentBands.Any(band =>
                 bandMatrices[band.Key].Length != timeAxis.Length || bandMatrices[band.Key].Any(row => row.Length != preview.ChannelOrder.Count)))
             throw new InvalidOperationException("RBP 矩阵形状与窗口轴或导联顺序不一致。");
-        for (var channel = 0; channel < preview.ChannelOrder.Count; channel++)
+        var perWindowMeta = new (double Start, string State, string Quality, string FailureText,
+            Dictionary<string, string>? Warnings, Dictionary<string, string>? Failures)[timeAxis.Length];
         for (var window = 0; window < timeAxis.Length; window++)
         {
-            var shares = CurrentBands.Select(band => bandMatrices[band.Key][window][channel]).ToArray();
-            if (shares.Any(value => value is null || value < 0 || value > 1)) shares = new double?[CurrentBands.Length];
             var end = timeAxis[window];
-            var metadata = windowsByEnd.GetValueOrDefault(end);
-            var start = metadata.ValueKind == JsonValueKind.Object ? Number(metadata, "start_s") : double.NaN;
-            var state = metadata.ValueKind != JsonValueKind.Object ? "Complete" : String(metadata, "state");
-            var quality = metadata.ValueKind != JsonValueKind.Object ? "clean" : String(metadata, "quality");
-            var evidence = metadata.ValueKind == JsonValueKind.Object && metadata.TryGetProperty("evidence", out var item)
-                ? item : preview.SpectralEvidence;
-            var warning = ReadChannelWarnings(evidence).GetValueOrDefault(preview.ChannelOrder[channel], "");
-            var channelFailure = ReadChannelFailures(evidence).GetValueOrDefault(preview.ChannelOrder[channel], "");
-            if (state is "Rejected" or "Unavailable" || quality is "failed" or "unavailable") shares = new double?[CurrentBands.Length];
-            if (quality == "partial" && shares.All(value => value is not null)) quality = warning.Length > 0 ? "partial" : "clean";
-            if (warning.Length > 0 && shares.All(value => value is not null)) quality = "partial";
-            if (shares.All(value => value is null) && state is not ("Rejected" or "Unavailable"))
+            if (!windowsByEnd.TryGetValue(end, out var metadata) || metadata.ValueKind != JsonValueKind.Object)
             {
-                state = "Unavailable";
-                quality = "unavailable";
-                if (channelFailure.Length == 0) channelFailure = "当前导联缺少有效五频段结果";
+                var fallbackWarnings = preview.SpectralEvidence is { ValueKind: JsonValueKind.Object }
+                    ? ReadChannelWarnings(preview.SpectralEvidence) : null;
+                var fallbackFailures = preview.SpectralEvidence is { ValueKind: JsonValueKind.Object }
+                    ? ReadChannelFailures(preview.SpectralEvidence) : null;
+                perWindowMeta[window] = (double.NaN, "Complete", "clean", "", fallbackWarnings, fallbackFailures);
+                continue;
             }
-            channelWindows.Add(new RbpChannelWindowPoint(preview.ChannelOrder[channel], new RbpWindowPoint(end, start, end,
-                channelFailure.Length > 0 ? "Unavailable" : state, channelFailure.Length > 0 ? "unavailable" : quality,
-                channelFailure.Length > 0 ? channelFailure : metadata.ValueKind != JsonValueKind.Object ? "" : FailureText(metadata), shares, warning)));
+            var start = Number(metadata, "start_s");
+            var state = String(metadata, "state");
+            var quality = String(metadata, "quality");
+            var failureText = FailureText(metadata);
+            Dictionary<string, string>? warnings = null;
+            Dictionary<string, string>? failures = null;
+            var evidence = metadata.TryGetProperty("evidence", out var item) ? item : preview.SpectralEvidence;
+            if (evidence is { ValueKind: JsonValueKind.Object } evObj && evObj.EnumerateObject().MoveNext())
+            {
+                warnings = ReadChannelWarnings(evidence);
+                failures = ReadChannelFailures(evidence);
+            }
+            perWindowMeta[window] = (start, state, quality, failureText, warnings, failures);
+        }
+        for (var channel = 0; channel < preview.ChannelOrder.Count; channel++)
+        {
+            var channelName = preview.ChannelOrder[channel];
+            for (var window = 0; window < timeAxis.Length; window++)
+            {
+                var shares = new double?[CurrentBands.Length];
+                var invalidShare = false;
+                for (var bandIdx = 0; bandIdx < CurrentBands.Length; bandIdx++)
+                {
+                    var val = bandMatrices[CurrentBands[bandIdx].Key][window][channel];
+                    shares[bandIdx] = val;
+                    if (val is null || val < 0 || val > 1) invalidShare = true;
+                }
+                if (invalidShare) shares = new double?[CurrentBands.Length];
+                var end = timeAxis[window];
+                var meta = perWindowMeta[window];
+                var state = meta.State;
+                var quality = meta.Quality;
+                var warning = meta.Warnings is not null && meta.Warnings.TryGetValue(channelName, out var w) ? w : "";
+                var channelFailure = meta.Failures is not null && meta.Failures.TryGetValue(channelName, out var f) ? f : "";
+                if (state is "Rejected" or "Unavailable" || quality is "failed" or "unavailable") shares = new double?[CurrentBands.Length];
+                if (quality == "partial" && Array.TrueForAll(shares, value => value is not null)) quality = warning.Length > 0 ? "partial" : "clean";
+                if (warning.Length > 0 && Array.TrueForAll(shares, value => value is not null)) quality = "partial";
+                if (Array.TrueForAll(shares, value => value is null) && state is not ("Rejected" or "Unavailable"))
+                {
+                    state = "Unavailable";
+                    quality = "unavailable";
+                    if (channelFailure.Length == 0) channelFailure = "当前导联缺少有效五频段结果";
+                }
+                channelWindows.Add(new RbpChannelWindowPoint(channelName, new RbpWindowPoint(end, meta.Start, end,
+                    channelFailure.Length > 0 ? "Unavailable" : state, channelFailure.Length > 0 ? "unavailable" : quality,
+                    channelFailure.Length > 0 ? channelFailure : meta.FailureText, shares, warning)));
+            }
         }
         var primary = preview.ChannelOrder[0];
         var points = channelWindows.Where(item => item.Channel == primary).Select(item => item.Window).OrderBy(item => item.EndSeconds).ToArray();

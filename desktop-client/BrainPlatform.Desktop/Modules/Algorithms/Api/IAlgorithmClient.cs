@@ -36,6 +36,10 @@ public interface IAlgorithmClient
         string runId, int startWindow, int maxCells, CancellationToken cancellationToken) =>
         throw new NotSupportedException("当前算法客户端不支持分页结果读取。");
 
+    Task<StructuredPreviewPage> GetStructuredPreviewPageAsync(
+        string runId, int startWindow, int maxCells, string? evidenceMode, string? arrayKeys, CancellationToken cancellationToken) =>
+        GetStructuredPreviewPageAsync(runId, startWindow, maxCells, cancellationToken);
+
     Task<WindowPreviewResponse> GetWindowPreviewAsync(
         string runId,
         long? cursorSample,

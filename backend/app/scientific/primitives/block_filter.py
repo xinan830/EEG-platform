@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from scipy import signal
 
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
+from .spectral import default_scientific_workers
 
 
 def zero_phase_blocks(source: np.ndarray, target: np.ndarray, allocate: Callable,
@@ -67,16 +69,40 @@ def preprocess_blocks(source: np.ndarray, target: np.ndarray, sfreq: float,
                       check_cancelled: Callable[[], None] = lambda: None) -> None:
     if not np.isfinite([sfreq, low_hz, high_hz]).all() or not 0 < low_hz < high_hz < sfreq / 2:
         raise ValueError("预处理频率范围必须位于奈奎斯特频率以内")
-    current = source
+    b = a = None
     if notch_hz is not None:
         if not 0 < notch_hz < sfreq / 2 or not np.isfinite(notch_q) or notch_q <= 0:
             raise ValueError("陷波频率或质量因数无效")
         b, a = signal.iirnotch(notch_hz, notch_q, fs=sfreq)
+    sos = signal.butter(int(ANALYSIS_CONTRACT["bandpass_prototype_order"]),
+                        [low_hz, high_hz], btype="bandpass", fs=sfreq, output="sos")
+
+    count, channels = source.shape
+    bp_taps = 2 * len(sos) + 1 - min(int((sos[:, 2] == 0).sum()), int((sos[:, 5] == 0).sum()))
+    max_taps = max(bp_taps, max(len(a), len(b)) if b is not None and a is not None else 0)
+    if count >= 100_000 and count * 8 <= 128 * 1024 * 1024 and count > 3 * max_taps:
+        def _filter_channel(ch_idx: int) -> tuple[int, np.ndarray]:
+            check_cancelled()
+            col = np.ascontiguousarray(source[:, ch_idx], dtype=np.float64)
+            if b is not None and a is not None:
+                col = signal.filtfilt(b, a, col)
+            return ch_idx, signal.sosfiltfilt(sos, col)
+
+        if channels >= 2:
+            workers = min(default_scientific_workers(), channels)
+            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="block-filter") as pool:
+                for ch_idx, filtered_col in pool.map(_filter_channel, range(channels)):
+                    target[:, ch_idx] = filtered_col
+        elif channels == 1:
+            _, filtered_col = _filter_channel(0)
+            target[:, 0] = filtered_col
+        return
+
+    current = source
+    if b is not None and a is not None:
         current = allocate(source.shape)
         zero_phase_blocks(source, current, allocate, b=b, a=a, block_samples=block_samples,
                           check_cancelled=check_cancelled, release=release)
-    sos = signal.butter(int(ANALYSIS_CONTRACT["bandpass_prototype_order"]),
-                        [low_hz, high_hz], btype="bandpass", fs=sfreq, output="sos")
     zero_phase_blocks(current, target, allocate, sos=sos, block_samples=block_samples,
                       check_cancelled=check_cancelled, release=release)
     if current is not source:

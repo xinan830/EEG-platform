@@ -32,10 +32,9 @@ def test_full_cache_wait_releases_batch_slot_for_interactive_window():
         cached_window_provider=provider,
         compute_coordinator=coordinator,
     )
-    context.window_started()
-
     def wait_for_cache() -> None:
         try:
+            context.window_started()
             assert context.cached_window(0, 100) == {"source": "on_demand"}
         except BaseException as exc:  # pragma: no cover - surfaced below
             errors.append(exc)
@@ -97,10 +96,9 @@ def test_full_cache_wait_honours_cancellation():
         cached_window_provider=provider,
         compute_coordinator=coordinator,
     )
-    context.window_started()
-
     def wait_for_cache() -> None:
         try:
+            context.window_started()
             context.cached_window(0, 100)
         except BaseException as exc:
             errors.append(exc)

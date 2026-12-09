@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import numpy as np
-
 from app.algorithm_runtime.contracts import AlgorithmInputs
 from app.algorithm_runtime.signal_source import SpectralSourceRequest
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
+from app.scientific.contracts.types import SampleRange
 
 
 def load_brainbeat_spectrum(
@@ -22,11 +21,9 @@ def load_brainbeat_spectrum(
     if not hasattr(inputs.payload, "load_spectral_source"):
         raise TypeError("Brainbeat requires the typed spectral source boundary")
     sfreq = inputs.sfreq_hz
-    start_sample = max(0, int(np.floor(start_s * sfreq)))
-    end_sample = min(
-        int(round(inputs.duration_s * sfreq)),
-        start_sample + int(round((end_s - start_s) * sfreq)),
-    )
+    sample_range = SampleRange.from_seconds(start_s, end_s, sfreq)
+    start_sample = sample_range.start_sample
+    end_sample = min(int(round(inputs.duration_s * sfreq)), sample_range.end_sample)
     montage_id, montage_fingerprint = inputs.payload.signal_source_identity()
     filter_low_hz, filter_high_hz = ANALYSIS_CONTRACT["bandpass_hz"]
     request = SpectralSourceRequest(

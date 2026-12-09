@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -31,6 +32,31 @@ def _provide_data(monkeypatch, service, data, sfreq, names):
             len(data), names, (), lambda: None, serialize_reads=False,
         )
     monkeypatch.setattr(service, "open_access_session", open_session)
+
+
+def test_spectrum_window_uses_absolute_sample_end_boundary():
+    service = SpectralAnalysisService(None, None)
+    data = np.arange(1_000, dtype=float)[:, None]
+
+    window, actual_start, _, _ = service._slice_and_validate_spectrum_window(
+        SimpleNamespace(duration_s=5.0),
+        filtered_all=data,
+        sfreq=200.0,
+        names=["F3"],
+        channels=["F3"],
+        filter_high_hz=30.0,
+        output_high_hz=30.0,
+        notch_hz=None,
+        requested_start=0.004,
+        requested_end=4.008,
+        window_s=4.004,
+        bounded=False,
+        bounded_start_sample=None,
+        bounded_evidence=None,
+    )
+
+    assert actual_start == 0.0
+    np.testing.assert_array_equal(window[:, 0], data[:802, 0])
 
 
 def test_spectrum_preserves_requested_channel_order_and_units(tmp_path, monkeypatch):

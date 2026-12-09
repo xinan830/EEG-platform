@@ -109,7 +109,6 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
                     owner.release(source)
                     source = None
         session._validate_source()
-        target.flush()
         return PreprocessedRecording(
             target, session.sampling_rate_hz, names, owner,
             artifact_intervals=artifact_intervals,

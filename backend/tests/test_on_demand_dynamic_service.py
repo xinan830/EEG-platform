@@ -124,6 +124,38 @@ def test_service_ensures_and_publishes_one_psd_window(tmp_path, backend_caplog):
         )
         validated = DynamicWindowResponse.model_validate(current)
         assert validated.state == "ready"
+        cached_window = service.repository.get_window(response["window_id"])
+        assert cached_window is not None and cached_window.result_artifact_id
+        read_started, allow_read = threading.Event(), threading.Event()
+        read_artifact = service._read_artifact
+
+        def slow_verified_read(artifact_id, **kwargs):
+            if artifact_id == cached_window.result_artifact_id:
+                read_started.set()
+                assert allow_read.wait(3)
+            return read_artifact(artifact_id, **kwargs)
+
+        service._read_artifact = slow_verified_read
+        config = {
+            "time": {"start_s": 0, "end_s": 20}, "channels": ["F3"], "mode": "dynamic",
+            "dynamic_window_s": 5, "refresh_step_s": 1, "low_hz": 1, "high_hz": 30, "notch_hz": None,
+        }
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                cached_request = pool.submit(service.ensure, DynamicWindowRequest(
+                    recording_id="recording", algorithm_id="psd", cursor_sample=800,
+                    request_id="slow-cached-read", config=config,
+                ))
+                assert read_started.wait(2)
+                other_window = pool.submit(service.ensure, DynamicWindowRequest(
+                    recording_id="recording", algorithm_id="psd", cursor_sample=1600,
+                    request_id="independent-window", config=config,
+                ))
+                assert other_window.result(timeout=2)["state"] == "queued"
+                allow_read.set()
+                assert cached_request.result(timeout=2)["state"] == "ready"
+        finally:
+            allow_read.set()
         artifact_id = service.repository.get_window(response["window_id"]).result_artifact_id
         assert artifact_id
         payload_path = service.artifacts_dir / f"{artifact_id}.npz"

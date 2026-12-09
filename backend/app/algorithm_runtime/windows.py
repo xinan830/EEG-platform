@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
 import math
-from typing import Literal
+from typing import Callable, Literal
 from collections.abc import Iterator, Sequence
 
 from .errors import InvalidAnalysisWindowError
@@ -17,11 +18,58 @@ WindowState = Literal["Partial", "Complete"]
 def controlled_frames(frames: Sequence[DynamicAnalysisFrame], execution_context: ExecutionControl | None = None) -> Iterator[DynamicAnalysisFrame]:
     """Count actual completed windows, including rejected scientific results."""
     for frame in frames:
+        started = False
         if execution_context is not None:
             execution_context.window_started()
-        yield frame
+            started = True
+        try:
+            yield frame
+            if execution_context is not None:
+                started = False
+                execution_context.window_completed()
+        finally:
+            if started and execution_context is not None:
+                release = getattr(execution_context, "window_failed_or_cancelled", None)
+                if callable(release):
+                    release()
+
+
+def execute_ordered_frames(
+    frames: Sequence[DynamicAnalysisFrame],
+    execute: Callable[[DynamicAnalysisFrame], object],
+    execution_context: ExecutionControl | None,
+    *,
+    independent: bool,
+) -> list[object]:
+    """Execute a bounded batch concurrently only for stateless windows; retain source order."""
+    workers = min(getattr(execution_context, "window_parallelism", 1), len(frames)) if independent else 1
+
+    def run(frame: DynamicAnalysisFrame) -> object:
+        completed = False
         if execution_context is not None:
-            execution_context.window_completed()
+            execution_context.window_started()
+        try:
+            result = execute(frame)
+            if execution_context is not None:
+                completed = True
+                execution_context.window_completed()
+            return result
+        finally:
+            if execution_context is not None and not completed:
+                release = getattr(execution_context, "window_failed_or_cancelled", None)
+                if callable(release):
+                    release()
+
+    if workers <= 1:
+        return [run(frame) for frame in frames]
+    results: list[object] = []
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="analysis-window") as pool:
+        batch_size = min(64, workers * 16)
+        for start in range(0, len(frames), batch_size):
+            if execution_context is not None:
+                execution_context.check_cancelled()
+            results.extend(pool.map(run, frames[start:start + batch_size]))
+    return results
 
 
 @dataclass(frozen=True)

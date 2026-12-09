@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+
+import numpy as np
 
 from app.algorithm_runtime.contracts import AlgorithmConfigBase, AlgorithmExecutionSnapshot, AlgorithmInputs, AlgorithmFailure, AlgorithmResult, AlgorithmSeriesResult
 from app.algorithm_runtime.parameter_schema import AlgorithmParameter, ParameterOption, ParameterSchema
 from app.algorithm_runtime.windows import build_dynamic_analysis_frames, controlled_frames
 from app.algorithm_runtime.scalar_window import ScalarDynamicWindowCapability
+from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
+from app.scientific.primitives.spectral import default_scientific_workers
+from app.scientific.contracts.types import SampleRange
 from app.scientific.quality import SpectralQualityGateError
 from app.algorithms.spectral_snapshot import spectral_execution_snapshot
 from app.algorithms.iapf.official import model_evidence
@@ -18,6 +24,7 @@ from .manifest import MANIFEST
 
 class ThetaBetaAlgorithm(ScalarDynamicWindowCapability):
     window_preprocessing_scope = "whole_recording_before_window_slice"
+    windows_independent = True
     manifest = MANIFEST
     on_demand_default_enabled = True
     config_model = ThetaBetaConfig
@@ -110,44 +117,130 @@ class ThetaBetaAlgorithm(ScalarDynamicWindowCapability):
             window_s=window_s, step_s=step_s, minimum_window_s=policy.minimum_window_s,
             allow_warmup=policy.allow_warmup)
         results: list[AlgorithmResult] = []
-        for frame in controlled_frames(frames, inputs.execution_context):
-            requested_range = {"start_s": frame.window_start_s, "end_s": frame.window_end_s}
-            try:
-                spectrum = self._load(
-                    inputs.payload, channel=inputs.channel,
-                    start_s=frame.window_start_s, window_s=frame.actual_window_s, notch_hz=config.notch_hz,
+        if (
+            callable(getattr(inputs.payload, "iter_batch_strict_spectra", None))
+            and type(self)._load is ThetaBetaAlgorithm._load
+            and type(self)._load_iapf_roi is ThetaBetaAlgorithm._load_iapf_roi
+            and "load_spectrum" not in getattr(getattr(inputs.payload, "_spectral_analysis", None), "__dict__", {})
+        ):
+            sfreq = float(inputs.sfreq_hz)
+            total_samples = int(round(inputs.duration_s * sfreq))
+            frame_bounds = [
+                (sample_range.start_sample, min(total_samples, sample_range.end_sample))
+                for f in frames
+                for sample_range in (SampleRange.from_seconds(f.window_start_s, f.window_end_s, sfreq),)
+            ]
+            low_hz, high_hz = (float(v) for v in ANALYSIS_CONTRACT["bandpass_hz"])
+            ch_iter = inputs.payload.iter_batch_strict_spectra(
+                frame_bounds, channels=[inputs.channel],
+                filter_low_hz=low_hz, filter_high_hz=high_hz,
+                output_low_hz=low_hz, output_high_hz=high_hz, notch_hz=config.notch_hz,
+            )
+            use_roi = config.frequency_mode == "individualized" and hasattr(inputs.payload, "load_posterior_roi_spectrum")
+            if use_roi:
+                from app.services.analysis.batch_strict_spectral_source import resolve_batch_posterior_roi
+
+                roi_plan = resolve_batch_posterior_roi(inputs.payload, inputs.channel)
+                roi_info = roi_plan.to_evidence()
+                roi_iter = inputs.payload.iter_batch_strict_spectra(
+                    frame_bounds, channels=list(roi_plan.source_channels),
+                    filter_low_hz=low_hz, filter_high_hz=high_hz,
+                    output_low_hz=1.0, output_high_hz=30.0, notch_hz=config.notch_hz,
+                    posterior_roi_plan=roi_plan,
                 )
-                iapf_spectrum, iapf_roi_info = self._load_iapf_roi(
-                    inputs.payload, channel=inputs.channel,
-                    start_s=frame.window_start_s, window_s=frame.actual_window_s,
-                    notch_hz=config.notch_hz, frequency_mode=config.frequency_mode,
-                )
-                results.append(compute_theta_beta(
-                    spectrum, channel=inputs.channel,
+            else:
+                roi_info = None
+                roi_iter = None
+
+            def _eval_one(item: tuple[int, Any, Any]) -> AlgorithmResult:
+                global_w, spec_or_exc, roi_or_exc = item
+                frame = frames[global_w]
+                requested_range = {"start_s": frame.window_start_s, "end_s": frame.window_end_s}
+                for exc in (spec_or_exc, roi_or_exc):
+                    if isinstance(exc, SpectralQualityGateError):
+                        quality = dict(exc.quality)
+                        return AlgorithmResult(
+                            value=None, unit="dimensionless", channel=inputs.channel,
+                            requested_range=requested_range, actual_range=requested_range,
+                            quality="gate_failed",
+                            failure=AlgorithmFailure(code="PSD_QUALITY_GATE_FAILED", message="当前动态窗口未通过 PSD 质量门", detail=quality),
+                            evidence={
+                                "source_quality": {key: quality[key] for key in (
+                                    "clean_segments", "total_segments", "clean_ratio", "gate_failed", "rejected_reasons",
+                                ) if key in quality},
+                                "spectral_evidence": dict(quality.get("evidence", {})),
+                            },
+                        )
+                return compute_theta_beta(
+                    spec_or_exc, channel=inputs.channel,
                     requested_range=requested_range, actual_range=requested_range,
                     frequency_mode=config.frequency_mode,
-                    iapf_spectrum=iapf_spectrum, iapf_roi_info=iapf_roi_info,
-                ))
-            except SpectralQualityGateError as exc:
-                # Preserve the rejected point and continue with later windows.
-                quality = dict(exc.quality)
-                results.append(AlgorithmResult(
-                    value=None, unit="dimensionless", channel=inputs.channel,
-                    requested_range=requested_range, actual_range=requested_range,
-                    quality="gate_failed",
-                    failure=AlgorithmFailure(
-                        code="PSD_QUALITY_GATE_FAILED",
-                        message="当前动态窗口未通过 PSD 质量门",
-                        detail=quality,
-                    ),
-                    evidence={
-                        "source_quality": {key: quality[key] for key in (
-                            "clean_segments", "total_segments", "clean_ratio",
-                            "gate_failed", "rejected_reasons",
-                        ) if key in quality},
-                        "spectral_evidence": dict(quality.get("evidence", {})),
-                    },
-                ))
+                    iapf_spectrum=roi_or_exc, iapf_roi_info=roi_info if roi_or_exc is not None else None,
+                )
+
+            for ch_chunk in ch_iter:
+                roi_chunk = next(roi_iter) if roi_iter is not None else None
+                chunk_items = []
+                for local_w in range(ch_chunk.stop_index - ch_chunk.start_index):
+                    global_w = ch_chunk.start_index + local_w
+                    s_sample, e_sample = frame_bounds[global_w]
+                    try:
+                        spec_obj: Any = ch_chunk.build_window_estimate(local_w, s_sample, e_sample)
+                    except SpectralQualityGateError as exc:
+                        spec_obj = exc
+                    roi_obj: Any = None
+                    if roi_chunk is not None and not isinstance(spec_obj, SpectralQualityGateError):
+                        try:
+                            roi_obj = roi_chunk.build_window_estimate(local_w, s_sample, e_sample)
+                        except SpectralQualityGateError as exc:
+                            roi_obj = exc
+                    chunk_items.append((global_w, spec_obj, roi_obj))
+                if use_roi and len(chunk_items) >= 8:
+                    with ThreadPoolExecutor(max_workers=default_scientific_workers(), thread_name_prefix="theta-beta") as pool:
+                        results.extend(pool.map(_eval_one, chunk_items))
+                else:
+                    results.extend(_eval_one(item) for item in chunk_items)
+                if inputs.execution_context is not None and hasattr(inputs.execution_context, "advance_completed"):
+                    inputs.execution_context.advance_completed(ch_chunk.stop_index - ch_chunk.start_index)
+        else:
+            for frame in controlled_frames(frames, inputs.execution_context):
+                requested_range = {"start_s": frame.window_start_s, "end_s": frame.window_end_s}
+                try:
+                    spectrum = self._load(
+                        inputs.payload, channel=inputs.channel,
+                        start_s=frame.window_start_s, window_s=frame.actual_window_s, notch_hz=config.notch_hz,
+                    )
+                    iapf_spectrum, iapf_roi_info = self._load_iapf_roi(
+                        inputs.payload, channel=inputs.channel,
+                        start_s=frame.window_start_s, window_s=frame.actual_window_s,
+                        notch_hz=config.notch_hz, frequency_mode=config.frequency_mode,
+                    )
+                    results.append(compute_theta_beta(
+                        spectrum, channel=inputs.channel,
+                        requested_range=requested_range, actual_range=requested_range,
+                        frequency_mode=config.frequency_mode,
+                        iapf_spectrum=iapf_spectrum, iapf_roi_info=iapf_roi_info,
+                    ))
+                except SpectralQualityGateError as exc:
+                    # Preserve the rejected point and continue with later windows.
+                    quality = dict(exc.quality)
+                    results.append(AlgorithmResult(
+                        value=None, unit="dimensionless", channel=inputs.channel,
+                        requested_range=requested_range, actual_range=requested_range,
+                        quality="gate_failed",
+                        failure=AlgorithmFailure(
+                            code="PSD_QUALITY_GATE_FAILED",
+                            message="当前动态窗口未通过 PSD 质量门",
+                            detail=quality,
+                        ),
+                        evidence={
+                            "source_quality": {key: quality[key] for key in (
+                                "clean_segments", "total_segments", "clean_ratio",
+                                "gate_failed", "rejected_reasons",
+                            ) if key in quality},
+                            "spectral_evidence": dict(quality.get("evidence", {})),
+                        },
+                    ))
         return AlgorithmSeriesResult(
             values=[result.value for result in results],
             time_s=[frame.time_s for frame in frames],

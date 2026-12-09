@@ -7,6 +7,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+import pydantic_core
+
 from app.core.config import DATABASE_PATH
 from app.models.run import AnalysisRun, RunArtifact, RunStatus, StructuredRunError, ValidationRun
 from app.persistence import connect_database, migrate_database
@@ -14,6 +16,12 @@ from app.persistence.clock import utc_now
 
 
 def _json(value: Any) -> str:
+    try:
+        raw = pydantic_core.to_json(value, inf_nan_mode="constants")
+        if b"NaN" not in raw and b"Infinity" not in raw:
+            return raw.decode("utf-8")
+    except (TypeError, ValueError):
+        pass
     return json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True)
 
 
@@ -93,6 +101,13 @@ class RunRepository:
         with self._connect() as connection:
             row = connection.execute("SELECT * FROM analysis_runs WHERE run_id = ?", (run_id,)).fetchone()
         return self._run(row) if row else None
+
+    def get_status_stamp(self, run_id: str) -> tuple[str, str] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT status, updated_at FROM analysis_runs WHERE run_id = ?", (run_id,),
+            ).fetchone()
+        return (str(row["status"]), str(row["updated_at"])) if row else None
 
     def list(self, recording_id: str | None = None, limit: int = 100) -> list[AnalysisRun]:
         bounded = max(1, min(int(limit), 1000))
@@ -233,9 +248,16 @@ class RunRepository:
                  _json(result_summary) if result_summary is not None else None,
                  _json(error.model_dump(mode="json")) if error else None, reused_from_run_id, run_id),
             )
-        updated = self.get(run_id)
-        assert updated is not None
-        return updated
+        return current.model_copy(update={
+            "status": status,
+            "updated_at": now,
+            "started_at": started_at,
+            "completed_at": completed_at,
+            "actual_range": actual_range if actual_range is not None else current.actual_range,
+            "result_summary": result_summary if result_summary is not None else current.result_summary,
+            "error": error,
+            "reused_from_run_id": reused_from_run_id if reused_from_run_id is not None else current.reused_from_run_id,
+        })
 
     def add_artifact(self, artifact: RunArtifact) -> None:
         with self._connect() as connection:

@@ -5,6 +5,7 @@ from typing import Any
 import numpy as np
 
 from app.models.recording import RecordingSummary
+from app.scientific.contracts.types import SampleRange
 from app.scientific.contracts.spectrogram import (
     SPECTROGRAM_VERSION, STFT_DB_UNIT, STFT_PREPROCESSING_VERSION, density_uv_to_db, stft_context_s,
 )
@@ -64,8 +65,9 @@ def _prepare_continuous_spectrogram_window(
     )
     if notch_hz is not None and notch_hz >= sfreq / 2:
         raise ValueError("陷波频率必须低于奈奎斯特频率")
-    start_index = int(np.floor(float(start_s) * sfreq))
-    stop_index = min(len(cached.data), start_index + int(round(float(window_s) * sfreq)))
+    sample_range = SampleRange.from_seconds(float(start_s), float(start_s + window_s), sfreq)
+    start_index = sample_range.start_sample
+    stop_index = min(len(cached.data), sample_range.end_sample)
     if stop_index - start_index < int(round(4.0 * sfreq)):
         raise ValueError("频谱分析窗口至少需要 4 秒")
     indexes = [all_names.index(item) for item in ordered_names]
@@ -181,8 +183,9 @@ def load_spectrogram(
             )
             if notch_hz is not None and notch_hz >= sfreq / 2:
                 raise ValueError("陷波频率必须低于奈奎斯特频率")
-            start_index = int(np.floor(float(start_s) * sfreq))
-            stop_index = min(session.sample_count, start_index + int(round(float(window_s) * sfreq)))
+            sample_range = SampleRange.from_seconds(float(start_s), float(start_s + window_s), sfreq)
+            start_index = sample_range.start_sample
+            stop_index = min(session.sample_count, sample_range.end_sample)
             if stop_index - start_index < int(round(4.0 * sfreq)):
                 raise ValueError("频谱分析窗口至少需要 4 秒")
             full_spec = OfflinePreprocessingSpec(
@@ -232,18 +235,20 @@ def load_spectrogram(
     power_db = density_uv_to_db(power_uv)
     linear_values = {name: power_uv[:, index, :].tolist() for index, name in enumerate(names)}
     db_values = {name: power_db[:, index, :].tolist() for index, name in enumerate(names)}
-    band_series = {
-        name: {
-            band: [
-                (float(gateway.integrate_band(freqs, row, low, high) * 1e12)
-                 if np.isfinite(row).all() else float("nan"))
-                if low >= freqs[0] and high <= freqs[-1] else None
-                for row in values[:, index, :]
-            ]
-            for band, (low, high) in FREQUENCY_BANDS.items()
-        }
-        for index, name in enumerate(names)
-    }
+    band_series: dict[str, dict[str, list[float] | None]] = {}
+    for index, name in enumerate(names):
+        ch_values = values[:, index, :]
+        finite_rows = np.isfinite(ch_values).all(axis=1)
+        ch_bands: dict[str, list[float] | None] = {}
+        for band, (low, high) in FREQUENCY_BANDS.items():
+            if not (low >= freqs[0] and high <= freqs[-1]):
+                ch_bands[band] = [None] * ch_values.shape[0]
+                continue
+            out_vec = np.full(ch_values.shape[0], float("nan"), dtype=np.float64)
+            if np.any(finite_rows):
+                out_vec[finite_rows] = np.asarray(gateway.integrate_band(freqs, ch_values[finite_rows], low, high), dtype=np.float64) * 1e12
+            ch_bands[band] = out_vec.tolist()
+        band_series[name] = ch_bands
     for item in quality:
         item["center_s"] = float(item["center_s"]) + actual_start
         item["start_s"] = float(item["start_s"]) + actual_start
