@@ -19,6 +19,7 @@ from app.scientific.contracts.artifact_removal import (
     ArtifactRemovalResult,
     ArtifactRemovalSpec,
     FittedIcaModel,
+    IcaReviewError,
     build_ica_result_meta,
 )
 from app.scientific.artifact_removal_validity import build_application_validity
@@ -410,18 +411,17 @@ def apply_offline_artifact_removal(
     if norm.method == "ssp_eog":
         return with_validity(_apply_ssp_eog(data, rate, names, norm, references))
 
+    if norm.ica_exclude_components is None:
+        raise IcaReviewError("ICA_REVIEW_REQUIRED", "请先审查并确认 ICA 成分；全部保留也需要显式确认。")
     reused = prefitted_ica is not None
     fitted = prefitted_ica if prefitted_ica is not None else fit_ica_model(
         data, rate, names, norm, references=references, fit_values_v=fit_values_v,
         signal_provenance=signal_provenance, fit_bandpass_hz=fit_bandpass_hz,
         fit_band_limited_by_nyquist=fit_band_limited_by_nyquist, fit_notch_hz=fit_notch_hz)
-    if norm.ica_exclude_components is not None:
-        invalid = [idx for idx in norm.ica_exclude_components if idx >= fitted.ica.n_components_]
-        if invalid:
-            raise ValueError(f"ARTIFACT_REMOVAL_INVALID_IC: 指定的 ICA 成分索引 {invalid[0]} 超出范围 (0..{fitted.ica.n_components_ - 1})")
-        excluded = norm.ica_exclude_components
-    else:
-        excluded = fitted.recommended_exclude_components
+    invalid = [idx for idx in norm.ica_exclude_components if idx >= fitted.ica.n_components_]
+    if invalid:
+        raise ValueError(f"ARTIFACT_REMOVAL_INVALID_IC: 指定的 ICA 成分索引 {invalid[0]} 超出范围 (0..{fitted.ica.n_components_ - 1})")
+    excluded = norm.ica_exclude_components
     table = tuple({**row, "excluded": int(row["component_index"]) in excluded} for row in fitted.component_scores)
     ica_meta = build_ica_result_meta(fitted, table, ica_fit_fingerprint=ica_fit_fingerprint, reused=reused)
     if not excluded:

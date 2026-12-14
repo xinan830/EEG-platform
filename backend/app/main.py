@@ -54,6 +54,8 @@ from app.api.connectivity import router as connectivity_router
 from app.api.microstates import router as microstates_router
 from app.api.sleep_staging import router as sleep_staging_router
 from app.api.specparam import router as specparam_router
+from app.api.entropy import router as entropy_router
+from app.api.pac import router as pac_router
 from app.services.viewer.live_filter import LiveFilterService
 from app.services.live_analysis.live_recording_access import LiveRecordingAccessService
 from app.bootstrap import build_builtin_registry
@@ -73,19 +75,24 @@ from app.services.analysis.windows.cache_maintenance import CacheMaintenanceServ
 from app.core.cache_maintenance_gate import CacheMaintenanceGate, CacheMaintenanceMiddleware
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
 from app.scientific.primitives.spectral import default_scientific_workers
+from app.scientific.contracts.artifact_removal import IcaReviewError
 from app.services.analysis.results.topomap import TopomapService
 from app.services.analysis.results.result_scalars import ResultScalarsService
 from app.services.analysis.results.custom_frequency_inspection import CustomFrequencyInspectionService
 from app.services.analysis.results.topomap_3d import Topomap3DService
 from app.services.analysis.connectivity_service import ConnectivityService
+from app.services.analysis.dynamic_connectivity_service import DynamicConnectivityService
 from app.services.analysis.microstates_service import MicrostatesService
 from app.services.analysis.sleep_staging_service import SleepStagingService
 from app.services.analysis.specparam_service import SpecparamService
+from app.services.analysis.entropy_service import EntropyService
+from app.services.analysis.pac_service import PacService
 from app.services.analysis.sleep_microstructure_service import SleepMicrostructureService
 from app.services.workspace.algorithm_presets import AlgorithmPresetService
 from app.core.config import DATABASE_PATH, STORAGE_DIR, on_demand_algorithm_enabled
 from app.core.api_contract import (
     RequestContextMiddleware,
+    ica_review_exception_handler,
     http_exception_handler,
     unhandled_exception_handler,
     validation_exception_handler,
@@ -120,6 +127,7 @@ app.add_middleware(CacheMaintenanceMiddleware, gate=CacheMaintenanceGate())
 app.add_middleware(RequestContextMiddleware)
 app.add_exception_handler(StarletteHTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(IcaReviewError, ica_review_exception_handler)
 app.add_exception_handler(InvalidCurrentResultError, invalid_current_result_handler)
 app.add_exception_handler(RetiredAlgorithmUnavailableError, retired_algorithm_exception_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
@@ -223,6 +231,9 @@ app.state.cache_maintenance_service = CacheMaintenanceService(
         app.state.sleep_staging_service.clear_caches(),
         app.state.microstates_service.clear_caches(),
         app.state.specparam_service.clear_caches(),
+        app.state.entropy_service.clear_caches(),
+        app.state.pac_service.clear_caches(),
+        app.state.dynamic_connectivity_service.clear_caches(),
     ),
 )
 app.state.result_scalars_service = ResultScalarsService(app.state.dynamic_window_service)
@@ -232,6 +243,11 @@ app.state.connectivity_service = ConnectivityService(
     app.state.recording_service,
     app.state.offline_scientific_preprocessing_service,
 )
+app.state.dynamic_connectivity_service = DynamicConnectivityService(
+    app.state.recording_service,
+    app.state.offline_scientific_preprocessing_service,
+    compute_coordinator=app.state.scientific_compute_coordinator,
+)
 app.state.microstates_service = MicrostatesService(
     app.state.recording_service,
     app.state.offline_scientific_preprocessing_service,
@@ -239,6 +255,15 @@ app.state.microstates_service = MicrostatesService(
 app.state.specparam_service = SpecparamService(
     app.state.recording_service,
     app.state.offline_scientific_preprocessing_service,
+)
+app.state.entropy_service = EntropyService(
+    app.state.recording_service,
+    app.state.offline_scientific_preprocessing_service,
+)
+app.state.pac_service = PacService(
+    app.state.recording_service,
+    app.state.offline_scientific_preprocessing_service,
+    compute_coordinator=app.state.scientific_compute_coordinator,
 )
 app.state.sleep_staging_service = SleepStagingService(
     app.state.recording_service,
@@ -250,6 +275,9 @@ app.state.sleep_microstructure_service = SleepMicrostructureService(
 app.state.recording_service.add_delete_listener(app.state.sleep_staging_service.invalidate_recording)
 app.state.recording_service.add_delete_listener(app.state.microstates_service.invalidate_recording)
 app.state.recording_service.add_delete_listener(app.state.specparam_service.invalidate_recording)
+app.state.recording_service.add_delete_listener(app.state.entropy_service.invalidate_recording)
+app.state.recording_service.add_delete_listener(app.state.pac_service.invalidate_recording)
+app.state.recording_service.add_delete_listener(app.state.dynamic_connectivity_service.invalidate_recording)
 app.include_router(recordings_router)
 app.include_router(preprocessing_router)
 app.include_router(signal_preview_router)
@@ -281,6 +309,8 @@ app.include_router(connectivity_router)
 app.include_router(microstates_router)
 app.include_router(sleep_staging_router)
 app.include_router(specparam_router)
+app.include_router(entropy_router)
+app.include_router(pac_router)
 
 
 @app.get("/api/health")

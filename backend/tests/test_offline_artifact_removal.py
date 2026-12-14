@@ -124,7 +124,7 @@ def test_ssp_eog_reduces_blink_artifact_and_skips_clean_signal_honestly():
         assert np.array_equal(res_clean.data_v, clean_only)
 
 
-def test_ica_infomax_inspection_auto_removal_manual_override_and_validation():
+def test_ica_infomax_inspection_confirmed_removal_manual_override_and_validation():
     mixed, clean, _blink = _synthesize_eeg_with_blinks()
     # Inject a NaN gap (simulating Step 2 artifact segment rejection) so ICA fits only on finite spans.
     mixed_gapped = mixed.copy()
@@ -143,12 +143,13 @@ def test_ica_infomax_inspection_auto_removal_manual_override_and_validation():
     assert len(recommended) >= 1
     assert all(0.0 <= float(c["explained_variance_ratio"]) <= 1.0 for c in inspect["components"])
 
-    # 1) Auto-removal excludes the recommended blink component and preserves NaN gaps + alpha rhythm.
+    # 1) Explicitly accepting the recommendation excludes the blink component and preserves NaN gaps + alpha rhythm.
     auto_res = apply_offline_artifact_removal(
         mixed_gapped,
         250.0,
         _CHANNELS_10,
-        ArtifactRemovalSpec(method="ica_infomax", eog_channels=("Fp1",), ica_n_components=6, random_state=42),
+        ArtifactRemovalSpec(method="ica_infomax", eog_channels=("Fp1",), ica_n_components=6,
+            ica_exclude_components=tuple(recommended), random_state=42),
     )
     assert auto_res.applied is True
     assert auto_res.status == "applied"
@@ -192,11 +193,11 @@ def test_ica_infomax_inspection_auto_removal_manual_override_and_validation():
     # 4) Insufficient channels (< 4) or duration (< 5 s) fails explicitly.
     with pytest.raises(ValueError, match="ARTIFACT_REMOVAL_INSUFFICIENT_CHANNELS"):
         apply_offline_artifact_removal(
-            mixed[:, :3], 250.0, _CHANNELS_10[:3], ArtifactRemovalSpec(method="ica_infomax"),
+            mixed[:, :3], 250.0, _CHANNELS_10[:3], ArtifactRemovalSpec(method="ica_infomax", ica_exclude_components=()),
         )
     with pytest.raises(ValueError, match="ARTIFACT_REMOVAL_INSUFFICIENT_FINITE_SAMPLES"):
         apply_offline_artifact_removal(
-            mixed[:500, :], 250.0, _CHANNELS_10, ArtifactRemovalSpec(method="ica_infomax"),
+            mixed[:500, :], 250.0, _CHANNELS_10, ArtifactRemovalSpec(method="ica_infomax", ica_exclude_components=()),
         )
 
 
@@ -210,7 +211,8 @@ def test_eog_proxy_safety_blocks_silent_frontal_eeg_regression_and_requires_conf
     # SSP requires an EOG reference; ICA can fit without silently using frontal EEG.
     with pytest.raises(ValueError, match="ARTIFACT_REMOVAL_FRONTAL_PROXY_CONFIRMATION_REQUIRED"):
         apply_offline_artifact_removal(mixed, 250.0, _CHANNELS_10, ArtifactRemovalSpec(method="ssp_eog"))
-    result = apply_offline_artifact_removal(mixed, 250.0, _CHANNELS_10, ArtifactRemovalSpec(method="ica_infomax"))
+    result = apply_offline_artifact_removal(mixed, 250.0, _CHANNELS_10,
+        ArtifactRemovalSpec(method="ica_infomax", ica_exclude_components=()))
     assert result.eog_channels_used == ()
     assert result.eog_channel_source is None
     assert result.excluded_components == ()

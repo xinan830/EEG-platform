@@ -18,7 +18,8 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
                       artifact_removal_spec: Any = None,
                       annotated_source: PreprocessedRecording | None = None,
                       artifact_reference_channels=(), virtual_oz: VirtualOz | None = None,
-                      raw_unprojected: bool = False) -> PreprocessedRecording:
+                      raw_unprojected: bool = False,
+                      filter_scope: str = "whole_recording_before_window_slice") -> PreprocessedRecording:
     policy = getattr(execution_context, "preparation_resource_policy", None)
     owner = MappedArrays() if policy is None else MappedArrays(policy)
     session = None
@@ -49,6 +50,7 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
         target = owner.allocate(shape)
         block_samples = max(1, min(65536, (8 * 1024**2) // (8 * len(names))))
         source = None
+        report = None
         if annotated_source is not None:
             if (annotated_source.channel_names != names or annotated_source.data.shape != shape
                     or annotated_source.sfreq != session.sampling_rate_hz
@@ -67,13 +69,21 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
                 source[start:stop] = session.read_samples(
                     start, stop, names, check_cancelled=check_cancelled,
                 ).values_v
-            preprocess_blocks(source, target, session.sampling_rate_hz, owner.allocate,
-                              low_hz=low_hz, high_hz=high_hz, notch_hz=notch_hz,
-                              notch_q=notch_q, check_cancelled=check_cancelled, release=owner.release,
-                              block_samples=block_samples)
-        report = annotated_source.artifact_report if annotated_source is not None else None
-        artifact_intervals: tuple[Any, ...] = ()
-        if artifact_rejection_spec is not None and artifact_rejection_spec.normalized().is_active:
+            if filter_scope == "contiguous_clean_segments":
+                from app.services.preprocessing.clean_segment_preparation import prepare_clean_segments
+                report = prepare_clean_segments(source, target, session.sampling_rate_hz, names,
+                    artifact_rejection_spec, low_hz=low_hz, high_hz=high_hz, notch_hz=notch_hz,
+                    notch_q=notch_q, check_cancelled=check_cancelled,
+                    allocate=owner.allocate, release=owner.release,
+                    valid_channel_names=(*session.channel_names, *getattr(recording, "channels", ())))
+            else:
+                preprocess_blocks(source, target, session.sampling_rate_hz, owner.allocate,
+                                  low_hz=low_hz, high_hz=high_hz, notch_hz=notch_hz,
+                                  notch_q=notch_q, check_cancelled=check_cancelled, release=owner.release,
+                                  block_samples=block_samples)
+        report = annotated_source.artifact_report if annotated_source is not None else report
+        artifact_intervals: tuple[Any, ...] = report.segments if report is not None else ()
+        if filter_scope != "contiguous_clean_segments" and artifact_rejection_spec is not None and artifact_rejection_spec.normalized().is_active:
             from app.scientific.artifact_segments import apply_artifact_rejection_mask, detect_artifact_segments
 
             check_cancelled()
@@ -109,7 +119,7 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
             try:
                 target[:], artifact_removal_evidence = apply_prepared_removal(
                     recordings, recording, session, target, names, norm_rem,
-                    filters=ScientificFilterSpec(low_hz, high_hz, notch_hz, notch_q),
+                    filters=ScientificFilterSpec(low_hz, high_hz, notch_hz, notch_q, scope=filter_scope),
                     bad_spec=bad_channel_spec, artifact_spec=artifact_rejection_spec,
                     owner=owner, check_cancelled=check_cancelled, raw_source=source)
             finally:

@@ -50,6 +50,13 @@ class ContinuousPreprocessingService:
         from app.services.preprocessing.prepared_source_identity import prepared_source_identity
 
         started = time.perf_counter()
+        # Confirmation is an authorization boundary: reject an unreviewed or
+        # expired ICA selection before resolving references or consulting any
+        # prepared-source cache.
+        if preprocessing_spec.artifact_removal.method == "ica_infomax":
+            self.recordings.ica_review_cache.require_reviewed_model(
+                recording.id, preprocessing_spec.artifact_removal,
+            )
         from app.services.recordings.recording_channel_roles import attach_recording_identities, resolve_removal_references, identity_signature
         role_signature = identity_signature(self.recordings.storage_dir, recording)
         recording = attach_recording_identities(self.recordings.storage_dir, recording)
@@ -136,7 +143,7 @@ class ContinuousPreprocessingService:
             )
         def create_preprocessed() -> PreprocessedRecording:
             annotated = None
-            if art_active and (norm_art.policy != 'annotate' or rem_active):
+            if filters.scope != "contiguous_clean_segments" and art_active and (norm_art.policy != 'annotate' or rem_active):
                 annotated = self.load(
                     recording, replace(preprocessing_spec,
                         artifact_rejection=replace(norm_art, policy='annotate'),
@@ -158,6 +165,7 @@ class ContinuousPreprocessingService:
                 artifact_reference_channels=(*norm_rem.eog_channels, *norm_rem.ecg_channels),
                 virtual_oz=virtual_oz,
                 raw_unprojected=raw_unprojected,
+                filter_scope=filters.scope,
             )
             if expected_contract is not None:
                 actual_contract = replace(
@@ -169,6 +177,7 @@ class ContinuousPreprocessingService:
             return prepared
         cached = self.preprocess_cache.get_or_create(
             recording.id, identity, create_preprocessed, expected_contract=expected_contract,
+            check_cancelled=(execution_context.check_cancelled if execution_context is not None else lambda: None),
         )
         if identity_signature(self.recordings.storage_dir, recording) != role_signature:
             self.invalidate_recording(recording.id)

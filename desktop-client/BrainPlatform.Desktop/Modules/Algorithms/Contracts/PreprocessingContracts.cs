@@ -119,7 +119,33 @@ public sealed record IcaInspectionResponse(
     [property: JsonPropertyName("fit_duration_s")] double? FitDurationSeconds = null,
     [property: JsonPropertyName("fit_sample_sufficiency")] string? FitSampleSufficiency = null,
     [property: JsonPropertyName("fit_warnings")] IReadOnlyList<string>? FitWarnings = null,
-    [property: JsonPropertyName("fit_notch_hz")] double? FitNotchHz = null);
+    [property: JsonPropertyName("fit_notch_hz")] double? FitNotchHz = null,
+    [property: JsonPropertyName("saved_decision")] IcaReviewDecisionRecord? SavedDecision = null);
+
+public sealed record IcaReviewDecisionRequest(
+    [property: JsonPropertyName("ica_fit_fingerprint")] string IcaFitFingerprint,
+    [property: JsonPropertyName("user_excluded_components")] IReadOnlyList<int> UserExcludedComponents);
+
+public sealed record IcaReviewDecisionRecord(
+    [property: JsonPropertyName("schema_version")] int SchemaVersion,
+    [property: JsonPropertyName("recording_id")] string RecordingId,
+    [property: JsonPropertyName("ica_fit_fingerprint")] string IcaFitFingerprint,
+    [property: JsonPropertyName("confirmed_at")] string ConfirmedAt,
+    [property: JsonPropertyName("recommended_exclude_components")] IReadOnlyList<int> RecommendedExcludeComponents,
+    [property: JsonPropertyName("user_excluded_components")] IReadOnlyList<int> UserExcludedComponents,
+    [property: JsonPropertyName("override_added_components")] IReadOnlyList<int> OverrideAddedComponents,
+    [property: JsonPropertyName("override_removed_components")] IReadOnlyList<int> OverrideRemovedComponents,
+    [property: JsonPropertyName("classifier_method")] string? ClassifierMethod = null,
+    [property: JsonPropertyName("classifier_status")] string? ClassifierStatus = null,
+    [property: JsonPropertyName("classifier_version")] string? ClassifierVersion = null,
+    [property: JsonPropertyName("iclabel_model_sha256")] string? IclabelModelSha256 = null,
+    [property: JsonPropertyName("recommendation_rule_version")] string? RecommendationRuleVersion = null);
+
+public sealed record IcaReviewDecisionResponse(
+    [property: JsonPropertyName("recording_id")] string RecordingId,
+    [property: JsonPropertyName("available")] bool Available = true,
+    [property: JsonPropertyName("is_stale")] bool IsStale = false,
+    [property: JsonPropertyName("decision")] IcaReviewDecisionRecord? Decision = null);
 
 public sealed record BadChannelConfigPayload(
     [property: JsonPropertyName("policy")] string Policy,

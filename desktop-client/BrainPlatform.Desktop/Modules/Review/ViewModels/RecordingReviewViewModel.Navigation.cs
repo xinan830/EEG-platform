@@ -23,6 +23,8 @@ public sealed partial class RecordingReviewViewModel
         {
             if (slot.IsConnectivity) { CancelConnectivityRequest("游标拖动中，等待目标窗口。"); continue; }
             if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) { CancelSpecparamRequest("游标拖动中，等待目标窗口。"); continue; }
+            if (slot.IsEntropy && EntropyAnalysis.FollowCursor) { CancelEntropyRequest("游标拖动中，等待目标窗口。"); continue; }
+            if (slot.IsPac && PacAnalysis.FollowCursor) { CancelPacRequest("游标拖动中，等待目标窗口。"); continue; }
             if (!slot.IsSpectralInspection) continue;
             CancelSpectralWindowLoad(slot);
             if (slot.AlgorithmId == SpectralValuesPanelId)
@@ -203,6 +205,8 @@ public sealed partial class RecordingReviewViewModel
             {
                 if (slot.IsConnectivity) { CancelConnectivityRequest("游标拖动中，等待目标窗口。"); continue; }
             if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) { CancelSpecparamRequest("游标拖动中，等待目标窗口。"); continue; }
+            if (slot.IsEntropy && EntropyAnalysis.FollowCursor) { CancelEntropyRequest("游标拖动中，等待目标窗口。"); continue; }
+            if (slot.IsPac && PacAnalysis.FollowCursor) { CancelPacRequest("游标拖动中，等待目标窗口。"); continue; }
                 if (!slot.IsSpectralInspection) continue;
                 CancelSpectralWindowLoad(slot);
                 if (slot.AlgorithmId == SpectralValuesPanelId)
@@ -232,6 +236,9 @@ public sealed partial class RecordingReviewViewModel
         {
             if (slot.IsConnectivity) _ = RefreshConnectivitySlotAsync(slot);
             else if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) _ = RefreshSpecparamSlotAsync(slot);
+            else if (slot.IsEntropy && EntropyAnalysis.FollowCursor) _ = RefreshEntropySlotAsync(slot);
+            else if (slot.IsPac && PacAnalysis.FollowCursor) _ = RefreshPacSlotAsync(slot);
+            else if (slot.IsDynamicConnectivity) DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
             else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);
@@ -247,6 +254,9 @@ public sealed partial class RecordingReviewViewModel
         {
             if (slot.IsConnectivity) _ = RefreshConnectivitySlotAsync(slot, playbackAdvance: true);
             else if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) _ = RefreshSpecparamSlotAsync(slot, playbackAdvance: true);
+            else if (slot.IsEntropy && EntropyAnalysis.FollowCursor) _ = RefreshEntropySlotAsync(slot, playbackAdvance: true);
+            else if (slot.IsPac && PacAnalysis.FollowCursor) _ = RefreshPacSlotAsync(slot, playbackAdvance: true);
+            else if (slot.IsDynamicConnectivity) DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
             else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds, playbackAdvance: true);
@@ -262,6 +272,9 @@ public sealed partial class RecordingReviewViewModel
         {
             if (slot.IsConnectivity) _ = RefreshConnectivitySlotAsync(slot);
             else if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) _ = RefreshSpecparamSlotAsync(slot);
+            else if (slot.IsEntropy && EntropyAnalysis.FollowCursor) _ = RefreshEntropySlotAsync(slot);
+            else if (slot.IsPac && PacAnalysis.FollowCursor) _ = RefreshPacSlotAsync(slot);
+            else if (slot.IsDynamicConnectivity) DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
             else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);

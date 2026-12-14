@@ -30,6 +30,9 @@
             <DataTemplate x:Key="SleepStagingPanelTemplate"><analysis:SleepStagingReviewAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="MicrostatesPanelTemplate"><analysis:MicrostatesReviewAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="SpecparamPanelTemplate"><analysis:SpecparamReviewAnalysisPanel /></DataTemplate>
+            <DataTemplate x:Key="EntropyPanelTemplate"><analysis:EntropyReviewAnalysisPanel /></DataTemplate>
+            <DataTemplate x:Key="PacPanelTemplate"><analysis:PacReviewAnalysisPanel /></DataTemplate>
+            <DataTemplate x:Key="DynamicConnectivityPanelTemplate"><analysis:DynamicConnectivityReviewPanel /></DataTemplate>
             <Style x:Key="ReviewAnalysisPanelContentStyle" TargetType="ContentControl">
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Individualized}">
@@ -64,6 +67,15 @@
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Specparam}">
                         <Setter Property="ContentTemplate" Value="{StaticResource SpecparamPanelTemplate}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Entropy}">
+                        <Setter Property="ContentTemplate" Value="{StaticResource EntropyPanelTemplate}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Pac}">
+                        <Setter Property="ContentTemplate" Value="{StaticResource PacPanelTemplate}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.DynamicConnectivity}">
+                        <Setter Property="ContentTemplate" Value="{StaticResource DynamicConnectivityPanelTemplate}" />
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Scalar}">
                         <Setter Property="ContentTemplate" Value="{StaticResource ScalarPanelTemplate}" />

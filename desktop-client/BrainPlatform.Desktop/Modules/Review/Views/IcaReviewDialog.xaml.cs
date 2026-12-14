@@ -176,6 +176,13 @@ public partial class IcaReviewDialog : Window
 
     private void OnSelectionChanged(object sender, RoutedEventArgs e) => UpdateSelectionSummary();
 
+    private void OnKeepAllClick(object sender, RoutedEventArgs e)
+    {
+        foreach (var card in viewModel.IcaComponents)
+            card.IsExcluded = false;
+        UpdateSelectionSummary();
+    }
+
     private void OnResetRecommendedClick(object sender, RoutedEventArgs e)
     {
         var rec = inspection.RecommendedExcludeComponents.ToHashSet();
@@ -198,9 +205,42 @@ public partial class IcaReviewDialog : Window
 
     private void UpdateSelectionSummary()
     {
-        var selected = SelectedExcludedComponents;
-        SelectionSummaryText.Text = selected.Count == 0
-            ? "当前未勾选任何成分（确认后将保留全部成分，不做 ICA 剔除）"
-            : $"已勾选 {selected.Count} 个待剔除成分：{string.Join(", ", selected.Select(i => $"IC{i:00}"))}";
+        var rec = inspection.RecommendedExcludeComponents.OrderBy(i => i).ToArray();
+        var recText = rec.Length == 0 ? "无" : string.Join(", ", rec.Select(i => $"IC{i:00}"));
+        var selectedCards = viewModel.IcaComponents.Where(c => c.IsExcluded).OrderBy(c => c.ComponentIndex).ToArray();
+        var savedTag = inspection.SavedDecision is { } saved &&
+                       string.Equals(saved.IcaFitFingerprint, inspection.IcaFitFingerprint, StringComparison.Ordinal)
+            ? " · 已载入上次确认"
+            : "";
+
+        if (selectedCards.Length == 0)
+        {
+            SelectionSummaryText.Text = $"系统推荐剔除：{recText} ｜ 用户当前选择：全部保留（不做 ICA 剔除）{savedTag}";
+            SelectionDetailText.Text = "确认后将完整保留全部独立成分，不修改脑电信号。";
+            SelectionDetailText.Foreground = new SolidColorBrush(Color.FromRgb(0x47, 0x55, 0x69));
+            return;
+        }
+
+        var selectedList = string.Join(", ", selectedCards.Select(c => $"IC{c.ComponentIndex:00}"));
+        SelectionSummaryText.Text = $"系统推荐：{recText} ｜ 用户当前选择剔除 {selectedCards.Length} 项：{selectedList}{savedTag}";
+
+        var reasons = selectedCards.Select(c =>
+        {
+            var reason = c.HasIclabel
+                ? $"{IcaComponentCardViewModel.FormatIclabelShort(c.IclabelLabel)} {c.IclabelProbability!.Value * 100:0}%"
+                : c.DetailHintText;
+            return $"IC{c.ComponentIndex:00}({reason})";
+        });
+        var brainManual = selectedCards.Where(c => c.IsBrainClassification).Select(c => $"IC{c.ComponentIndex:00}").ToArray();
+        if (brainManual.Length > 0)
+        {
+            SelectionDetailText.Text = $"注意：手动勾选了脑电主成分 {string.Join(", ", brainManual)}，请确认是否确实为伪迹 · {string.Join(" · ", reasons)}";
+            SelectionDetailText.Foreground = new SolidColorBrush(Color.FromRgb(0xB4, 0x53, 0x09));
+        }
+        else
+        {
+            SelectionDetailText.Text = $"剔除依据：{string.Join(" · ", reasons)}";
+            SelectionDetailText.Foreground = new SolidColorBrush(Color.FromRgb(0x47, 0x55, 0x69));
+        }
     }
 }

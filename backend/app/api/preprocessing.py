@@ -8,11 +8,13 @@ from fastapi import APIRouter, Query, Request
 
 from app.core.api_contract import error_response
 from app.models.preprocessing_preview import (
+    IcaReviewDecisionRequest,
     PreprocessingPreviewWindowRequest,
     PreprocessingPreviewWindowResponse,
 )
 from app.models.artifact_references import ArtifactReferenceCatalogue, PreprocessingAnalysisChannels, ChannelIdentityUpdate
 from app.models.analysis_config import OfflinePreprocessingRequest
+from app.scientific.contracts.artifact_removal import IcaReviewError
 from app.scientific.contracts.preprocessing import ArtifactRejectionSpec, ArtifactRemovalSpec, BadChannelSpec
 from app.services.preprocessing.artifact_inspection import (
     inspect_recording_artifact_segments,
@@ -238,6 +240,61 @@ def inspect_ica_components_endpoint(
         return error_response(request, 422, "ICA_INSPECTION_INVALID", str(exc))
 
 
+@router.post("/{recording_id}/preprocessing/ica-review-decision")
+def save_ica_review_decision_endpoint(
+    recording_id: str,
+    request: Request,
+    body: IcaReviewDecisionRequest,
+) -> dict:
+    """Persist explicit user ICA component selections bound to a verified fit fingerprint."""
+    try:
+        service = _service(request)
+        service.require_recording(recording_id)
+        ica_cache = _offline_preprocessing(request).ica_review_cache
+        decision = ica_cache.save_review_decision(
+            recording_id, body.ica_fit_fingerprint, body.user_excluded_components
+        )
+        _record_audit(request, "preprocessing.save_ica_review_decision", recording_id, {
+            "ica_fit_fingerprint": body.ica_fit_fingerprint,
+            "recommended_exclude_components": decision["recommended_exclude_components"],
+            "user_excluded_components": decision["user_excluded_components"],
+        })
+        return {"recording_id": recording_id, "decision": decision}
+    except KeyError as exc:
+        if "ICA_REVIEW_FINGERPRINT_STALE" in str(exc):
+            return error_response(request, 409, "ICA_REVIEW_FINGERPRINT_STALE", "ICA 拟合指纹已失效或不存在，请重新拟合审查")
+        return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")
+    except ValueError as exc:
+        return error_response(request, 422, "ICA_DECISION_INVALID", str(exc))
+
+
+@router.get("/{recording_id}/preprocessing/ica-review-decision")
+def get_ica_review_decision_endpoint(
+    recording_id: str,
+    request: Request,
+    ica_fit_fingerprint: Optional[str] = Query(None, pattern=r"^[0-9a-f]{24}$"),
+) -> dict:
+    """Retrieve persisted ICA review decision for reopening and provenance traceability."""
+    try:
+        service = _service(request)
+        service.require_recording(recording_id)
+        ica_cache = _offline_preprocessing(request).ica_review_cache
+        decision = ica_cache.get_review_decision(recording_id, ica_fit_fingerprint)
+        is_stale = bool(
+            ica_fit_fingerprint
+            and decision is None
+            and ica_cache.get(ica_fit_fingerprint, recording_id=recording_id) is None
+        )
+        return {
+            "recording_id": recording_id,
+            "available": decision is not None,
+            "is_stale": is_stale,
+            "decision": decision,
+        }
+    except KeyError:
+        return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")
+
+
 @router.post("/{recording_id}/preprocessing/preview-window", response_model=PreprocessingPreviewWindowResponse)
 def preview_preprocessed_window(
     recording_id: str,
@@ -268,6 +325,8 @@ def preview_preprocessed_window(
         return payload
     except PreviewEnvelopeLimitError as exc:
         return error_response(request, 422, "PREPROCESSING_PREVIEW_LIMIT_EXCEEDED", str(exc))
+    except IcaReviewError as exc:
+        return error_response(request, 409, exc.code, exc.message)
     except KeyError:
         return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")
     except ValueError as exc:

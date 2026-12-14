@@ -5,7 +5,7 @@ namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
 public sealed partial class RecordingReviewViewModel
 {
     internal static bool IsStandalonePanelId(string algorithmId) =>
-        algorithmId is ConnectivityPanelId or SleepStagingPanelId or MicrostatesPanelId or SpecparamPanelId;
+        algorithmId is ConnectivityPanelId or SleepStagingPanelId or MicrostatesPanelId or SpecparamPanelId or EntropyPanelId or PacPanelId or DynamicConnectivityPanelId;
 
     internal ReviewAnalysisCardViewModel CreateStandaloneSlot(string algorithmId)
     {
@@ -16,6 +16,9 @@ public sealed partial class RecordingReviewViewModel
             SleepStagingPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "睡眠分期", ReviewAnalysisPanelKind.SleepStaging, null, coordinator, PositionSeconds),
             MicrostatesPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "脑电微状态", ReviewAnalysisPanelKind.Microstates, null, coordinator, PositionSeconds),
             SpecparamPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "FOOOF 谱分解", ReviewAnalysisPanelKind.Specparam, null, coordinator, PositionSeconds),
+            EntropyPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "熵值复杂度地图", ReviewAnalysisPanelKind.Entropy, null, coordinator, PositionSeconds),
+            PacPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "PAC 相位耦合", ReviewAnalysisPanelKind.Pac, null, coordinator, PositionSeconds),
+            DynamicConnectivityPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "动态连接状态", ReviewAnalysisPanelKind.DynamicConnectivity, null, coordinator, PositionSeconds),
             _ => throw new InvalidOperationException($"未知独立面板：{algorithmId}"),
         };
     }
@@ -26,6 +29,9 @@ public sealed partial class RecordingReviewViewModel
         if (slot.IsSleepStaging) { ClearSleepStagingSlot(slot); return true; }
         if (slot.IsMicrostates) { ClearMicrostatesSlot(slot); return true; }
         if (slot.IsSpecparam) { ClearSpecparamSlot(slot); return true; }
+        if (slot.IsEntropy) { ClearEntropySlot(slot); return true; }
+        if (slot.IsPac) { ClearPacSlot(slot); return true; }
+        if (slot.IsDynamicConnectivity) { ClearDynamicConnectivitySlot(slot); return true; }
         return false;
     }
 
@@ -34,6 +40,9 @@ public sealed partial class RecordingReviewViewModel
         if (slot.IsConnectivity) { CancelConnectivityRequest(); return true; }
         if (slot.IsMicrostates) { CancelMicrostatesRequest(); return true; }
         if (slot.IsSpecparam) { CancelSpecparamRequest(); return true; }
+        if (slot.IsEntropy) { CancelEntropyRequest(); return true; }
+        if (slot.IsPac) { CancelPacRequest(); return true; }
+        if (slot.IsDynamicConnectivity) { CancelDynamicConnectivityRequest(); return true; }
         return false;
     }
 
@@ -43,6 +52,9 @@ public sealed partial class RecordingReviewViewModel
         if (slot.IsSleepStaging) return RunTrueAsync(RefreshSleepStagingSlotAsync(slot, externalToken: token));
         if (slot.IsMicrostates) return RunTrueAsync(RefreshMicrostatesSlotAsync(slot, externalToken: token));
         if (slot.IsSpecparam) return RunTrueAsync(RefreshSpecparamSlotAsync(slot, externalToken: token));
+        if (slot.IsEntropy) return RunTrueAsync(RefreshEntropySlotAsync(slot, externalToken: token));
+        if (slot.IsPac) return RunTrueAsync(RefreshPacSlotAsync(slot, externalToken: token));
+        if (slot.IsDynamicConnectivity) return RunTrueAsync(RefreshDynamicConnectivitySlotAsync(slot, externalToken: token));
         return Task.FromResult(false);
     }
 

@@ -10,7 +10,7 @@ public sealed partial class ReviewPreprocessingTests
         var client = new ControlledClient { DelayPreview = true };
         using var vm = CreateViewModel(client, out _);
         var report = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], report.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], report.IcaFitFingerprint);
         var changes = 0;
         vm.ConfigurationChanged += (_, _) => changes++;
         vm.IsOverlayCompareEnabled = true;
@@ -41,7 +41,7 @@ public sealed partial class ReviewPreprocessingTests
         await vm.InspectBadChannelsAsync();
         await vm.InspectArtifactSegmentsAsync();
         var report = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], report.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], report.IcaFitFingerprint);
         vm.IsOverlayCompareEnabled = true;
         await vm.RefreshOverlayWindowAsync();
         var preview = vm.CurrentOverlayWindow;
@@ -81,7 +81,7 @@ public sealed partial class ReviewPreprocessingTests
         await vm.InspectBadChannelsAsync();
         vm.BadChannelPolicy = "none";
         var report = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], report.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], report.IcaFitFingerprint);
         await vm.InspectBadChannelsAsync();
         Assert.Equal("none", vm.BadChannelPolicy);
         Assert.Equal(report.IcaFitFingerprint, vm.IcaFitFingerprint);
@@ -127,7 +127,7 @@ public sealed partial class ReviewPreprocessingTests
     {
         using var vm = CreateViewModel(new FakePreprocessingClient(), out _);
         var report = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], report.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], report.IcaFitFingerprint);
         await vm.InspectArtifactSegmentsAsync();
         Assert.Equal("reject", vm.ArtifactPolicy);
         Assert.Null(vm.IcaFitFingerprint);
@@ -143,7 +143,7 @@ public sealed partial class ReviewPreprocessingTests
         var report = await vm.InspectIcaForDialogAsync();
         await vm.InspectBadChannelsAsync();
         await vm.InspectArtifactSegmentsAsync();
-        vm.ConfirmIcaSelection([0], report.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], report.IcaFitFingerprint);
         Assert.Equal(report.IcaFitFingerprint, vm.IcaFitFingerprint);
     }
 
@@ -165,7 +165,7 @@ public sealed partial class ReviewPreprocessingTests
         await vm.InspectBadChannelsAsync();
         vm.BadChannelRows.Single(row => row.Channel == "C4").IsSelected = false;
         var report = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], report.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], report.IcaFitFingerprint);
         await vm.InspectBadChannelsAsync();
         Assert.Empty(vm.SelectedBadChannels);
         Assert.Equal(report.IcaFitFingerprint, vm.IcaFitFingerprint);

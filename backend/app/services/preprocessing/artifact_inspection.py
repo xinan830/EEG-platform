@@ -167,6 +167,11 @@ def inspect_recording_ica_components(
         report = fitted.to_inspection_dict(spec.ica_exclude_components)
         from app.services.preprocessing.ica_component_visuals import attach_ica_component_visuals
         attach_ica_component_visuals(report, fitted, pre_ica.data, signal_provenance=signal_provenance)
+        saved_decision = (
+            ica_cache.get_review_decision(recording.id, fit_fp)
+            if ica_cache is not None
+            else None
+        )
         report.update({
             "recording_id": recording.id,
             "montage_id": montage_id,
@@ -178,6 +183,7 @@ def inspect_recording_ica_components(
             "ica_fit_fingerprint": fit_fp,
             "ica_cache_hit": cache_hit,
             "can_apply_to_continuous": True,
+            "saved_decision": saved_decision,
             "start_sample": 0,
             "end_sample": total,
             "start_s": 0.0,

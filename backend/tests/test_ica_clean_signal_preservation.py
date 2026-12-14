@@ -72,7 +72,8 @@ def test_actual_iclabel_recommendations_preserve_clean_spatial_sources(seed, rec
     # No predicted label is used as ground truth: this input has no injected artifacts.
     assert fitted.recommended_exclude_components == (), fitted.component_scores
     record_property("recommended_exclude_components", list(fitted.recommended_exclude_components))
-    result = apply_offline_artifact_removal(main_v, SFREQ, CHANNELS, spec, prefitted_ica=fitted)
+    result = apply_offline_artifact_removal(main_v, SFREQ, CHANNELS,
+        replace(spec, ica_exclude_components=fitted.recommended_exclude_components), prefitted_ica=fitted)
     assert result.excluded_components == ()
     assert result.status == "skipped_no_artifact_components" and not result.applied
     assert np.all(np.isfinite(result.data_v))

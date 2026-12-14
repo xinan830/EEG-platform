@@ -13,6 +13,7 @@ public partial class PreprocessingPipelineDialog : Window
         InitializeComponent();
         this.viewModel = viewModel;
         DataContext = viewModel;
+        Closing += (_, e) => e.Cancel = viewModel.IsBusy;
         viewModel.RefreshContextMetadata();
     }
 
@@ -20,6 +21,7 @@ public partial class PreprocessingPipelineDialog : Window
     {
         if (e.Key != Key.Escape) return;
         e.Handled = true;
+        if (viewModel.IsBusy) return;
         Close();
     }
 
@@ -48,5 +50,8 @@ public partial class PreprocessingPipelineDialog : Window
         dialog.ShowDialog();
     }
 
-    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+    private void OnCloseClick(object sender, RoutedEventArgs e)
+    {
+        if (!viewModel.IsBusy) Close();
+    }
 }

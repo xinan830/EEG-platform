@@ -163,7 +163,9 @@ public sealed partial class ReviewPreprocessingViewModel
             IcaComponents.Clear();
             var preselected = (confirmedIcaExcluded is not null && string.Equals(icaFitFingerprint, response.IcaFitFingerprint, StringComparison.Ordinal))
                 ? confirmedIcaExcluded.ToHashSet()
-                : response.RecommendedExcludeComponents.ToHashSet();
+                : (response.SavedDecision is { } saved && string.Equals(saved.IcaFitFingerprint, response.IcaFitFingerprint, StringComparison.Ordinal)
+                    ? saved.UserExcludedComponents.ToHashSet()
+                    : response.RecommendedExcludeComponents.ToHashSet());
             foreach (var comp in response.Components)
                 IcaComponents.Add(new IcaComponentCardViewModel(comp, preselected.Contains(comp.ComponentIndex)));
 
@@ -176,38 +178,10 @@ public sealed partial class ReviewPreprocessingViewModel
 
     public void CancelIcaReview()
     {
+        CancelInspection();
         pendingIca = null;
         IcaComponents.Clear();
         StatusMessage = "已取消本次 ICA 审查，保留原有已确认配置。";
-    }
-
-    public void ConfirmIcaSelection(IReadOnlyList<int> excludedIndices, string? fitFingerprint)
-    {
-        if (pendingIca is not { CanApplyToContinuous: true } pending ||
-            pendingIcaRevision != configurationRevision || string.IsNullOrWhiteSpace(fitFingerprint) ||
-            !string.Equals(pending.IcaFitFingerprint, fitFingerprint, StringComparison.Ordinal) ||
-            excludedIndices.Any(index => !pending.Components.Any(c => c.ComponentIndex == index)))
-            throw new InvalidOperationException("ICA 选择与当前已审查模型不匹配，请重新审查。");
-        icaFitFingerprint = fitFingerprint;
-        if (SelectedEogChannels.Count > 0 || SelectedEcgChannels.Count > 0) InvalidateArtifactInspection();
-        confirmedIcaExcluded = excludedIndices.Distinct().OrderBy(i => i).ToArray();
-        icaInvalidatedPendingReview = false;
-        removalMethod = "ica_infomax";
-        RaisePropertyChanged(nameof(RemovalMethod));
-        RaisePropertyChanged(nameof(IcaFitFingerprint));
-        RaisePropertyChanged(nameof(ConfirmedIcaExcluded));
-        var proxyNote = pending.EogChannelSource switch
-        {
-            "frontal_eeg_proxy" => "（前额代理回退）",
-            "configured_eog_proxy" => "（已配置 EOG 代理）",
-            "dedicated_eog" => "（专用 EOG）",
-            "explicit_channel" => "（本次指定参考）",
-            _ => "",
-        };
-        IcaSummaryText = $"已确认剔除 {ReviewPreprocessingProjection.FormatComponentList(confirmedIcaExcluded)}{proxyNote} · 指纹 {fitFingerprint?[..Math.Min(8, fitFingerprint.Length)]}";
-        StatusMessage = $"ICA 成分选择已锁定（{IcaSummaryText}），后续 PSD/RBP 等算法将直接复用模型。";
-        pendingIca = null;
-        NotifyConfigAndVisuals();
     }
 
 }

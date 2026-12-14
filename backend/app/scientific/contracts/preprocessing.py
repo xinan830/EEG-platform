@@ -286,6 +286,9 @@ class OfflinePreprocessingSpec:
     3) Zero-phase scientific bandpass + notch filtering
     4) Artifact-segment quality control (amplitude PTP + MNE muscle z-score + manual bad segments)
     5) Optional future artifact removal hook (explicitly versioned)
+
+    Explicit ``contiguous_clean_segments`` scope instead detects QC on raw projected
+    samples, masks rejected intervals before temporal filtering, and resets at gaps.
     """
 
     filter_spec: ScientificFilterSpec

@@ -113,15 +113,19 @@ try {
         --noconfirm `
         --clean `
         --log-level WARN `
+        --additional-hooks-dir pyinstaller_hooks `
         --collect-submodules app `
         --collect-submodules mne `
         --collect-submodules pyedflib `
         --collect-submodules yasa `
         --collect-submodules lightgbm `
         --collect-submodules antropy `
+        --collect-submodules mne_icalabel `
         --collect-data app `
         --collect-data mne `
         --collect-data yasa `
+        --collect-data lspopt `
+        --collect-data mne_icalabel `
         --collect-binaries lightgbm `
         --hidden-import app.main `
         $EntryScript
@@ -135,6 +139,31 @@ $PyiOut = Join-Path $BackendOutDir "brain_backend"
 if (Test-Path $PyiOut) {
     Get-ChildItem $PyiOut | Move-Item -Destination $BackendOutDir -Force
     Remove-Item $PyiOut -Recurse -Force
+}
+
+$RequiredBackendAssets = @(
+    "clf_eeg_lgb_0.5.0.joblib",
+    "clf_eeg+eog_lgb_0.5.0.joblib",
+    "clf_eeg+emg_lgb_0.5.0.joblib",
+    "clf_eeg+eog+emg_lgb_0.5.0.joblib",
+    "ICLabelNet.onnx",
+    "onnxruntime_pybind11_state.pyd",
+    "onnxruntime_providers_shared.dll",
+    "lib_lightgbm.dll"
+)
+$PackagedBackendFiles = Get-ChildItem -LiteralPath $BackendOutDir -File -Recurse
+foreach ($assetName in $RequiredBackendAssets) {
+    if (-not ($PackagedBackendFiles | Where-Object Name -EQ $assetName | Select-Object -First 1)) {
+        throw "Packaged backend is missing required scientific runtime asset: $assetName"
+    }
+}
+$RequiredBackendPaths = @(
+    "_internal\scipy\stats\_distn_infrastructure.py"
+)
+foreach ($relativePath in $RequiredBackendPaths) {
+    if (-not (Test-Path -LiteralPath (Join-Path $BackendOutDir $relativePath) -PathType Leaf)) {
+        throw "Packaged backend is missing required Python 3.12.0 runtime source: $relativePath"
+    }
 }
 
 $BackendExe = Join-Path $BackendOutDir "brain_backend.exe"

@@ -14,7 +14,16 @@ import numpy as np
 
 ArtifactRemovalMethod = Literal["none", "eog_regression", "ssp_eog", "ica_infomax"]
 _VALID_METHODS = frozenset({"none", "eog_regression", "ssp_eog", "ica_infomax"})
-ARTIFACT_REMOVAL_APPLICATION_VERSION = "artifact-removal-application-v8-notched-broadband-ica"
+ARTIFACT_REMOVAL_APPLICATION_VERSION = "artifact-removal-application-v9-confirmed-ica"
+
+
+class IcaReviewError(Exception):
+    """Application is blocked until the current ICA model has a matching user decision."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
 
 
 @dataclass(frozen=True)

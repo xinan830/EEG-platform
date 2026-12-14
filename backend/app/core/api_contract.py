@@ -17,6 +17,15 @@ from starlette.middleware.base import BaseHTTPMiddleware
 logger = logging.getLogger("brain_platform.api")
 
 
+async def ica_review_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Keep review prerequisites as stable conflicts through every API wrapper."""
+    from app.scientific.contracts.artifact_removal import IcaReviewError
+
+    if not isinstance(exc, IcaReviewError):
+        raise TypeError("ica_review_exception_handler received an unrelated exception")
+    return error_response(request, 409, exc.code, str(exc))
+
+
 class ApiError(BaseModel):
     """所有 HTTP 错误的稳定结构，detail 仅为旧客户端兼容字段。"""
 

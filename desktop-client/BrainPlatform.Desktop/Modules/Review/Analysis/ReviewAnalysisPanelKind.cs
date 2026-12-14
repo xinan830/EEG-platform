@@ -14,4 +14,7 @@ public enum ReviewAnalysisPanelKind
     SleepStaging,
     Microstates,
     Specparam,
+    Entropy,
+    Pac,
+    DynamicConnectivity,
 }

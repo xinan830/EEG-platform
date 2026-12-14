@@ -126,6 +126,9 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
         InitializeSleepStagingAnalysis();
         InitializeMicrostatesAnalysis();
         InitializeSpecparamAnalysis();
+        InitializeEntropyAnalysis();
+        InitializePacAnalysis();
+        InitializeDynamicConnectivityAnalysis();
         InitializePreprocessing(algorithmClient);
         OpenFaaAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("faa"), ReportCommandError);
         OpenIapfAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("iapf"), ReportCommandError);

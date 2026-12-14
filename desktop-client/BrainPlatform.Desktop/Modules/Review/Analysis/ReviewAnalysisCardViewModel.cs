@@ -51,6 +51,9 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public bool IsSleepStaging => AlgorithmId == RecordingReviewViewModel.SleepStagingPanelId;
     public bool IsMicrostates => AlgorithmId == RecordingReviewViewModel.MicrostatesPanelId;
     public bool IsSpecparam => AlgorithmId == RecordingReviewViewModel.SpecparamPanelId;
+    public bool IsEntropy => AlgorithmId == RecordingReviewViewModel.EntropyPanelId;
+    public bool IsPac => AlgorithmId == RecordingReviewViewModel.PacPanelId;
+    public bool IsDynamicConnectivity => AlgorithmId == RecordingReviewViewModel.DynamicConnectivityPanelId;
 
     public string CardHeaderTitle => PanelKind switch
     {
@@ -64,6 +67,9 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
         ReviewAnalysisPanelKind.SleepStaging => "睡眠分期",
         ReviewAnalysisPanelKind.Microstates => "脑电微状态",
         ReviewAnalysisPanelKind.Specparam => "FOOOF 谱分解",
+        ReviewAnalysisPanelKind.Entropy => "熵值复杂度地图",
+        ReviewAnalysisPanelKind.Pac => "PAC 相位耦合",
+        ReviewAnalysisPanelKind.DynamicConnectivity => "动态连接状态",
         ReviewAnalysisPanelKind.Scalar => AlgorithmId switch
         {
             "faa" => "FAA",
@@ -177,6 +183,9 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public SleepStagingReviewAnalysisViewModel SleepStagingAnalysis => owner.SleepStagingAnalysis;
     public MicrostatesReviewAnalysisViewModel MicrostatesAnalysis => owner.MicrostatesAnalysis;
     public SpecparamReviewAnalysisViewModel SpecparamAnalysis => owner.SpecparamAnalysis;
+    public EntropyReviewAnalysisViewModel EntropyAnalysis => owner.EntropyAnalysis;
+    public PacReviewAnalysisViewModel PacAnalysis => owner.PacAnalysis;
+    public DynamicConnectivityReviewViewModel DynamicConnectivityAnalysis => owner.DynamicConnectivityAnalysis;
     internal RecordingReviewViewModel Owner => owner;
     public BrainPlatform.Desktop.Shared.Time.RecordingTimeDisplayContext TimeDisplay => owner.TimeDisplay;
     public double PositionSeconds => owner.PositionSeconds;

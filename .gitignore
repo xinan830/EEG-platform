@@ -53,3 +53,4 @@ ANT-Amplify/
 **/_temp*/
 **/.isolated-build/
 /.tmp/
+/backend/.tmp/

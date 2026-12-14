@@ -50,7 +50,7 @@ public sealed partial class ReviewPreprocessingTests
         Assert.Equal("eeg", frontal.Identity);
         Assert.False(vm.HasUnsavedChannelIdentities);
         var report = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], report.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], report.IcaFitFingerprint);
         frontal.Identity = "eog";
         Assert.Null(vm.IcaFitFingerprint);
         Assert.True(vm.AreScientificInputsBlocked);
@@ -195,7 +195,7 @@ public sealed partial class ReviewPreprocessingTests
         vm.SelectedEcgChannel = "ECG2";
         Assert.False(vm.AreScientificInputsBlocked);
         var report = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], report.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], report.IcaFitFingerprint);
         Assert.Equal(new[] { "ECG2" }, vm.BuildPayload(true).ArtifactRemoval.EcgChannels);
         vm.SelectedEcgChannel = "";
         Assert.Null(vm.IcaFitFingerprint);

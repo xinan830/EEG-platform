@@ -39,6 +39,7 @@ def prepare_artifact_references(
     allocate,
     release,
     check_cancelled=lambda: None,
+    rejected_rows=None,
 ):
     """Read bounded blocks on the verified recording clock; allocate within caller budget."""
     from app.services.recordings.recording_channel_roles import dedicated_reference_sources, source_identity_lookup
@@ -73,6 +74,17 @@ def prepare_artifact_references(
                 check_cancelled()
                 end = min(sample_count, start + 65536)
                 source[start:end] = session.read_samples(start, end, names, check_cancelled=check_cancelled).values_v
+        if filters.scope == "contiguous_clean_segments":
+            from app.scientific.primitives import filter_clean_segments
+
+            if rejected_rows is not None:
+                source[rejected_rows, :] = np.nan
+            filter_clean_segments(source, target, sfreq,
+                low_hz=filters.low_hz, high_hz=filters.high_hz,
+                notch_hz=filters.notch_hz, notch_q=filters.notch_q, check_cancelled=check_cancelled,
+                allocate=allocate, release=release)
+            yield ArtifactReferenceSignals(target, names, names[:len(eog_channels)], names[len(eog_channels):])
+            return
         # Filter finite runs independently so one source gap does not poison the entire reference.
         target[:] = np.nan
         for column in range(len(names)):

@@ -63,6 +63,24 @@ def test_step3_end_to_end_ica_api_continuous_pipeline_composition_and_bounded_wi
     rec_ics = ica_body["recommended_exclude_components"]
     assert len(rec_ics) >= 1
 
+    reviewed_payload = {
+        "bad_channels": {"policy": "exclude", "channels": ["O2"]},
+        "artifact_rejection": {"policy": "reject", "peak_to_peak_uv": 450.0, "muscle_zscore_threshold": 4.0},
+        "artifact_removal": {
+            "method": "ica_infomax", "allow_frontal_eog_proxy": True, "ica_n_components": 6,
+            "ica_exclude_components": rec_ics, "ica_fit_fingerprint": fit_fp,
+        },
+    }
+    missing_decision = client.post(f"/api/recordings/{rec_id}/preprocessing/preview-window", json={
+        "start_s": 5.0, "window_s": 5.0, "low_hz": 1.0, "high_hz": 50.0,
+        "notch_hz": 50.0, "max_points": 300, "preprocessing": reviewed_payload,
+    })
+    assert missing_decision.status_code == 409
+    assert missing_decision.json()["code"] == "ICA_REVIEW_REQUIRED"
+    saved = client.post(f"/api/recordings/{rec_id}/preprocessing/ica-review-decision",
+        json={"ica_fit_fingerprint": fit_fp, "user_excluded_components": rec_ics})
+    assert saved.status_code == 200, saved.text
+
     # Verify read-only preprocessing preview-window endpoint reuses cached ICA and preserves NaN gaps as null.
     prev_resp = client.post(
         f"/api/recordings/{rec_id}/preprocessing/preview-window",
@@ -73,17 +91,7 @@ def test_step3_end_to_end_ica_api_continuous_pipeline_composition_and_bounded_wi
             "high_hz": 50.0,
             "notch_hz": 50.0,
             "max_points": 300,
-            "preprocessing": {
-                "bad_channels": {"policy": "exclude", "channels": ["O2"]},
-                "artifact_rejection": {"policy": "reject", "peak_to_peak_uv": 450.0, "muscle_zscore_threshold": 4.0},
-                "artifact_removal": {
-                    "method": "ica_infomax",
-                    "allow_frontal_eog_proxy": True,
-                    "ica_n_components": 6,
-                    "ica_exclude_components": rec_ics,
-                    "ica_fit_fingerprint": fit_fp,
-                },
-            },
+            "preprocessing": reviewed_payload,
         },
     )
     assert prev_resp.status_code == 200, prev_resp.text
@@ -199,6 +207,14 @@ def test_step3_end_to_end_ica_api_continuous_pipeline_composition_and_bounded_wi
     )
     assert stft_clean.status_code == 200, stft_clean.text
 
+    unreviewed_stft = client.post(
+        f"/api/recordings/{rec_id}/spectrogram/configured",
+        json={"mode": "spectrogram", "channels": ["F3"], "time": {"start_s": 7.0, "end_s": 15.0},
+              "preprocessing": {"artifact_removal": {"method": "ica_infomax"}}},
+    )
+    assert unreviewed_stft.status_code == 409
+    assert unreviewed_stft.json()["code"] == "ICA_REVIEW_REQUIRED"
+
     stft_ica = client.post(
         f"/api/recordings/{rec_id}/spectrogram/configured",
         json={
@@ -208,11 +224,8 @@ def test_step3_end_to_end_ica_api_continuous_pipeline_composition_and_bounded_wi
             "preprocessing": {"artifact_removal": {"method": "ica_infomax", "allow_frontal_eog_proxy": True}},
         },
     )
-    assert stft_ica.status_code == 200, stft_ica.text
-    stft_ica_payload = stft_ica.json()
-    assert stft_ica_payload["preprocessing"]["scope"] == "whole_recording_before_window_slice"
-    assert stft_ica_payload["preprocessing"]["artifact_removal"]["method"] == "ica_infomax"
-    assert stft_ica_payload["preprocessing"]["artifact_removal"]["applied"] is True
+    assert stft_ica.status_code == 409
+    assert stft_ica.json()["code"] == "ICA_REVIEW_REQUIRED"
 
     offline = client.app.state.offline_scientific_preprocessing_service
     recording = recordings.require_recording(rec_id)
@@ -227,6 +240,26 @@ def test_step3_end_to_end_ica_api_continuous_pipeline_composition_and_bounded_wi
         notch_hz=None,
         artifact_removal_spec=ArtifactRemovalSpec(method="eog_regression", eog_channels=("Fp1",)),
     )
+    # This preparation has a distinct ICA fit from the earlier preview flow.
+    # Review and save that exact fit before applying it to the continuous source.
+    from app.services.preprocessing.artifact_inspection import inspect_recording_ica_components
+    full_review = inspect_recording_ica_components(
+        recordings, recording,
+        bad_channel_spec=BadChannelSpec(policy="exclude", channels=("O2",)),
+        artifact_rejection_spec=ArtifactRejectionSpec(
+            policy="reject", peak_to_peak_uv=450.0, muscle_zscore_threshold=None,
+        ),
+        removal_spec=ArtifactRemovalSpec(method="ica_infomax", eog_channels=("Fp1",),
+            ica_n_components=6, random_state=42),
+        low_hz=0.5, high_hz=45.0, notch_hz=None,
+        offline_preprocessing=offline,
+    )
+    full_fit = full_review["ica_fit_fingerprint"]
+    selected_components = [0]  # Explicit user selection for this integration scenario.
+    full_decision = client.post(f"/api/recordings/{rec_id}/preprocessing/ica-review-decision",
+        json={"ica_fit_fingerprint": full_fit, "user_excluded_components": selected_components})
+    assert full_decision.status_code == 200, full_decision.text
+
     prep_full = offline.prepare_continuous(
         recording,
         low_hz=0.5,
@@ -237,7 +270,8 @@ def test_step3_end_to_end_ica_api_continuous_pipeline_composition_and_bounded_wi
             policy="reject", peak_to_peak_uv=450.0, muscle_zscore_threshold=None,
         ),
         artifact_removal_spec=ArtifactRemovalSpec(
-            method="ica_infomax", eog_channels=("Fp1",), ica_n_components=6, random_state=42,
+            method="ica_infomax", eog_channels=("Fp1",), ica_n_components=6,
+            ica_exclude_components=tuple(selected_components), ica_fit_fingerprint=full_fit, random_state=42,
         ),
     )
 

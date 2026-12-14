@@ -12,7 +12,7 @@ from app.api.recordings import router as recordings_router
 from app.api.runs import router as runs_router
 from app.bootstrap import build_builtin_registry
 from app.core.api_contract import (
-    RequestContextMiddleware, http_exception_handler,
+    RequestContextMiddleware, http_exception_handler, ica_review_exception_handler,
     unhandled_exception_handler, validation_exception_handler,
 )
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
@@ -21,12 +21,14 @@ from app.services.viewer.recording_waveform import RecordingWaveformService
 from app.services.workspace.audit import AuditService
 from app.services.workspace.definitions import DefinitionService
 from app.services.workspace.projects import ProjectService
+from app.scientific.contracts.artifact_removal import IcaReviewError
 
 
 def recording_api_app(recordings) -> FastAPI:
     """Build only the recording/API dependencies used by the current test."""
     app = FastAPI(exception_handlers={
         HTTPException: http_exception_handler,
+        IcaReviewError: ica_review_exception_handler,
         RequestValidationError: validation_exception_handler,
         Exception: unhandled_exception_handler,
     })

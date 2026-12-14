@@ -20,7 +20,7 @@ public sealed partial class ReviewPreprocessingTests
         Assert.Empty(client.ScanEcg!);
         Assert.NotEmpty(vm.ArtifactMarkers);
         var report = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], report.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], report.IcaFitFingerprint);
         Assert.Empty(vm.ArtifactMarkers);
         await vm.InspectArtifactSegmentsAsync();
         Assert.Equal(new[] { "EOG1" }, client.ScanEog);
@@ -48,7 +48,7 @@ public sealed partial class ReviewPreprocessingTests
         await vm.LoadReferenceChannelsAsync();
         vm.ReferenceChannels.Single(c => c.Name == "EOG1").IsEog = true;
         var report = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], report.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], report.IcaFitFingerprint);
         await vm.InspectArtifactSegmentsAsync();
         Assert.Equal("reject", vm.ArtifactPolicy);
         Assert.Null(vm.IcaFitFingerprint);

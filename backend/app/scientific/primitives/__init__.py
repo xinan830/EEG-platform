@@ -31,14 +31,35 @@ from .sleep_staging import (
 from .fourier import RealFourierTransform, real_fft
 from .sleep_microstructure import STAGES as SLEEP_EVENT_STAGES, build_sleep_event_mask, run_yasa_sleep_events
 from .block_filter import preprocess_blocks
+from .gap_filter import filter_clean_segments
+from .pac import PAC_ALGORITHM_VERSION, DEFAULT_PHASE_FREQS_HZ, DEFAULT_AMP_FREQS_HZ, PAC_N_PHASE_BINS, compute_pac_comodulogram
 from .inspection_filter import detrend_and_filter_for_inspection
 from .welch_segment_cache import WelchSegmentCache
 from .connectivity import (
+    BAND_LABELS,
+    BAND_RANGES_HZ,
     CONNECTIVITY_ALGORITHM_VERSION,
+    METRIC_LABELS,
+    MIN_CLEAN_EPOCHS,
     NON_CORTICAL_CHANNEL_KEYS,
     ConnectivityUnavailableError,
     canonical_channel_key,
     compute_functional_connectivity,
+)
+from .dynamic_connectivity_windows import (
+    DYNAMIC_CONNECTIVITY_ALGORITHM_VERSION,
+    MAX_DYNAMIC_WINDOWS,
+    SampleGridSpec,
+    WindowConnectivityRecord,
+    extract_windowed_connectivity,
+    generate_sample_grid,
+    min_window_duration_for_band,
+)
+from .dynamic_connectivity_clustering import (
+    DynamicClusteringResult,
+    StateSummaryResult,
+    TransitionRowResult,
+    cluster_connectivity_states,
 )
 from .microstates import (
     MICROSTATES_ALGORITHM_VERSION,
@@ -58,6 +79,7 @@ from .topomap_geometry import idw_geometry
 from .specparam_topomap import build_exponent_topomap
 
 __all__ = [
+    "PAC_ALGORITHM_VERSION", "DEFAULT_PHASE_FREQS_HZ", "DEFAULT_AMP_FREQS_HZ", "PAC_N_PHASE_BINS", "compute_pac_comodulogram",
     "idw_geometry",
     "build_exponent_topomap",
     "SpectralEstimate",
@@ -92,13 +114,29 @@ __all__ = [
     "RealFourierTransform",
     "real_fft",
     "preprocess_blocks",
+    "filter_clean_segments",
     "detrend_and_filter_for_inspection",
     "WelchSegmentCache",
+    "BAND_LABELS",
+    "BAND_RANGES_HZ",
     "CONNECTIVITY_ALGORITHM_VERSION",
+    "METRIC_LABELS",
+    "MIN_CLEAN_EPOCHS",
     "NON_CORTICAL_CHANNEL_KEYS",
     "ConnectivityUnavailableError",
     "canonical_channel_key",
     "compute_functional_connectivity",
+    "DYNAMIC_CONNECTIVITY_ALGORITHM_VERSION",
+    "MAX_DYNAMIC_WINDOWS",
+    "SampleGridSpec",
+    "WindowConnectivityRecord",
+    "extract_windowed_connectivity",
+    "generate_sample_grid",
+    "min_window_duration_for_band",
+    "DynamicClusteringResult",
+    "StateSummaryResult",
+    "TransitionRowResult",
+    "cluster_connectivity_states",
     "MICROSTATES_ALGORITHM_VERSION",
     "MICROSTATES_LABEL_SEMANTICS",
     "MICROSTATES_SMOOTHING_FACTOR",

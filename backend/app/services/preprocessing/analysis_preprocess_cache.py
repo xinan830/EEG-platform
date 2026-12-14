@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from concurrent.futures import Future
+from concurrent.futures import CancelledError, Future, TimeoutError
 from dataclasses import dataclass
 from threading import RLock
 from typing import Any, Callable, TYPE_CHECKING
@@ -38,6 +38,10 @@ class PreparedSourceCacheLookup:
     @property
     def hit(self) -> bool:
         return self.value is not None
+
+
+class _PreparationOwnerCancelled(RuntimeError):
+    """The owner stopped; live waiters may elect a new preparation owner."""
 
 
 class AnalysisPreprocessCache:
@@ -89,6 +93,7 @@ class AnalysisPreprocessCache:
         algorithm_version: str,
         factory: Callable[[], PreprocessedRecording],
         expected_contract: PreparedSourceContract | None = None,
+        check_cancelled: Callable[[], None] = lambda: None,
     ) -> PreprocessedRecording:
         """Return a cached source while coalescing concurrent cold starts.
 
@@ -97,47 +102,71 @@ class AnalysisPreprocessCache:
         that same result instead of starting duplicate preprocessing work.
         """
         key = (recording_id, algorithm_version)
-        lookup = self.lookup(recording_id, algorithm_version, expected_contract)
-        if lookup.hit:
-            return lookup.value  # type: ignore[return-value]
+        while True:
+            check_cancelled()
+            with self._lock:
+                lookup = self.lookup(recording_id, algorithm_version, expected_contract)
+                if lookup.hit:
+                    return lookup.value  # type: ignore[return-value]
+                pending = self._inflight.get(key)
+                owner = pending is None
+                if owner:
+                    pending = Future()
+                    self._inflight[key] = pending
 
-        with self._lock:
-            lookup = self.lookup(recording_id, algorithm_version, expected_contract)
-            if lookup.hit:
-                return lookup.value  # type: ignore[return-value]
-            pending = self._inflight.get(key)
-            if pending is None:
-                pending = Future()
-                self._inflight[key] = pending
-                owner = True
-            else:
-                owner = False
-
-        if not owner:
-            value = pending.result()
+            if owner:
+                return self._create_prepared(key, pending, factory, check_cancelled)
+            try:
+                value = self._wait_for_prepared(pending, check_cancelled)
+            except _PreparationOwnerCancelled:
+                # Cancellation belongs to the owner's request, not this waiter.
+                # The old flight has already been detached before notification.
+                continue
+            check_cancelled()
             if expected_contract is not None and (
                 value.contract is None or not value.contract.matches(expected_contract)
             ):
-                # A contract collision must retain the same miss semantics as a
-                # normal lookup; do not let an in-flight result bypass identity
-                # validation for a waiting caller.
-                return self.get_or_create(
-                    recording_id, algorithm_version, factory,
-                    expected_contract=expected_contract,
-                )
+                # In-flight values must satisfy the same identity check as hits.
+                continue
             return value
 
+    @staticmethod
+    def _wait_for_prepared(
+        pending: Future[PreprocessedRecording], check_cancelled: Callable[[], None],
+    ) -> PreprocessedRecording:
+        while True:
+            check_cancelled()
+            try:
+                return pending.result(timeout=0.05)
+            except TimeoutError:
+                if pending.done():
+                    return pending.result()
+
+    def _create_prepared(
+        self, key: tuple[str, str], pending: Future[PreprocessedRecording],
+        factory: Callable[[], PreprocessedRecording], check_cancelled: Callable[[], None],
+    ) -> PreprocessedRecording:
         try:
             value = factory()
             value.data.flags.writeable = False
             with self._lock:
                 if self._inflight.get(key) is pending:
-                    self.put(recording_id, algorithm_version, value)
+                    self.put(*key, value)
                     self._inflight.pop(key, None)
             pending.set_result(value)
             return value
         except BaseException as error:
-            pending.set_exception(error)
+            owner_cancelled = isinstance(error, CancelledError)
+            try:
+                check_cancelled()
+            except BaseException:
+                # ExecutionControl implementations use different cancellation
+                # exceptions. Consult the owner rather than importing consumers.
+                owner_cancelled = True
+            with self._lock:
+                if self._inflight.get(key) is pending:
+                    self._inflight.pop(key, None)
+            pending.set_exception(_PreparationOwnerCancelled() if owner_cancelled else error)
             # The owner re-raises below; mark the Future's exception as
             # retrieved so a failed cold start with no waiters is not logged as
             # an unhandled Future exception during cleanup.

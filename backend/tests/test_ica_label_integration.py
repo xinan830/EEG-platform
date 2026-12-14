@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import hashlib
 import json
 from pathlib import Path
@@ -217,7 +219,8 @@ def test_broadband_iclabel_detects_artifacts_while_main_output_stays_1_to_50_hz(
     assert "other" not in detected_labels
 
     # Apply unmixing matrix back onto 1-50 Hz main signal
-    result = apply_offline_artifact_removal(main_1_50, sfreq, _STANDARD_19, spec, prefitted_ica=fitted)
+    result = apply_offline_artifact_removal(main_1_50, sfreq, _STANDARD_19,
+        replace(spec, ica_exclude_components=fitted.recommended_exclude_components), prefitted_ica=fitted)
     assert result.applied is True
     assert result.classifier_status == "ready"
     # NaN gap preserved identically
@@ -283,6 +286,7 @@ def test_review_and_continuous_execution_share_cache_on_car_and_fallback_on_ref(
     car_rec = service.select_analysis_montage(rec, "montage-car")
     from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
     offline_prep = OfflineScientificPreprocessingService.for_recordings(service)
+    offline_prep.ica_review_cache.save_review_decision(rec.id, fit_fp, confirmed_excl)
     prepared_car = offline_prep.prepare_continuous(
         car_rec,
         low_hz=1.0, high_hz=50.0, notch_hz=50.0,
@@ -375,7 +379,8 @@ def test_rank_capping_after_interpolation_and_car_preserves_rhythms_with_sensor_
         if row["iclabel_label"] in {"brain", "other"}:
             assert row["recommended_exclude"] is False
 
-    result = apply_offline_artifact_removal(main_1_50, sfreq, ch21, spec, prefitted_ica=fitted)
+    result = apply_offline_artifact_removal(main_1_50, sfreq, ch21,
+        replace(spec, ica_exclude_components=fitted.recommended_exclude_components), prefitted_ica=fitted)
     assert result.excluded_components == fitted.recommended_exclude_components
     assert len(result.excluded_components) < fitted.ica.n_components_
     assert all(0 <= index < fitted.ica.n_components_ for index in result.excluded_components)
@@ -408,6 +413,8 @@ def test_persisted_reviewed_ica_survives_memory_eviction_and_rejects_expired_mod
     assert isinstance(fit_fp, str)
     original_model = offline_prep.ica_review_cache.get(fit_fp, recording_id=rec.id)
     assert original_model is not None
+
+    offline_prep.ica_review_cache.save_review_decision(rec.id, fit_fp, [0])
 
     # Simulate memory LRU eviction / backend process restart (memory cleared, disk intact)
     offline_prep.ica_review_cache.clear()

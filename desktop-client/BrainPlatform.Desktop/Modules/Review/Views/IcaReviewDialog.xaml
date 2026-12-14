@@ -175,8 +175,13 @@
         <!-- Footer -->
         <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E5E9F0" BorderThickness="0,1,0,0" Padding="22,12">
             <DockPanel LastChildFill="False">
-                <TextBlock x:Name="SelectionSummaryText" DockPanel.Dock="Left" FontSize="12.5" FontWeight="Medium" Foreground="#0F172A" VerticalAlignment="Center" />
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center" MaxWidth="760">
+                    <TextBlock x:Name="SelectionSummaryText" FontSize="12.5" FontWeight="Medium" Foreground="#0F172A" TextWrapping="Wrap" />
+                    <TextBlock x:Name="SelectionDetailText" FontSize="11.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,2,0,0" />
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="全部保留" Click="OnKeepAllClick" Style="{StaticResource PrepGhostButtonStyle}" Margin="0,0,8,0"
+                            ToolTip="拒绝所有系统推荐，保留全部成分不做 ICA 剔除" />
                     <Button Content="恢复系统推荐" Click="OnResetRecommendedClick" Style="{StaticResource PrepGhostButtonStyle}" Margin="0,0,8,0" />
                     <Button Content="取消" Click="OnCancelClick" IsCancel="True" Style="{StaticResource PrepSecondaryButtonStyle}" Margin="0,0,8,0" />
                     <Button Content="确认剔除选中成分" Click="OnConfirmClick" IsDefault="True" Style="{StaticResource PrepPrimaryButtonStyle}" />

@@ -12,6 +12,7 @@ public partial class ArtifactRemovalStepDialog : Window
         InitializeComponent();
         this.viewModel = viewModel;
         DataContext = viewModel;
+        Closing += (_, e) => e.Cancel = viewModel.IsBusy;
         Loaded += async (_, _) => await viewModel.LoadReferenceChannelsAsync();
     }
 
@@ -37,7 +38,8 @@ public partial class ArtifactRemovalStepDialog : Window
             };
             if (dialog.ShowDialog() == true)
             {
-                viewModel.ConfirmIcaSelection(dialog.SelectedExcludedComponents, response.IcaFitFingerprint);
+                OpenIcaReviewButton.Content = "正在保存 ICA 决策…";
+                await viewModel.ConfirmIcaSelectionAsync(dialog.SelectedExcludedComponents, response.IcaFitFingerprint);
             }
             else
             {
@@ -63,6 +65,7 @@ public partial class ArtifactRemovalStepDialog : Window
 
     private void OnDoneClick(object sender, RoutedEventArgs e)
     {
+        if (viewModel.IsBusy) return;
         DialogResult = true;
         Close();
     }

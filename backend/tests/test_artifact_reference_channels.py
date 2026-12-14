@@ -121,6 +121,7 @@ def test_dedicated_reference_ica_review_and_execution_reuse_without_eeg_pollutio
     applied = replace(spec, ica_fit_fingerprint=review["ica_fit_fingerprint"], ica_exclude_components=(selected,))
     from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
     offline_prep = OfflineScientificPreprocessingService.for_recordings(service)
+    offline_prep.ica_review_cache.save_review_decision(recording.id, review["ica_fit_fingerprint"], [selected])
     output = offline_prep.prepare_continuous(recording,
         artifact_removal_spec=applied, artifact_rejection_spec=qc, **filters)
     assert output.channel_names == recording.channels
@@ -142,7 +143,12 @@ def test_selecting_existing_eeg_proxy_preserves_fitting_and_output(tmp_path):
     from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
     service, recording, _ = make_recording(tmp_path)
     spec = ArtifactRemovalSpec(method="ica_infomax", eog_channels=("F3",), ica_n_components=3, ica_exclude_components=())
-    output = OfflineScientificPreprocessingService.for_recordings(service).prepare_continuous(recording,
+    offline_prep = OfflineScientificPreprocessingService.for_recordings(service)
+    review = inspect_recording_ica_components(service, recording, removal_spec=spec, offline_preprocessing=offline_prep,
+        low_hz=1, high_hz=50, notch_hz=50)
+    offline_prep.ica_review_cache.save_review_decision(recording.id, review["ica_fit_fingerprint"], [])
+    spec = replace(spec, ica_fit_fingerprint=review["ica_fit_fingerprint"])
+    output = offline_prep.prepare_continuous(recording,
         low_hz=1, high_hz=50, notch_hz=50, artifact_removal_spec=spec)
     assert output.channel_names == ("F3", "F4", "C3", "C4")
     assert output.artifact_removal_evidence["eog_channels_used"] == ["F3"]
@@ -220,6 +226,9 @@ def test_imported_reference_api_review_preview_and_spectrum(tmp_path, extension)
     review = reviewed.json()
     assert review["channels"] == list(labels[:4])
     assert review["ecg_channels_used"] == ["ECG1"]
+    saved = client.post(route+"/preprocessing/ica-review-decision", json=dict(
+        ica_fit_fingerprint=review["ica_fit_fingerprint"], user_excluded_components=[]))
+    assert saved.status_code == 200, saved.text
     preprocessing = {"bad_channels": dict(policy="interpolate", channels=["EOG1", "ECG1"]),
         "artifact_removal": dict(method="ica_infomax", eog_channels=["EOG1"],
         ecg_channels=["ECG1"], ica_n_components=3, ica_exclude_components=[],
@@ -300,7 +309,8 @@ def test_multiple_eog_ssp_uses_public_api_and_only_emits_eeg(tmp_path):
     service, recording, _ = make_recording(tmp_path)
     recording = replace(recording, channel_identities=(("AUX_Heart", "eog"),))
     from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
-    output = OfflineScientificPreprocessingService.for_recordings(service).prepare_continuous(recording,
+    offline_prep = OfflineScientificPreprocessingService.for_recordings(service)
+    output = offline_prep.prepare_continuous(recording,
         low_hz=1, high_hz=50, notch_hz=50,
         artifact_removal_spec=ArtifactRemovalSpec(method="ssp_eog", eog_channels=("AUX_Eye", "AUX_Heart")))
     assert output.channel_names == recording.channels

@@ -20,6 +20,7 @@ dependencies = [
     "mne-icalabel>=0.7",
     "onnxruntime>=1.18",
     "yasa==0.7.0",
+    "antropy>=0.2.3",
     "lightgbm>=4.0",
     "pycrostates>=0.7",
 ]

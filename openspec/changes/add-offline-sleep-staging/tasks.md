@@ -4,7 +4,8 @@
 
 - [x] 1.1 Set the initial YASA baseline to `yasa==0.7.0`, declare LightGBM and regenerate `backend/uv.lock` while preserving Python 3.10–3.12 support. Resolve dependencies and record the tested Windows package versions. Verify the lock for the supported Python range and run import and inference checks in the release runtime.
 - [x] 1.2 Bind each input combination to its exact packaged EEG, EEG+EOG, EEG+EMG or EEG+EOG+EMG classifier and include the model identifier and SHA-256 in provenance. Verify the four assets load and that a missing model yields `SLEEP_STAGING_ENGINE_UNAVAILABLE`. Confirm that the model path can only come from the packaged asset mapping.
-- [ ] 1.3 Update both third-party notices and the PyInstaller collection in `build_release.ps1` for the classifier assets and required native dependencies. Verify the notices and run an inference smoke test from the bundled backend with network access disabled.
+- [x] 1.3 Update both third-party notices and the PyInstaller collection in `build_release.ps1` for the classifier assets and required native dependencies. Verify required model/runtime assets are present and the frozen backend starts offline; record the isolated Python 3.12.0 build in `packaging-validation.md`.
+- [x] 1.4 Run one real YASA inference through the frozen backend with network access disabled, covering the packaged classifier asset and returned epoch/probability contract; evidence is in `packaging-validation.md`.
 
 ## 2. Backend contracts and scientific adapter
 
@@ -39,7 +40,8 @@
 
 - [x] 6.1 Run the targeted sleep staging, physiological identity and cache-maintenance backend suites and matching WPF tests. Run file-size and whitespace checks plus `openspec validate add-offline-sleep-staging --strict`.
 - [ ] 6.2 Exercise the built backend from offline Review with eligible WPF and continuous EDF/BDF inputs. Verify the common EEG plus proxy and dedicated auxiliary paths, a short-recording rejection (the previously measured 149.982 s ICA sample is suitable for this failure case), montage switching and repeat analysis after cache clearing.
-- [ ] 6.3 Record cold and warm timings and peak process memory on a representative long recording, including a high-rate case or reproducible equivalent. Check only selected channels are read, record the tested duration/rate/mode, and document the measured supported operating envelope and request timeout.
+- [x] 6.3 Record cold and warm timings and peak process memory on a representative long 200 Hz recording. Inspect and confirm the service reads only the selected EEG and auxiliary channels; record duration, rate, mode, and observed memory. Evidence: `real-recording-validation.md`.
+- [ ] 6.4 Measure a high-rate recording or reproducible high-rate equivalent and use it with task 6.3 to document the supported memory envelope and request timeout.
 
 ## 7. Imported PSG identity and amplitude follow-up
 

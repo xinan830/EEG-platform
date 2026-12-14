@@ -11,7 +11,7 @@ public sealed partial class ReviewPreprocessingTests
         var client = new ControlledClient();
         using var vm = CreateViewModel(client, out _);
         var first = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], first.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], first.IcaFitFingerprint);
         client.NextFingerprint = "second-model";
         await vm.InspectIcaForDialogAsync();
         vm.CancelIcaReview();
@@ -24,8 +24,8 @@ public sealed partial class ReviewPreprocessingTests
     {
         using var vm = CreateViewModel(new FakePreprocessingClient(), out _);
         var report = await vm.InspectIcaForDialogAsync();
-        Assert.Throws<InvalidOperationException>(() => vm.ConfirmIcaSelection([99], report.IcaFitFingerprint));
-        Assert.Throws<InvalidOperationException>(() => vm.ConfirmIcaSelection([0], "unreviewed"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => vm.ConfirmIcaSelectionAsync([99], report.IcaFitFingerprint));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => vm.ConfirmIcaSelectionAsync([0], "unreviewed"));
         Assert.Null(vm.IcaFitFingerprint);
     }
 
@@ -34,7 +34,7 @@ public sealed partial class ReviewPreprocessingTests
     {
         using var vm = CreateViewModel(new FakePreprocessingClient(), out _);
         var report = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], report.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], report.IcaFitFingerprint);
         await vm.InspectBadChannelsAsync();
         Assert.Null(vm.IcaFitFingerprint);
         Assert.Null(vm.ConfirmedIcaExcluded);
@@ -106,7 +106,7 @@ public sealed partial class ReviewPreprocessingTests
         client.IcaRelease.SetResult();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
         Assert.Empty(vm.IcaComponents);
-        Assert.Throws<InvalidOperationException>(() => vm.ConfirmIcaSelection([0], "fp_abc123456789"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => vm.ConfirmIcaSelectionAsync([0], "fp_abc123456789"));
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public sealed partial class ReviewPreprocessingTests
         using var vm = CreateViewModel(new FakePreprocessingClient(), out _);
         var pending = await vm.InspectIcaForDialogAsync();
         vm.PeakToPeakUv += 50;
-        Assert.Throws<InvalidOperationException>(() => vm.ConfirmIcaSelection([0], pending.IcaFitFingerprint));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => vm.ConfirmIcaSelectionAsync([0], pending.IcaFitFingerprint));
         Assert.Null(vm.IcaFitFingerprint);
     }
 

@@ -136,5 +136,30 @@ public sealed partial class HttpAlgorithmClient : IPreprocessingClient
             request,
             cancellationToken);
 
+    public Task<IcaReviewDecisionResponse> SaveIcaReviewDecisionAsync(
+        string recordingId,
+        IcaReviewDecisionRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync<IcaReviewDecisionResponse>(
+            HttpMethod.Post,
+            $"api/recordings/{Uri.EscapeDataString(RequireId(recordingId))}/preprocessing/ica-review-decision",
+            request,
+            cancellationToken);
+
+    public Task<IcaReviewDecisionResponse> GetIcaReviewDecisionAsync(
+        string recordingId,
+        string? icaFitFingerprint = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = string.IsNullOrWhiteSpace(icaFitFingerprint)
+            ? string.Empty
+            : $"?ica_fit_fingerprint={Uri.EscapeDataString(icaFitFingerprint)}";
+        return SendAsync<IcaReviewDecisionResponse>(
+            HttpMethod.Get,
+            $"api/recordings/{Uri.EscapeDataString(RequireId(recordingId))}/preprocessing/ica-review-decision{query}",
+            null,
+            cancellationToken);
+    }
+
     private static string Fmt(double value) => value.ToString("0.######", CultureInfo.InvariantCulture);
 }

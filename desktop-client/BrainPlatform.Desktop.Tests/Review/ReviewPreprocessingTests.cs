@@ -78,7 +78,7 @@ public sealed partial class ReviewPreprocessingTests
         Assert.NotNull(vm.IcaComponents[0].Topomap);
         Assert.NotEmpty(vm.IcaComponents[0].PreviewWaveform);
 
-        vm.ConfirmIcaSelection([0], response.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], response.IcaFitFingerprint);
         Assert.Equal("ica_infomax", vm.RemovalMethod);
         Assert.Equal("fp_abc123456789", vm.IcaFitFingerprint);
 
@@ -119,7 +119,7 @@ public sealed partial class ReviewPreprocessingTests
         Assert.True(vm.IsScientificComparisonReady);
 
         var ica = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], ica.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], ica.IcaFitFingerprint);
         await vm.RefreshOverlayWindowAsync();
 
         Assert.NotNull(vm.CurrentOverlayWindow);
@@ -169,7 +169,7 @@ public sealed partial class ReviewPreprocessingTests
         Assert.Equal("待拟合审查", vm.RemovalNodeBadge);
 
         var ica = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], ica.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], ica.IcaFitFingerprint);
         Assert.Equal("active", vm.RemovalNodeState);
         Assert.Equal("ICA 剔除 · 1 成分", vm.RemovalNodeBadge);
         Assert.Contains("坏导:1(排除)", vm.RibbonToolTipText);
@@ -187,7 +187,7 @@ public sealed partial class ReviewPreprocessingTests
         using var vm = CreateViewModel(fakeClient, out _);
         await vm.InspectArtifactSegmentsAsync();
         var ica = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], ica.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], ica.IcaFitFingerprint);
 
         var prep = vm.BuildAlgorithmConfigDictionary(allowArtifactRemoval: true);
         var requestConfig = System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string, object?>
@@ -275,6 +275,12 @@ public sealed partial class ReviewPreprocessingTests
 
     private class FakePreprocessingClient : IPreprocessingClient
     {
+        public virtual Task<IcaReviewDecisionResponse> SaveIcaReviewDecisionAsync(
+            string recordingId, IcaReviewDecisionRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new IcaReviewDecisionResponse(recordingId, Decision:
+                new IcaReviewDecisionRecord(1, recordingId, request.IcaFitFingerprint,
+                    DateTimeOffset.UtcNow.ToString("O"), [0], request.UserExcludedComponents, [], [])));
+
         public virtual Task<PreprocessingAnalysisChannels> GetPreprocessingAnalysisChannelsAsync(string recordingId,
             OfflinePreprocessingConfigPayload preprocessing, string? montageId, CancellationToken cancellationToken) =>
             Task.FromResult(new PreprocessingAnalysisChannels(recordingId, ["F3", "F4"]));

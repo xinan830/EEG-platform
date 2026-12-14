@@ -8,6 +8,11 @@ from pydantic import BaseModel, Field
 from app.models.analysis_config import OfflinePreprocessingRequest
 
 
+class IcaReviewDecisionRequest(BaseModel):
+    ica_fit_fingerprint: str = Field(pattern=r"^[0-9a-f]{24}$")
+    user_excluded_components: list[int] = Field(default_factory=list)
+
+
 class PreprocessingPreviewWindowRequest(BaseModel):
     start_s: float = Field(ge=0.0)
     window_s: float = Field(gt=0.0, le=120.0)

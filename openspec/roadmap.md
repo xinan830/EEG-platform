@@ -23,29 +23,18 @@ This roadmap evolves the existing EEG viewer into a local, single-user research 
 | 14 | `improve-algorithm-library-readability` | Readable saved formulas and provenance-safe private deletion | Complete, archived 2026-09-14 |
 | 15 | `clean-platform-architecture-debt` | Remove only confirmed obsolete compatibility paths, decouple feature navigation from MainWindow, keep composition ownership explicit, and contain generated build output | Deferred until active EEG topomap changes are complete |
 | 16 | `add-rbp-absolute-power-topomap` | Expose RBP per-channel absolute band power and add an absolute/relative power selector to the existing 2D topomap | Complete, archived 2026-11-03 |
-| 17 | `stabilize-rbp-topomap-color-scales` | Keep relative and absolute RBP topomap color meanings stable during playback | Active |
-| 18 | `add-3d-eeg-topomap` | Add validated MNE-to-GNM coordinates, backend surface fields, and a reusable RBP 3D presentation | Queued; standard mapping file pending from user |
+| 17 | `stabilize-rbp-topomap-color-scales` | Keep relative and absolute RBP topomap color meanings stable during playback | Complete, archived 2026-11-03 |
+| 18 | `add-3d-eeg-topomap` | Add validated standard 3D electrode positions in Channel Settings; RBP 3D scalp-field projection was removed from scope | Complete, archived 2026-11-04 |
 
 ## Next Planned Direction
 
-`stabilize-rbp-topomap-color-scales` is active. The 3D
-`add-3d-eeg-topomap` change remains queued until the user supplies its required
-standard mapping file. The existing candidate mapping is explicitly an
-approximate demo in MNE `head` coordinates with non-SI GNM units, while the
-platform's standard resolver returns MNE `mri` coordinates in meters; it must
-not be used as the production mapping.
+Changes 17 and 18 are complete and archived. The standard 3D electrode-position
+preview is available in Channel Settings using the validated MNE-to-GNM mapping
+and model assets. It does not project RBP values onto the 3D scalp; that path was
+removed from scope and requires a separate scientific and presentation design.
 
-The active color-scale change fixes relative power at `0–1` and calibrates the
-absolute scale independently for each frequency band at the first ready window
-of an RBP analysis session. Later windows keep those endpoints; a new session
-calibrates again. This affects display mapping only and does not alter results.
-
-After this change, resume the queued 3D work only after validating the supplied
-mapping and target mesh identities, frames, units, transform, site coverage,
-scalp region, and distribution license. Do not use the existing approximate
-demo mapping as production input.
-
-`clean-platform-architecture-debt` remains queued for after this change. Its
+`clean-platform-architecture-debt` remains queued after the currently unfinished
+changes are resolved. Its
 planned slices are:
 
 1. **Remove confirmed obsolete compatibility paths.** Inventory each path and
@@ -104,3 +93,7 @@ A change is complete only when its task list, tests, documentation, validation r
 ## Deferred scope
 
 Multi-tenancy, organization permissions, an algorithm marketplace, arbitrary Python execution, signed third-party plugins, Parquet export, and PDF reporting require separate future changes. They are not silently included in changes 01-08.
+
+## Later Scientific Analysis Capabilities
+
+The research-analysis expansion plan is documented in [科研分析能力升级路线图](research-analysis-roadmap.md). It is subordinate to this roadmap's existing delivery order and does not activate or reorder work. Its primary Windows x64 environment is fixed at Python 3.12.0; each future scientific capability still requires its own OpenSpec change and acceptance gate.

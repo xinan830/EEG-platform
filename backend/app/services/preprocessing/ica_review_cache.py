@@ -22,6 +22,12 @@ from app.scientific.ica_classifier import (
     compute_ica_fit_bandpass_hz,
     get_iclabel_runtime_metadata,
 )
+from app.services.preprocessing.ica_review_decision import (
+    build_ica_decision_record,
+    read_decision_file,
+    write_decision_file,
+    validate_ica_application_decision,
+)
 
 
 def compute_ica_fit_fingerprint(
@@ -268,6 +274,7 @@ class IcaReviewCache:
         self._lock = RLock()
         self._entries: OrderedDict[str, tuple[str, Any]] = OrderedDict()
         self._recording_tokens: dict[str, object] = {}
+        self._decisions: dict[tuple[str, str], dict[str, Any]] = {}
 
     def publication_token(self, recording_id: str) -> object:
         with self._lock:
@@ -276,7 +283,7 @@ class IcaReviewCache:
     def get(self, fingerprint: str, *, recording_id: str | None = None) -> Any | None:
         with self._lock:
             entry = self._entries.get(fingerprint)
-            if entry is not None:
+            if entry is not None and (recording_id is None or entry[0] == str(recording_id)):
                 self._entries.move_to_end(fingerprint)
                 return entry[1]
             if self._storage_dir is None or not self._storage_dir.is_dir():
@@ -323,13 +330,67 @@ class IcaReviewCache:
             keys = [fp for fp, (rec_id, _model) in self._entries.items() if rec_id == recording_id]
             for fp in keys:
                 self._entries.pop(fp, None)
+            for key in [k for k in self._decisions if k[0] == str(recording_id)]:
+                self._decisions.pop(key, None)
             if self._storage_dir is not None:
                 rec_dir = self._storage_dir / _safe_dir_segment(recording_id)
                 if rec_dir.exists():
                     shutil.rmtree(rec_dir, ignore_errors=True)
             return len(keys)
 
+    def save_review_decision(
+        self,
+        recording_id: str,
+        fingerprint: str,
+        user_excluded_components: Sequence[int],
+    ) -> dict[str, Any]:
+        """Persist user-confirmed ICA selections separately from model recommendations."""
+        with self._lock:
+            model = self.get(fingerprint, recording_id=recording_id)
+            if model is None:
+                raise KeyError(f"ICA_REVIEW_FINGERPRINT_STALE:{fingerprint}")
+            record = build_ica_decision_record(recording_id, fingerprint, model, user_excluded_components)
+            if self._storage_dir is not None:
+                write_decision_file(self._storage_dir / _safe_dir_segment(recording_id), fingerprint, record)
+            self._decisions[(str(recording_id), fingerprint)] = record
+        return record
+
+    def require_reviewed_model(self, recording_id: str, spec: ArtifactRemovalSpec) -> Any:
+        """Validate decisions even on prepared-source cache hits; never fit during application."""
+        from app.scientific.contracts.artifact_removal import IcaReviewError
+
+        with self._lock:
+            if not spec.ica_fit_fingerprint or spec.ica_exclude_components is None:
+                validate_ica_application_decision(recording_id, spec, None)
+            model = self.get(spec.ica_fit_fingerprint, recording_id=recording_id)
+            if model is None:
+                raise IcaReviewError("ICA_REVIEW_MODEL_EXPIRED", "已审查的 ICA 模型已失效，请重新拟合并确认。")
+            decision = self.get_review_decision(recording_id, spec.ica_fit_fingerprint)
+            validate_ica_application_decision(recording_id, spec, decision)
+            return model
+
+    def get_review_decision(self, recording_id: str, fingerprint: str | None = None) -> dict[str, Any] | None:
+        """Load persisted user decision for a recording and optional fingerprint."""
+        with self._lock:
+            if fingerprint is not None:
+                cached = self._decisions.get((str(recording_id), fingerprint))
+                if cached is not None:
+                    return cached
+                if self._storage_dir is not None:
+                    data = read_decision_file(self._storage_dir / _safe_dir_segment(recording_id), fingerprint)
+                    if data is not None:
+                        self._decisions[(str(recording_id), fingerprint)] = data
+                        return data
+                return None
+            mem = [v for (rid, _), v in self._decisions.items() if rid == str(recording_id)]
+            if mem:
+                return max(mem, key=lambda d: str(d.get("confirmed_at", "")))
+            if self._storage_dir is not None:
+                return read_decision_file(self._storage_dir / _safe_dir_segment(recording_id), None)
+            return None
+
     def clear(self) -> None:
         with self._lock:
             self._entries.clear()
             self._recording_tokens.clear()
+            self._decisions.clear()

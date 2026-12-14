@@ -30,6 +30,9 @@ def prepared_source_identity(recordings, recording, *, low_hz, high_hz, notch_hz
         "preprocessing_scope": "whole_recording_before_window_slice",
         "bandpass_hz": [low_hz, high_hz], "notch_hz": notch_hz, "notch_q": notch_q,
     }
+    if preprocessing_spec is not None and preprocessing_spec.filter_spec.scope == "contiguous_clean_segments":
+        payload["preprocessing_scope"] = "contiguous_clean_segments"
+        payload["temporal_boundary_policy"] = "raw-qc-before-clean-run-filter-v1"
     # Keep historical projected-source identities stable. Only raw access needs a discriminator.
     if raw_unprojected:
         payload["raw_unprojected"] = True

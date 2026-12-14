@@ -51,6 +51,9 @@ def test_formal_api_runs_official_rbp_spectrum_full_bad_segment_evidence_and_ica
     ica_body = ica_resp.json()
     fit_fp = ica_body["ica_fit_fingerprint"]
     rec_ics = ica_body["recommended_exclude_components"]
+    saved = client.post(f"/api/recordings/{rec_id}/preprocessing/ica-review-decision",
+        json={"ica_fit_fingerprint": fit_fp, "user_excluded_components": rec_ics})
+    assert saved.status_code == 200, saved.text
     assert app.state.offline_scientific_preprocessing_service.ica_review_cache.get(fit_fp) is not None
 
     preproc_cfg = {
@@ -124,7 +127,7 @@ def test_formal_api_runs_official_rbp_spectrum_full_bad_segment_evidence_and_ica
             "config": {
                 "mode": "static",
                 "channels": ["F3", "O1"],
-                "time": {"start_s": 7.0, "end_s": 15.0},
+                "time": {"start_s": 0.0, "end_s": 15.0},
                 "preprocessing": preproc_cfg,
             },
         },
@@ -148,7 +151,7 @@ def test_formal_api_runs_official_rbp_spectrum_full_bad_segment_evidence_and_ica
                 "mode": "spectrogram",
                 "channels": ["F3"],
                 "time": {"start_s": 7.0, "end_s": 15.0},
-                "preprocessing": {"artifact_removal": {"method": "ica_infomax", "allow_frontal_eog_proxy": True}},
+                "preprocessing": preproc_cfg,
             },
         },
     )
@@ -168,10 +171,10 @@ def test_formal_api_runs_official_rbp_spectrum_full_bad_segment_evidence_and_ica
                 "algorithm_id": "stft",
                 "mode": "dynamic",
                 "channel": "F3",
-                "time": {"start_s": 0.0, "end_s": 15.0},
+                "time": {"start_s": 7.0, "end_s": 15.0},
                 "dynamic_window_s": 5.0,
                 "refresh_step_s": 2.0,
-                "preprocessing": {"artifact_removal": {"method": "ica_infomax", "allow_frontal_eog_proxy": True}},
+                "preprocessing": preproc_cfg,
             },
         },
     )

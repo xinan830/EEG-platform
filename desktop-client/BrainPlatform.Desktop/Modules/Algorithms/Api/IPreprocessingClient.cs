@@ -54,4 +54,16 @@ public interface IPreprocessingClient
         string recordingId,
         PreprocessingPreviewWindowRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<IcaReviewDecisionResponse> SaveIcaReviewDecisionAsync(
+        string recordingId,
+        IcaReviewDecisionRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("当前后端客户端不支持保存 ICA 审查决策。");
+
+    Task<IcaReviewDecisionResponse> GetIcaReviewDecisionAsync(
+        string recordingId,
+        string? icaFitFingerprint = null,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("当前后端客户端不支持读取 ICA 审查决策。");
 }

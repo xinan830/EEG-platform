@@ -95,10 +95,12 @@ def apply_prepared_removal(
     owner, check_cancelled, raw_source=None,
 ):
     cache = getattr(recordings, "ica_review_cache", None)
-    token = cache.publication_token(recording.id) if cache is not None else None
+    reviewed = cache.require_reviewed_model(recording.id, spec) if spec.method == "ica_infomax" else None
     with prepare_artifact_references(recordings, recording, spec, sample_count=session.sample_count,
             sfreq=session.sampling_rate_hz, filters=filters, allocate=owner.allocate,
-            release=owner.release, check_cancelled=check_cancelled) as references:
+            release=owner.release, check_cancelled=check_cancelled,
+            rejected_rows=(~np.all(np.isfinite(target), axis=1)
+                           if filters.scope == "contiguous_clean_segments" else None)) as references:
         fitted, fingerprint, reused = None, None, False
         if spec.method == "ica_infomax":
             fingerprint = compute_recording_ica_fit_fingerprint(
@@ -116,30 +118,7 @@ def apply_prepared_removal(
             )
             if spec.ica_fit_fingerprint and fingerprint != spec.ica_fit_fingerprint:
                 raise ValueError("ICA_FIT_FINGERPRINT_MISMATCH: 输入或辅助通道已变化，请重新审查 ICA")
-            fitted = cache.get(fingerprint, recording_id=recording.id) if cache is not None else None
-            reused = fitted is not None
-            if fitted is None:
-                if spec.ica_fit_fingerprint:
-                    raise ValueError(
-                        "ICA_REVIEW_MODEL_EXPIRED: 已审查的 ICA 模型已失效或不可恢复，请重新打开 ICA 审查并确认成分"
-                    )
-                provenance = (
-                    recordings.analysis_signal_provenance(recording)
-                    if hasattr(recordings, "analysis_signal_provenance") else None
-                )
-                with prepare_broadband_ica_fit_matrix(
-                    recordings, recording, target=target, names=names, sfreq=session.sampling_rate_hz,
-                    filters=filters, bad_spec=bad_spec, spec=spec, owner=owner,
-                    raw_source=raw_source, session=session, check_cancelled=check_cancelled,
-                ) as (fit_values, fit_band, fit_limited):
-                    fitted = fit_ica_model(
-                        target, session.sampling_rate_hz, names, spec, references=references,
-                        fit_values_v=fit_values, signal_provenance=provenance,
-                        fit_bandpass_hz=fit_band, fit_band_limited_by_nyquist=fit_limited,
-                        fit_notch_hz=filters.notch_hz,
-                    )
-                if cache is not None:
-                    cache.put(fingerprint, fitted, recording_id=recording.id, token=token)
+            fitted, reused = reviewed, True
         result = apply_offline_artifact_removal(target, session.sampling_rate_hz, names, spec,
             prefitted_ica=fitted, ica_fit_fingerprint=fingerprint, references=references)
         evidence = result.to_evidence()

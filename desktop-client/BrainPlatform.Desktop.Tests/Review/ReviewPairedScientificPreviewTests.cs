@@ -46,7 +46,7 @@ public sealed partial class ReviewPreprocessingTests
 
         // Confirmed ICA survives display density / comparison toggle changes.
         var ica = await vm.InspectIcaForDialogAsync();
-        vm.ConfirmIcaSelection([0], ica.IcaFitFingerprint);
+        await vm.ConfirmIcaSelectionAsync([0], ica.IcaFitFingerprint);
         vm.UpdatePlotWidth(1400);
         await vm.RefreshOverlayWindowAsync();
         Assert.Equal(ica.IcaFitFingerprint, vm.IcaFitFingerprint);
