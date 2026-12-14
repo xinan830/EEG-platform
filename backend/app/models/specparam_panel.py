@@ -1,15 +1,16 @@
-"""Validated API request and response models for FOOOF / specparam decomposition."""
+"""Validated API request and response models for FOOOF / specparam v3.1 decomposition."""
 
 from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.analysis_config import OfflinePreprocessingRequest
 
 
 class SpecparamAnalyzeRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     start_s: float = Field(default=0.0, ge=0.0)
     window_s: float = Field(default=30.0, ge=4.0, le=600.0)
     freq_min_hz: float = Field(default=2.0, ge=0.5, le=20.0)
@@ -55,9 +56,12 @@ class SpecparamPeakDto(BaseModel):
     bandwidth_hz: float
     sigma_hz: float
     curve_log10: list[float]
-    snr: Optional[float] = None
-    subwindow_stability: Optional[float] = None
-    quality_status: str = "reliable"
+    peak_to_residual_ratio: Optional[float] = None
+    peak_presence_ratio: Optional[float] = None
+    center_frequency_std_hz: Optional[float] = None
+    valid_subwindow_count: int = 0
+    temporal_stability: Optional[float] = None
+    quality_status: str = "unknown"
     quality_flags: list[str] = Field(default_factory=list)
 
 
@@ -69,13 +73,19 @@ class SpecparamChannelResultDto(BaseModel):
     exponent: Optional[float] = None
     knee: Optional[float] = None
     knee_freq_hz: Optional[float] = None
+    exponent_ci_low: Optional[float] = None
+    exponent_ci_high: Optional[float] = None
     r_squared: Optional[float] = None
     mae: Optional[float] = None
-    quality_status: str = "valid"
+    quality_status: str = "unknown"
     quality_flags: list[str] = Field(default_factory=list)
-    signal_quality: str = "valid"
-    aperiodic_quality: str = "valid"
+    signal_quality: str = "unknown"
+    aperiodic_quality: str = "unknown"
+    periodic_quality: str = "unknown"
+    model_quality: str = "unknown"
     reliable_peak_count: int = 0
+    transient_peak_count: int = 0
+    valid_subwindow_count: int = 0
     original_log10: list[float]
     modeled_log10: list[float]
     aperiodic_log10: list[float]
@@ -93,6 +103,7 @@ class SpecparamTopomapPointDto(BaseModel):
 class SpecparamTopomapDto(BaseModel):
     available: bool
     unavailable_reason: Optional[str] = None
+    spatial_coverage_ratio: float = 0.0
     min_exponent: float
     max_exponent: float
     mean_exponent: float
@@ -108,9 +119,15 @@ class SpecparamAnalyzeResponse(BaseModel):
     requested_window_s: float
     actual_start_s: float
     actual_end_s: float
+    effective_duration_s: float
     sfreq_hz: float
     freq_min_hz: float
     freq_max_hz: float
+    requested_freq_min_hz: float
+    requested_freq_max_hz: float
+    effective_freq_min_hz: float
+    effective_freq_max_hz: float
+    frequency_resolution_hz: float
     aperiodic_mode: str
     clean_segment_count: int
     total_segment_count: int

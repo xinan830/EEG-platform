@@ -25,12 +25,14 @@ def prepared_source_identity(recordings, recording, *, low_hz, high_hz, notch_hz
         "channel_units": recording.channel_units,
         "import_version": recording.import_version,
         "signal_source": recordings.analysis_signal_provenance(recording),
-        "raw_unprojected": bool(raw_unprojected),
         "algorithm_version": ANALYSIS_CONTRACT["algorithm_version"],
         "implementation_build": implementation_version(),
         "preprocessing_scope": "whole_recording_before_window_slice",
         "bandpass_hz": [low_hz, high_hz], "notch_hz": notch_hz, "notch_q": notch_q,
     }
+    # Keep historical projected-source identities stable. Only raw access needs a discriminator.
+    if raw_unprojected:
+        payload["raw_unprojected"] = True
     if virtual_oz is not None:
         payload["virtual_oz_before_preprocessing"] = virtual_oz.evidence()
     if artifact_reference_channels:

@@ -30,10 +30,10 @@ from app.services.analysis.microstates_reference import (
     microstates_reference_profile_id,
     resolve_selected_microstates_reference,
 )
-from app.services.analysis.results.topomap import TopomapService
+from app.scientific.primitives import idw_geometry
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
 from app.services.recordings.electrode_locations import resolve_montage_2d_coordinates
-from app.services.recordings.recording_channel_roles import scientific_channel_names
+from app.services.recordings.recording_channel_roles import resolve_recording_roles, scientific_channel_names
 from app.services.recordings.recordings import RecordingService
 
 _GRID_SIZE = 65
@@ -45,7 +45,7 @@ def _interpolate_microstate_grid(
     coords_xy: tuple[tuple[float, float], ...],
     values_uv: tuple[float, ...],
 ) -> list[list[float | None]]:
-    weights_norm, exact_any, exact_index, inside = TopomapService._cached_idw_geometry(
+    weights_norm, exact_any, exact_index, inside = idw_geometry(
         _GRID_SIZE,
         _HEAD_RADIUS,
         coords_xy,
@@ -187,16 +187,21 @@ class MicrostatesService:
 
         cortical_indices: list[int] = []
         cortical_channels: list[str] = []
-        excluded_non_cortical: list[str] = []
+        storage_dir = getattr(self._recordings, "storage_dir", None)
+        roles = resolve_recording_roles(storage_dir, target_recording) if (storage_dir is not None and hasattr(target_recording, "extension")) else ()
+        excluded_non_cortical: list[str] = [r.name for r in roles if not r.identity.is_eeg_primary]
+        seen_excluded = {c.casefold() for c in excluded_non_cortical}
         coords_list: list[tuple[float, float]] = []
 
         for idx, ch_name in enumerate(prepared.channel_names):
             ch_fold = ch_name.casefold()
-            if scientific and ch_fold not in scientific:
-                excluded_non_cortical.append(ch_name)
+            if ch_fold not in scientific:
+                if ch_fold not in seen_excluded:
+                    excluded_non_cortical.append(ch_name)
                 continue
             if canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
-                excluded_non_cortical.append(ch_name)
+                if ch_fold not in seen_excluded:
+                    excluded_non_cortical.append(ch_name)
                 continue
             electrode_label = ch_name
 

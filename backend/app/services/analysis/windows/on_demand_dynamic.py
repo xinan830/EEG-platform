@@ -133,7 +133,9 @@ class DynamicWindowService:
                         window_lock = self._window_locks.get(key)
                         if window_lock is None:
                             window_lock = self._window_locks[key] = threading.Lock()
-                    with window_lock:
+                    waiting = time.perf_counter()
+                    with window_lock, measure_performance("lock_held"):
+                        trace.add("window_lock_wait", (time.perf_counter() - waiting) * 1000)
                         if self._stop.is_set():
                             raise DynamicWindowCapacityExceededError("动态分析服务正在关闭。")
                         value = self._admit_window(
@@ -209,7 +211,7 @@ class DynamicWindowService:
             return response(session.session_id, window, plan, request_id, subscription_id=subscription_id,
                                   scientific_cache_key=session_cache_key(session),
                                   scientific_configuration_json=session_scientific_configuration_json(session))
-        if (self._completed_run_fallback is not None and window.state == "queued"
+        if (self._completed_run_fallback is not None and window.state == "queued" and prepared.source_verifiable
                 and not payload.retry and recovering is None
                 and self.repository.get_active_attempt(window.window_id) is None):
             fallback = self._completed_run_fallback

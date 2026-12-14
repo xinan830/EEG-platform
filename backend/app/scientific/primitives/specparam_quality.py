@@ -1,117 +1,156 @@
-"""Three-tier quality assessment (signal, aperiodic, peak) for specparam decomposition."""
+"""Configurable 4-tier quality assessment (signal, aperiodic, periodic, model) for specparam."""
 
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
 import math
 from typing import Sequence
 
 import numpy as np
 
 
-def _subwindow_prominence(
-    freqs: np.ndarray,
-    log10_psd: np.ndarray,
-    cf: float,
-    bw: float,
-) -> float:
-    half_peak = max(0.5 * bw, 0.5)
-    inner = np.abs(freqs - cf) <= half_peak
-    flank_left = (freqs >= cf - 2.0 * bw) & (freqs <= cf - 0.8 * bw)
-    flank_right = (freqs >= cf + 0.8 * bw) & (freqs <= cf + 2.0 * bw)
-    flank = flank_left | flank_right
-    if not np.any(inner) or not np.any(flank):
-        # Fallback to wider local neighborhood if near boundary
-        flank = (np.abs(freqs - cf) > half_peak) & (np.abs(freqs - cf) <= max(3.0 * bw, 3.0))
-    if not np.any(inner) or not np.any(flank):
-        return 0.0
-    peak_val = float(np.max(log10_psd[inner]))
-    base_val = float(np.median(log10_psd[flank]))
-    return max(0.0, peak_val - base_val)
+@dataclass(frozen=True)
+class SpecparamQualityThresholds:
+    min_analysis_duration_s: float = 4.0
+    exploratory_max_duration_s: float = 12.0
+    short_window_max_duration_s: float = 30.0
+    knee_recommended_duration_s: float = 120.0
+    min_valid_subwindows: int = 3
+    max_validation_blocks: int = 8
+    max_exponent_ci_width: float = 0.80
+    min_peak_to_residual_ratio: float = 3.5
+    min_peak_presence_ratio: float = 0.70
+    max_center_freq_std_hz: float = 1.0
+    min_model_rsquared: float = 0.70
+    max_model_mae: float = 0.15
+    background_peak_limit: float = 0.05
+    max_background_mae: float = 0.15
+    max_bad_sample_ratio: float = 0.25
+
+    def to_dict(self) -> dict[str, float | int]:
+        return asdict(self)
 
 
-def assess_peak_reliability(
+DEFAULT_QUALITY_THRESHOLDS = SpecparamQualityThresholds()
+
+
+def assess_signal_quality(
     *,
-    fit_freqs: np.ndarray,
-    original_log10: np.ndarray,
-    modeled_log10: np.ndarray,
-    center_freq_hz: float,
-    power_log10: float,
-    bandwidth_hz: float,
-    peak_width_min_hz: float,
-    peak_width_max_hz: float,
-    half_a_log10: np.ndarray | None,
-    half_b_log10: np.ndarray | None,
-) -> tuple[float, float | None, str, tuple[str, ...]]:
-    """Evaluate peak-level SNR, split-half stability, and width boundary flags."""
-    resid = np.asarray(original_log10, dtype=np.float64) - np.asarray(modeled_log10, dtype=np.float64)
-    mad = float(np.median(np.abs(resid))) if resid.size > 0 else 0.0
-    noise_floor = max(1.4826 * mad, 0.03)
-    snr = float(power_log10 / noise_floor) if math.isfinite(power_log10) else 0.0
-
-    stability: float | None = None
-    if half_a_log10 is not None and half_b_log10 is not None and half_a_log10.size == fit_freqs.size:
-        prom_a = _subwindow_prominence(fit_freqs, half_a_log10, center_freq_hz, bandwidth_hz)
-        prom_b = _subwindow_prominence(fit_freqs, half_b_log10, center_freq_hz, bandwidth_hz)
-        stability = float(np.clip(min(prom_a, prom_b) / max(power_log10, 1e-6), 0.0, 1.0))
-
+    effective_duration_s: float,
+    bad_sample_ratio: float,
+    thresholds: SpecparamQualityThresholds = DEFAULT_QUALITY_THRESHOLDS,
+) -> tuple[str, tuple[str, ...]]:
+    """Evaluate signal quality strictly from non-overlapping clean sample duration."""
     flags: list[str] = []
-    if abs(bandwidth_hz - float(peak_width_min_hz)) < 0.05:
-        flags.append("width_lower_bound")
-    if abs(bandwidth_hz - float(peak_width_max_hz)) < 0.05:
-        flags.append("width_upper_bound")
-    if snr < 3.5 or power_log10 < 0.25:
-        flags.append("low_snr")
-    if stability is not None and stability < 0.35:
-        flags.append("unstable_across_subwindows")
-
-    is_reliable = (
-        snr >= 3.5
-        and power_log10 >= 0.25
-        and (stability is None or stability >= 0.35)
-    )
-    status = "reliable" if is_reliable else "low_confidence"
-    return snr, stability, status, tuple(flags)
+    if bad_sample_ratio > thresholds.max_bad_sample_ratio:
+        flags.append("high_bad_sample_ratio")
+    if effective_duration_s < thresholds.exploratory_max_duration_s:
+        flags.append("exploratory_window")
+        return "insufficient_data", tuple(flags)
+    if effective_duration_s < thresholds.short_window_max_duration_s:
+        flags.append("short_window")
+        return "low_confidence", tuple(flags)
+    if flags:
+        return "low_confidence", tuple(flags)
+    return "valid", ()
 
 
-def assess_channel_quality(
+def assess_four_tier_channel_quality(
     *,
-    clean_segments: int,
+    signal_quality: str,
+    signal_flags: Sequence[str],
+    effective_duration_s: float,
     r_squared: float,
+    mae: float,
+    background_residual: np.ndarray,
     aperiodic_mode: str,
     knee: float | None,
     exponent: float,
+    exponent_ci_low: float | None,
+    exponent_ci_high: float | None,
     fit_freqs: np.ndarray,
     freq_min_hz: float,
     freq_max_hz: float,
-    peak_count: int,
+    valid_subwindow_count: int,
+    peak_statuses: Sequence[str],
     max_n_peaks: int,
-) -> tuple[str, str, str, float | None, tuple[str, ...]]:
-    """Decouple signal_quality and aperiodic_quality from single-peak width flags."""
-    signal_flags: list[str] = []
-    if clean_segments < 5:
-        signal_flags.append("short_window")
-    signal_quality = "low_confidence" if signal_flags else "valid"
-
-    aperiodic_flags: list[str] = []
+    thresholds: SpecparamQualityThresholds = DEFAULT_QUALITY_THRESHOLDS,
+) -> dict[str, object]:
+    """Compute completely independent signal / aperiodic / periodic / model quality tiers."""
+    # 1. Aperiodic quality (independent of hit_max_peaks and single-peak widths)
+    ap_flags: list[str] = []
     knee_freq_hz: float | None = None
     if aperiodic_mode == "knee":
+        if effective_duration_s < thresholds.knee_recommended_duration_s:
+            ap_flags.append("knee_short_duration")
         if knee is not None and knee > 0.0 and exponent > 0.1:
-            kf = float(knee ** (1.0 / exponent))
+            log_kf = math.log(knee) / exponent
             actual_lo = float(fit_freqs[0]) if fit_freqs.size > 0 else float(freq_min_hz)
             actual_hi = float(fit_freqs[-1]) if fit_freqs.size > 0 else float(freq_max_hz)
-            if math.isfinite(kf) and actual_lo <= kf <= actual_hi:
-                knee_freq_hz = kf
+            if math.log(actual_lo) <= log_kf <= math.log(actual_hi):
+                knee_freq_hz = math.exp(log_kf)
             else:
-                aperiodic_flags.append("knee_out_of_range")
+                ap_flags.append("knee_out_of_range")
         else:
-            aperiodic_flags.append("knee_out_of_range")
+            ap_flags.append("knee_out_of_range")
 
-    if r_squared < 0.70:
-        aperiodic_flags.append("low_r_squared")
-    if peak_count >= int(max_n_peaks):
-        aperiodic_flags.append("hit_max_peaks")
-    aperiodic_quality = "low_confidence" if aperiodic_flags else "valid"
+    if "knee_out_of_range" in ap_flags:
+        exponent_ci_low = exponent_ci_high = None
+    if exponent_ci_low is None or exponent_ci_high is None:
+        ap_flags.append("exponent_ci_unavailable")
+    elif exponent_ci_high - exponent_ci_low > thresholds.max_exponent_ci_width:
+        ap_flags.append("wide_exponent_ci")
+    if not background_residual.size or np.mean(np.abs(background_residual)) > thresholds.max_background_mae:
+        ap_flags.append("high_aperiodic_residual")
 
-    combined_flags = tuple([*signal_flags, *aperiodic_flags])
-    channel_status = "low_confidence" if combined_flags else "valid"
-    return signal_quality, aperiodic_quality, channel_status, knee_freq_hz, combined_flags
+    if effective_duration_s < thresholds.exploratory_max_duration_s or valid_subwindow_count < thresholds.min_valid_subwindows:
+        aperiodic_quality = "insufficient_data"
+    else:
+        aperiodic_quality = "low_confidence" if ap_flags else "valid"
+
+    # 2. Model quality (independent R^2, MAE, max peaks complexity)
+    model_flags: list[str] = []
+    if r_squared < thresholds.min_model_rsquared:
+        model_flags.append("low_r_squared")
+    if mae > thresholds.max_model_mae:
+        model_flags.append("high_mae")
+    if len(peak_statuses) >= int(max_n_peaks):
+        model_flags.append("hit_max_peaks")
+    model_quality = "low_confidence" if model_flags else "valid"
+
+    # 3. Periodic quality (summarized strictly from validated candidate peaks)
+    reliable_count = sum(1 for s in peak_statuses if s == "reliable")
+    transient_count = sum(1 for s in peak_statuses if s == "transient")
+    insufficient_count = sum(1 for s in peak_statuses if s == "insufficient_data")
+    if (effective_duration_s < thresholds.exploratory_max_duration_s
+            or valid_subwindow_count < thresholds.min_valid_subwindows
+            or (peak_statuses and insufficient_count == len(peak_statuses))):
+        periodic_quality = "insufficient_data"
+    elif reliable_count > 0:
+        periodic_quality = "valid"
+    elif transient_count > 0:
+        periodic_quality = "transient"
+    elif peak_statuses:
+        periodic_quality = "low_confidence"
+    else:
+        periodic_quality = "valid"
+
+    # Overall channel quality status
+    combined_flags = tuple([*signal_flags, *ap_flags, *model_flags])
+    if signal_quality == "insufficient_data" or aperiodic_quality == "insufficient_data":
+        overall_status = "insufficient_data"
+    elif signal_quality != "valid" or aperiodic_quality != "valid" or model_quality != "valid":
+        overall_status = "low_confidence"
+    else:
+        overall_status = "valid"
+
+    return {
+        "aperiodic_quality": aperiodic_quality,
+        "periodic_quality": periodic_quality,
+        "model_quality": model_quality,
+        "quality_status": overall_status,
+        "quality_flags": combined_flags,
+        "knee_freq_hz": knee_freq_hz,
+        "reliable_peak_count": reliable_count,
+        "transient_peak_count": transient_count,
+    }

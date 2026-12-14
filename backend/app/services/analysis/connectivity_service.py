@@ -18,7 +18,7 @@ from app.scientific.primitives import (
     compute_functional_connectivity,
 )
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
-from app.services.recordings.recording_channel_roles import scientific_channel_names
+from app.services.recordings.recording_channel_roles import resolve_recording_roles, scientific_channel_names
 from app.services.recordings.recordings import RecordingService
 
 
@@ -96,13 +96,18 @@ class ConnectivityService:
             formula_by_name[key] = formula
         cortical_indices: list[int] = []
         cortical_channels: list[str] = []
-        excluded_non_cortical: list[str] = []
+        storage_dir = getattr(self._recordings, "storage_dir", None)
+        roles = resolve_recording_roles(storage_dir, target_recording) if (storage_dir is not None and hasattr(target_recording, "extension")) else ()
+        excluded_non_cortical: list[str] = [r.name for r in roles if not r.identity.is_eeg_primary]
+        seen_excluded = {c.casefold() for c in excluded_non_cortical}
         for idx, ch_name in enumerate(prepared.channel_names):
-            if scientific and ch_name.casefold() not in scientific:
-                excluded_non_cortical.append(ch_name)
+            if ch_name.casefold() not in scientific:
+                if ch_name.casefold() not in seen_excluded:
+                    excluded_non_cortical.append(ch_name)
                 continue
             if canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
-                excluded_non_cortical.append(ch_name)
+                if ch_name.casefold() not in seen_excluded:
+                    excluded_non_cortical.append(ch_name)
                 continue
             if formulas:
                 formula = formula_by_name.get(ch_name.casefold())

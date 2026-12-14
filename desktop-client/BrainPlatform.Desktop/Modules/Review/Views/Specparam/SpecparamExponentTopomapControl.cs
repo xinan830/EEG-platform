@@ -128,12 +128,14 @@ public sealed class SpecparamExponentTopomapControl : FrameworkElement
             pixelsPerDip: dpi, fill: false, showFrontLabel: false, radiusScale: 0.39);
         if (_headBounds.IsEmpty) return;
 
+        var headCenter = new Point(_headBounds.X + _headBounds.Width / 2, _headBounds.Y + _headBounds.Height / 2);
+        dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(241, 245, 249)), null,
+            headCenter, _headBounds.Width / 2, _headBounds.Height / 2);
+
         if (_bitmap is null) RebuildBitmap();
         if (_bitmap is not null)
         {
-            var clip = new EllipseGeometry(
-                new Point(_headBounds.X + _headBounds.Width / 2, _headBounds.Y + _headBounds.Height / 2),
-                _headBounds.Width / 2, _headBounds.Height / 2);
+            var clip = new EllipseGeometry(headCenter, _headBounds.Width / 2, _headBounds.Height / 2);
             clip.Freeze();
             dc.PushClip(clip);
             dc.DrawImage(_bitmap, _headBounds);
@@ -156,9 +158,14 @@ public sealed class SpecparamExponentTopomapControl : FrameworkElement
                 var label = new FormattedText(pt.Channel, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                     new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
                     9.5, new SolidColorBrush(Color.FromRgb(15, 23, 42)), dpi);
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(220, 255, 255, 255)), null,
-                    new Rect(pos.X + 6, pos.Y - 7, label.Width + 4, label.Height + 1), 2, 2);
-                dc.DrawText(label, new Point(pos.X + 8, pos.Y - 7));
+                var dx = pt.X <= 0 ? -(label.Width + 12) : 8.0;
+                var dy = pt.Y <= 0 ? 5.0 : -(label.Height + 5.0);
+                var boxX = Math.Clamp(pos.X + dx, 2.0, Math.Max(2.0, ActualWidth - label.Width - 6.0));
+                var boxY = Math.Clamp(pos.Y + dy, 2.0, Math.Max(2.0, ActualHeight - label.Height - 4.0));
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(230, 255, 255, 255)),
+                    new Pen(new SolidColorBrush(Color.FromRgb(203, 213, 225)), 0.8),
+                    new Rect(boxX, boxY, label.Width + 4, label.Height + 1), 2, 2);
+                dc.DrawText(label, new Point(boxX + 2, boxY));
             }
             else
             {

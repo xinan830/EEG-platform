@@ -304,10 +304,17 @@ def source_identity_lookup(storage_dir, recording) -> dict[str, str]:
 def scientific_channel_names(recordings, recording):
     """Predict the EEG-primary role partition without changing raw recording metadata."""
     storage = getattr(recordings, "storage_dir", None)
-    if not hasattr(recording, "extension") or not role_fingerprint(storage, recording):
+    if not hasattr(recording, "extension"):
+        return tuple(recording.channels)
+    is_imported_edf = str(recording.extension).lower() in {".edf", ".bdf"} and not str(
+        getattr(recording, "stored_name", "")
+    ).startswith("wpf-montage:")
+    if not is_imported_edf and not role_fingerprint(storage, recording):
         return tuple(recording.channels)
     roles = resolve_recording_roles(storage, recording)
     if recording.stored_name.startswith("wpf-montage:") or recording.selected_montage_id:
+        if roles and all(r.identity.is_eeg_primary for r in roles):
+            return tuple(recording.channels)
         from app.services.recordings.recording_reference_sources import exclude_reference_outputs
         return exclude_reference_outputs(
             recording.channels, recording.raw_channel_labels,

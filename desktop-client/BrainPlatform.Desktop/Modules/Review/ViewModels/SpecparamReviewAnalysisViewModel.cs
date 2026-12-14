@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Collections.ObjectModel;
 using System.Text;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
@@ -8,7 +9,10 @@ public sealed record SpecparamOption<T>(T Id, string Label);
 
 public sealed record SpecparamFreqRangeOption(string Id, string Label, double MinHz, double MaxHz);
 
-public sealed record SpecparamMetricRow(string Name, string Value);
+public sealed record SpecparamMetricRow(string Name, string Value, string? ToolTip = null)
+{
+    public bool HasToolTip => !string.IsNullOrWhiteSpace(ToolTip);
+}
 
 public sealed record SpecparamPeakRow(
     string Band,
@@ -216,13 +220,15 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
         Warnings.Clear();
         foreach (var w in response.Warnings) Warnings.Add(w);
 
+        var effDuration = response.EffectiveDurationSeconds > 0
+            ? $"有效 {response.EffectiveDurationSeconds:F1}s" : "有效时长未报告";
         MetadataSummaryText =
-            $"{response.ChannelNames.Count} 导 | {response.ActualStartSeconds:F1}–{response.ActualEndSeconds:F1}s | " +
-            $"{response.FreqMinHz:F1}–{response.FreqMaxHz:F1} Hz ({response.AperiodicMode}) | " +
+            $"{response.ChannelNames.Count} 导 | {effDuration} | " +
+            $"{response.FreqMinHz:0.####}–{response.FreqMaxHz:0.####} Hz ({response.AperiodicMode}) | " +
             $"清洁 Welch 段 {response.CleanSegmentCount}/{response.TotalSegmentCount}";
 
         TopomapSummaryText = response.ExponentTopomap.Available
-            ? $"均值 {response.ExponentTopomap.MeanExponent:F2} · 范围 [{response.ExponentTopomap.MinExponent:F2}, {response.ExponentTopomap.MaxExponent:F2}]"
+            ? $"均值 {response.ExponentTopomap.MeanExponent:F2} · 覆盖 {response.ExponentTopomap.SpatialCoverageRatio * 100.0:F0}%"
             : response.ExponentTopomap.UnavailableReason ?? "空间坐标或质量门禁未满足";
 
         UpdateActiveChannel();
@@ -232,26 +238,44 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
     public string? BuildCsvContent()
     {
         if (latestResponse is not { } res) return null;
+        static string Number(double? value, string format = "F6") => value?.ToString(format, CultureInfo.InvariantCulture) ?? "";
         var sb = new StringBuilder();
-        sb.AppendLine("Channel,Success,Offset,Exponent,Knee,KneeFreqHz,RSquared,MAE,SignalQuality,AperiodicQuality,QualityStatus,ReliablePeakCount,PeakCount,PeaksSummary");
+        sb.AppendLine("Channel,Success,Offset,Exponent,ExponentCILow,ExponentCIHigh,Knee,KneeFreqHz,RSquared,MAE,SignalQuality,AperiodicQuality,PeriodicQuality,ModelQuality,QualityStatus,ReliablePeakCount,TransientPeakCount,PeakCount,AlgorithmVersion,PeaksSummary,EffectiveDurationSeconds,RequestedFreqMinHz,RequestedFreqMaxHz,EffectiveFreqMinHz,EffectiveFreqMaxHz,ValidSubwindowCount,QualityFlags,SpatialCoverageRatio,ExponentIntervalMethod,AperiodicMode");
         foreach (var ch in res.Channels)
         {
-            var peaksSummary = string.Join("; ", ch.Peaks.Select(p => $"{p.Band}:{p.CenterFreqHz:F2}Hz(PW={p.PowerLog10:F3},BW={p.BandwidthHz:F2},{p.QualityStatus})"));
+            var peaksSummary = string.Join("; ", ch.Peaks.Select(p =>
+                FormattableString.Invariant($"{p.Band}:{p.CenterFreqHz:F2}Hz(PW={p.PowerLog10:F3},BW={p.BandwidthHz:F2},PRR={p.PeakToResidualRatio:F2},Pres={p.PeakPresenceRatio:F2},CFStd={p.CenterFrequencyStdHz:F3},Stability={p.TemporalStability:F3},{p.QualityStatus},{string.Join('|', p.QualityFlags ?? [])})")));
             sb.AppendLine(string.Join(",",
                 EscapeCsv(ch.Channel),
                 ch.Success ? "true" : "false",
-                ch.Offset?.ToString("F6") ?? "",
-                ch.Exponent?.ToString("F6") ?? "",
-                ch.Knee?.ToString("F6") ?? "",
-                ch.KneeFreqHz?.ToString("F4") ?? "",
-                ch.RSquared?.ToString("F6") ?? "",
-                ch.Mae?.ToString("F6") ?? "",
+                Number(ch.Offset, "F6"),
+                Number(ch.Exponent, "F6"),
+                Number(ch.ExponentCiLow, "F6"),
+                Number(ch.ExponentCiHigh, "F6"),
+                Number(ch.Knee, "F6"),
+                Number(ch.KneeFreqHz, "F4"),
+                Number(ch.RSquared, "F6"),
+                Number(ch.Mae, "F6"),
                 EscapeCsv(ch.SignalQuality),
                 EscapeCsv(ch.AperiodicQuality),
+                EscapeCsv(ch.PeriodicQuality),
+                EscapeCsv(ch.ModelQuality),
                 EscapeCsv(ch.QualityStatus),
                 ch.ReliablePeakCount.ToString(),
+                ch.TransientPeakCount.ToString(),
                 ch.Peaks.Count.ToString(),
-                EscapeCsv(peaksSummary)));
+                EscapeCsv(res.AlgorithmVersion),
+                EscapeCsv(peaksSummary),
+                Number(res.EffectiveDurationSeconds > 0 ? res.EffectiveDurationSeconds : null),
+                Number(res.RequestedFreqMinHz > 0 ? res.RequestedFreqMinHz : null),
+                Number(res.RequestedFreqMaxHz > 0 ? res.RequestedFreqMaxHz : null),
+                Number(res.EffectiveFreqMinHz > 0 ? res.EffectiveFreqMinHz : res.FreqMinHz),
+                Number(res.EffectiveFreqMaxHz > 0 ? res.EffectiveFreqMaxHz : res.FreqMaxHz),
+                ch.ValidSubwindowCount.ToString(CultureInfo.InvariantCulture),
+                EscapeCsv(string.Join('|', ch.QualityFlags ?? [])),
+                Number(res.ExponentTopomap.SpatialCoverageRatio),
+                EscapeCsv(res.Provenance?.GetValueOrDefault("exponent_interval_method")?.ToString() ?? ""),
+                EscapeCsv(res.AperiodicMode)));
         }
         return sb.ToString();
     }
@@ -274,6 +298,8 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
         if (found is { Success: true })
         {
             MetricRows.Add(new("非周期指数 (Exponent)", $"{found.Exponent:F3}"));
+            if (found.ExponentCiLow is { } lo && found.ExponentCiHigh is { } hi)
+                MetricRows.Add(new("指数 95% CI", $"{lo:F3} – {hi:F3}"));
             MetricRows.Add(new("非周期截距 (Offset)", $"{found.Offset:F3}"));
             if (found.Knee is { } knee)
             {
@@ -282,28 +308,62 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
             }
             MetricRows.Add(new("拟合优度 (R²)", $"{found.RSquared:F4}"));
             MetricRows.Add(new("平均绝对误差 (MAE)", $"{found.Mae:F4}"));
-            if (found.QualityStatus == "low_confidence" && found.QualityFlags is { Count: > 0 })
-                MetricRows.Add(new("质量提示", string.Join(" / ", found.QualityFlags.Select(FormatQualityFlag))));
+            MetricRows.Add(new("四层质量 (信/非/周/模)",
+                $"{FormatQualityState(found.SignalQuality, compact: true).Label} / {FormatQualityState(found.AperiodicQuality, compact: true).Label} / {FormatQualityState(found.PeriodicQuality, compact: true).Label} / {FormatQualityState(found.ModelQuality, compact: true).Label}",
+                "信号：有效时长与坏样本比例。\n非周期：1/f 背景拟合、指数区间与拐点可辨识性。\n周期：候选峰复现率与中心频率稳定性。\n模型：全谱拟合 R²、MAE 及是否达到峰数上限。"));
 
             foreach (var pk in found.Peaks)
             {
-                var isReliable = string.Equals(pk.QualityStatus, "reliable", StringComparison.OrdinalIgnoreCase);
-                var snrText = pk.Snr is { } s ? $"SNR={s:F1}" : "SNR=-";
-                var stabText = pk.SubwindowStability is { } st ? $" · 分半稳定={st:F2}" : "";
+                var (label, bgHex, fgHex) = FormatQualityState(pk.QualityStatus, compact: true);
+                var fullLabel = FormatQualityState(pk.QualityStatus, compact: false).Label;
+                var prrText = pk.PeakToResidualRatio is { } prr ? $"峰残差比={prr:F1}" : "峰残差比=-";
+                var presText = pk.PeakPresenceRatio is { } pr ? $" · 复现={pr * 100:F0}%" : "";
+                var stdText = pk.CenterFrequencyStdHz is { } std ? $" · CFσ={std:F2}Hz" : "";
+                var subText = $" · 子窗={pk.ValidSubwindowCount}";
+                if (pk.TemporalStability is { } stability) subText += $" · 稳定性={stability:F2}";
+                if (pk.QualityFlags is { Count: > 0 }) subText += " · " + DescribeFlags(pk.QualityFlags);
                 PeakRows.Add(new(
                     pk.Band,
                     pk.ColorHex,
                     $"{pk.CenterFreqHz:F2} Hz",
                     $"{pk.PowerLog10:F3}",
                     $"{pk.BandwidthHz:F2} Hz",
-                    isReliable ? "可信" : "低置信",
-                    isReliable ? "#DCFCE7" : "#FEF3C7",
-                    isReliable ? "#166534" : "#92400E",
-                    $"{snrText}{stabText}"));
+                    label,
+                    bgHex,
+                    fgHex,
+                    $"{fullLabel} · {prrText}{presText}{stdText}{subText}"));
             }
         }
+        if (found?.QualityFlags is { Count: > 0 } flags)
+            MetricRows.Add(new("质量说明", DescribeFlags(flags)));
+        else if (found is { Success: false })
+            MetricRows.Add(new("拟合失败", found.Reason ?? "未报告原因"));
         RaiseFlags();
     }
+
+    private static string DescribeFlags(IEnumerable<string> flags) => string.Join("、", flags.Select(flag => flag switch
+    {
+        "high_bad_sample_ratio" => "坏样本比例过高",
+        "short_window" => "有效时长偏短",
+        "exploratory_window" => "仅供探索",
+        "knee_short_duration" => "拐点分析时长偏短",
+        "knee_out_of_range" => "拐点不可辨识或越界",
+        "wide_exponent_ci" => "指数区间过宽",
+        "exponent_ci_unavailable" => "指数区间不可用",
+        "low_r_squared" => "拟合优度偏低",
+        "high_mae" => "模型误差偏高",
+        "high_aperiodic_residual" => "背景残差偏高",
+        "hit_max_peaks" => "达到峰数上限",
+        "flat_or_zero_spectrum" => "平直或零功率谱",
+        "specparam_fit_failed" => "频谱拟合失败",
+        "width_lower_bound" => "峰宽触及下限",
+        "width_upper_bound" => "峰宽触及上限",
+        "low_presence_ratio" => "复现率低",
+        "unstable_center_frequency" => "中心频率不稳定",
+        "insufficient_subwindows" => "有效子窗不足",
+        "low_peak_to_residual_ratio" => "峰残差比低",
+        _ => flag,
+    }));
 
     private void RaiseFlags()
     {
@@ -312,18 +372,19 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
         RaisePropertyChanged(nameof(WarningsText));
     }
 
-    private static string FormatQualityFlag(string flag) => flag switch
-    {
-        "low_r_squared" => "低拟合优度(R²<0.70)",
-        "hit_max_peaks" => "触及最大峰数",
-        "short_window" => "短窗(<5段)",
-        "borderline_peak_width" => "峰宽触边",
-        "knee_out_of_range" => "拐点越界",
-        _ => flag,
-    };
+    private static (string Label, string BgHex, string FgHex) FormatQualityState(string? status, bool compact = false) =>
+        (status ?? "unknown").Trim().ToLowerInvariant() switch
+        {
+            "reliable" or "valid" => (compact ? "可信" : "通过质量检查", "#DCFCE7", "#166534"),
+            "transient" => (compact ? "瞬态" : "瞬态振荡", "#DBEAFE", "#1D4ED8"),
+            "low_confidence" => ("低置信", "#FEF3C7", "#92400E"),
+            "insufficient_data" => (compact ? "不足" : "数据不足", "#F1F5F9", "#475569"),
+            "invalid" => ("无效", "#FEE2E2", "#991B1B"),
+            _ => ("未评估", "#F1F5F9", "#64748B"),
+        };
 
     private static string EscapeCsv(string value) =>
-        value.Contains(',') || value.Contains('"')
+        value.IndexOfAny([',', '"', '\r', '\n']) >= 0
             ? $"\"{value.Replace("\"", "\"\"")}\""
             : value;
 }

@@ -54,7 +54,12 @@ from .specparam_decompose import (
     compute_specparam_decomposition,
 )
 
+from .topomap_geometry import idw_geometry
+from .specparam_topomap import build_exponent_topomap
+
 __all__ = [
+    "idw_geometry",
+    "build_exponent_topomap",
     "SpectralEstimate",
     "band_power",
     "estimate_spectrogram",

@@ -48,7 +48,8 @@ def resolve_imported_analysis_channels(summary: RecordingSummary) -> tuple[str, 
         from app.services.recordings.physiological_channel_identity import parse_physiological_identity
         from app.services.recordings.physiological_identity_sources import validated_import_identities_v2
         raw_labels = tuple(summary.raw_channel_labels or summary.channels)
-        raw_units = tuple(summary.channel_units) if len(summary.channel_units) == len(raw_labels) else ("uV",) * len(raw_labels)
+        units = tuple(getattr(summary, "channel_units", ()))
+        raw_units = units if len(units) == len(raw_labels) else ("uV",) * len(raw_labels)
         explicit_by_col = {
             item["SourceColumn"]: item["identity"]
             for item in validated_import_identities_v2(snapshot, raw_labels, raw_units)

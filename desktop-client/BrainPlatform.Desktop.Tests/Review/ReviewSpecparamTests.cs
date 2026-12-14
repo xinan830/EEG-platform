@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BrainPlatform.Desktop.Modules.Algorithms.Api;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Modules.Review.Analysis;
@@ -40,8 +41,8 @@ public sealed partial class RecordingReviewViewModelTests
         SpecparamAnalyzeRequest request)
     {
         double[] freqs = [2.0, 6.0, 10.0, 14.0, 20.0];
-        var peakAlpha = new SpecparamPeakDto("Alpha", "#F59E0B", 10.0, 0.65, 2.4, 1.2, [0.0, 0.05, 0.65, 0.05, 0.0]);
-        var peakBeta = new SpecparamPeakDto("Beta", "#EF4444", 20.0, 0.30, 3.0, 1.5, [0.0, 0.0, 0.01, 0.05, 0.30]);
+        var peakAlpha = new SpecparamPeakDto("Alpha", "#F59E0B", 10.0, 0.65, 2.4, 1.2, [0.0, 0.05, 0.65, 0.05, 0.0], 5.8, 0.90, 0.15, 5, 0.85, "reliable");
+        var peakBeta = new SpecparamPeakDto("Beta", "#EF4444", 20.0, 0.30, 3.0, 1.5, [0.0, 0.0, 0.01, 0.05, 0.30], 4.2, 0.80, 0.25, 5, 0.72, "reliable");
         var chO1 = new SpecparamChannelResultDto(
             "O1", true, null, 1.2, 1.35, 18.0, 0.96, 0.03,
             [0.8, 0.2, 0.55, -0.3, -0.2],
@@ -49,27 +50,43 @@ public sealed partial class RecordingReviewViewModelTests
             [0.8, 0.15, -0.1, -0.35, -0.5],
             [0.0, 0.05, 0.65, 0.05, 0.30],
             [peakAlpha, peakBeta],
-            KneeFreqHz: 8.51);
+            KneeFreqHz: 8.51,
+            ExponentCiLow: 1.25,
+            ExponentCiHigh: 1.45,
+            QualityStatus: "valid",
+            SignalQuality: "valid",
+            AperiodicQuality: "valid",
+            PeriodicQuality: "valid",
+            ModelQuality: "valid",
+            ReliablePeakCount: 2,
+            ValidSubwindowCount: 5);
         var chF3 = new SpecparamChannelResultDto(
             "F3", true, null, 1.0, 1.15, null, 0.94, 0.04,
             [0.7, 0.15, 0.25, -0.2, -0.15],
             [0.7, 0.15, 0.25, -0.2, -0.15],
             [0.7, 0.12, -0.05, -0.25, -0.4],
             [0.0, 0.03, 0.30, 0.05, 0.25],
-            [peakAlpha]);
+            [peakAlpha],
+            QualityStatus: "valid",
+            SignalQuality: "valid",
+            AperiodicQuality: "valid",
+            PeriodicQuality: "valid",
+            ModelQuality: "valid",
+            ReliablePeakCount: 1,
+            ValidSubwindowCount: 5);
         var grid = Enumerable.Range(0, 5)
             .Select(_ => (IReadOnlyList<double?>)[1.15, 1.20, 1.25, 1.30, 1.35])
             .ToArray();
         var topo = new SpecparamTopomapDto(
             true, 1.15, 1.35, 1.25,
             [new("O1", -0.3, 0.8, 1.35), new("F3", -0.4, -0.4, 1.15), new("O2", 0.3, 0.8, 1.25)],
-            5, 5, grid);
+            5, 5, grid, UnavailableReason: null, SpatialCoverageRatio: 0.42);
 
         return new SpecparamAnalyzeResponse(
             recordingId, request.StartSeconds, request.WindowSeconds, request.StartSeconds,
             request.StartSeconds + request.WindowSeconds, 200.0, request.FreqMinHz, request.FreqMaxHz,
             request.AperiodicMode, 10, 10, 4.0, freqs, ["O1", "F3"], ["A1"], [chO1, chF3], topo, [],
-            "specparam-decompose-v1");
+            "specparam-decompose-v3.1", EffectiveDurationSeconds: request.WindowSeconds);
     }
 
     [Fact]
@@ -82,8 +99,10 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.True(vm.HasData);
         Assert.Equal("O1", vm.SelectedChannel);
         Assert.Equal(2, vm.PeakRows.Count);
-        Assert.Equal(6, vm.MetricRows.Count);
-        Assert.Contains(vm.MetricRows, m => m.Name.Contains("非周期指数"));
+        Assert.Equal(8, vm.MetricRows.Count);
+        Assert.Contains(vm.MetricRows, m => m.Name == "非周期指数 (Exponent)" && m.Value == "1.350");
+        Assert.Contains(vm.MetricRows, m => m.Name == "指数 95% CI" && m.Value == "1.250 – 1.450");
+        Assert.Contains(vm.MetricRows, m => m.Name.StartsWith("四层质量") && m.HasToolTip && m.ToolTip!.Contains("候选峰复现率"));
         Assert.Contains(vm.MetricRows, m => m.Name.Contains("拐点频率") && m.Value == "8.51 Hz");
 
         vm.SelectedChannel = "F3";
@@ -92,9 +111,77 @@ public sealed partial class RecordingReviewViewModelTests
 
         var csv = vm.BuildCsvContent();
         Assert.NotNull(csv);
-        Assert.Contains("Channel,Success,Offset,Exponent,Knee,KneeFreqHz,RSquared,MAE,SignalQuality,AperiodicQuality,QualityStatus,ReliablePeakCount,PeakCount,PeaksSummary", csv);
+        Assert.Contains("Channel,Success,Offset,Exponent,ExponentCILow,ExponentCIHigh,Knee,KneeFreqHz,RSquared,MAE,SignalQuality,AperiodicQuality,PeriodicQuality,ModelQuality,QualityStatus,ReliablePeakCount,TransientPeakCount,PeakCount,AlgorithmVersion,PeaksSummary", csv);
         Assert.Contains("O1,true", csv);
-        Assert.Contains("可信", vm.PeakRows[0].ReliabilityText);
+        Assert.Equal("可信", vm.PeakRows[0].ReliabilityText);
+    }
+
+    [Fact]
+    public void SpecparamCsv_AndQualityReasons_PreserveEvidenceWithDecimalComma()
+    {
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+            var vm = new SpecparamReviewAnalysisViewModel();
+            var sample = BuildSampleSpecparamResponse("rec-1", new SpecparamAnalyzeRequest());
+            var ch = sample.Channels[0] with { AperiodicQuality = "low_confidence", QualityFlags = ["wide_exponent_ci"] };
+            vm.ApplyResponse(sample with { Channels = [ch], RequestedFreqMinHz = 2.11, EffectiveFreqMinHz = 2.25 });
+            Assert.Contains(vm.MetricRows, row => row.Name == "指数 95% CI" && row.Value == "1,250 – 1,450");
+            Assert.Contains(vm.MetricRows, row => row.Value.Contains("指数区间过宽"));
+            Assert.Equal("可信", vm.PeakRows[0].ReliabilityText);
+            Assert.Contains("通过质量检查", vm.PeakRows[0].ReliabilityToolTip);
+            Assert.Contains("稳定性=0,85", vm.PeakRows[0].ReliabilityToolTip);
+            var csv = vm.BuildCsvContent()!;
+            Assert.Contains("O1,true,1.200000,1.350000,1.250000,1.450000", csv);
+            Assert.Contains("Alpha:10.00Hz(PW=0.650", csv);
+            Assert.Contains(",2.110000,,2.250000,", csv);
+            Assert.Contains(",5,wide_exponent_ci,0.420000,", csv);
+            vm.ApplyResponse(sample with { Channels = [ch with { Success = false, QualityFlags = ["flat_or_zero_spectrum"] }] });
+            Assert.Empty(vm.PeakRows);
+            Assert.Contains(vm.MetricRows, row => row.Value.Contains("平直或零功率谱"));
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = previous; }
+    }
+
+    [Fact]
+    public void LegacySpecparamJson_WithoutQualityFields_DefaultsToUnknownNeverReliable()
+    {
+        const string legacyJson = """
+            {
+              "band": "Alpha",
+              "color_hex": "#F59E0B",
+              "center_freq_hz": 10.0,
+              "power_log10": 0.5,
+              "bandwidth_hz": 2.0,
+              "sigma_hz": 1.0,
+              "curve_log10": [0.0, 0.5]
+            }
+            """;
+        var dto = JsonSerializer.Deserialize<SpecparamPeakDto>(legacyJson)!;
+        Assert.Equal("unknown", dto.QualityStatus);
+
+        const string legacyChJson = """
+            {
+              "channel": "O1",
+              "success": true,
+              "offset": 1.0,
+              "exponent": 1.3,
+              "r_squared": 0.95,
+              "mae": 0.05,
+              "original_log10": [0.5],
+              "modeled_log10": [0.5],
+              "aperiodic_log10": [0.5],
+              "flattened_log10": [0.0],
+              "peaks": []
+            }
+            """;
+        var chDto = JsonSerializer.Deserialize<SpecparamChannelResultDto>(legacyChJson)!;
+        Assert.Equal("unknown", chDto.QualityStatus);
+        Assert.Equal("unknown", chDto.SignalQuality);
+        Assert.Equal("unknown", chDto.AperiodicQuality);
+        Assert.Equal("unknown", chDto.PeriodicQuality);
+        Assert.Equal("unknown", chDto.ModelQuality);
     }
 
     [Fact]

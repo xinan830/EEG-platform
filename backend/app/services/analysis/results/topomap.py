@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from app.scientific.primitives import idw_geometry
 from app.models.topomap import TopomapField, TopomapGrid, TopomapPoint, TopomapResponse
 from app.services.analysis.results.psd_summary import normalize_window_axes, psd_summary_topomap_payload
 from app.services.analysis.results.topomap_context import DynamicTopomapContextError, resolve_dynamic_signal_provenance
@@ -347,24 +348,7 @@ class TopomapService:
                 usable.append((channel, x, y, numeric))
         return points, usable
 
-    @staticmethod
-    def _cached_idw_geometry(
-        grid_size: int,
-        head_radius: float,
-        coords_key: tuple[tuple[float, float], ...],
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        axis = np.linspace(-head_radius, head_radius, grid_size)
-        locations = np.asarray(coords_key, dtype=float)
-        grid_x, grid_y = np.meshgrid(axis, axis)
-        grid_points = np.column_stack((grid_x.ravel(), grid_y.ravel()))
-        distances = np.linalg.norm(grid_points[:, None, :] - locations[None, :, :], axis=2)
-        exact = distances < 1e-12
-        weights = 1 / np.maximum(distances, 1e-12) ** 2
-        weights_norm = weights / weights.sum(axis=1, keepdims=True)
-        exact_any = exact.any(axis=1)
-        exact_index = np.argmax(exact, axis=1)
-        inside = np.hypot(grid_points[:, 0], grid_points[:, 1]) <= head_radius
-        return weights_norm, exact_any, exact_index, inside
+    _cached_idw_geometry = staticmethod(idw_geometry)
 
     def _interpolate(self, points: list[tuple[str, float, float, float]]) -> TopomapGrid:
         coords_key = tuple((x, y) for _, x, y, _ in points)

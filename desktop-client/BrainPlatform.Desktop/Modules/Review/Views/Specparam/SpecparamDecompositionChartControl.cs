@@ -14,6 +14,7 @@ public sealed class SpecparamDecompositionChartControl : FrameworkElement
     private const double TopMargin = 22;
     private const double PanelGap = 28;
     private const double BottomMargin = 28;
+    private const double PeakLabelCurveGap = 8;
 
     private Point? _hoverPoint;
 
@@ -111,14 +112,7 @@ public sealed class SpecparamDecompositionChartControl : FrameworkElement
         DrawPolyline(dc, topRect, freqs, ch.OriginalLog10, fMin, fMax, topMinY, topMaxY, "#2563EB", 1.8, dashed: false);
         DrawPolyline(dc, topRect, freqs, ch.ModeledLog10, fMin, fMax, topMinY, topMaxY, "#DC2626", 1.6, dashed: false);
 
-        foreach (var pk in ch.Peaks)
-        {
-            var px = MapX(pk.CenterFreqHz, topRect, fMin, fMax);
-            var idx = NearestIndex(freqs, pk.CenterFreqHz);
-            var py = MapY(ch.ModeledLog10[idx], topRect, topMinY, topMaxY);
-            var tag = $"{pk.Band[..1]} {pk.CenterFreqHz:F1}Hz";
-            DrawText(dc, tag, Math.Clamp(px - 18, topRect.X + 2, topRect.Right - 46), Math.Max(topRect.Y + 2, py - 16), 9.5, pk.ColorHex, dpi, FontWeights.SemiBold);
-        }
+        DrawPeakLabels(dc, topRect, freqs, ch, fMin, fMax, topMinY, topMaxY, dpi);
         dc.Pop();
 
         // Bottom Panel: Flattened Spectrum + Periodic Fit Sum (Model - Aperiodic)
@@ -280,6 +274,43 @@ public sealed class SpecparamDecompositionChartControl : FrameworkElement
         var box = new Rect(boxX, topRect.Y + 4, ft.Width + 12, ft.Height + 6);
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(238, 255, 255, 255)), Pen("#94A3B8", 1.0), box, 4, 4);
         dc.DrawText(ft, new Point(box.X + 6, box.Y + 3));
+    }
+
+    private void DrawPeakLabels(
+        DrawingContext dc, Rect rect, IReadOnlyList<double> freqs, SpecparamChannelResultDto channel,
+        double fMin, double fMax, double minY, double maxY, double dpi)
+    {
+        var binWidthHz = freqs.Count > 1 ? freqs[1] - freqs[0] : 0.0;
+        foreach (var peak in channel.Peaks)
+        {
+            var tag = $"{peak.Band[..1]} {peak.CenterFreqHz:F1}Hz";
+            var text = new FormattedText(tag, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+                9.5, Brush(peak.ColorHex), dpi);
+            var idx = NearestIndex(freqs, peak.CenterFreqHz);
+            var halfWidthHz = Math.Max(binWidthHz, peak.BandwidthHz * 0.5);
+            var localMax = Math.Max(channel.OriginalLog10[idx], channel.ModeledLog10[idx]);
+            for (var i = 0; i < freqs.Count; i++)
+            {
+                if (Math.Abs(freqs[i] - peak.CenterFreqHz) > halfWidthHz) continue;
+                localMax = Math.Max(localMax, channel.OriginalLog10[i]);
+                localMax = Math.Max(localMax, channel.ModeledLog10[i]);
+            }
+
+            var width = text.Width + 8;
+            var height = text.Height + 4;
+            var centerX = MapX(peak.CenterFreqHz, rect, fMin, fMax);
+            var x = Math.Clamp(centerX - width * 0.5, rect.X + 2, rect.Right - width - 2);
+            var curveY = MapY(localMax, rect, minY, maxY);
+            var y = Math.Clamp(curveY - height - PeakLabelCurveGap, rect.Y + 2, rect.Bottom - height - 2);
+            var bounds = new Rect(x, y, width, height);
+            var background = new SolidColorBrush(Color.FromArgb(238, 255, 255, 255));
+            background.Freeze();
+            var outline = Pen(peak.ColorHex, 0.8);
+            outline.Freeze();
+            dc.DrawRoundedRectangle(background, outline, bounds, 3, 3);
+            dc.DrawText(text, new Point(bounds.X + 4, bounds.Y + 2));
+        }
     }
 
     private static (double MinY, double MaxY) ComputeYRange(params IReadOnlyList<double>[] series)

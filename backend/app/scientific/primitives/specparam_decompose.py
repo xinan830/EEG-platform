@@ -1,4 +1,4 @@
-"""FOOOF / specparam periodic + aperiodic EEG spectrum decomposition engine."""
+"""FOOOF / specparam v3.1 periodic + aperiodic EEG spectrum decomposition engine."""
 
 from __future__ import annotations
 
@@ -9,13 +9,22 @@ from typing import Literal, Sequence
 import numpy as np
 from specparam import SpectralModel
 
+from app.scientific.primitives.specparam_peak_validation import (
+    assign_block_peaks,
+    build_bad_sample_mask,
+    compute_clean_welch_psd_uv2,
+    compute_non_overlapping_block_spectra,
+    extract_block_peak_and_exponent_evidence,
+    validate_candidate_peak,
+)
 from app.scientific.primitives.specparam_quality import (
-    assess_channel_quality,
-    assess_peak_reliability,
+    DEFAULT_QUALITY_THRESHOLDS,
+    SpecparamQualityThresholds,
+    assess_four_tier_channel_quality,
+    assess_signal_quality,
 )
 
-SPECPARAM_PANEL_ALGORITHM_VERSION = "specparam-decompose-v2"
-MIN_CLEAN_SEGMENTS = 2
+SPECPARAM_PANEL_ALGORITHM_VERSION = "specparam-decompose-v3.1"
 
 _BAND_RULES: tuple[tuple[str, float, float, str], ...] = (
     ("Delta", 0.0, 4.0, "#6366F1"),
@@ -44,9 +53,12 @@ class SpecparamPeakResult:
     bandwidth_hz: float
     sigma_hz: float
     curve_log10: tuple[float, ...]
-    snr: float | None = None
-    subwindow_stability: float | None = None
-    quality_status: str = "reliable"
+    peak_to_residual_ratio: float | None = None
+    peak_presence_ratio: float | None = None
+    center_frequency_std_hz: float | None = None
+    valid_subwindow_count: int = 0
+    temporal_stability: float | None = None
+    quality_status: str = "unknown"
     quality_flags: tuple[str, ...] = ()
 
 
@@ -66,25 +78,36 @@ class SpecparamChannelResult:
     flattened_log10: tuple[float, ...]
     peaks: tuple[SpecparamPeakResult, ...]
     knee_freq_hz: float | None = None
-    quality_status: str = "valid"
+    exponent_ci_low: float | None = None
+    exponent_ci_high: float | None = None
+    quality_status: str = "unknown"
     quality_flags: tuple[str, ...] = ()
-    signal_quality: str = "valid"
-    aperiodic_quality: str = "valid"
+    signal_quality: str = "unknown"
+    aperiodic_quality: str = "unknown"
+    periodic_quality: str = "unknown"
+    model_quality: str = "unknown"
     reliable_peak_count: int = 0
+    transient_peak_count: int = 0
+    valid_subwindow_count: int = 0
     diagnostic: str | None = None
 
 
 @dataclass(frozen=True)
 class SpecparamDecompositionResult:
     freqs_hz: tuple[float, ...]
-    freq_min_hz: float
-    freq_max_hz: float
+    requested_freq_min_hz: float
+    requested_freq_max_hz: float
+    effective_freq_min_hz: float
+    effective_freq_max_hz: float
+    frequency_resolution_hz: float
+    effective_duration_s: float
     aperiodic_mode: str
     clean_segment_count: int
     total_segment_count: int
     welch_window_s: float
     channels: tuple[SpecparamChannelResult, ...]
     warnings: tuple[str, ...]
+    thresholds: SpecparamQualityThresholds = DEFAULT_QUALITY_THRESHOLDS
 
 
 def _classify_band(center_freq_hz: float) -> tuple[str, str]:
@@ -94,79 +117,29 @@ def _classify_band(center_freq_hz: float) -> tuple[str, str]:
     return "Gamma", "#EC4899"
 
 
-def _build_bad_sample_mask(
-    n_samples: int,
-    values_v: np.ndarray,
-    bad_intervals_samples: Sequence[tuple[int, int]],
-) -> np.ndarray:
-    bad_mask = ~np.all(np.isfinite(values_v), axis=1)
-    for start, end in bad_intervals_samples:
-        s = max(0, int(start))
-        e = min(n_samples, int(end))
-        if e > s:
-            bad_mask[s:e] = True
-    return bad_mask
-
-
 def _compute_clean_welch_psd_uv2(
     values_v: np.ndarray,
     sfreq: float,
     bad_mask: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, np.ndarray | None, int, int, float]:
-    n_samples, n_channels = values_v.shape
-    duration_s = n_samples / sfreq
-    win_s = 4.0 if duration_s >= 8.0 else 2.0
-    nperseg = max(64, int(round(win_s * sfreq)))
-    if nperseg > n_samples:
-        raise SpecparamUnavailableError("INSUFFICIENT_WINDOW_DURATION", "有效数据长度不足以计算 Welch 功率谱。")
-    step = max(1, nperseg // 2)
+    thresholds: SpecparamQualityThresholds,
+) -> tuple[np.ndarray, np.ndarray, int, int, int, float, float]:
+    try:
+        return compute_clean_welch_psd_uv2(values_v, sfreq, bad_mask, thresholds.min_analysis_duration_s)
+    except ValueError as exc:
+        code, _, msg = str(exc).partition(":")
+        raise SpecparamUnavailableError(code, msg or str(exc)) from exc
 
-    window = np.hanning(nperseg).astype(np.float64)
-    scale = 1.0 / (sfreq * float(np.sum(window ** 2)))
-    freqs = np.fft.rfftfreq(nperseg, d=1.0 / sfreq)
 
-    psd_acc = np.zeros((n_channels, freqs.size), dtype=np.float64)
-    even_acc = np.zeros((n_channels, freqs.size), dtype=np.float64)
-    odd_acc = np.zeros((n_channels, freqs.size), dtype=np.float64)
-    total_segments = 0
-    clean_segments = 0
-    even_count = 0
-    odd_count = 0
-
-    for start in range(0, n_samples - nperseg + 1, step):
-        total_segments += 1
-        end = start + nperseg
-        if np.any(bad_mask[start:end]):
-            continue
-        seg = values_v[start:end, :]
-        seg_centered = seg - np.mean(seg, axis=0, keepdims=True)
-        tapered = seg_centered * window[:, None]
-        fft_vals = np.fft.rfft(tapered, axis=0)
-        power = (np.abs(fft_vals) ** 2) * scale
-        if nperseg % 2 == 0:
-            power[1:-1, :] *= 2.0
-        else:
-            power[1:, :] *= 2.0
-        power_t = power.T
-        psd_acc += power_t
-        if clean_segments % 2 == 0:
-            even_acc += power_t
-            even_count += 1
-        else:
-            odd_acc += power_t
-            odd_count += 1
-        clean_segments += 1
-
-    if clean_segments < MIN_CLEAN_SEGMENTS:
-        raise SpecparamUnavailableError(
-            "INSUFFICIENT_CLEAN_DATA",
-            f"剔除坏段后仅剩 {clean_segments} 个清洁 Welch 分段（至少需要 {MIN_CLEAN_SEGMENTS} 个），无法稳定拟合 1/f 谱。",
-        )
-
-    psd_uv2 = (psd_acc / float(clean_segments)) * 1e12
-    half_a = (even_acc / float(even_count)) * 1e12 if even_count >= 2 and odd_count >= 2 else None
-    half_b = (odd_acc / float(odd_count)) * 1e12 if even_count >= 2 and odd_count >= 2 else None
-    return freqs, psd_uv2, half_a, half_b, clean_segments, total_segments, float(nperseg / sfreq)
+def _failed_channel(ch_name: str, reason: str, diagnostic: str | None = None) -> SpecparamChannelResult:
+    return SpecparamChannelResult(
+        channel=ch_name, success=False, reason=reason,
+        offset=None, exponent=None, knee=None, r_squared=None, mae=None,
+        original_log10=(), modeled_log10=(), aperiodic_log10=(), flattened_log10=(), peaks=(),
+        quality_status="invalid", quality_flags=(reason,),
+        signal_quality="invalid", aperiodic_quality="invalid",
+        periodic_quality="invalid", model_quality="invalid",
+        diagnostic=diagnostic,
+    )
 
 
 def compute_specparam_decomposition(
@@ -186,13 +159,16 @@ def compute_specparam_decomposition(
     filter_low_hz: float | None = None,
     filter_high_hz: float | None = None,
     bad_intervals_samples: Sequence[tuple[int, int]] = (),
+    thresholds: SpecparamQualityThresholds = DEFAULT_QUALITY_THRESHOLDS,
 ) -> SpecparamDecompositionResult:
-    """Compute clean Welch PSD and fit specparam periodic + aperiodic model per channel."""
+    """Compute clean 4s Welch PSD, non-overlapping block peak validation, and 4-tier quality."""
     data = np.asarray(values_v, dtype=np.float64)
     if data.ndim != 2 or data.shape[1] != len(channels) or data.shape[1] == 0:
         raise ValueError("输入信号维度与通道列表不匹配")
 
     rate = float(sfreq)
+    if not math.isfinite(rate) or rate <= 0:
+        raise ValueError("采样率必须为有限正数")
     warnings: list[str] = []
     if filter_low_hz is not None:
         min_allowed = max(float(filter_low_hz) * 1.5, float(filter_low_hz) + 0.5)
@@ -214,45 +190,51 @@ def compute_specparam_decomposition(
         notch_guard = float(notch_hz) - 5.0
         if effective_max > notch_guard:
             effective_max = notch_guard
-            warnings.append(
-                f"拟合高频上限已自动限制至 {effective_max:.1f} Hz，以避开 {float(notch_hz):.0f} Hz 陷波凹坑。"
-            )
+            warnings.append(f"拟合高频上限已自动限制至 {effective_max:.1f} Hz，以避开 {float(notch_hz):.0f} Hz 陷波凹坑。")
     if effective_max <= float(freq_min_hz) + 4.0:
         raise SpecparamUnavailableError(
             "INVALID_FREQ_RANGE",
             f"有效拟合频段 [{freq_min_hz:.1f}, {effective_max:.1f}] Hz 过窄，无法拟合 1/f 模型。",
         )
 
-    bad_mask = _build_bad_sample_mask(data.shape[0], data, bad_intervals_samples)
-    freqs, psd_uv2, half_a_uv2, half_b_uv2, clean_segments, total_segments, welch_window_s = _compute_clean_welch_psd_uv2(
-        data, rate, bad_mask
+    bad_mask = build_bad_sample_mask(data.shape[0], data, bad_intervals_samples)
+    bad_sample_ratio = float(np.mean(bad_mask))
+    freqs, psd_uv2, nperseg, clean_segments, total_segments, welch_window_s, effective_duration_s = (
+        _compute_clean_welch_psd_uv2(data, rate, bad_mask, thresholds)
+    )
+    freq_resolution_hz = rate / float(nperseg)
+    signal_quality, signal_flags = assess_signal_quality(
+        effective_duration_s=effective_duration_s,
+        bad_sample_ratio=bad_sample_ratio,
+        thresholds=thresholds,
+    )
+    if effective_duration_s < thresholds.exploratory_max_duration_s:
+        warnings.append(
+            f"当前有效时长 {effective_duration_s:.1f} 秒（< {thresholds.exploratory_max_duration_s:.0f} 秒），仅提供探索性频谱，可信峰判定与地形图已禁用。"
+        )
+
+    block_freqs, block_log10_list = compute_non_overlapping_block_spectra(
+        data, rate, bad_mask, nperseg, freqs, float(freq_min_hz), float(effective_max), thresholds
     )
 
+    model_options = dict(
+        aperiodic_mode=aperiodic_mode,
+        periodic_mode="gaussian",
+        peak_width_limits=[float(peak_width_min_hz), float(peak_width_max_hz)],
+        max_n_peaks=int(max_n_peaks),
+        min_peak_height=float(min_peak_height),
+        peak_threshold=float(peak_threshold),
+        verbose=False,
+    )
     fit_freqs_out: tuple[float, ...] = ()
     channel_results: list[SpecparamChannelResult] = []
     for idx, ch_name in enumerate(channels):
         spectrum = np.maximum(psd_uv2[idx], 1e-12)
         if not np.any(spectrum > 1e-11):
-            channel_results.append(
-                SpecparamChannelResult(
-                    channel=ch_name, success=False, reason="flat_or_zero_spectrum",
-                    offset=None, exponent=None, knee=None, r_squared=None, mae=None,
-                    original_log10=(), modeled_log10=(), aperiodic_log10=(), flattened_log10=(), peaks=(),
-                    quality_status="invalid", quality_flags=("flat_or_zero_spectrum",),
-                    signal_quality="invalid", aperiodic_quality="invalid", reliable_peak_count=0,
-                )
-            )
+            channel_results.append(_failed_channel(ch_name, "flat_or_zero_spectrum"))
             continue
 
-        model = SpectralModel(
-            aperiodic_mode=aperiodic_mode,
-            periodic_mode="gaussian",
-            peak_width_limits=[float(peak_width_min_hz), float(peak_width_max_hz)],
-            max_n_peaks=int(max_n_peaks),
-            min_peak_height=float(min_peak_height),
-            peak_threshold=float(peak_threshold),
-            verbose=False,
-        )
+        model = SpectralModel(**model_options)
         try:
             model.fit(freqs, spectrum, [float(freq_min_hz), float(effective_max)])
             fit_freqs = np.asarray(model.data.freqs, dtype=np.float64)
@@ -260,7 +242,9 @@ def compute_specparam_decomposition(
                 fit_freqs_out = tuple(round(float(f), 4) for f in fit_freqs)
 
             ap = np.asarray(model.results.get_params("aperiodic", version="fit"), dtype=np.float64)
-            if aperiodic_mode == "knee" and ap.size >= 3:
+            if ap.size != (3 if aperiodic_mode == "knee" else 2) or not np.isfinite(ap).all():
+                raise ValueError("invalid_aperiodic_fit")
+            if aperiodic_mode == "knee":
                 offset, knee, exponent = float(ap[0]), float(ap[1]), float(ap[2])
             else:
                 offset, knee, exponent = float(ap[0]), None, float(ap[1])
@@ -268,13 +252,16 @@ def compute_specparam_decomposition(
             mae = float(model.get_metrics("error", "mae"))
             if not (math.isfinite(offset) and math.isfinite(exponent) and math.isfinite(r_sq) and math.isfinite(mae)):
                 raise ValueError("non_finite_fit")
-            if knee is not None and not math.isfinite(knee):
-                knee = None
 
             orig = np.asarray(model.data.power_spectrum, dtype=np.float64)
             modeled = np.asarray(model.results.model.get_component("full", space="log"), dtype=np.float64)
             ap_fit = np.asarray(model.results.model.get_component("aperiodic", space="log"), dtype=np.float64)
             flat = orig - ap_fit
+
+            detected_cfs_per_block, (ci_low, ci_high) = extract_block_peak_and_exponent_evidence(
+                block_freqs, block_log10_list, idx, model_options=model_options, exponent=exponent, thresholds=thresholds
+            )
+            valid_subwindow_count = len(detected_cfs_per_block)
 
             pks_fit = np.asarray(model.results.get_params("peak", version="fit"), dtype=np.float64)
             pks_converted = np.asarray(model.results.get_params("peak", version="converted"), dtype=np.float64)
@@ -282,12 +269,10 @@ def compute_specparam_decomposition(
                 pks_fit = pks_fit.reshape(1, 3)
             if pks_converted.ndim == 1 and pks_converted.size == 3:
                 pks_converted = pks_converted.reshape(1, 3)
-            freq_mask = (freqs >= float(freq_min_hz)) & (freqs <= float(effective_max))
-            half_a_log10 = np.log10(np.maximum(half_a_uv2[idx][freq_mask], 1e-12)) if half_a_uv2 is not None else None
-            half_b_log10 = np.log10(np.maximum(half_b_uv2[idx][freq_mask], 1e-12)) if half_b_uv2 is not None else None
 
             peak_list: list[SpecparamPeakResult] = []
             if pks_fit.ndim == 2 and pks_fit.shape[1] == 3:
+                assigned = assign_block_peaks(pks_fit, detected_cfs_per_block)
                 for peak_index, row in enumerate(pks_fit):
                     cf, fit_power, sigma = float(row[0]), float(row[1]), float(row[2])
                     if not (math.isfinite(cf) and math.isfinite(fit_power) and math.isfinite(sigma) and sigma > 0):
@@ -300,17 +285,22 @@ def compute_specparam_decomposition(
                     band_name, color_hex = _classify_band(cf)
                     bw_hz = 2.0 * sigma
                     gauss = fit_power * np.exp(-((fit_freqs - cf) ** 2) / (2.0 * (sigma ** 2)))
-                    snr, stability, pk_status, pk_flags = assess_peak_reliability(
-                        fit_freqs=fit_freqs,
+                    pk_eval = validate_candidate_peak(
                         original_log10=orig,
                         modeled_log10=modeled,
                         center_freq_hz=cf,
-                        power_log10=converted_power,
+                        power_log10=fit_power,
                         bandwidth_hz=bw_hz,
                         peak_width_min_hz=float(peak_width_min_hz),
                         peak_width_max_hz=float(peak_width_max_hz),
-                        half_a_log10=half_a_log10,
-                        half_b_log10=half_b_log10,
+                        effective_duration_s=effective_duration_s,
+                        signal_quality=signal_quality,
+                        detected_cfs_per_block=assigned[peak_index],
+                        min_duration_s=thresholds.exploratory_max_duration_s,
+                        min_valid_subwindows=thresholds.min_valid_subwindows,
+                        min_peak_to_residual_ratio=thresholds.min_peak_to_residual_ratio,
+                        min_presence_ratio=thresholds.min_peak_presence_ratio,
+                        max_cf_std_hz=thresholds.max_center_freq_std_hz,
                     )
                     peak_list.append(
                         SpecparamPeakResult(
@@ -321,27 +311,36 @@ def compute_specparam_decomposition(
                             bandwidth_hz=bw_hz,
                             sigma_hz=sigma,
                             curve_log10=tuple(round(float(v), 5) for v in gauss),
-                            snr=round(snr, 2),
-                            subwindow_stability=None if stability is None else round(stability, 3),
-                            quality_status=pk_status,
-                            quality_flags=pk_flags,
+                            peak_to_residual_ratio=pk_eval["peak_to_residual_ratio"],
+                            peak_presence_ratio=pk_eval["peak_presence_ratio"],
+                            center_frequency_std_hz=pk_eval["center_frequency_std_hz"],
+                            valid_subwindow_count=pk_eval["valid_subwindow_count"],
+                            temporal_stability=pk_eval["temporal_stability"],
+                            quality_status=pk_eval["quality_status"],
+                            quality_flags=pk_eval["quality_flags"],
                         )
                     )
             peak_list.sort(key=lambda item: item.center_freq_hz)
 
-            signal_quality, aperiodic_quality, channel_status, knee_freq_hz, quality_flags = assess_channel_quality(
-                clean_segments=clean_segments,
+            tier = assess_four_tier_channel_quality(
+                signal_quality=signal_quality,
+                signal_flags=signal_flags,
+                effective_duration_s=effective_duration_s,
                 r_squared=r_sq,
+                mae=mae, background_residual=flat[np.abs(modeled - ap_fit) <= thresholds.background_peak_limit],
                 aperiodic_mode=aperiodic_mode,
                 knee=knee,
                 exponent=exponent,
+                exponent_ci_low=ci_low,
+                exponent_ci_high=ci_high,
                 fit_freqs=fit_freqs,
                 freq_min_hz=float(freq_min_hz),
                 freq_max_hz=float(effective_max),
-                peak_count=len(peak_list),
+                valid_subwindow_count=valid_subwindow_count,
+                peak_statuses=[pk.quality_status for pk in peak_list],
                 max_n_peaks=int(max_n_peaks),
+                thresholds=thresholds,
             )
-            reliable_peak_count = sum(1 for pk in peak_list if pk.quality_status == "reliable")
 
             channel_results.append(
                 SpecparamChannelResult(
@@ -358,24 +357,23 @@ def compute_specparam_decomposition(
                     aperiodic_log10=tuple(round(float(v), 5) for v in ap_fit),
                     flattened_log10=tuple(round(float(v), 5) for v in flat),
                     peaks=tuple(peak_list),
-                    knee_freq_hz=knee_freq_hz,
-                    quality_status=channel_status,
-                    quality_flags=quality_flags,
+                    knee_freq_hz=tier["knee_freq_hz"],
+                    exponent_ci_low=None if "knee_out_of_range" in tier["quality_flags"] else ci_low,
+                    exponent_ci_high=None if "knee_out_of_range" in tier["quality_flags"] else ci_high,
+                    quality_status=tier["quality_status"],
+                    quality_flags=tier["quality_flags"],
                     signal_quality=signal_quality,
-                    aperiodic_quality=aperiodic_quality,
-                    reliable_peak_count=reliable_peak_count,
+                    aperiodic_quality=tier["aperiodic_quality"],
+                    periodic_quality=tier["periodic_quality"],
+                    model_quality=tier["model_quality"],
+                    reliable_peak_count=tier["reliable_peak_count"],
+                    transient_peak_count=tier["transient_peak_count"],
+                    valid_subwindow_count=valid_subwindow_count,
                 )
             )
         except Exception as exc:
             channel_results.append(
-                SpecparamChannelResult(
-                    channel=ch_name, success=False, reason="specparam_fit_failed",
-                    offset=None, exponent=None, knee=None, r_squared=None, mae=None,
-                    original_log10=(), modeled_log10=(), aperiodic_log10=(), flattened_log10=(), peaks=(),
-                    quality_status="invalid", quality_flags=("specparam_fit_failed",),
-                    signal_quality="invalid", aperiodic_quality="invalid", reliable_peak_count=0,
-                    diagnostic=f"{type(exc).__name__}: {str(exc)[:240]}",
-                )
+                _failed_channel(ch_name, "specparam_fit_failed", f"{type(exc).__name__}: {str(exc)[:240]}")
             )
 
     if not any(item.success for item in channel_results):
@@ -385,12 +383,17 @@ def compute_specparam_decomposition(
     actual_fit_max = fit_freqs_out[-1] if fit_freqs_out else float(effective_max)
     return SpecparamDecompositionResult(
         freqs_hz=fit_freqs_out,
-        freq_min_hz=actual_fit_min,
-        freq_max_hz=actual_fit_max,
+        requested_freq_min_hz=float(freq_min_hz),
+        requested_freq_max_hz=float(freq_max_hz),
+        effective_freq_min_hz=actual_fit_min,
+        effective_freq_max_hz=actual_fit_max,
+        frequency_resolution_hz=freq_resolution_hz,
+        effective_duration_s=effective_duration_s,
         aperiodic_mode=aperiodic_mode,
         clean_segment_count=clean_segments,
         total_segment_count=total_segments,
         welch_window_s=welch_window_s,
         channels=tuple(channel_results),
         warnings=tuple(warnings),
+        thresholds=thresholds,
     )

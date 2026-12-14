@@ -50,8 +50,14 @@
             <StackPanel x:Name="DashboardRoot" Margin="10" Background="#F8FAFC">
                 <!-- Metadata, Follow-Cursor & Export Strip -->
                 <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,8">
-                    <DockPanel>
-                        <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel>
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
+                            <TextBlock Text="{Binding SpecparamAnalysis.MetadataSummaryText}"
+                                       FontSize="11" Foreground="#475569" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding SpecparamAnalysis.StatusText}"
+                                       FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </WrapPanel>
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <CheckBox Content="跟随游标"
                                       IsChecked="{Binding SpecparamAnalysis.FollowCursor, Mode=TwoWay}"
                                       FontSize="11" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,10,0"
@@ -67,13 +73,7 @@
                             <Button Content="导出 CSV" Click="OnExportCsvClick"
                                     Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="24" Padding="8,0" FontSize="11" />
                         </WrapPanel>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                            <TextBlock Text="{Binding SpecparamAnalysis.MetadataSummaryText}"
-                                       FontSize="11" Foreground="#475569" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{Binding SpecparamAnalysis.StatusText}"
-                                       FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0" />
-                        </StackPanel>
-                    </DockPanel>
+                    </StackPanel>
                 </Border>
 
                 <!-- Warnings -->
@@ -112,10 +112,26 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="2,4">
-                                                <DockPanel>
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" />
-                                                    <TextBlock Text="{Binding Name}" FontSize="11" Foreground="#475569" />
-                                                </DockPanel>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="2*" />
+                                                        <ColumnDefinition Width="3*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontSize="11" Foreground="#475569" />
+                                                        <TextBlock Text="ⓘ" Margin="4,0,0,0" FontSize="10" Foreground="#0E7490"
+                                                                   Visibility="{Binding HasToolTip, Converter={StaticResource BoolToVis}}"
+                                                                   Cursor="Help" ToolTipService.InitialShowDelay="350" ToolTipService.ShowDuration="30000">
+                                                            <TextBlock.ToolTip>
+                                                                <ToolTip Placement="Mouse" MaxWidth="320"
+                                                                         DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                                                    <TextBlock Text="{Binding ToolTip}" TextWrapping="Wrap" />
+                                                                </ToolTip>
+                                                            </TextBlock.ToolTip>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" TextAlignment="Right" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" />
+                                                </Grid>
                                             </Border>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
@@ -126,10 +142,10 @@
                         <!-- Whole-scalp 1/f Exponent Topomap -->
                         <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
                             <StackPanel>
-                                <DockPanel Margin="0,0,0,4">
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding SpecparamAnalysis.TopomapSummaryText}" FontSize="10" Foreground="#64748B" VerticalAlignment="Center" />
+                                <StackPanel Margin="0,0,0,4">
                                     <TextBlock Text="全脑非周期指数地形图（点击切电极）" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
-                                </DockPanel>
+                                    <TextBlock Text="{Binding SpecparamAnalysis.TopomapSummaryText}" FontSize="10.5" Foreground="#64748B" Margin="0,2,0,0" />
+                                </StackPanel>
                                 <sp:SpecparamExponentTopomapControl x:Name="ExponentTopomap"
                                                                     Height="165"
                                                                     Topomap="{Binding SpecparamAnalysis.ExponentTopomap}"
@@ -143,17 +159,17 @@
                                 <TextBlock Text="候选周期峰明细 (Candidate Periodic Peaks)" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" />
                                 <Grid Margin="2,0,2,4">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="1.0*" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="1.25*" />
+                                        <ColumnDefinition Width="1.15*" />
+                                        <ColumnDefinition Width="0.95*" />
+                                        <ColumnDefinition Width="1.05*" />
+                                        <ColumnDefinition Width="Auto" MinWidth="46" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="频段" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" />
                                     <TextBlock Grid.Column="1" Text="中心频率" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
                                     <TextBlock Grid.Column="2" Text="相对峰高" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
                                     <TextBlock Grid.Column="3" Text="带宽" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
-                                    <TextBlock Grid.Column="4" Text="可信度" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="8,0,0,0" />
+                                    <TextBlock Grid.Column="4" Text="可信度" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" Margin="6,0,0,0" />
                                 </Grid>
                                 <ItemsControl ItemsSource="{Binding SpecparamAnalysis.PeakRows}">
                                     <ItemsControl.ItemTemplate>
@@ -161,20 +177,20 @@
                                             <Border BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="2,4">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="1.0*" />
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="1.25*" />
+                                                        <ColumnDefinition Width="1.15*" />
+                                                        <ColumnDefinition Width="0.95*" />
+                                                        <ColumnDefinition Width="1.05*" />
+                                                        <ColumnDefinition Width="Auto" MinWidth="46" />
                                                     </Grid.ColumnDefinitions>
                                                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                                                         <Border Width="8" Height="8" CornerRadius="2" Background="{Binding ColorHex}" Margin="0,0,5,0" />
-                                                        <TextBlock Text="{Binding Band}" FontSize="11" FontWeight="SemiBold" Foreground="#1E293B" />
+                                                        <TextBlock Text="{Binding Band}" FontSize="10.5" FontWeight="SemiBold" Foreground="#1E293B" />
                                                     </StackPanel>
-                                                    <TextBlock Grid.Column="1" Text="{Binding CenterFreqText}" FontSize="11" Foreground="#0F172A" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="2" Text="{Binding PowerText}" FontSize="11" Foreground="#475569" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="3" Text="{Binding BandwidthText}" FontSize="11" Foreground="#475569" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                                    <Border Grid.Column="4" Background="{Binding ReliabilityBgHex}" CornerRadius="4" Padding="5,1" Margin="8,0,0,0"
+                                                    <TextBlock Grid.Column="1" Text="{Binding CenterFreqText}" FontSize="10.5" Foreground="#0F172A" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding PowerText}" FontSize="10.5" Foreground="#475569" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="3" Text="{Binding BandwidthText}" FontSize="10.5" Foreground="#475569" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                    <Border Grid.Column="4" Background="{Binding ReliabilityBgHex}" CornerRadius="4" Padding="5,1" HorizontalAlignment="Right" Margin="6,0,0,0"
                                                             ToolTip="{Binding ReliabilityToolTip}" VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding ReliabilityText}" FontSize="9.5" FontWeight="SemiBold" Foreground="{Binding ReliabilityFgHex}" />
                                                     </Border>

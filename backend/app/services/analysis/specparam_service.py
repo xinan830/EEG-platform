@@ -1,4 +1,4 @@
-"""Service orchestrating FOOOF / specparam periodic + aperiodic spectral decomposition."""
+"""Service orchestrating FOOOF / specparam v3.1 decomposition using shared channel roles."""
 
 from __future__ import annotations
 
@@ -7,8 +7,6 @@ import hashlib
 from importlib.metadata import PackageNotFoundError, version
 import json
 import logging
-import math
-import re
 from threading import Lock
 from typing import Any
 
@@ -20,27 +18,26 @@ from app.models.specparam_panel import (
     SpecparamChannelResultDto,
     SpecparamPeakDto,
     SpecparamTopomapDto,
-    SpecparamTopomapPointDto,
 )
 from app.scientific.contracts.preprocessing import STANDARD_MONTAGE_NAME
 from app.scientific.primitives import NON_CORTICAL_CHANNEL_KEYS, canonical_channel_key
-from app.scientific.primitives.specparam_decompose import (
+from app.scientific.primitives import (
+    build_exponent_topomap,
     SPECPARAM_PANEL_ALGORITHM_VERSION,
     SpecparamUnavailableError,
     compute_specparam_decomposition,
 )
-from app.scientific.primitives.specparam_topomap import build_exponent_topomap
 from app.services.analysis.connectivity_service import _is_single_electrode_formula
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
-from app.services.recordings.electrode_locations import resolve_montage_2d_coordinates
-from app.services.recordings.recording_channel_roles import scientific_channel_names
+from app.services.recordings.electrode_locations import recording_map_coordinates, resolve_montage_2d_coordinates
+from app.services.recordings.recording_channel_roles import (
+    resolve_recording_roles,
+    role_fingerprint,
+    scientific_channel_names,
+)
 from app.services.recordings.recordings import RecordingService
 
 _CACHE_CAPACITY = 8
-_NON_CORTICAL_PATTERN = re.compile(
-    r"^(ECG|EKG|EOG|EMG|SPO2|HR|PULSE|RESP|LOC|ROC|HEOG|VEOG|CHIN|LEG|TIB|SNORE|FLOW|PLETH)(?:[\s_-].*|\d.*|$)",
-    re.IGNORECASE,
-)
 logger = logging.getLogger("brain_platform.specparam")
 
 
@@ -51,14 +48,8 @@ def _installed_specparam_version() -> str:
         return "unknown"
 
 
-def _is_explicit_non_cortical_channel(name: str) -> bool:
-    """Exclude clearly labeled auxiliary physiology (including EOG1/ECG1/EMG1) from cortical fitting."""
-    key = canonical_channel_key(name)
-    return bool(_NON_CORTICAL_PATTERN.match(key) or _NON_CORTICAL_PATTERN.match(str(name).strip()))
-
-
 class SpecparamService:
-    """Computes per-channel FOOOF decomposition + whole-scalp 1/f exponent topomap."""
+    """Computes per-channel FOOOF v3.1 decomposition + Delaunay-masked exponent topomap."""
 
     def __init__(
         self,
@@ -84,12 +75,14 @@ class SpecparamService:
     def _build_cache_key(
         recording_id: str,
         source_identity: str,
+        roles_sig: str,
         request: SpecparamAnalyzeRequest,
     ) -> str:
         payload = json.dumps(
             {
                 "recording_id": recording_id,
                 "source_identity": source_identity,
+                "roles_sig": roles_sig,
                 "algorithm_version": SPECPARAM_PANEL_ALGORITHM_VERSION,
                 "request": request.model_dump(mode="json"),
             },
@@ -112,6 +105,9 @@ class SpecparamService:
             else recording
         )
 
+        scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
+        if not any(canonical_channel_key(name) not in NON_CORTICAL_CHANNEL_KEYS for name in scientific):
+            raise SpecparamUnavailableError("INSUFFICIENT_CORTICAL_CHANNELS", "未检测到已确认的皮层 EEG 通道。")
         bad_spec, art_spec, rem_spec = (
             request.preprocessing.to_specs() if request.preprocessing is not None else (None, None, None)
         )
@@ -125,9 +121,14 @@ class SpecparamService:
             artifact_removal_spec=rem_spec if (rem_spec and rem_spec.is_active) else None,
         )
 
+        storage_dir = getattr(self._recordings, "storage_dir", None)
+        roles = resolve_recording_roles(storage_dir, target_recording) if (storage_dir is not None and hasattr(target_recording, "extension")) else ()
+        roles_sig = str(role_fingerprint(storage_dir, target_recording) or "") if roles else ""
+
         cache_key = self._build_cache_key(
             recording_id,
             str(getattr(prepared, "source_identity", "") or ""),
+            roles_sig,
             request,
         )
         with self._cache_lock:
@@ -143,11 +144,9 @@ class SpecparamService:
         if start_sample >= total_samples or end_sample <= start_sample:
             raise SpecparamUnavailableError("WINDOW_OUT_OF_RANGE", "请求的谱分解时间窗超出记录有效范围。")
 
-        scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
         provenance_info = self._recordings.analysis_signal_provenance(target_recording)
         formulas = provenance_info.get("formulas") or []
         map_positions = provenance_info.get("map_positions") or {}
-        map_positions_ci = {str(k).strip().casefold(): v for k, v in map_positions.items()}
 
         formula_by_name: dict[str, dict[str, Any]] = {}
         duplicate_formulas: set[str] = set()
@@ -162,18 +161,17 @@ class SpecparamService:
         selected_indices: list[int] = []
         selected_channels: list[str] = []
         topomap_eligible_labels: dict[str, str] = {}
-        excluded_non_cortical: list[str] = []
+        excluded_non_cortical: list[str] = [
+            r.name for r in roles if not r.identity.is_eeg_primary
+        ]
+        seen_excluded = {c.casefold() for c in excluded_non_cortical}
 
         for idx, ch_name in enumerate(prepared.channel_names):
             ch_fold = ch_name.casefold()
-            if _is_explicit_non_cortical_channel(ch_name):
-                excluded_non_cortical.append(ch_name)
-                continue
-            if ch_fold not in scientific:
-                excluded_non_cortical.append(ch_name)
-                continue
-            if canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
-                excluded_non_cortical.append(ch_name)
+            if ch_fold not in scientific or canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
+                if ch_fold not in seen_excluded:
+                    excluded_non_cortical.append(ch_name)
+                    seen_excluded.add(ch_fold)
                 continue
 
             is_single_electrode = True
@@ -193,7 +191,7 @@ class SpecparamService:
         if not selected_channels:
             raise SpecparamUnavailableError(
                 "INSUFFICIENT_CORTICAL_CHANNELS",
-                "未检测到有效皮层脑电通道（参考电极及非皮层通道不能参与谱分解）。",
+                "未检测到已确认的有效皮层脑电通道（辅助生理信号、参考及未确认通道不能参与谱分解）。",
             )
 
         window_v = np.ascontiguousarray(prepared.data[start_sample:end_sample, selected_indices], dtype=np.float64)
@@ -228,22 +226,30 @@ class SpecparamService:
             filter_high_hz=request.high_hz,
             bad_intervals_samples=rejected_intervals_rel,
         )
-        for channel_result in result.channels:
-            if not channel_result.success:
+        for ch_res in result.channels:
+            if not ch_res.success:
                 logger.warning(
                     "specparam_channel_fit_failed request_id=%s recording_id=%s channel=%s reason=%s diagnostic=%s",
                     request_id or "unknown",
                     recording_id,
-                    channel_result.channel,
-                    channel_result.reason,
-                    channel_result.diagnostic,
+                    ch_res.channel,
+                    ch_res.reason,
+                    ch_res.diagnostic,
                 )
 
+        geometry = provenance_info.get("electrode_geometry")
+        if geometry:
+            # Recorded coordinates and the standard template have different projections.
+            projected = recording_map_coordinates(geometry, list(topomap_eligible_labels.values()))
+            map_positions = {label: {"status": "available", "x": xy[0], "y": xy[1]}
+                             for label, xy in projected.items()}
         topomap_payload = build_exponent_topomap(
             result.channels,
             topomap_eligible_labels,
             map_positions,
-            lambda: resolve_montage_2d_coordinates(STANDARD_MONTAGE_NAME),
+            lambda: {} if geometry else resolve_montage_2d_coordinates(STANDARD_MONTAGE_NAME),
+            effective_duration_s=result.effective_duration_s,
+            min_duration_s=result.thresholds.exploratory_max_duration_s,
         )
         topomap = SpecparamTopomapDto(**topomap_payload)
 
@@ -261,13 +267,19 @@ class SpecparamService:
                 exponent=ch.exponent,
                 knee=ch.knee,
                 knee_freq_hz=ch.knee_freq_hz,
+                exponent_ci_low=ch.exponent_ci_low,
+                exponent_ci_high=ch.exponent_ci_high,
                 r_squared=ch.r_squared,
                 mae=ch.mae,
                 quality_status=ch.quality_status,
                 quality_flags=list(ch.quality_flags),
                 signal_quality=ch.signal_quality,
                 aperiodic_quality=ch.aperiodic_quality,
+                periodic_quality=ch.periodic_quality,
+                model_quality=ch.model_quality,
                 reliable_peak_count=ch.reliable_peak_count,
+                transient_peak_count=ch.transient_peak_count,
+                valid_subwindow_count=ch.valid_subwindow_count,
                 original_log10=list(ch.original_log10),
                 modeled_log10=list(ch.modeled_log10),
                 aperiodic_log10=list(ch.aperiodic_log10),
@@ -281,8 +293,11 @@ class SpecparamService:
                         bandwidth_hz=pk.bandwidth_hz,
                         sigma_hz=pk.sigma_hz,
                         curve_log10=list(pk.curve_log10),
-                        snr=pk.snr,
-                        subwindow_stability=pk.subwindow_stability,
+                        peak_to_residual_ratio=pk.peak_to_residual_ratio,
+                        peak_presence_ratio=pk.peak_presence_ratio,
+                        center_frequency_std_hz=pk.center_frequency_std_hz,
+                        valid_subwindow_count=pk.valid_subwindow_count,
+                        temporal_stability=pk.temporal_stability,
                         quality_status=pk.quality_status,
                         quality_flags=list(pk.quality_flags),
                     )
@@ -292,15 +307,25 @@ class SpecparamService:
             for ch in result.channels
         ]
 
+        role_sources = sorted({r.identity_source for r in roles if r.identity.is_eeg_primary})
+        identity_source = role_sources[0] if len(role_sources) == 1 else (",".join(role_sources) or "unknown")
+        valid_subwindows = max((ch.valid_subwindow_count for ch in result.channels), default=0)
+
         response = SpecparamAnalyzeResponse(
             recording_id=recording_id,
             requested_start_s=float(request.start_s),
             requested_window_s=float(request.window_s),
             actual_start_s=float(start_sample / sfreq),
             actual_end_s=float(end_sample / sfreq),
+            effective_duration_s=result.effective_duration_s,
             sfreq_hz=sfreq,
-            freq_min_hz=result.freq_min_hz,
-            freq_max_hz=result.freq_max_hz,
+            freq_min_hz=result.effective_freq_min_hz,
+            freq_max_hz=result.effective_freq_max_hz,
+            requested_freq_min_hz=result.requested_freq_min_hz,
+            requested_freq_max_hz=result.requested_freq_max_hz,
+            effective_freq_min_hz=result.effective_freq_min_hz,
+            effective_freq_max_hz=result.effective_freq_max_hz,
+            frequency_resolution_hz=result.frequency_resolution_hz,
             aperiodic_mode=result.aperiodic_mode,
             clean_segment_count=result.clean_segment_count,
             total_segment_count=result.total_segment_count,
@@ -317,30 +342,32 @@ class SpecparamService:
                 "spectrum_scale": "log10",
                 "source_identity": str(getattr(prepared, "source_identity", "") or ""),
                 "montage_id": request.montage_id,
-                "filter": {
-                    "low_hz": request.low_hz,
-                    "high_hz": request.high_hz,
-                    "notch_hz": request.notch_hz,
-                },
+                "channel_identity_source": identity_source,
+                "quality_thresholds": result.thresholds.to_dict(),
+                "channel_identity_sha256": roles_sig or None,
+                "filter": {"low_hz": request.low_hz, "high_hz": request.high_hz, "notch_hz": request.notch_hz},
+                "analysis_reference": provenance_info.get("analysis_reference"),
                 "preprocessing": request.preprocessing.model_dump(mode="json") if request.preprocessing else None,
-                "specparam_library_version": _installed_specparam_version(),
                 "fit_parameters": {
-                    "freq_min_hz": result.freq_min_hz,
-                    "freq_max_hz": result.freq_max_hz,
-                    "aperiodic_mode": result.aperiodic_mode,
-                    "max_n_peaks": request.max_n_peaks,
-                    "min_peak_height": request.min_peak_height,
-                    "peak_width_min_hz": request.peak_width_min_hz,
-                    "peak_width_max_hz": request.peak_width_max_hz,
-                    "peak_threshold": request.peak_threshold,
+                    "requested_freq_min_hz": request.freq_min_hz, "requested_freq_max_hz": request.freq_max_hz,
+                    "effective_freq_min_hz": result.effective_freq_min_hz,
+                    "effective_freq_max_hz": result.effective_freq_max_hz,
+                    "aperiodic_mode": request.aperiodic_mode, "max_n_peaks": request.max_n_peaks,
+                    "min_peak_height": request.min_peak_height, "peak_threshold": request.peak_threshold,
+                    "peak_width_min_hz": request.peak_width_min_hz, "peak_width_max_hz": request.peak_width_max_hz,
                 },
-                "welch": {
-                    "window": "symmetric_hann",
-                    "segment_s": result.welch_window_s,
-                    "overlap_fraction": 0.5,
-                    "detrend": "per_segment_mean",
-                    "segment_rejection": "reject_if_bad_or_nonfinite_sample_in_any_selected_channel",
-                },
+                "welch": {"window": "periodic_hann", "segment_s": result.welch_window_s,
+                          "overlap_fraction": 0.5, "detrend": "per_segment_mean",
+                          "duration_basis": "union_of_accepted_segments"},
+                "peak_validation": {"assignment": "one_to_one_per_block", "strength": "gaussian_height_over_residual_mad",
+                                    "block_baseline": "knee" if request.aperiodic_mode == "knee" else "trimmed_linear"},
+                "exponent_interval_method": "approximate_95pct_delete_one_block_jackknife_t",
+                "geometry_source": "recorded" if geometry else "montage_or_standard",
+                "effective_duration_s": result.effective_duration_s,
+                "valid_subwindow_count": valid_subwindows,
+                "spatial_coverage_ratio": topomap.spatial_coverage_ratio,
+                "algorithm_version": SPECPARAM_PANEL_ALGORITHM_VERSION,
+                "specparam_library_version": _installed_specparam_version(),
                 "preprocessing_active": preprocessing_active,
                 "artifact_policy": artifact_policy,
                 "annotated_bad_interval_count": len(annotated_intervals_rel),

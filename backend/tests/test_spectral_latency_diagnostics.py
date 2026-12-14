@@ -42,20 +42,25 @@ def test_admission_distinguishes_lock_wait_from_work(monkeypatch, backend_caplog
         def __exit__(self, *_):
             pass
 
-    def ensure_locked(*_, **__):
+    def admit_window(*_, **__):
         clock[0] += 0.010
         return {"window_id": "saved-window", "state": "ready"}
 
     def prepare(*_, **__):
         clock[0] += 0.100
-        return SimpleNamespace()
+        return SimpleNamespace(session=SimpleNamespace(session_id="session"),
+                               plan=SimpleNamespace(start_sample=0, end_sample=100),
+                               inputs=SimpleNamespace(payload=None))
 
-    service = SimpleNamespace(_lock=Lock(), _stop=threading.Event(), _ensure_locked=ensure_locked,
-                              _planner=SimpleNamespace(prepare=prepare))
+    service = SimpleNamespace(_lock=threading.Lock(), _stop=threading.Event(), _admit_window=admit_window,
+                              _active_admissions=0, _window_locks={("session", 0, 100): Lock()},
+                              _close_artifact_store_if_idle=lambda: None, _planner=SimpleNamespace(prepare=prepare))
     payload = SimpleNamespace(request_id="warm-request", algorithm_id="rbp", recording_id="recording", cursor_sample=79000)
     assert DynamicWindowService._ensure(service, payload)["window_id"] == "saved-window"
     message = next(record.getMessage() for record in backend_caplog.records if "dynamic_window_admission_perf" in record.getMessage())
     assert "window_id=saved-window" in message
-    assert "lock_wait_ms=25.000" in message
+    assert "window_lock_wait_ms=25.000" in message
+    assert "request_planning_ms=100.000" in message
+    assert service._active_admissions == 0
     assert "lock_held_ms=10.000" in message
     assert "total_ms=135.000" in message

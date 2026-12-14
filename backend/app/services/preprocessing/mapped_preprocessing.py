@@ -26,19 +26,25 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
         if execution_context is not None:
             execution_context.check_cancelled()
     try:
-        reference_options = ({"artifact_reference_channels": artifact_reference_channels}
-                             if artifact_reference_channels else {})
-        session = (
-            recordings.open_access_session(recording, raw_unprojected=raw_unprojected, **reference_options)
-            if bad_channel_spec is None
-            else recordings.open_access_session(recording, bad_channel_spec=bad_channel_spec,
-                                                raw_unprojected=raw_unprojected, **reference_options)
-        )
+        options = {}
+        if artifact_reference_channels:
+            options["artifact_reference_channels"] = artifact_reference_channels
+        if raw_unprojected:
+            options["raw_unprojected"] = True
+        if bad_channel_spec is not None:
+            options["bad_channel_spec"] = bad_channel_spec
+        session = recordings.open_access_session(recording, **options)
         if virtual_oz is not None:
             from app.services.recordings.virtual_oz_reader import with_virtual_oz
             session = with_virtual_oz(session, virtual_oz)
         lookup = {name.casefold(): name for name in session.channel_names}
         names = tuple(session.channel_names) if channels is None else tuple(lookup[name.casefold()] for name in channels)
+        if not raw_unprojected and virtual_oz is not None and channels is None:
+            # A custom access session may still expose unconfirmed physical inputs.
+            from app.services.recordings.recording_channel_roles import scientific_channel_names
+            eligible = {name.casefold() for name in scientific_channel_names(recordings, recording)}
+            eligible.add(virtual_oz.name.casefold())
+            names = tuple(name for name in names if name.casefold() in eligible)
         shape = (session.sample_count, len(names))
         target = owner.allocate(shape)
         block_samples = max(1, min(65536, (8 * 1024**2) // (8 * len(names))))
@@ -85,7 +91,7 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
                 )
             report = report or detect_artifact_segments(
                 ptp_source, session.sampling_rate_hz, names, norm_art,
-                muscle_values_v=source, valid_channel_names=session.channel_names,
+                muscle_values_v=source, valid_channel_names=(*session.channel_names, *getattr(recording, "channels", ())),
             )
             artifact_intervals = report.segments
             if norm_art.policy == "reject" and artifact_intervals:

@@ -38,6 +38,24 @@ class PreparedDynamicWindow:
     planning_ms: float
     input_resolution_ms: float
     window_planning_ms: float
+    source_verifiable: bool = True
+
+
+class _UnverifiableSpectrumSource:
+    """Plan from catalog metadata only. Never read data from a broken acquisition manifest."""
+
+    def __init__(self, recording, error: str):
+        self.id = recording.id
+        self.channel_names = recording.channels
+        self.sfreq_hz = recording.sfreq
+        self.duration_s = recording.duration_s
+        self.error = error
+
+    def load_spectrum(self, **kwargs):
+        raise ValueError(self.error)
+
+    def close(self):
+        pass
 
 
 class DynamicWindowPlanner:
@@ -122,9 +140,15 @@ class DynamicWindowPlanner:
         else:
             from app.services.recordings.recording_channel_roles import validate_imported_raw_analysis_channels
             validate_imported_raw_analysis_channels(recording, module.requested_channels(typed_config))
-        context = _RecordingAlgorithmContext(
-            self.recordings, recording, preprocessing=official.preprocessing, spectral_analysis=self.spectral_analysis,
-        )
+        try:
+            context = _RecordingAlgorithmContext(
+                self.recordings, recording, preprocessing=official.preprocessing, spectral_analysis=self.spectral_analysis,
+            )
+        except ValueError as exc:
+            if (getattr(recording, "extension", None) != ".wpf" or payload.algorithm_id != "psd"
+                    or not str(exc).startswith("CHANNEL_IDENTITY_MISMATCH:")):
+                raise
+            context = _UnverifiableSpectrumSource(recording, str(exc))
         context.stateful_replay_store = getattr(self, "stateful_replay_store", None)
         try:
             input_resolution_started = time.perf_counter()
@@ -135,7 +159,10 @@ class DynamicWindowPlanner:
                 raise DynamicWindowCursorInvalidError("cursor sample exceeds recording duration")
             resolved_identity = self._identity_resolver.resolve(module, payload)
             config = official.model_copy(update={"scientific_version": module.manifest.scientific_version}).model_dump(mode="json")
-            if hasattr(self.recordings, "analysis_signal_provenance"):
+            if isinstance(context, _UnverifiableSpectrumSource):
+                signal_source = {"signal_mode": "unverifiable", "analysis_reference": "unverifiable_source_metadata",
+                                 "error_type": "CHANNEL_IDENTITY_MISMATCH"}
+            elif hasattr(self.recordings, "analysis_signal_provenance"):
                 try:
                     signal_source = self.recordings.analysis_signal_provenance(recording)
                 except ValueError as exc:
@@ -207,7 +234,8 @@ class DynamicWindowPlanner:
         planning_ms = (time.perf_counter() - planning_started) * 1000
 
         return PreparedDynamicWindow(session, capability, typed_config, inputs, plan, started,
-                                     planning_ms, input_resolution_ms, window_planning_ms)
+                                     planning_ms, input_resolution_ms, window_planning_ms,
+                                     source_verifiable=signal_source.get("signal_mode") != "unverifiable")
 
     @staticmethod
     def _runtime_validate(module: Any, config: Any) -> Any:

@@ -27,9 +27,12 @@ public sealed record SpecparamPeakDto(
     [property: JsonPropertyName("bandwidth_hz")] double BandwidthHz,
     [property: JsonPropertyName("sigma_hz")] double SigmaHz,
     [property: JsonPropertyName("curve_log10")] IReadOnlyList<double> CurveLog10,
-    [property: JsonPropertyName("snr")] double? Snr = null,
-    [property: JsonPropertyName("subwindow_stability")] double? SubwindowStability = null,
-    [property: JsonPropertyName("quality_status")] string QualityStatus = "reliable",
+    [property: JsonPropertyName("peak_to_residual_ratio")] double? PeakToResidualRatio = null,
+    [property: JsonPropertyName("peak_presence_ratio")] double? PeakPresenceRatio = null,
+    [property: JsonPropertyName("center_frequency_std_hz")] double? CenterFrequencyStdHz = null,
+    [property: JsonPropertyName("valid_subwindow_count")] int ValidSubwindowCount = 0,
+    [property: JsonPropertyName("temporal_stability")] double? TemporalStability = null,
+    [property: JsonPropertyName("quality_status")] string QualityStatus = "unknown",
     [property: JsonPropertyName("quality_flags")] IReadOnlyList<string>? QualityFlags = null);
 
 public sealed record SpecparamChannelResultDto(
@@ -47,11 +50,17 @@ public sealed record SpecparamChannelResultDto(
     [property: JsonPropertyName("flattened_log10")] IReadOnlyList<double> FlattenedLog10,
     [property: JsonPropertyName("peaks")] IReadOnlyList<SpecparamPeakDto> Peaks,
     [property: JsonPropertyName("knee_freq_hz")] double? KneeFreqHz = null,
-    [property: JsonPropertyName("quality_status")] string QualityStatus = "valid",
+    [property: JsonPropertyName("exponent_ci_low")] double? ExponentCiLow = null,
+    [property: JsonPropertyName("exponent_ci_high")] double? ExponentCiHigh = null,
+    [property: JsonPropertyName("quality_status")] string QualityStatus = "unknown",
     [property: JsonPropertyName("quality_flags")] IReadOnlyList<string>? QualityFlags = null,
-    [property: JsonPropertyName("signal_quality")] string SignalQuality = "valid",
-    [property: JsonPropertyName("aperiodic_quality")] string AperiodicQuality = "valid",
-    [property: JsonPropertyName("reliable_peak_count")] int ReliablePeakCount = 0);
+    [property: JsonPropertyName("signal_quality")] string SignalQuality = "unknown",
+    [property: JsonPropertyName("aperiodic_quality")] string AperiodicQuality = "unknown",
+    [property: JsonPropertyName("periodic_quality")] string PeriodicQuality = "unknown",
+    [property: JsonPropertyName("model_quality")] string ModelQuality = "unknown",
+    [property: JsonPropertyName("reliable_peak_count")] int ReliablePeakCount = 0,
+    [property: JsonPropertyName("transient_peak_count")] int TransientPeakCount = 0,
+    [property: JsonPropertyName("valid_subwindow_count")] int ValidSubwindowCount = 0);
 
 public sealed record SpecparamTopomapPointDto(
     [property: JsonPropertyName("channel")] string Channel,
@@ -68,7 +77,8 @@ public sealed record SpecparamTopomapDto(
     [property: JsonPropertyName("grid_width")] int GridWidth,
     [property: JsonPropertyName("grid_height")] int GridHeight,
     [property: JsonPropertyName("grid_values")] IReadOnlyList<IReadOnlyList<double?>> GridValues,
-    [property: JsonPropertyName("unavailable_reason")] string? UnavailableReason = null);
+    [property: JsonPropertyName("unavailable_reason")] string? UnavailableReason = null,
+    [property: JsonPropertyName("spatial_coverage_ratio")] double SpatialCoverageRatio = 0.0);
 
 public sealed record SpecparamAnalyzeResponse(
     [property: JsonPropertyName("recording_id")] string RecordingId,
@@ -90,4 +100,10 @@ public sealed record SpecparamAnalyzeResponse(
     [property: JsonPropertyName("exponent_topomap")] SpecparamTopomapDto ExponentTopomap,
     [property: JsonPropertyName("warnings")] IReadOnlyList<string> Warnings,
     [property: JsonPropertyName("algorithm_version")] string AlgorithmVersion,
-    [property: JsonPropertyName("provenance")] IReadOnlyDictionary<string, object?>? Provenance = null);
+    [property: JsonPropertyName("provenance")] IReadOnlyDictionary<string, object?>? Provenance = null,
+    [property: JsonPropertyName("effective_duration_s")] double EffectiveDurationSeconds = 0.0,
+    [property: JsonPropertyName("requested_freq_min_hz")] double RequestedFreqMinHz = 0.0,
+    [property: JsonPropertyName("requested_freq_max_hz")] double RequestedFreqMaxHz = 0.0,
+    [property: JsonPropertyName("effective_freq_min_hz")] double EffectiveFreqMinHz = 0.0,
+    [property: JsonPropertyName("effective_freq_max_hz")] double EffectiveFreqMaxHz = 0.0,
+    [property: JsonPropertyName("frequency_resolution_hz")] double FrequencyResolutionHz = 0.0);

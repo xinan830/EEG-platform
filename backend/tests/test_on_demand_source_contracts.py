@@ -82,6 +82,8 @@ def test_malformed_historical_manifest_cannot_publish_a_fake_ready_result(tmp_pa
             assert not list(service.artifacts_dir.iterdir())
             assert source_hashes(root) == corrupted
             return
+        if damage == "invalid_unit":
+            service._completed_run_fallback = lambda **kwargs: pytest.fail("invalid source cannot reuse a completed run")
         ensured = service.ensure(DynamicWindowRequest(recording_id=recording.id, algorithm_id="psd",
             config=psd_config(recording), cursor_sample=1000))
         result = wait_window(client, ensured["window_id"])

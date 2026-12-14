@@ -1,9 +1,12 @@
 """Imported EDF/BDF source identity resolution and export-reimport validation helpers."""
 from __future__ import annotations
 
+from functools import lru_cache
 import json
+import re
 from typing import Any, Mapping, Sequence
 
+from app.scientific.primitives import canonical_channel_key
 from app.services.recordings.physiological_channel_identity import (
     UNCONFIRMED_IDENTITY,
     VOLTAGE_UNITS,
@@ -12,13 +15,47 @@ from app.services.recordings.physiological_channel_identity import (
     parse_physiological_identity,
 )
 
+_EOG_RE = re.compile(r"^(?:EOG|LEOG|REOG|HEOG|VEOG|LOC|ROC)(?:[\s_-].*|\d.*|$)", re.IGNORECASE)
+_ECG_RE = re.compile(r"^(?:ECG|EKG)(?:[\s_-].*|\d.*|$)", re.IGNORECASE)
+_EMG_RE = re.compile(r"^(?:EMG|CHIN|SUBMENTAL|LEG|TIB)(?:[\s_-].*|\d.*|$)", re.IGNORECASE)
+_NON_EEG_AUX_RE = re.compile(
+    r"^(?:AUX|TRIG|TRIGGER|STATUS|GND|GROUND|REF|A1|A2|M1|M2|SPO2|HR|PULSE|RESP|SNORE|FLOW|PLETH)(?:[\s_-].*|\d.*|$)",
+    re.IGNORECASE,
+)
+
+
+@lru_cache(maxsize=1)
+def _standard_eeg_sites() -> frozenset[str]:
+    """Recognize standard 10-20 and high-density sites without fitting a scalp projection."""
+    from mne.channels import make_standard_montage
+    return frozenset(name.upper() for name in make_standard_montage("standard_1005").ch_names) | {"CB1", "CB2"}
+
+
+def _is_standard_eeg_label(label: str) -> bool:
+    left, sep, right = canonical_channel_key(label).partition("-")
+    sites = _standard_eeg_sites()
+    return left.strip() in sites and (not sep or right.strip() in sites)
+
 
 def edf_auxiliary_type(label: str, native_type: str) -> str:
-    """Keep the source label intact while reading a declared physiological type prefix."""
-    prefix, _, name = label.partition(" ")
+    """Classify EDF/BDF physiological type from native header and standard label rules."""
+    cleaned = str(label).strip()
+    prefix, _, name = cleaned.partition(" ")
     if native_type == "eeg" and prefix.upper() in {"EOG", "ECG", "EMG"} and name.strip():
         return prefix.lower()
-    return native_type
+    if native_type in {"eog", "dedicated_eog", "ecg", "emg"}:
+        return native_type
+    if _EOG_RE.match(cleaned) or _EOG_RE.match(canonical_channel_key(cleaned)):
+        return "eog"
+    if _ECG_RE.match(cleaned) or _ECG_RE.match(canonical_channel_key(cleaned)):
+        return "ecg"
+    if _EMG_RE.match(cleaned) or _EMG_RE.match(canonical_channel_key(cleaned)):
+        return "emg"
+    if _NON_EEG_AUX_RE.match(cleaned) or _NON_EEG_AUX_RE.match(canonical_channel_key(cleaned)):
+        return "unconfirmed"
+    if native_type == "eeg" and _is_standard_eeg_label(cleaned):
+        return "eeg"
+    return "unconfirmed"
 
 
 def validated_import_identities_v2(
@@ -85,19 +122,48 @@ def resolve_edf_roles(
         if unit not in VOLTAGE_UNITS:
             base_identities.append((UNCONFIRMED_IDENTITY, "unconfirmed"))
         else:
-            folded = edf_auxiliary_type(label, str(kind).strip().casefold())
+            native_kind = str(kind).strip().casefold()
+            folded = edf_auxiliary_type(label, native_kind)
             if folded in {"eeg", "eog", "dedicated_eog", "ecg", "emg"}:
                 ident = parse_physiological_identity(folded, channel_name=label, allow_legacy_eog=True)
-                if folded == "emg" and " ".join(label.casefold().split()) in {"emg chin", "emg submental"}:
+                if folded == "emg" and ("chin" in label.casefold() or "submental" in label.casefold()):
                     ident = PhysiologicalIdentity("emg", "chin")
-                base_identities.append((ident, "recorded_metadata"))
+                src = "recorded_metadata" if (native_kind in {"eog", "dedicated_eog", "ecg", "emg"} or folded == "eeg") else "inferred_from_label"
+                base_identities.append((ident, src))
             else:
                 base_identities.append((UNCONFIRMED_IDENTITY, "unconfirmed"))
 
     snapshot = json.loads(recording.import_channel_configuration_snapshot_json or "{}")
+    # A validated column binding resolves anonymous export labels (CH0001, ...).
+    # Per-column physiological identities and user corrections below take precedence.
+    configured = {row["NativeChannelIndex"]: row for row in snapshot.get("Channels", [])
+                  if isinstance(row, dict) and "NativeChannelIndex" in row}
+    geometry = snapshot.get("ElectrodeGeometry") or {}
+    bound_sites = {(site["native_channel_index"], site["label"].strip().casefold())
+                   for site in geometry.get("electrodes", [])}
+    for binding in json.loads(getattr(recording, "import_channel_column_mapping_json", None) or "[]"):
+        col = binding["source_column"]
+        entry = configured.get(binding["native_channel_index"])
+        if entry is None or not 0 <= col < len(raw_labels) or raw_units[col] not in VOLTAGE_UNITS:
+            continue
+        explicit = entry.get("PhysiologicalIdentity")
+        label = str(entry.get("ElectrodeLabel") or "").strip()
+        if explicit is not None:
+            ident = parse_physiological_identity(explicit, channel_name=raw_labels[col])
+        elif label and entry.get("ExpectedKind") in (1, 2) and base_identities[col][0].primary_type == "unconfirmed":
+            if any(pattern.match(canonical_channel_key(name)) for name in (raw_labels[col], label)
+                   for pattern in (_NON_EEG_AUX_RE, _EOG_RE, _ECG_RE, _EMG_RE)):
+                continue
+            if edf_auxiliary_type(label, "eeg") != "eeg" and (
+                    binding["native_channel_index"], label.casefold()) not in bound_sites:
+                continue
+            ident = parse_physiological_identity("eeg", channel_name=label)
+        else:
+            continue
+        base_identities[col] = (ident, "import_snapshot")
     for item in validated_import_identities_v2(snapshot, raw_labels, raw_units):
         ident = item["identity"]
-        base_identities[item["SourceColumn"]] = (ident, "unconfirmed" if ident.primary_type == "unconfirmed" else "recorded_metadata")
+        base_identities[item["SourceColumn"]] = (ident, "unconfirmed" if ident.primary_type == "unconfirmed" else "import_snapshot")
 
     valid_names = {label.casefold(): idx for idx, label in enumerate(raw_labels)}
     for folded_name, (col, _) in overrides.items():

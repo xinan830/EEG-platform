@@ -278,7 +278,12 @@ def read_edf_bdf_metadata(path: Path, *, resolve_type_prefixes: bool = True) -> 
         types = list(raw.get_channel_types())
         # MNE's infer_types would also strip prefixes, changing stored source labels.
         if resolve_type_prefixes:
-            types = [edf_auxiliary_type(label, kind) for label, kind in zip(names, types, strict=True)]
+            # The import column type is needed for later snapshot binding. Unknown
+            # voltage labels stay eligible for binding, never for automatic EEG analysis.
+            types = [
+                inferred if (inferred := edf_auxiliary_type(label, kind)) != "unconfirmed" else kind
+                for label, kind in zip(names, types, strict=True)
+            ]
         return (
             float(raw.info["sfreq"]),
             float(raw.n_times / raw.info["sfreq"]),

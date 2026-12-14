@@ -19,7 +19,7 @@ from app.scientific.primitives import (
     complete_sleep_epoch_extent,
     run_yasa_sleep_events,
 )
-from app.scientific.primitives.sleep_staging import SleepStagingUnavailableError
+from app.scientific.primitives import SleepStagingUnavailableError
 from app.services.recordings.recording_channel_roles import role_fingerprint
 from app.services.recordings.recordings import RecordingService
 
