@@ -1,0 +1,54 @@
+using BrainPlatform.Desktop.Modules.Review.Analysis;
+
+namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
+
+public sealed partial class RecordingReviewViewModel
+{
+    internal static bool IsStandalonePanelId(string algorithmId) =>
+        algorithmId is ConnectivityPanelId or SleepStagingPanelId or MicrostatesPanelId or SpecparamPanelId;
+
+    internal ReviewAnalysisCardViewModel CreateStandaloneSlot(string algorithmId)
+    {
+        var coordinator = analysisCoordinators.Values.First();
+        return algorithmId switch
+        {
+            ConnectivityPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "功能连接", ReviewAnalysisPanelKind.Connectivity, null, coordinator, PositionSeconds),
+            SleepStagingPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "睡眠分期", ReviewAnalysisPanelKind.SleepStaging, null, coordinator, PositionSeconds),
+            MicrostatesPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "脑电微状态", ReviewAnalysisPanelKind.Microstates, null, coordinator, PositionSeconds),
+            SpecparamPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "FOOOF 谱分解", ReviewAnalysisPanelKind.Specparam, null, coordinator, PositionSeconds),
+            _ => throw new InvalidOperationException($"未知独立面板：{algorithmId}"),
+        };
+    }
+
+    internal bool TryClearStandaloneSlot(ReviewAnalysisCardViewModel slot)
+    {
+        if (slot.IsConnectivity) { ClearConnectivitySlot(slot); return true; }
+        if (slot.IsSleepStaging) { ClearSleepStagingSlot(slot); return true; }
+        if (slot.IsMicrostates) { ClearMicrostatesSlot(slot); return true; }
+        if (slot.IsSpecparam) { ClearSpecparamSlot(slot); return true; }
+        return false;
+    }
+
+    internal bool TryCancelStandaloneRequest(ReviewAnalysisCardViewModel slot)
+    {
+        if (slot.IsConnectivity) { CancelConnectivityRequest(); return true; }
+        if (slot.IsMicrostates) { CancelMicrostatesRequest(); return true; }
+        if (slot.IsSpecparam) { CancelSpecparamRequest(); return true; }
+        return false;
+    }
+
+    internal Task<bool> TryRefreshStandaloneSlotAsync(ReviewAnalysisCardViewModel slot, CancellationToken token = default)
+    {
+        if (slot.IsConnectivity) return RunTrueAsync(RefreshConnectivitySlotAsync(slot, externalToken: token));
+        if (slot.IsSleepStaging) return RunTrueAsync(RefreshSleepStagingSlotAsync(slot, externalToken: token));
+        if (slot.IsMicrostates) return RunTrueAsync(RefreshMicrostatesSlotAsync(slot, externalToken: token));
+        if (slot.IsSpecparam) return RunTrueAsync(RefreshSpecparamSlotAsync(slot, externalToken: token));
+        return Task.FromResult(false);
+    }
+
+    private static async Task<bool> RunTrueAsync(Task task)
+    {
+        await task;
+        return true;
+    }
+}

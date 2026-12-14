@@ -28,6 +28,8 @@
             <DataTemplate x:Key="CustomFrequencyInspectionPanelTemplate"><analysis:ReviewCustomFrequencyInspectionPanel /></DataTemplate>
             <DataTemplate x:Key="ConnectivityPanelTemplate"><analysis:ConnectivityReviewAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="SleepStagingPanelTemplate"><analysis:SleepStagingReviewAnalysisPanel /></DataTemplate>
+            <DataTemplate x:Key="MicrostatesPanelTemplate"><analysis:MicrostatesReviewAnalysisPanel /></DataTemplate>
+            <DataTemplate x:Key="SpecparamPanelTemplate"><analysis:SpecparamReviewAnalysisPanel /></DataTemplate>
             <Style x:Key="ReviewAnalysisPanelContentStyle" TargetType="ContentControl">
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Individualized}">
@@ -56,6 +58,12 @@
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.SleepStaging}">
                         <Setter Property="ContentTemplate" Value="{StaticResource SleepStagingPanelTemplate}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Microstates}">
+                        <Setter Property="ContentTemplate" Value="{StaticResource MicrostatesPanelTemplate}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Specparam}">
+                        <Setter Property="ContentTemplate" Value="{StaticResource SpecparamPanelTemplate}" />
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Scalar}">
                         <Setter Property="ContentTemplate" Value="{StaticResource ScalarPanelTemplate}" />

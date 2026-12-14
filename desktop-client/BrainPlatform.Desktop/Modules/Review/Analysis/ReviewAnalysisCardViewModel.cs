@@ -49,6 +49,8 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public bool IsSpectralInspection => AlgorithmId is "spectral-values" or "custom-frequency-inspection";
     public bool IsConnectivity => AlgorithmId == RecordingReviewViewModel.ConnectivityPanelId;
     public bool IsSleepStaging => AlgorithmId == RecordingReviewViewModel.SleepStagingPanelId;
+    public bool IsMicrostates => AlgorithmId == RecordingReviewViewModel.MicrostatesPanelId;
+    public bool IsSpecparam => AlgorithmId == RecordingReviewViewModel.SpecparamPanelId;
 
     public string CardHeaderTitle => PanelKind switch
     {
@@ -60,6 +62,8 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
         ReviewAnalysisPanelKind.Stft => "STFT",
         ReviewAnalysisPanelKind.Connectivity => "功能连接",
         ReviewAnalysisPanelKind.SleepStaging => "睡眠分期",
+        ReviewAnalysisPanelKind.Microstates => "脑电微状态",
+        ReviewAnalysisPanelKind.Specparam => "FOOOF 谱分解",
         ReviewAnalysisPanelKind.Scalar => AlgorithmId switch
         {
             "faa" => "FAA",
@@ -171,6 +175,8 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public ReviewCustomFrequencyInspectionViewModel CustomFrequencyInspection => owner.CustomFrequencyInspection;
     public ConnectivityReviewAnalysisViewModel ConnectivityAnalysis => owner.ConnectivityAnalysis;
     public SleepStagingReviewAnalysisViewModel SleepStagingAnalysis => owner.SleepStagingAnalysis;
+    public MicrostatesReviewAnalysisViewModel MicrostatesAnalysis => owner.MicrostatesAnalysis;
+    public SpecparamReviewAnalysisViewModel SpecparamAnalysis => owner.SpecparamAnalysis;
     internal RecordingReviewViewModel Owner => owner;
     public BrainPlatform.Desktop.Shared.Time.RecordingTimeDisplayContext TimeDisplay => owner.TimeDisplay;
     public double PositionSeconds => owner.PositionSeconds;

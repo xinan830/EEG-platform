@@ -196,10 +196,10 @@ function buildHindbrainMesh(hbPayload, mapPoint) {
   ensureOutwardNormals(geom, indices, 20);
   const colors = new Float32Array(vCount * 3);
   for (let i = 0; i < vCount; i++) {
-    const ao = 1.0 - 0.28 * Math.max(0, Math.min(1, (sulc[i] + 0.15) * 0.55));
-    colors[i * 3] = srgbToLinear(0.85 * ao);
-    colors[i * 3 + 1] = srgbToLinear(0.80 * ao);
-    colors[i * 3 + 2] = srgbToLinear(0.77 * ao);
+    const shade = srgbToLinear(0.78 - 0.18 * Math.max(-1, Math.min(1, sulc[i] * 0.48)));
+    colors[i * 3] = shade;
+    colors[i * 3 + 1] = shade;
+    colors[i * 3 + 2] = shade;
   }
   geom.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   const regionIds = decodeB64(hbPayload.region_ids_i16_b64, Int16Array);

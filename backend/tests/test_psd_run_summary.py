@@ -21,7 +21,9 @@ from tests.access_fixtures import array_access_session
 
 
 class _MultiChannelRecordingService(RecordingService):
-    def open_access_session(self, recording, *, analysis_montage_id=None):
+    def open_access_session(self, recording, *, analysis_montage_id=None, raw_unprojected=False):
+        # This fixture exposes its already-projected test signals for either
+        # source mode; accept the production reader's explicit preprocessing flag.
         sfreq = 200.0
         time_s = np.arange(int(14 * sfreq)) / sfreq
         values = np.column_stack([
@@ -128,7 +130,11 @@ def test_psd_summary_streams_window_sidecars_without_reading_full_npz(tmp_path, 
     def _forbid_full_npz(_artifact):
         raise AssertionError("dynamic psd_summary should stream sidecar windows without loading the full NPZ")
 
+    def _forbid_window_rows(*_args, **_kwargs):
+        raise AssertionError("dynamic psd_summary should aggregate whole sidecar chunks")
+
     monkeypatch.setattr(queue.base.artifacts, "read_npz", _forbid_full_npz)
+    monkeypatch.setattr(queue.base.artifacts, "iter_windows", _forbid_window_rows)
     summary = results.psd_summary(run.run_id)
     assert summary["status"] == "available"
     assert summary["valid_windows"] == summary["total_windows"]

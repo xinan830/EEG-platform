@@ -3,6 +3,11 @@
   "strong_review_lines": 600,
   "critical_lines": 1000,
   "reviews": {
+    "backend/tests/test_microstates.py": {
+      "decision": "keep",
+      "max_lines": 560,
+      "reason": "549-line focused microstates suite shares the EEG fixtures needed to verify numerical clustering, reference-selection/provenance behavior, montage edge cases, and the HTTP contract. Keep those checks with their common 19-channel synthetic signal and service setup; reassess before adding another scenario family."
+    },
     "desktop-client/BrainPlatform.Desktop/Modules/Channels/ViewModels/ChannelMappingViewModel.cs": {
       "decision": "keep",
       "max_lines": 536,

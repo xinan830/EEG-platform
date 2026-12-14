@@ -32,4 +32,17 @@ public sealed partial class HttpAlgorithmClient : ISleepStagingClient
             request,
             timeoutCts.Token).ConfigureAwait(false);
     }
+
+    public async Task<SleepMicrostructureResponse> ComputeSleepMicrostructureAsync(
+        string recordingId,
+        SleepMicrostructureRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(SleepStagingTimeout);
+        return await SendAsync<SleepMicrostructureResponse>(
+            HttpMethod.Post,
+            $"api/recordings/{Uri.EscapeDataString(RequireId(recordingId))}/sleep-microstructure",
+            request, timeoutCts.Token).ConfigureAwait(false);
+    }
 }

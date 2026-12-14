@@ -22,6 +22,7 @@ public sealed partial class RecordingReviewViewModel
         foreach (var slot in OpenAnalysisSlots)
         {
             if (slot.IsConnectivity) { CancelConnectivityRequest("游标拖动中，等待目标窗口。"); continue; }
+            if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) { CancelSpecparamRequest("游标拖动中，等待目标窗口。"); continue; }
             if (!slot.IsSpectralInspection) continue;
             CancelSpectralWindowLoad(slot);
             if (slot.AlgorithmId == SpectralValuesPanelId)
@@ -201,6 +202,7 @@ public sealed partial class RecordingReviewViewModel
             foreach (var slot in OpenAnalysisSlots)
             {
                 if (slot.IsConnectivity) { CancelConnectivityRequest("游标拖动中，等待目标窗口。"); continue; }
+            if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) { CancelSpecparamRequest("游标拖动中，等待目标窗口。"); continue; }
                 if (!slot.IsSpectralInspection) continue;
                 CancelSpectralWindowLoad(slot);
                 if (slot.AlgorithmId == SpectralValuesPanelId)
@@ -229,7 +231,9 @@ public sealed partial class RecordingReviewViewModel
         foreach (var slot in OpenAnalysisSlots)
         {
             if (slot.IsConnectivity) _ = RefreshConnectivitySlotAsync(slot);
+            else if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) _ = RefreshSpecparamSlotAsync(slot);
             else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
+            else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);
             else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnCursorDragCompleted(s, g)))
                 slot.Binding?.OnCursorDragCompleted(PositionSeconds, generation);
@@ -242,7 +246,9 @@ public sealed partial class RecordingReviewViewModel
         foreach (var slot in OpenAnalysisSlots)
         {
             if (slot.IsConnectivity) _ = RefreshConnectivitySlotAsync(slot, playbackAdvance: true);
+            else if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) _ = RefreshSpecparamSlotAsync(slot, playbackAdvance: true);
             else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
+            else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds, playbackAdvance: true);
             else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnPlaybackCursorAdvanced(s, g)))
                 slot.Binding?.OnPlaybackCursorAdvanced(PositionSeconds, generation);
@@ -255,7 +261,9 @@ public sealed partial class RecordingReviewViewModel
         foreach (var slot in OpenAnalysisSlots)
         {
             if (slot.IsConnectivity) _ = RefreshConnectivitySlotAsync(slot);
+            else if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) _ = RefreshSpecparamSlotAsync(slot);
             else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
+            else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);
             else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnCursorPositionSelected(s, g)))
                 slot.Binding?.OnCursorPositionSelected(PositionSeconds, generation);

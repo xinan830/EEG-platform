@@ -69,6 +69,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnPreprocessingConfigurationChanged(object? sender, EventArgs e)
     {
+        SleepStagingAnalysis.ClearMicrostructure();
         if (OpenAnalysisSlots.Count > 0)
             InvalidateSlots(OpenAnalysisSlots.Where(slot => !slot.IsSleepStaging).ToArray());
     }

@@ -45,6 +45,8 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
     private bool isChannelSettingsOpen;
     private bool isDetailsExpanded;
     private SleepStagingResponse? currentResponse;
+    private SleepMicrostructureResponse? currentMicrostructure;
+    private int microstructureRevision;
     private double cursorSeconds;
     private SleepStagingEpochDto? currentEpoch;
     private string statusText = "打开面板后将自动执行睡眠分期…";
@@ -56,6 +58,7 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
     private string provenanceSummaryText = string.Empty;
     private string activeChannelsBriefText = string.Empty;
     private string modelProvenanceDetailText = string.Empty;
+    private string microstructureStatusText = "睡眠分期完成后可检测 N2/N3 纺锤波与慢波。";
     private string currentEpochHeaderText = "当前 epoch: --";
     private string currentEpochTimeText = "--";
     private string currentEpochBadgeText = "--";
@@ -79,6 +82,39 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
     public IReadOnlyList<SleepStagingEpochDto> Epochs => currentResponse?.Epochs ?? Array.Empty<SleepStagingEpochDto>();
     public SleepStagingStatisticsDto? Statistics => currentResponse?.Statistics;
     public SleepStagingProvenanceDto? Provenance => currentResponse?.Provenance;
+    public SleepMicrostructureResponse? Microstructure => currentMicrostructure;
+    public IReadOnlyList<SleepMicrostructureEventDto> MicrostructureEvents =>
+        currentMicrostructure?.Events ?? Array.Empty<SleepMicrostructureEventDto>();
+    public string MicrostructureStatusText => microstructureStatusText;
+    public IReadOnlyList<SleepMicrostructureSummaryDto> MicrostructureSummaries =>
+        currentMicrostructure?.Summaries ?? Array.Empty<SleepMicrostructureSummaryDto>();
+    public string? StagingDigest => currentResponse?.StagingDigest;
+    public int MicrostructureRevision => Volatile.Read(ref microstructureRevision);
+
+    public void ApplyMicrostructure(SleepMicrostructureResponse response)
+    {
+        currentMicrostructure = response;
+        microstructureStatusText = $"纺锤波 {response.Events.Count(e => e.Kind == "spindle")} 个 · 慢波 {response.Events.Count(e => e.Kind == "slow_wave")} 个";
+        RaisePropertyChanged(nameof(Microstructure));
+        RaisePropertyChanged(nameof(MicrostructureEvents));
+        RaisePropertyChanged(nameof(MicrostructureSummaries));
+        RaisePropertyChanged(nameof(MicrostructureStatusText));
+    }
+    public void SetMicrostructureStatus(string value)
+    {
+        microstructureStatusText = value;
+        RaisePropertyChanged(nameof(MicrostructureStatusText));
+    }
+    public void ClearMicrostructure(string message = "坏段配置已变化，请重新检测睡眠微结构。")
+    {
+        Interlocked.Increment(ref microstructureRevision);
+        currentMicrostructure = null;
+        microstructureStatusText = message;
+        RaisePropertyChanged(nameof(Microstructure));
+        RaisePropertyChanged(nameof(MicrostructureEvents));
+        RaisePropertyChanged(nameof(MicrostructureSummaries));
+        RaisePropertyChanged(nameof(MicrostructureStatusText));
+    }
 
     public double CursorSeconds => cursorSeconds;
     public SleepStagingEpochDto? CurrentEpoch => currentEpoch;
@@ -149,6 +185,7 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
 
     public void ApplyResponse(SleepStagingResponse response, double positionSeconds, RecordingTimeDisplayContext? timeDisplay = null)
     {
+        Interlocked.Increment(ref microstructureRevision);
         ArgumentNullException.ThrowIfNull(response);
         currentResponse = response;
         IsLoading = false;
@@ -249,6 +286,8 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
     public void Clear(string message, bool isLoading = false)
     {
         currentResponse = null;
+        currentMicrostructure = null;
+        microstructureStatusText = "睡眠分期完成后可检测 N2/N3 纺锤波与慢波。";
         currentEpoch = null;
         IsLoading = isLoading;
         HasResult = false;
@@ -271,6 +310,10 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
         RaisePropertyChanged(nameof(Epochs));
         RaisePropertyChanged(nameof(Statistics));
         RaisePropertyChanged(nameof(Provenance));
+        RaisePropertyChanged(nameof(Microstructure));
+        RaisePropertyChanged(nameof(MicrostructureEvents));
+        RaisePropertyChanged(nameof(MicrostructureSummaries));
+        RaisePropertyChanged(nameof(MicrostructureStatusText));
         RaisePropertyChanged(nameof(StageSummaryCards));
         RaisePropertyChanged(nameof(StageCompositionSegments));
         RaiseEpochProbProperties();

@@ -27,6 +27,7 @@ internal static class ReviewSessionToolbarFactory
             new("review.spectral_values", "频段数值", "频谱分析", "按导联核查现有 PSD/RBP 结果数值", vm.OpenSpectralValuesCommand, glyph: "\uE80A", keywords: "spectral values table"),
             new("review.custom_freq", "自定义频段", "频谱分析", "核查单个频率或自定义范围的 PSD/RBP 数值", vm.OpenCustomFrequencyInspectionCommand, glyph: "\uE9D9", keywords: "custom frequency range"),
             new("review.stft", "STFT 时频", "频谱分析", "短时傅里叶时频谱分析", vm.OpenStftAnalysisCommand, iconUri: "pack://application:,,,/Assets/AlgorithmIcons/stft.png", defaultPinned: true, keywords: "stft spectrogram time frequency"),
+            new("review.specparam", "FOOOF 谱分解", "频谱分析", "非周期指数与候选周期峰分解 + 全脑非周期指数地形图 (specparam)", vm.OpenSpecparamAnalysisCommand, menuTitle: "FOOOF 谱分解 (非周期 + 周期峰)", glyph: "\uE9D2", defaultPinned: true, keywords: "fooof specparam 1/f aperiodic periodic exponent"),
 
             new("review.faa", "FAA", "脑指标", "额叶 Alpha 不对称性（F4 - F3）", vm.OpenFaaAnalysisCommand, menuTitle: "额叶 Alpha 不对称 (FAA)", iconUri: "pack://application:,,,/Assets/AlgorithmIcons/faa.png", keywords: "faa frontal alpha asymmetry"),
             new("review.iapf", "IAPF", "脑指标", "个体 Alpha 峰频率与 1/f 拟合诊断", vm.OpenIapfAnalysisCommand, menuTitle: "个体 Alpha 峰频 (IAPF)", iconUri: "pack://application:,,,/Assets/AlgorithmIcons/iapf.png", keywords: "iapf peak alpha"),
@@ -38,6 +39,7 @@ internal static class ReviewSessionToolbarFactory
             new("review.fatigue", "疲劳度比", "脑指标", "Fz / Pz / Oz 个体化 θ/β 疲劳比", vm.OpenFatigueAnalysisCommand, glyph: "\uE945", keywords: "fatigue theta beta"),
 
             new("review.connectivity", "功能连接", "脑网络", "当前时间窗脑功能连接分析（去偏平方 wPLI / 平方相干 / PLV）", vm.OpenConnectivityAnalysisCommand, menuTitle: "功能连接 (wPLI / 平方相干 / PLV)", glyph: "\uE968", defaultPinned: true, keywords: "connectivity wpli coherence plv network"),
+            new("review.microstates", "微状态", "脑网络", "静息态脑电微状态分析（数据驱动微状态地形图、毫秒序列带与转移网络）", vm.OpenMicrostatesAnalysisCommand, menuTitle: "脑电微状态 (Microstates)", glyph: "\uE9D9", defaultPinned: true, keywords: "microstates ms1 ms2 ms3 ms4 gfp transition 脑电微状态"),
             new("review.sleep_staging", "睡眠分期", "睡眠分析", "基于 YASA 的离线 30 秒 AASM 五期自动睡眠分期（W / N1 / N2 / N3 / R）", vm.OpenSleepStagingAnalysisCommand, menuTitle: "睡眠分期 (YASA Hypnogram)", glyph: "\uE708", defaultPinned: true, keywords: "sleep staging hypnogram yasa 睡眠分期 脑电分期"),
         };
 
@@ -56,12 +58,14 @@ internal static class ReviewSessionToolbarFactory
             SetActive(controller, "review.spectral_values", vm.IsSpectralValuesSlotOpen);
             SetActive(controller, "review.custom_freq", vm.IsCustomFrequencySlotOpen);
             SetActive(controller, "review.stft", vm.IsStftSlotOpen);
+            SetActive(controller, "review.specparam", vm.IsSpecparamSlotOpen);
             SetActive(controller, "review.faa", vm.IsFaaSlotOpen);
             SetActive(controller, "review.iapf", vm.IsIapfSlotOpen);
             SetActive(controller, "review.theta_beta", vm.IsThetaBetaSlotOpen);
             SetActive(controller, "review.brainbeat", vm.IsBrainbeatSlotOpen);
             SetActive(controller, "review.brainbeat_ind", vm.IsIndividualizedBrainbeatSlotOpen);
             SetActive(controller, "review.connectivity", vm.IsConnectivitySlotOpen);
+            SetActive(controller, "review.microstates", vm.IsMicrostatesSlotOpen);
             SetActive(controller, "review.sleep_staging", vm.IsSleepStagingSlotOpen);
             SetActive(controller, "review.preprocessing", vm.Preprocessing.HasAnyActivePreprocessing);
             SetActive(controller, "review.point_line", view.IsPointLineModeEnabled);

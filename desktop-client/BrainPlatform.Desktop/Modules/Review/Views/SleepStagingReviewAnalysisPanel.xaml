@@ -191,6 +191,69 @@
                         </StackPanel>
                     </Grid>
 
+                    <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,12">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock Text="睡眠微结构" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" />
+                                <Button DockPanel.Dock="Right" Content="检测纺锤波 / 慢波" Padding="10,4"
+                                        Click="OnDetectMicrostructure" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding SleepStagingAnalysis.MicrostructureStatusText}" FontSize="11" Foreground="#64748B" Margin="0,0,0,8" />
+                            <ItemsControl ItemsSource="{Binding SleepStagingAnalysis.MicrostructureSummaries}" Margin="0,0,0,8">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Columns="4" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,6,0">
+                                            <StackPanel HorizontalAlignment="Center">
+                                                <TextBlock Text="{Binding KindText}" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
+                                                <TextBlock Text="{Binding Stage}" HorizontalAlignment="Center" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding EventCount, StringFormat={}{0} 个}" HorizontalAlignment="Center" FontSize="12" />
+                                                <TextBlock Text="{Binding DensityPerMinute, StringFormat={}{0:F1} 个/分钟}" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Grid Margin="4,0,4,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="90" />
+                                    <ColumnDefinition Width="55" />
+                                    <ColumnDefinition Width="100" />
+                                    <ColumnDefinition Width="100" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="类型" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
+                                <TextBlock Grid.Column="1" Text="阶段" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
+                                <TextBlock Grid.Column="2" Text="开始时间" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
+                                <TextBlock Grid.Column="3" Text="峰值时间" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
+                                <TextBlock Grid.Column="4" Text="幅值" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
+                            </Grid>
+                            <ListView ItemsSource="{Binding SleepStagingAnalysis.MicrostructureEvents}" MaxHeight="220"
+                                      BorderThickness="1" BorderBrush="#E2E8F0">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="4,3" MouseLeftButtonUp="OnMicrostructureEventClicked">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="90" />
+                                                <ColumnDefinition Width="55" />
+                                                <ColumnDefinition Width="100" />
+                                                <ColumnDefinition Width="100" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding KindText}" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Stage}" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Text="{Binding StartSeconds, StringFormat={}{0:F2}s}" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="3" Text="{Binding PeakSeconds, StringFormat={}{0:F2}s}" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="4" Text="{Binding AmplitudeUv, StringFormat={}{0:F1} µV}" HorizontalAlignment="Center" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </StackPanel>
+                    </Border>
+
                     <!-- Layer 3: Stage Composition Bar + Clean Legend + Collapsible Details -->
                     <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12,10">
                         <StackPanel>

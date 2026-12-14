@@ -14,6 +14,7 @@ from app.models.sleep_staging import (
     SleepStagingRequest,
     SleepStagingResponse,
 )
+from app.models.sleep_microstructure import SleepMicrostructureRequest, SleepMicrostructureResponse
 from app.scientific.primitives.sleep_staging import SleepStagingUnavailableError
 
 logger = logging.getLogger("brain_platform.sleep_staging")
@@ -60,3 +61,15 @@ def compute_sleep_staging(
         return error_response(request, exc.status_code, exc.code, exc.message)
     except ValueError as exc:
         return error_response(request, 422, "SLEEP_STAGING_REQUEST_INVALID", str(exc))
+
+
+@router.post("/{recording_id}/sleep-microstructure", response_model=SleepMicrostructureResponse)
+def compute_sleep_microstructure(recording_id: str, payload: SleepMicrostructureRequest, request: Request):
+    try:
+        return request.app.state.sleep_microstructure_service.compute(recording_id, payload)
+    except KeyError:
+        return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")
+    except SleepStagingUnavailableError as exc:
+        return error_response(request, exc.status_code, exc.code, exc.message)
+    except ValueError as exc:
+        return error_response(request, 422, "SLEEP_MICROSTRUCTURE_REQUEST_INVALID", str(exc))

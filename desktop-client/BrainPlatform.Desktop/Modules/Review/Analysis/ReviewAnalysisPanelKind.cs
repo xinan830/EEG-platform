@@ -12,4 +12,6 @@ public enum ReviewAnalysisPanelKind
     Individualized,
     Connectivity,
     SleepStaging,
+    Microstates,
+    Specparam,
 }

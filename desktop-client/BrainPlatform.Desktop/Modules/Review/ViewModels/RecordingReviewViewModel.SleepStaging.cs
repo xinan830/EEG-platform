@@ -58,6 +58,42 @@ public sealed partial class RecordingReviewViewModel
     }
 
     internal Task SeekFromSleepStagingEpochAsync(double startSeconds) => SeekAsync(startSeconds);
+    internal Task SeekFromSleepMicrostructureAsync(double seconds) => SeekAsync(seconds);
+
+    internal async Task DetectSleepMicrostructureAsync()
+    {
+        var slot = GetOpenSlot(SleepStagingPanelId);
+        if (slot?.Coordinator is null || analysisAlgorithmClient is not ISleepStagingClient client) return;
+        if (SleepStagingAnalysis.StagingDigest is not { Length: 64 } digest)
+        {
+            SleepStagingAnalysis.SetMicrostructureStatus("请先完成睡眠分期。");
+            return;
+        }
+        var revision = SleepStagingAnalysis.MicrostructureRevision;
+        try
+        {
+            SleepStagingAnalysis.SetMicrostructureStatus("正在检测睡眠微结构…");
+            var recorded = await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, analysisLifetime.Token);
+            var selection = montageSelection.Capture();
+            var request = new SleepStagingRequest(
+                ResolveAnalysisMontage(recorded, selection.SelectedMontage)?.Id,
+                SleepStagingAnalysis.ResolveRequestedEeg(),
+                SleepStagingAnalysis.ResolveRequestedEog(),
+                SleepStagingAnalysis.ResolveRequestedEmg());
+            var response = await client.ComputeSleepMicrostructureAsync(
+                recorded.Id, new SleepMicrostructureRequest(
+                    request, digest, Preprocessing.BuildPayload(allowArtifactRemoval: false).ArtifactRejection),
+                    analysisLifetime.Token);
+            if (revision != SleepStagingAnalysis.MicrostructureRevision
+                || !string.Equals(digest, SleepStagingAnalysis.StagingDigest, StringComparison.Ordinal))
+                return;
+            SleepStagingAnalysis.ApplyMicrostructure(response);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            SleepStagingAnalysis.SetMicrostructureStatus($"睡眠微结构不可用：{ex.Message}");
+        }
+    }
 
     internal async Task RefreshSleepStagingSlotAsync(
         ReviewAnalysisCardViewModel slot,

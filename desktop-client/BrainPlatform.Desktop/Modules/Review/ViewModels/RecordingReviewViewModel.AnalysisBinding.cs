@@ -102,7 +102,7 @@ public sealed partial class RecordingReviewViewModel
     {
         if (slot.AlgorithmId == "iapf") IapfAnalysis.Fit.Clear();
         if (slot.IsSpectralInspection) await DetachSpectralSlotAsync(slot);
-        if (slot.IsConnectivity) CancelConnectivityRequest();
+        TryCancelStandaloneRequest(slot);
 
         Interlocked.Increment(ref slot.TopomapRequestRevision);
         slot.TopomapCancellation?.Cancel();
@@ -286,6 +286,8 @@ public sealed partial class RecordingReviewViewModel
         RaisePropertyChanged(nameof(IsCustomFrequencyInspectionPanelOpen));
         RaisePropertyChanged(nameof(IsConnectivityAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsSleepStagingAnalysisPanelOpen));
+        RaisePropertyChanged(nameof(IsMicrostatesAnalysisPanelOpen));
+        RaisePropertyChanged(nameof(IsSpecparamAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsFaaAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsIapfAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsThetaBetaAnalysisPanelOpen));

@@ -165,19 +165,24 @@ def build_psd_run_summary_streaming(
         valid_counts = np.zeros(channel_count, dtype=int)
         valid_windows = 0
 
-        for window_meta, chunk in zip(windows, store.iter_windows(artifact, 0, total_windows), strict=True):
+        for start, stop, chunk in store.iter_window_chunks(
+            artifact, 0, total_windows, include_keys={"psd"},
+        ):
             if "psd" not in chunk:
                 raise ValueError("PSD 窗口缺少功率谱矩阵")
-            if not _window_is_eligible(window_meta):
-                continue
             window_psd = np.asarray(chunk["psd"], dtype=float)
-            if window_psd.shape != (channel_count, freq_count):
+            chunk_windows = stop - start
+            if window_psd.shape != (chunk_windows, channel_count, freq_count):
                 raise ValueError("动态 PSD 窗口矩阵形状与通道或频率轴不一致")
-            finite_channels = np.isfinite(window_psd).all(axis=1)
-            if np.any(finite_channels):
-                sum_psd[finite_channels] += window_psd[finite_channels]
-                valid_counts[finite_channels] += 1
-                valid_windows += 1
+            eligible = np.fromiter(
+                (_window_is_eligible(item) for item in windows[start:stop]),
+                dtype=bool,
+                count=chunk_windows,
+            )
+            valid = np.isfinite(window_psd).all(axis=2) & eligible[:, None]
+            sum_psd += np.where(valid[:, :, None], window_psd, 0.0).sum(axis=0)
+            valid_counts += valid.sum(axis=0)
+            valid_windows += int(np.any(valid, axis=1).sum())
 
         mean_psd = np.full((channel_count, freq_count), np.nan, dtype=float)
         for idx in range(channel_count):

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
+
+from app.core.provenance import sha256_json
 
 CanonicalSleepStage = Literal["W", "N1", "N2", "N3", "R"]
 SleepModalityMode = Literal[
@@ -120,3 +122,13 @@ class SleepStagingResponse(BaseModel):
     epochs: list[SleepStagingEpoch]
     statistics: SleepStagingStatistics
     provenance: SleepStagingProvenance
+
+    @computed_field
+    @property
+    def staging_digest(self) -> str:
+        identity = self.provenance.model_dump(exclude={"warnings", "preprocessing_note"})
+        return sha256_json({
+            "recording_id": self.recording_id,
+            "provenance": identity,
+            "epochs": [(ep.start_s, ep.end_s, ep.stage) for ep in self.epochs],
+        })

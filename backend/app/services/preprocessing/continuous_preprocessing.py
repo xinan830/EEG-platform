@@ -43,7 +43,8 @@ class ContinuousPreprocessingService:
              channels: list[str] | None = None, *,
              requested_channels_only: bool = False, _notify_prepared: bool = True,
              _artifact_reference_channels: tuple[str, ...] = (),
-             virtual_oz: VirtualOz | None = None) -> PreprocessedRecording:
+             virtual_oz: VirtualOz | None = None,
+             raw_unprojected: bool = False) -> PreprocessedRecording:
         """Execute the facade's validated effective specification without reinterpreting it."""
         from app.services.preprocessing.mapped_preprocessing import mapped_preprocess
         from app.services.preprocessing.prepared_source_identity import prepared_source_identity
@@ -91,7 +92,7 @@ class ContinuousPreprocessingService:
             high_hz=high_hz, notch_hz=notch_hz, notch_q=effective_notch_q,
             channel_names=selected_channels, bad_channel_spec=norm_bad,
             preprocessing_spec=preprocessing_spec, artifact_reference_channels=reference_channels,
-            virtual_oz=virtual_oz)
+            virtual_oz=virtual_oz, raw_unprojected=raw_unprojected)
         expected_contract = None
         if recording.sfreq is not None and recording.duration_s is not None and recording.channels:
             sample_count = int(round(float(recording.duration_s) * float(recording.sfreq)))
@@ -143,6 +144,7 @@ class ContinuousPreprocessingService:
                     _notify_prepared=False,
                     _artifact_reference_channels=reference_channels,
                     virtual_oz=virtual_oz,
+                    raw_unprojected=raw_unprojected,
                 )
             prepared = mapped_preprocess(
                 self.recordings, recording, low_hz=low_hz, high_hz=high_hz,
@@ -155,6 +157,7 @@ class ContinuousPreprocessingService:
                 annotated_source=annotated,
                 artifact_reference_channels=(*norm_rem.eog_channels, *norm_rem.ecg_channels),
                 virtual_oz=virtual_oz,
+                raw_unprojected=raw_unprojected,
             )
             if expected_contract is not None:
                 actual_contract = replace(

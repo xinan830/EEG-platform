@@ -1,0 +1,367 @@
+"""Service orchestrating EEG microstates analysis on preprocessed recordings."""
+
+from __future__ import annotations
+
+from collections import OrderedDict
+import hashlib
+import json
+from threading import Lock
+
+import numpy as np
+
+from app.models.microstates import (
+    MicrostateClassSummary,
+    MicrostatesAnalyzeRequest,
+    MicrostatesAnalyzeResponse,
+    MicrostateSegmentRun,
+    MicrostateTopomapPoint,
+)
+from app.scientific.contracts.preprocessing import STANDARD_MONTAGE_NAME
+from app.scientific.primitives import NON_CORTICAL_CHANNEL_KEYS, canonical_channel_key
+from app.scientific.primitives import (
+    MICROSTATES_ALGORITHM_VERSION,
+    MICROSTATES_LABEL_SEMANTICS,
+    MICROSTATES_SMOOTHING_FACTOR,
+    MicrostatesUnavailableError,
+    compute_microstates,
+)
+from app.services.analysis.microstates_reference import (
+    microstates_reference_identity,
+    microstates_reference_profile_id,
+    resolve_selected_microstates_reference,
+)
+from app.services.analysis.results.topomap import TopomapService
+from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
+from app.services.recordings.electrode_locations import resolve_montage_2d_coordinates
+from app.services.recordings.recording_channel_roles import scientific_channel_names
+from app.services.recordings.recordings import RecordingService
+
+_GRID_SIZE = 65
+_HEAD_RADIUS = 1.0
+_CACHE_CAPACITY = 8
+
+
+def _interpolate_microstate_grid(
+    coords_xy: tuple[tuple[float, float], ...],
+    values_uv: tuple[float, ...],
+) -> list[list[float | None]]:
+    weights_norm, exact_any, exact_index, inside = TopomapService._cached_idw_geometry(
+        _GRID_SIZE,
+        _HEAD_RADIUS,
+        coords_xy,
+    )
+    samples = np.asarray(values_uv, dtype=np.float64)
+    interpolated = weights_norm @ samples
+    values_flat = np.where(exact_any, samples[exact_index], interpolated).tolist()
+    return [
+        [
+            float(values_flat[idx]) if inside[idx] else None
+            for idx in range(row * _GRID_SIZE, (row + 1) * _GRID_SIZE)
+        ]
+        for row in range(_GRID_SIZE)
+    ]
+
+
+class MicrostatesService:
+    """Computes resting-state EEG microstates on shared offline preprocessing."""
+
+    def __init__(
+        self,
+        recordings: RecordingService,
+        offline_preprocessing: OfflineScientificPreprocessingService,
+    ) -> None:
+        self._recordings = recordings
+        self._offline_preprocessing = offline_preprocessing
+        self._cache_lock = Lock()
+        self._cache: OrderedDict[str, tuple[str, MicrostatesAnalyzeResponse]] = OrderedDict()
+
+    def clear_caches(self) -> None:
+        with self._cache_lock:
+            self._cache.clear()
+
+    def invalidate_recording(self, recording_id: str) -> None:
+        with self._cache_lock:
+            keys = [k for k, (rec_id, _) in self._cache.items() if rec_id == recording_id]
+            for k in keys:
+                self._cache.pop(k, None)
+
+    @staticmethod
+    def _build_cache_key(
+        recording_id: str,
+        source_identity: str | None,
+        request: MicrostatesAnalyzeRequest,
+        reference_identity: str,
+        effective_montage_id: str | None,
+    ) -> str:
+        payload = json.dumps(
+            {
+                "recording_id": recording_id,
+                "source_identity": source_identity or "",
+                "reference_identity": reference_identity,
+                "algorithm_version": MICROSTATES_ALGORITHM_VERSION,
+                "start_s": round(float(request.start_s), 4),
+                "window_s": round(float(request.window_s), 4),
+                "n_clusters": int(request.n_clusters),
+                "bandpass": request.bandpass,
+                "min_segment_ms": round(float(request.min_segment_ms), 3),
+                "smooth_window_ms": round(float(request.smooth_window_ms), 3),
+                "montage_id": effective_montage_id or "",
+                "low_hz": round(float(request.low_hz), 4),
+                "high_hz": round(float(request.high_hz), 4),
+                "notch_hz": None if request.notch_hz is None else round(float(request.notch_hz), 4),
+                "preprocessing": request.preprocessing.model_dump() if request.preprocessing else None,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def analyze(
+        self,
+        recording_id: str,
+        request: MicrostatesAnalyzeRequest,
+    ) -> MicrostatesAnalyzeResponse:
+        recording = self._recordings.require_recording(recording_id)
+        effective_montage_id = request.montage_id or recording.selected_montage_id
+        target_recording = (
+            self._recordings.select_analysis_montage(recording, effective_montage_id)
+            if effective_montage_id
+            else recording
+        )
+        provenance_info = self._recordings.analysis_signal_provenance(target_recording)
+        montage_catalogue = getattr(recording, "montage_catalogue", ()) or ()
+        if effective_montage_id:
+            apply_algorithm_average_reference, configured_labels, reference_source, reference_mode = (
+                resolve_selected_microstates_reference(provenance_info.get("formulas") or ())
+            )
+        else:
+            apply_algorithm_average_reference = True
+            configured_labels = ()
+            reference_source = "microstates_algorithm_fallback"
+            reference_mode = "algorithm_average_reference"
+        reference_identity = microstates_reference_identity(
+            effective_montage_id, montage_catalogue, configured_labels,
+        )
+
+        bad_spec, art_spec, rem_spec = (
+            request.preprocessing.to_specs() if request.preprocessing is not None else (None, None, None)
+        )
+        prepared = self._offline_preprocessing.prepare_continuous(
+            target_recording,
+            low_hz=request.low_hz,
+            high_hz=request.high_hz,
+            notch_hz=request.notch_hz,
+            bad_channel_spec=bad_spec if (bad_spec and bad_spec.is_active) else None,
+            artifact_rejection_spec=art_spec if (art_spec and art_spec.is_active) else None,
+            artifact_removal_spec=rem_spec if (rem_spec and rem_spec.is_active) else None,
+            raw_unprojected=False,
+        )
+
+        cache_key = self._build_cache_key(
+            recording_id,
+            str(getattr(prepared, "source_identity", "") or ""),
+            request,
+            reference_identity,
+            effective_montage_id,
+        )
+        with self._cache_lock:
+            cached = self._cache.get(cache_key)
+            if cached is not None:
+                self._cache.move_to_end(cache_key)
+                return cached[1]
+
+        sfreq = float(prepared.sfreq)
+        total_samples = int(prepared.data.shape[0])
+        start_sample = int(np.floor(request.start_s * sfreq))
+        end_sample = min(total_samples, start_sample + int(round(request.window_s * sfreq)))
+        if start_sample >= total_samples or end_sample <= start_sample:
+            raise MicrostatesUnavailableError(
+                "WINDOW_OUT_OF_RANGE",
+                "请求的微状态分析时间窗超出记录有效范围。",
+            )
+
+        scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
+        map_positions = provenance_info.get("map_positions") or {}
+        map_positions_ci = {str(k).strip().casefold(): v for k, v in map_positions.items()}
+        standard_2d: dict[str, tuple[float, float]] | None = None
+
+        cortical_indices: list[int] = []
+        cortical_channels: list[str] = []
+        excluded_non_cortical: list[str] = []
+        coords_list: list[tuple[float, float]] = []
+
+        for idx, ch_name in enumerate(prepared.channel_names):
+            ch_fold = ch_name.casefold()
+            if scientific and ch_fold not in scientific:
+                excluded_non_cortical.append(ch_name)
+                continue
+            if canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
+                excluded_non_cortical.append(ch_name)
+                continue
+            electrode_label = ch_name
+
+            pos = map_positions.get(electrode_label) or map_positions_ci.get(electrode_label.casefold())
+            xy_pair: tuple[float, float] | None = None
+            if isinstance(pos, dict) and pos.get("status") == "available":
+                x, y = pos.get("x"), pos.get("y")
+                if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+                    xy_pair = (float(x), float(y))
+            if xy_pair is None:
+                if standard_2d is None:
+                    standard_2d = resolve_montage_2d_coordinates(STANDARD_MONTAGE_NAME)
+                canonical = canonical_channel_key(electrode_label)
+                xy_pair = standard_2d.get(canonical) or standard_2d.get(canonical.casefold()) or standard_2d.get(
+                    electrode_label.casefold()
+                )
+            if xy_pair is None:
+                excluded_non_cortical.append(ch_name)
+                continue
+
+            cortical_indices.append(idx)
+            cortical_channels.append(ch_name)
+            coords_list.append(xy_pair)
+
+        coords_tuple = tuple(coords_list)
+        coords_xy = np.asarray(coords_list, dtype=np.float64) if coords_list else np.zeros((0, 2), dtype=np.float64)
+        window_v = np.ascontiguousarray(prepared.data[start_sample:end_sample, cortical_indices], dtype=np.float64)
+
+        bad_intervals_rel: list[tuple[int, int]] = []
+        for seg in getattr(prepared, "artifact_intervals", ()) or ():
+            s = int(getattr(seg, "start_sample", 0))
+            e = int(getattr(seg, "end_sample", 0))
+            if e > start_sample and s < end_sample:
+                bad_intervals_rel.append((max(0, s - start_sample), min(end_sample - start_sample, e - start_sample)))
+
+        result = compute_microstates(
+            window_v,
+            sfreq,
+            cortical_channels,
+            coords_xy,
+            n_clusters=request.n_clusters,
+            bandpass=request.bandpass,
+            min_segment_ms=request.min_segment_ms,
+            smooth_window_ms=request.smooth_window_ms,
+            bad_intervals_samples=bad_intervals_rel,
+            apply_average_reference=apply_algorithm_average_reference,
+        )
+
+        warnings = list(result.warnings)
+        preprocessing_active = any(spec is not None and spec.is_active for spec in (bad_spec, art_spec, rem_spec))
+        if not preprocessing_active:
+            warnings.append("当前未启用坏导/坏段/ICA 清洗，眼电或肌电尖峰可能影响微状态模板，建议先在「科学预处理」中完成清洗。")
+
+        class_summaries: list[MicrostateClassSummary] = []
+        for cls in result.classes:
+            points = [
+                MicrostateTopomapPoint(
+                    channel=ch,
+                    x=xy[0],
+                    y=xy[1],
+                    value_uv=val,
+                )
+                for ch, xy, val in zip(cortical_channels, coords_tuple, cls.channel_values_uv, strict=True)
+            ]
+            grid_values = _interpolate_microstate_grid(coords_tuple, cls.channel_values_uv)
+            class_summaries.append(
+                MicrostateClassSummary(
+                    index=cls.index,
+                    label=cls.label,
+                    title=cls.title,
+                    color_hex=cls.color_hex,
+                    gev=cls.gev,
+                    mean_duration_ms=cls.mean_duration_ms,
+                    occurrence_hz=cls.occurrence_hz,
+                    coverage_ratio=cls.coverage_ratio,
+                    channel_values_uv=list(cls.channel_values_uv),
+                    points=points,
+                    grid_width=_GRID_SIZE,
+                    grid_height=_GRID_SIZE,
+                    grid_values=grid_values,
+                )
+            )
+
+        response = MicrostatesAnalyzeResponse(
+            recording_id=recording_id,
+            requested_start_s=float(request.start_s),
+            requested_window_s=float(request.window_s),
+            actual_start_s=float(start_sample / sfreq),
+            actual_end_s=float(end_sample / sfreq),
+            duration_ms=result.duration_ms,
+            clean_duration_s=result.clean_duration_s,
+            sfreq_raw_hz=sfreq,
+            sfreq_effective_hz=result.sfreq_effective_hz,
+            n_clusters=request.n_clusters,
+            bandpass=request.bandpass,
+            min_segment_ms=float(request.min_segment_ms),
+            smooth_window_ms=float(request.smooth_window_ms),
+            channels=cortical_channels,
+            excluded_non_cortical_channels=excluded_non_cortical,
+            gfp_peak_count=result.gfp_peak_count,
+            used_gfp_peak_count=result.used_gfp_peak_count,
+            max_abs_uv=result.max_abs_uv,
+            classes=class_summaries,
+            segments=[
+                MicrostateSegmentRun(state=item.state, start_ms=item.start_ms, end_ms=item.end_ms)
+                for item in result.segments
+            ],
+            gfp_uv=list(result.gfp_uv),
+            gfp_step_ms=result.gfp_step_ms,
+            transition_matrix=[[float(v) for v in row] for row in result.transition_matrix],
+            expected_transition_matrix=[[float(v) for v in row] for row in result.expected_transition_matrix],
+            transition_matrix_with_self=[[float(v) for v in row] for row in result.transition_matrix_with_self],
+            global_gev=result.global_gev,
+            global_mean_duration_ms=result.global_mean_duration_ms,
+            transition_frequency_hz=result.transition_frequency_hz,
+            shannon_entropy_bits=result.shannon_entropy_bits,
+            dominant_sequence=result.dominant_sequence,
+            warnings=warnings,
+            algorithm_version=MICROSTATES_ALGORITHM_VERSION,
+            provenance={
+                "rereference": "algorithm_average_reference_cortical" if apply_algorithm_average_reference
+                else "selected_montage_reference",
+                "reference_source": reference_source,
+                "reference_channels": list(configured_labels or ()),
+                "reference_mode": reference_mode,
+                "reference_profile_id": microstates_reference_profile_id(
+                    montage_catalogue, configured_labels, effective_montage_id,
+                ),
+                "analysis_montage_id": effective_montage_id,
+                "preprocessing_montage_id": effective_montage_id,
+                "microstates_montage_id": effective_montage_id,
+                "display_montage_id": getattr(target_recording, "selected_montage_id", None),
+                "display_montage_unchanged": True,
+                "bandpass_hz": [1.0, 40.0] if request.bandpass == "1-40" else [2.0, 20.0],
+                "preprocessing_active": preprocessing_active,
+                "entropy_definition": "first_order_markov_transition_entropy_rate_bits",
+                "bad_interval_count": len(bad_intervals_rel),
+                "label_semantics": MICROSTATES_LABEL_SEMANTICS,
+                "label_order": "descending_cluster_gev_then_original_index",
+                "polarity_convention": "largest_absolute_channel_positive",
+                "mean_peak_gfp_uv": result.mean_peak_gfp_uv,
+                "smoothing_factor": MICROSTATES_SMOOTHING_FACTOR if request.smooth_window_ms > 0.0 else 0,
+                "smoothing_window_ms": float(request.smooth_window_ms),
+                "smoothing_half_window_samples": max(
+                    1,
+                    int(round(request.smooth_window_ms * 0.5 * result.sfreq_effective_hz / 1000.0)),
+                ),
+                "min_segment_samples": max(
+                    0,
+                    int(round(request.min_segment_ms * result.sfreq_effective_hz / 1000.0)),
+                ),
+                "clustering": {
+                    "method": "ModKMeans",
+                    "n_init": 20,
+                    "max_iter": 500,
+                    "tol": 1e-6,
+                    "random_state": 42,
+                },
+            },
+        )
+
+        with self._cache_lock:
+            self._cache[cache_key] = (recording_id, response)
+            self._cache.move_to_end(cache_key)
+            while len(self._cache) > _CACHE_CAPACITY:
+                self._cache.popitem(last=False)
+
+        return response

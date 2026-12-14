@@ -17,7 +17,8 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
                       bad_channel_spec: Any = None, artifact_rejection_spec: Any = None,
                       artifact_removal_spec: Any = None,
                       annotated_source: PreprocessedRecording | None = None,
-                      artifact_reference_channels=(), virtual_oz: VirtualOz | None = None) -> PreprocessedRecording:
+                      artifact_reference_channels=(), virtual_oz: VirtualOz | None = None,
+                      raw_unprojected: bool = False) -> PreprocessedRecording:
     policy = getattr(execution_context, "preparation_resource_policy", None)
     owner = MappedArrays() if policy is None else MappedArrays(policy)
     session = None
@@ -28,9 +29,10 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
         reference_options = ({"artifact_reference_channels": artifact_reference_channels}
                              if artifact_reference_channels else {})
         session = (
-            recordings.open_access_session(recording, **reference_options)
+            recordings.open_access_session(recording, raw_unprojected=raw_unprojected, **reference_options)
             if bad_channel_spec is None
-            else recordings.open_access_session(recording, bad_channel_spec=bad_channel_spec, **reference_options)
+            else recordings.open_access_session(recording, bad_channel_spec=bad_channel_spec,
+                                                raw_unprojected=raw_unprojected, **reference_options)
         )
         if virtual_oz is not None:
             from app.services.recordings.virtual_oz_reader import with_virtual_oz

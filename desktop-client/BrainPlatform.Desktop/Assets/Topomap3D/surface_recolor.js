@@ -69,7 +69,7 @@ export function createSurfaceRecolorer() {
   }
 
   function getCortexRbfCache(cortexData, electrodes, layoutKey) {
-    const { normVerts, sulc, vCount, hindbrain: hb } = cortexData;
+    const { normVerts, sulc, vCount } = cortexData;
     const mCount = electrodes.length;
     if (cortexRbfCache && cortexRbfCache.key === layoutKey && cortexRbfCache.vCount === vCount) {
       return cortexRbfCache;
@@ -92,8 +92,7 @@ export function createSurfaceRecolorer() {
     }
     const epsSq = 0.0022;
     const { weights, aoLinear } = computeRbfWeights(normVerts, sulc, vCount, cx, cy, cz, epsSq);
-    const hindbrain = hb ? { vCount: hb.vCount, ...computeRbfWeights(hb.normVerts, hb.sulc, hb.vCount, cx, cy, cz, epsSq) } : null;
-    cortexRbfCache = { key: layoutKey, vCount, mCount, weights, aoLinear, hindbrain };
+    cortexRbfCache = { key: layoutKey, vCount, mCount, weights, aoLinear };
     return cortexRbfCache;
   }
 
@@ -101,20 +100,19 @@ export function createSurfaceRecolorer() {
     if (!cortexMesh || !cortexData) return;
     const { sulc, vCount, hindbrain: hbData } = cortexData;
     const hbMesh = cortexMesh.userData?.hindbrainMesh;
+    if (hbMesh && hbData) applyNeutralSulcGray(hbMesh, hbData.sulc, hbData.vCount);
 
     if (electrodes.length === 0) {
       applyNeutralSulcGray(cortexMesh, sulc, vCount);
-      if (hbMesh && hbData) applyNeutralSulcGray(hbMesh, hbData.sulc, hbData.vCount);
       return;
     }
 
-    const { weights, aoLinear, mCount, hindbrain } = getCortexRbfCache(cortexData, electrodes, layoutKey);
+    const { weights, aoLinear, mCount } = getCortexRbfCache(cortexData, electrodes, layoutKey);
     const vals = new Float32Array(mCount);
     for (let m = 0; m < mCount; m++) vals[m] = electrodes[m].valueNorm;
     const lut = COLORMAP_LUTS[colormap] || COLORMAP_LUTS.turbo;
 
     applyHeatmapToMesh(cortexMesh, vCount, mCount, weights, aoLinear, vals, lut);
-    if (hbMesh && hindbrain) applyHeatmapToMesh(hbMesh, hindbrain.vCount, mCount, hindbrain.weights, hindbrain.aoLinear, vals, lut);
   }
 
   function recolorCortexAtlas(cortexMesh, cortexData, atlasId, hoveredRegionId, pinnedRegionId) {

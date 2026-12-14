@@ -119,7 +119,8 @@ public sealed partial class HttpAlgorithmClient : IAlgorithmClient, IRecordingRe
             HttpMethod.Get,
             $"api/runs/{Uri.EscapeDataString(RequireId(runId))}/psd-summary",
             null,
-            cancellationToken);
+            cancellationToken,
+            TimeSpan.FromMinutes(1));
 
     public Task<TopomapResponse> GetRunTopomapAsync(string runId, long cursorSample,
         CancellationToken cancellationToken, IReadOnlyList<string> fieldIds)

@@ -148,6 +148,7 @@ def _catalogue_entry(resolved: AcquisitionSignalView) -> dict[str, object]:
         "outputs": outputs,
         "source_mapping": provenance.get("source_mapping", {}),
         "formulas": provenance.get("formulas", []),
+        "average_reference_labels": list(provenance.get("average_reference_labels", ())),
         "hardware_reference": provenance.get("hardware_reference"),
         "hardware_ground": provenance.get("hardware_ground"),
         "map_positions": provenance.get("map_positions", {}),
@@ -171,6 +172,7 @@ def _catalogue_projection_key(entry: dict[str, object]) -> str:
     return json.dumps({
         "label": entry.get("label"),
         "revision": entry.get("revision"),
+        "average_reference_labels": entry.get("average_reference_labels", []),
         "outputs": outputs,
     }, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
@@ -389,6 +391,7 @@ def _read_acquisition_signal_view(
             "montage_revision": _field(montage, "Revision"),
             "montage_fingerprint": _field(montage, "Fingerprint"),
             "montage_label": _field(montage, "Name"), "source_mapping": sources,
+            "average_reference_labels": average,
             "hardware_reference": _field(recorded, "HardwareReferenceElectrodeLocation"),
             "hardware_ground": _field(recorded, "HardwareGroundElectrodeLocation"),
             "map_positions": map_positions,

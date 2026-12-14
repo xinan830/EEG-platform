@@ -21,6 +21,7 @@ dependencies = [
     "onnxruntime>=1.18",
     "yasa==0.7.0",
     "lightgbm>=4.0",
+    "pycrostates>=0.7",
 ]
 
 [project.optional-dependencies]

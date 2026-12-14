@@ -13,4 +13,9 @@ public interface ISleepStagingClient
         string recordingId,
         SleepStagingRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<SleepMicrostructureResponse> ComputeSleepMicrostructureAsync(
+        string recordingId,
+        SleepMicrostructureRequest request,
+        CancellationToken cancellationToken = default);
 }

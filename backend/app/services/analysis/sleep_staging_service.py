@@ -165,6 +165,7 @@ class SleepStagingService:
         effective_montage = request.montage_id or target.selected_montage_id
         cache_key = (
             recording.id, target.source_sha256, role_fp, effective_montage or "",
+            target.import_version, target.import_physical_range_overrides_json,
             provenance.get("montage_fingerprint"),
             eeg_cand.name, eog_cand.source_key if eog_cand else "none",
             emg_cand.source_key if emg_cand else "none", SLEEP_STAGING_ALGORITHM_VERSION,

@@ -29,6 +29,7 @@ from .sleep_staging import (
     run_yasa_sleep_staging,
 )
 from .fourier import RealFourierTransform, real_fft
+from .sleep_microstructure import STAGES as SLEEP_EVENT_STAGES, build_sleep_event_mask, run_yasa_sleep_events
 from .block_filter import preprocess_blocks
 from .inspection_filter import detrend_and_filter_for_inspection
 from .welch_segment_cache import WelchSegmentCache
@@ -38,6 +39,19 @@ from .connectivity import (
     ConnectivityUnavailableError,
     canonical_channel_key,
     compute_functional_connectivity,
+)
+from .microstates import (
+    MICROSTATES_ALGORITHM_VERSION,
+    MICROSTATES_LABEL_SEMANTICS,
+    MICROSTATES_SMOOTHING_FACTOR,
+    MicrostatesUnavailableError,
+    compute_microstates,
+)
+from .specparam_decompose import (
+    SPECPARAM_PANEL_ALGORITHM_VERSION,
+    SpecparamDecompositionResult,
+    SpecparamUnavailableError,
+    compute_specparam_decomposition,
 )
 
 __all__ = [
@@ -67,6 +81,9 @@ __all__ = [
     "SleepStagingUnavailableError",
     "complete_sleep_epoch_extent",
     "run_yasa_sleep_staging",
+    "SLEEP_EVENT_STAGES",
+    "build_sleep_event_mask",
+    "run_yasa_sleep_events",
     "RealFourierTransform",
     "real_fft",
     "preprocess_blocks",
@@ -77,4 +94,13 @@ __all__ = [
     "ConnectivityUnavailableError",
     "canonical_channel_key",
     "compute_functional_connectivity",
+    "MICROSTATES_ALGORITHM_VERSION",
+    "MICROSTATES_LABEL_SEMANTICS",
+    "MICROSTATES_SMOOTHING_FACTOR",
+    "MicrostatesUnavailableError",
+    "compute_microstates",
+    "SPECPARAM_PANEL_ALGORITHM_VERSION",
+    "SpecparamDecompositionResult",
+    "SpecparamUnavailableError",
+    "compute_specparam_decomposition",
 ]

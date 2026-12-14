@@ -89,4 +89,47 @@ public sealed record SleepStagingResponse(
     [property: JsonPropertyName("recording_id")] string RecordingId,
     [property: JsonPropertyName("epochs")] IReadOnlyList<SleepStagingEpochDto> Epochs,
     [property: JsonPropertyName("statistics")] SleepStagingStatisticsDto Statistics,
-    [property: JsonPropertyName("provenance")] SleepStagingProvenanceDto Provenance);
+    [property: JsonPropertyName("provenance")] SleepStagingProvenanceDto Provenance,
+    [property: JsonPropertyName("staging_digest")] string? StagingDigest = null);
+
+public sealed record SleepMicrostructureRequest(
+    [property: JsonPropertyName("staging")] SleepStagingRequest Staging,
+    [property: JsonPropertyName("staging_digest")] string StagingDigest,
+    [property: JsonPropertyName("artifact_rejection")] ArtifactRejectionConfigPayload? ArtifactRejection = null);
+
+public sealed record SleepMicrostructureEventDto(
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("stage")] string Stage,
+    [property: JsonPropertyName("channel")] string Channel,
+    [property: JsonPropertyName("start_s")] double StartSeconds,
+    [property: JsonPropertyName("peak_s")] double PeakSeconds,
+    [property: JsonPropertyName("end_s")] double EndSeconds,
+    [property: JsonPropertyName("duration_s")] double DurationSeconds,
+    [property: JsonPropertyName("amplitude_uv")] double AmplitudeUv,
+    [property: JsonPropertyName("frequency_hz")] double? FrequencyHz,
+    [property: JsonPropertyName("negative_peak_uv")] double? NegativePeakUv,
+    [property: JsonPropertyName("slope_uv_per_s")] double? SlopeUvPerS)
+{
+    public string KindText => Kind == "spindle" ? "纺锤波" : "慢波";
+}
+
+public sealed record SleepMicrostructureSummaryDto(
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("stage")] string Stage,
+    [property: JsonPropertyName("event_count")] int EventCount,
+    [property: JsonPropertyName("valid_minutes")] double ValidMinutes,
+    [property: JsonPropertyName("density_per_min")] double? DensityPerMinute,
+    [property: JsonPropertyName("mean_duration_s")] double? MeanDurationSeconds,
+    [property: JsonPropertyName("mean_amplitude_uv")] double? MeanAmplitudeUv)
+{
+    public string KindText => Kind == "spindle" ? "纺锤波" : "慢波";
+}
+
+public sealed record SleepMicrostructureResponse(
+    [property: JsonPropertyName("staging_digest")] string StagingDigest,
+    [property: JsonPropertyName("channel")] string Channel,
+    [property: JsonPropertyName("sampling_rate_hz")] double SamplingRateHz,
+    [property: JsonPropertyName("scored_duration_s")] double ScoredDurationSeconds,
+    [property: JsonPropertyName("engine_version")] string EngineVersion,
+    [property: JsonPropertyName("events")] IReadOnlyList<SleepMicrostructureEventDto> Events,
+    [property: JsonPropertyName("summaries")] IReadOnlyList<SleepMicrostructureSummaryDto> Summaries);

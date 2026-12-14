@@ -1,0 +1,193 @@
+<UserControl x:Class="BrainPlatform.Desktop.Modules.Review.Views.SpecparamReviewAnalysisPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shared="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis"
+             xmlns:sp="clr-namespace:BrainPlatform.Desktop.Modules.Review.Views.Specparam">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <shared:AnalysisPanelShell Title="{Binding CardHeaderTitle, FallbackValue='FOOOF 谱分解'}"
+                               CloseCommand="{Binding CloseAnalysisCommand}"
+                               DockCommand="{Binding DockCommand, FallbackValue={x:Null}}"
+                               DockToolTip="{Binding DockToolTip, FallbackValue=停靠 / 分离}"
+                               MaximizeCommand="{Binding MaximizeCommand, FallbackValue={x:Null}}"
+                               MaximizeToolTip="{Binding MaximizeToolTip, FallbackValue=放大 / 还原}"
+                               IsMaximizeVisible="{Binding CanMaximize, FallbackValue=False}"
+                               IsMaximized="{Binding IsMaximized, FallbackValue=False}"
+                               StatusText="{Binding AnalysisPreparationText}">
+        <shared:AnalysisPanelShell.HeaderContent>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ComboBox ItemsSource="{Binding SpecparamAnalysis.AvailableChannels}"
+                          SelectedValue="{Binding SpecparamAnalysis.SelectedChannel, Mode=TwoWay}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="74" Margin="0,0,5,0"
+                          ToolTip="选择展示 FOOOF 分解的电极通道" />
+                <ComboBox ItemsSource="{Binding SpecparamAnalysis.FreqRangeOptions}"
+                          SelectedValuePath="Id" DisplayMemberPath="Label"
+                          SelectedValue="{Binding SpecparamAnalysis.SelectedFreqRangeId, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="104" Margin="0,0,5,0"
+                          ToolTip="拟合频段范围（自动避开 50 Hz 陷波）" />
+                <ComboBox ItemsSource="{Binding SpecparamAnalysis.AperiodicModeOptions}"
+                          SelectedValuePath="Id" DisplayMemberPath="Label"
+                          SelectedValue="{Binding SpecparamAnalysis.SelectedAperiodicMode, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="108" Margin="0,0,5,0"
+                          ToolTip="非周期 1/f 背景拟合模式" />
+                <ComboBox ItemsSource="{Binding SpecparamAnalysis.WindowDurationOptions}"
+                          SelectedValuePath="Id" DisplayMemberPath="Label"
+                          SelectedValue="{Binding SpecparamAnalysis.SelectedWindowSeconds, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="64"
+                          ToolTip="以当前游标为中心的分析时间段" />
+            </StackPanel>
+        </shared:AnalysisPanelShell.HeaderContent>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#F8FAFC">
+            <StackPanel x:Name="DashboardRoot" Margin="10" Background="#F8FAFC">
+                <!-- Metadata, Follow-Cursor & Export Strip -->
+                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,8">
+                    <DockPanel>
+                        <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <CheckBox Content="跟随游标"
+                                      IsChecked="{Binding SpecparamAnalysis.FollowCursor, Mode=TwoWay}"
+                                      FontSize="11" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,10,0"
+                                      ToolTip="开启后拖动或播放波形时自动刷新当前位置 FOOOF 分解；取消勾选可锁定当前画面" />
+                            <CheckBox Content="对数频率轴"
+                                      IsChecked="{Binding SpecparamAnalysis.UseLogFrequencyAxis, Mode=TwoWay}"
+                                      FontSize="11" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <Button Content="重新拟合"
+                                    Command="{Binding Owner.RunSpecparamAnalysisCommand}"
+                                    Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="24" Padding="9,0" FontSize="11" Margin="0,0,4,0" />
+                            <Button Content="导出图像" Click="OnExportPngClick"
+                                    Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="24" Padding="8,0" FontSize="11" Margin="0,0,4,0" />
+                            <Button Content="导出 CSV" Click="OnExportCsvClick"
+                                    Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="24" Padding="8,0" FontSize="11" />
+                        </WrapPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                            <TextBlock Text="{Binding SpecparamAnalysis.MetadataSummaryText}"
+                                       FontSize="11" Foreground="#475569" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding SpecparamAnalysis.StatusText}"
+                                       FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Warnings -->
+                <Border Background="#FEF3C7" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,8"
+                        Visibility="{Binding SpecparamAnalysis.HasWarnings, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="{Binding SpecparamAnalysis.WarningsText}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
+                </Border>
+
+                <!-- Main Split Grid: Left Dual Chart | Right Parameters + Topomap + Peaks Table -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.45*" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="1.0*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left: Decomposition + Flattened Spectrum -->
+                    <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10">
+                        <StackPanel>
+                            <TextBlock Text="FOOOF 频谱周期与非周期分解 (Periodic + Aperiodic Fit)"
+                                       FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" />
+                            <sp:SpecparamDecompositionChartControl Height="420"
+                                                                   FreqsHz="{Binding SpecparamAnalysis.FreqsHz}"
+                                                                   ChannelResult="{Binding SpecparamAnalysis.ActiveChannelResult}"
+                                                                   UseLogFrequencyAxis="{Binding SpecparamAnalysis.UseLogFrequencyAxis}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Right Column -->
+                    <StackPanel Grid.Column="2">
+                        <!-- Aperiodic & GOF Metrics -->
+                        <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="非周期参数与拟合优度 (Aperiodic &amp; Fit)" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,4" />
+                                <ItemsControl ItemsSource="{Binding SpecparamAnalysis.MetricRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="2,4">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" />
+                                                    <TextBlock Text="{Binding Name}" FontSize="11" Foreground="#475569" />
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Whole-scalp 1/f Exponent Topomap -->
+                        <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding SpecparamAnalysis.TopomapSummaryText}" FontSize="10" Foreground="#64748B" VerticalAlignment="Center" />
+                                    <TextBlock Text="全脑非周期指数地形图（点击切电极）" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
+                                </DockPanel>
+                                <sp:SpecparamExponentTopomapControl x:Name="ExponentTopomap"
+                                                                    Height="165"
+                                                                    Topomap="{Binding SpecparamAnalysis.ExponentTopomap}"
+                                                                    SelectedChannel="{Binding SpecparamAnalysis.SelectedChannel}" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Periodic Gaussian Peaks Table -->
+                        <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10">
+                            <StackPanel>
+                                <TextBlock Text="候选周期峰明细 (Candidate Periodic Peaks)" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" />
+                                <Grid Margin="2,0,2,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.0*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="频段" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" />
+                                    <TextBlock Grid.Column="1" Text="中心频率" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
+                                    <TextBlock Grid.Column="2" Text="相对峰高" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
+                                    <TextBlock Grid.Column="3" Text="带宽" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
+                                    <TextBlock Grid.Column="4" Text="可信度" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="8,0,0,0" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding SpecparamAnalysis.PeakRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="2,4">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="1.0*" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Border Width="8" Height="8" CornerRadius="2" Background="{Binding ColorHex}" Margin="0,0,5,0" />
+                                                        <TextBlock Text="{Binding Band}" FontSize="11" FontWeight="SemiBold" Foreground="#1E293B" />
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Column="1" Text="{Binding CenterFreqText}" FontSize="11" Foreground="#0F172A" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding PowerText}" FontSize="11" Foreground="#475569" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="3" Text="{Binding BandwidthText}" FontSize="11" Foreground="#475569" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                    <Border Grid.Column="4" Background="{Binding ReliabilityBgHex}" CornerRadius="4" Padding="5,1" Margin="8,0,0,0"
+                                                            ToolTip="{Binding ReliabilityToolTip}" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding ReliabilityText}" FontSize="9.5" FontWeight="SemiBold" Foreground="{Binding ReliabilityFgHex}" />
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </ScrollViewer>
+    </shared:AnalysisPanelShell>
+</UserControl>
