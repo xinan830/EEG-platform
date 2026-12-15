@@ -2,7 +2,7 @@
 
 ## Context
 
-See `proposal.md` and the analysis/desktop delta specs. Phase 6B builds strictly on top of Phase 6A's archived `envelope_features.py` primitive and introduces `hmmlearn` only after an explicit dependency and Windows packaging audit. It stays strictly within observation-space Gaussian-HMM over band-limited EEG envelope bins and explicitly avoids TensorFlow, `osl-dynamics`, TDE-HMM, or DyNeMo.
+See `proposal.md` and the analysis/desktop delta specs. Phase 6B reuses Phase 6A's verified envelope values and clean-run contract; 6A manual acceptance/archival and frozen HMM packaging verification remain outstanding. Source imports are not frozen-build evidence. This is observation-space Gaussian-HMM over band-limited EEG envelope bins, without TensorFlow, `osl-dynamics`, TDE-HMM or DyNeMo.
 
 ## Goals / Non-Goals
 
@@ -20,9 +20,9 @@ See `proposal.md` and the analysis/desktop delta specs. Phase 6B builds strictly
 
 ## Decisions
 
-1. **Gate 0 — Dependency & Packaging Audit before Implementation**:
+1. **Gate 0 — Separate dependency and frozen delivery evidence**:
    - Audit `hmmlearn` (stable release, BSD-3-Clause, Windows x64 `cp312` wheel, `uv lock --check` under `>=3.10,<3.13`).
-   - Verify PyInstaller frozen-backend build (`brain_backend.spec`) imports `hmmlearn.hmm.GaussianHMM` cleanly and passes `/api/health` before merging solver code.
+   - Verify the actual PyInstaller backend built by `build_release.ps1` imports `hmmlearn.hmm.GaussianHMM` and its native extension and passes `/api/health` before merge/release acceptance. `tasks.md:0.3` remains unchecked until that build has run. There is no maintained `backend/brain_backend.spec`.
 
 2. **Sequence Segmentation (`lengths`) without Gap Bridging**:
    - Consume `valid_runs` from 6A's `envelope_features.py`.
@@ -34,9 +34,10 @@ See `proposal.md` and the analysis/desktop delta specs. Phase 6B builds strictly
    - Require `total_valid_bins >= 3 * n_params` before fitting; otherwise raise `INSUFFICIENT_OBSERVATIONS_FOR_COVARIANCE`.
 
 4. **Multi-Start Fitting, Hard Convergence Gate & Deterministic Relabeling**:
-   - Run `restart_count` (default 5) deterministic seeds (`random_seed + 101 * i`); keep only converged fits (`monitor_.converged == True`, finite `score(X, lengths)`, valid stochastic `startprob_`/`transmat_`, finite positive-definite `covars_`).
+   - Run `restart_count` (default 5) deterministic seeds (`random_seed + 101 * i`). Require at least two finite likelihood-history values, no material decrease, and final improvement below `tol`; iteration exhaustion alone is not convergence. Floating-point decrease allowance is `max(1e-8, 64 * eps64 * max(1, abs(history)))`. The final score must also be finite and not materially below the last monitored likelihood. Require valid stochastic initial/transition probabilities and finite symmetric positive-definite covariance. Cancellation is checked at EM report boundaries.
    - If zero restarts converge, raise `HMM_DID_NOT_CONVERGE`.
-   - Select best converged fit by highest `log_likelihood`; relabel states `HMM 1..K` by descending Viterbi occupancy (tie-break ascending original-scale mean envelope), permuting `means_`, `covars_`, `startprob_`, `transmat_`, and Viterbi labels consistently.
+   - Select best accepted fit by highest `log_likelihood`. Order descending Viterbi occupancy, ascending empirical mean/centroid and first member, followed by fitted mean/covariance/initial probability/posterior content for unused-state ties. Raw latent IDs never break ties; indistinguishable keys return `AMBIGUOUS_HMM_STATE_LABELS`. All exposed emissions, transition axes and posterior columns use that permutation.
+   - Emission means and marginal variances come from the fitted Gaussian parameters, not Viterbi sample statistics. Inverse-transform means by `mu_uv = mu_z * sigma_uv + mean_uv` and covariance by the outer channel scale. Both modes expose descriptive z means on the retained valid-bin basis. Excluded constant-channel emissions are null and explicitly documented in scaling metadata; an unused Viterbi state retains real fitted emissions. Mean/max envelope summaries summarize fitted means over fitted channels.
    - Compute ARI across all converged restarts against the best converged partition and report `converged_restart_count / restart_count`.
 
 5. **Bounded Candidate-K Diagnostics & Dual Transitions**:
@@ -45,13 +46,16 @@ See `proposal.md` and the analysis/desktop delta specs. Phase 6B builds strictly
 
 6. **Independent Service, API, Cache & WPF Panel**:
    - Route: `POST /api/recordings/{recording_id}/gaussian-hmm/analyze`.
-   - Generation-guarded deep-copy cache, cooperative cancellation across preprocessing/restarts/diagnostics, `"batch"` compute lease, and independent WPF panel `review.gaussian_hmm` with `PendingGaussianHmmRefresh`, `IsStale` export blocking, and `G17` CSV + `provenance_json`.
+   - Generation-guarded deep-copy cache; cancellation checks before/after native operations and copying, on cache-hit returns, and before publication. Shared `EnvelopeAnalysisExecutionControl` releases batch admission between preprocessing, envelope operations, geometry preparation, model fits and decoding. A native step remains indivisible.
+   - Recorded geometry comes from analysis provenance and participates in cache identity; incomplete recorded geometry is never mixed with template coordinates. Record the coordinate source and exact standard montage when used. A map requiring an excluded constant-channel emission is unavailable, rather than interpolating fabricated values.
+   - Independent WPF panel `review.gaussian_hmm` invalidates export synchronously before debounce/registration and shared-input cancellation, observes random seed, preserves exact-request reuse and forced pending intent, and rejects genuinely late responses. Nullable emission fields are synchronized across Python, C# rendering and CSV (empty field for unavailable values); no alternate old result reader is introduced.
+   - Scientific fitting/validation, result contracts, emission projection and orchestration have separate owners (`gaussian_hmm_fitting.py`, `gaussian_hmm_types.py`, `gaussian_hmm_states.py`, `gaussian_hmm.py`) below the 400-line target. The pinned solver covariance adapter explicitly handles hmmlearn 0.3.3's repeated spherical storage.
 
 ## Risks / Trade-offs
 
 - **Full covariance in high-channel montages (`D >= 19`)** → `K * D * (D + 1) / 2` grows quadratically; mitigated by defaulting `covariance_type="diag"` and enforcing `total_valid_bins >= 3 * n_params`.
 - **Slow EM convergence on noisy segments** → Mitigated by `restart_count=5`, `n_iter` bound `50..500`, cooperative cancellation between restarts, and hard `HMM_DID_NOT_CONVERGE` gate.
-- **`hmmlearn` packaging issues on Windows frozen backend** → Caught in Gate 0 before any solver code is written; if blocked, Phase 6B halts cleanly without impacting 6A.
+- **`hmmlearn` packaging issues on Windows frozen backend** → Source compatibility is established separately. Frozen validation remains a required unchecked acceptance gate; neither source tests nor CLI configuration changes mark it complete.
 
 ## Migration & Rollback Plan
 

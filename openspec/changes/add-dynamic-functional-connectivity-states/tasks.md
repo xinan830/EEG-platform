@@ -24,6 +24,8 @@
 - [x] 4.2 Run `openspec validate add-dynamic-functional-connectivity-states --strict --no-interactive`, `backend/scripts/check_file_sizes.py`, and `git diff --check`; verify the change validates, new business files meet the 400-line target or have a policy review, and no whitespace errors remain.
 - [ ] 4.3 Run one synthetic known-state case and one representative recording through the API and Review panel; verify time alignment, common channels, quality gaps, deterministic rerun provenance, state summaries, and CSV contents agree end to end.
 
+  Real-recording HTTP portion completed on 2026-12-14; see [stage replay evidence](../fix-research-analysis-audit-contract/real-recording-validation-2026-12-14.md). PLV/wPLI/coherence, both references and simulated AVG ICA were exercised; label repeats and original-scale matrices were checked. Interactive Review/CSV acceptance remains open.
+
 ## 5. Re-review correctness fixes
 
 - [x] 5.1 Isolate shared-preparation owner cancellation from live waiters; verify takeover succeeds and scientific/read failures propagate without retry.

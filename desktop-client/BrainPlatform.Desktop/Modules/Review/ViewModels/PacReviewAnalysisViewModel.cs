@@ -16,7 +16,8 @@ public sealed class PacReviewAnalysisViewModel : ObservableObject
     private PacAnalyzeResponse? latestResponse;
     private string? channelMontageId;
     private bool hasChannelMontage;
-    public bool IsUpdatingChannels { get; private set; }
+    private readonly ResearchChannelSelection channelSelection = new();
+    public bool IsUpdatingChannels => channelSelection.IsRefreshing;
     private double selectedWindowSeconds = 60.0d;
     private int selectedSurrogateCount = 200;
     private bool showSignificanceOverlay = true;
@@ -75,6 +76,7 @@ public sealed class PacReviewAnalysisViewModel : ObservableObject
         get => selectedChannel;
         set
         {
+            if (channelSelection.ShouldIgnoreTransientClear(value)) return;
             if (!SetProperty(ref selectedChannel, value)) return;
             UpdateActiveChannel();
         }
@@ -118,20 +120,30 @@ public sealed class PacReviewAnalysisViewModel : ObservableObject
         if (hasChannelMontage && channelMontageId == montageId) return;
         hasChannelMontage = true;
         channelMontageId = montageId;
-        IsUpdatingChannels = true;
-        try
-        {
-            selectedChannel = string.Empty;
-            AvailableChannels.Clear();
-            RaisePropertyChanged(nameof(SelectedChannel));
-        }
-        finally { IsUpdatingChannels = false; }
+        // Keep the user's choice and option list while the new montage is prepared.
+        latestResponse = null;
+        ActiveChannelResult = null;
+        DetailRows.Clear();
+        RaiseAll();
+    }
+
+    public void SetCalculationError(string message)
+    {
+        latestResponse = null;
+        ActiveChannelResult = null;
+        DetailRows.Clear();
+        MetadataSummaryText = string.Empty;
+        ProvenanceSummaryText = string.Empty;
+        StatusText = message;
+        RaiseAll();
     }
 
     public void Clear(string message)
     {
         latestResponse = null;
-        AvailableChannels.Clear();
+        channelSelection.Clear(AvailableChannels);
+        selectedChannel = string.Empty;
+        RaisePropertyChanged(nameof(SelectedChannel));
         DetailRows.Clear();
         ActiveChannelResult = null;
         selectedPhaseIndex = -1;
@@ -144,28 +156,23 @@ public sealed class PacReviewAnalysisViewModel : ObservableObject
 
     public void ApplyResponse(PacAnalyzeResponse response)
     {
-        IsUpdatingChannels = true;
-        try
-        {
-            latestResponse = response;
-            AvailableChannels.Clear();
-            var chList = response.AvailableCorticalChannels.Count > 0 ? response.AvailableCorticalChannels : response.ChannelNames;
-            foreach (var ch in chList) AvailableChannels.Add(ch);
-            if (AvailableChannels.Count > 0 && !AvailableChannels.Contains(SelectedChannel, StringComparer.OrdinalIgnoreCase))
-                selectedChannel = AvailableChannels[0];
+        latestResponse = response;
+        var chList = response.AvailableCorticalChannels.Count > 0 ? response.AvailableCorticalChannels : response.ChannelNames;
+        selectedChannel = channelSelection.ReplaceOptions(
+            AvailableChannels, chList, SelectedChannel) ?? string.Empty;
 
-            var effRef = response.Provenance?.GetValueOrDefault("effective_reference")?.ToString() ?? "未指定";
-            MetadataSummaryText =
-                $"{response.ChannelNames.Count} 计算通道 | {response.StartSeconds:F1}–{response.EndSeconds:F1}s | {response.BinCount} 相位箱 | 参考: {effRef}";
-            ProvenanceSummaryText = response.SurrogateCount > 0
-                ? $"Tort MI ({response.AlgorithmVersion}) · Surrogate={response.SurrogateCount} (seed={response.RandomSeed}) · BH-FDR 族={response.FamilySize} (α={response.FdrAlpha:F2})"
-                : $"Tort MI ({response.AlgorithmVersion}) · 仅效应量模式（未做显著性置换）";
-            StatusText = "静态相位—幅值耦合 (Comodulogram) 就绪";
-            UpdateActiveChannel();
-            RaisePropertyChanged(nameof(SelectedChannel));
-            RaiseAll();
-        }
-        finally { IsUpdatingChannels = false; }
+        var effRef = ResearchDisplayFormatter.FormatReference(response.Provenance);
+        MetadataSummaryText =
+            $"{response.StartSeconds:F1}–{response.EndSeconds:F1}s · {response.ChannelNames.Count} 通道 · {effRef}";
+        ProvenanceSummaryText = response.SurrogateCount > 0
+            ? $"Tort MI ({response.AlgorithmVersion}) · {response.BinCount} 相位箱 · Surrogate={response.SurrogateCount} (seed={response.RandomSeed}) · BH-FDR 族={response.FamilySize} (α={response.FdrAlpha:F2})"
+            : $"Tort MI ({response.AlgorithmVersion}) · {response.BinCount} 相位箱 · 仅效应量模式（未做显著性置换）";
+        UpdateActiveChannel();
+        StatusText = ActiveChannelResult is null
+            ? $"所选通道“{SelectedChannel}”未包含在本次 PAC 结果中；已保留选择，请检查导联映射后重算。"
+            : "已就绪";
+        RaisePropertyChanged(nameof(SelectedChannel));
+        RaiseAll();
     }
 
     public void SelectCell(int phaseIdx, int ampIdx)

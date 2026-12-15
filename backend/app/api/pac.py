@@ -69,8 +69,9 @@ async def analyze_pac_endpoint(
         if audit is not None:
             audit.record(
                 "pac.analyze",
-                recording_id,
-                {
+                str(getattr(request.state, "request_id", "unknown")),
+                recording_id=recording_id,
+                parameters={
                     "start_s": response.start_s,
                     "end_s": response.end_s,
                     "channels": len(response.channel_names),

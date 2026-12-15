@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from typing import Sequence
+from typing import Callable, Sequence
 
 import mne
 import numpy as np
@@ -113,6 +113,7 @@ def compute_microstates(
     bad_intervals_samples: Sequence[tuple[int, int]] = (),
     random_state: int = 42,
     apply_average_reference: bool = True,
+    check_cancelled: Callable[[], None] = lambda: None,
 ) -> MicrostatesComputationResult:
     """Run CAR + bandpass + optional resample + pycrostates ModKMeans on cortical EEG."""
     data = np.asarray(values_v, dtype=np.float64)
@@ -121,6 +122,7 @@ def compute_microstates(
     n_samples, n_channels = data.shape
     if n_channels != len(channels) or coords_xy.shape != (n_channels, 2):
         raise ValueError("信号通道数与电极坐标数量不一致")
+    check_cancelled()
     if n_channels < MIN_CORTICAL_CHANNELS:
         raise MicrostatesUnavailableError(
             "INSUFFICIENT_CORTICAL_CHANNELS",
@@ -160,17 +162,21 @@ def compute_microstates(
     bp_lo, bp_hi = (1.0, 40.0) if bandpass == "1-40" else (2.0, 20.0)
     nyquist_guard = max(bp_lo + 1.0, rate / 2.0 - 1.0)
     raw.filter(l_freq=bp_lo, h_freq=min(bp_hi, nyquist_guard), method="fir", phase="zero", verbose=False)
+    check_cancelled()
 
     if rate > 250.0:
         raw.resample(250.0, verbose=False)
+        check_cancelled()
     sfreq_eff = float(raw.info["sfreq"])
     if apply_average_reference:
         raw.set_eeg_reference("average", projection=False, verbose=False)
 
     min_peak_dist = max(1, int(round(0.01 * sfreq_eff)))
+    check_cancelled()
     gfp_peaks = extract_gfp_peaks(
         raw, picks="eeg", min_peak_distance=min_peak_dist, reject_by_annotation=True, verbose=False
     )
+    check_cancelled()
     peak_data = gfp_peaks.get_data()
     gfp_peak_count = int(peak_data.shape[1])
     if gfp_peak_count < max(50, n_clusters * 10):
@@ -196,7 +202,9 @@ def compute_microstates(
         tol=1e-6,
         random_state=random_state,
     )
+    check_cancelled()
     modk.fit(fit_input, picks="eeg", reject_by_annotation=True, n_jobs=1, verbose=False)
+    check_cancelled()
 
     centers = modk.cluster_centers_
     # Fit may use a deterministic GFP-peak subset for bounded runtime, but
@@ -232,8 +240,10 @@ def compute_microstates(
         reject_by_annotation=True,
         verbose=False,
     )
+    check_cancelled()
 
     params = segmentation.compute_parameters(norm_gfp=True, return_dist=False)
+    check_cancelled()
     # ModKMeans stores unit-L2 spatial maps.  GFP is the RMS across channels,
     # so restoring a map in µV requires sqrt(N) in addition to the mean GFP.
     mean_peak_gfp_uv = float(np.mean(np.std(peak_data, axis=0)) * 1e6)

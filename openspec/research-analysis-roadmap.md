@@ -16,8 +16,8 @@
 | 2 熵值地图 | 排列熵、频谱熵及通道级质量边界已归档；当前版本 `entropy-complexity-v2-channel-quality` | [熵值验收](changes/archive/2026-12-14-add-eeg-entropy-complexity-map/validation.md) |
 | 3 源定位 | 仅可行性评审与禁用门禁已归档；没有交付逆问题求解器，真实录音源定位仍不可用 | [可行性与门禁](changes/archive/2026-12-14-review-standard-template-source-localization/feasibility-review.md) |
 | 4 PAC | 静态 Tort MI、置换检验、FDR 及取消/缓存/导出链路已归档；动态 PAC 不在范围内 | [PAC 验收](changes/archive/2026-12-14-add-phase-amplitude-coupling-pac/validation.md) |
-| 5 动态连接状态 | 仅完成方案，0/12 实现任务；采用 Euclidean KMeans、可选逐边 z-score、silhouette 与多种子 ARI | [待实施计划](changes/add-dynamic-functional-connectivity-states/tasks.md) |
-| 6A / 6B CAP / HMM | 尚未开始 | 下述路线约束继续适用 |
+| 5 动态连接状态 | 后端与 WPF 已实现，三种指标已跑授权真实录音；人工 Review/CSV 联合验收仍未完成 | [实施与待验收项](changes/add-dynamic-functional-connectivity-states/tasks.md) |
+| 6A / 6B CAP / HMM | 已实现并完成根因修复及真实录音 HTTP 回放；6A/6B 人工验收、6B 冻结包验证仍未完成 | [真实数据证据](changes/fix-research-analysis-audit-contract/real-recording-validation-2026-12-14.md) |
 
 本轮仅做定向验收；未执行全仓后端/桌面测试、手动 WPF 冒烟或最终整包发布验收。
 现有全仓 OpenSpec 严格校验仍有独立历史问题，归档不代表全仓门禁已全部通过。
@@ -45,7 +45,7 @@
 | AntroPy | 阶段 2 已声明直接依赖并锁定，已交付分离的排列熵/频谱熵地图 | 继续保持显式依赖、独立指标及通道质量语义 |
 | 功能连接 | 已有静态 connectivity 计算与 API | 新增动态状态时复用并核对既有定义，不重复实现指标公式 |
 | 3D 脑模型 | 已有 3D 表面、地形/图谱呈现工作；这不等于 EEG 逆问题源定位 | 源定位单独做科学原型，不把演示热区或最近邻表面映射称为源估计 |
-| PAC、动态连接状态、包络 CAP、HMM | PAC 静态面板已归档；动态连接状态只有方案，CAP/HMM 未实施 | 各模块仍按以下阶段独立设计、实现和验收 |
+| PAC、动态连接状态、包络 CAP、HMM | 静态 PAC 已归档；其余模块已实现并跑过授权录音，人工/发布门禁按各自任务清单保留 | 真实数据回放发现的熵/PAC 审计调用错误已修复；自动坏段检测的滤波前/后口径差异已单独记录 |
 
 ## 阶段路线
 

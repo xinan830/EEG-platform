@@ -20,8 +20,7 @@
                                MaximizeCommand="{Binding MaximizeCommand, FallbackValue={x:Null}}"
                                MaximizeToolTip="{Binding MaximizeToolTip, FallbackValue=放大 / 还原}"
                                IsMaximizeVisible="{Binding CanMaximize, FallbackValue=False}"
-                               IsMaximized="{Binding IsMaximized, FallbackValue=False}"
-                               StatusText="{Binding AnalysisPreparationText}">
+                               IsMaximized="{Binding IsMaximized, FallbackValue=False}">
         <shared:AnalysisPanelShell.HeaderContent>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ComboBox ItemsSource="{Binding EntropyAnalysis.MetricOptions}"
@@ -40,69 +39,79 @@
         </shared:AnalysisPanelShell.HeaderContent>
 
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#F8FAFC">
-            <StackPanel Margin="10" Background="#F8FAFC">
-                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,8">
-                    <StackPanel>
-                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
-                            <TextBlock Text="{Binding EntropyAnalysis.MetadataSummaryText}" FontSize="11" Foreground="#475569" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding EntropyAnalysis.StatusText}" FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" Margin="8,0,0,0" />
-                        </WrapPanel>
-                        <TextBlock Text="{Binding EntropyAnalysis.ProvenanceSummaryText}" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,4" />
-                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <CheckBox Content="跟随游标" IsChecked="{Binding EntropyAnalysis.FollowCursor, Mode=TwoWay}" FontSize="11" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <Button Content="重新计算" Command="{Binding Owner.RunEntropyAnalysisCommand}" Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="24" Padding="9,0" FontSize="11" Margin="0,0,4,0" />
-                            <Button Content="导出 CSV" Click="OnExportCsvClick" Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="24" Padding="8,0" FontSize="11" />
-                        </WrapPanel>
-                    </StackPanel>
+            <StackPanel Margin="12,8,12,12" Background="#F8FAFC">
+                <!-- Single-row compact toolbar -->
+                <Border Style="{StaticResource ResearchToolbarCardStyle}" Margin="0,0,0,10">
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <CheckBox Content="跟随游标" IsChecked="{Binding EntropyAnalysis.FollowCursor, Mode=TwoWay}"
+                                      FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,12,0" />
+                            <Button Content="重新计算" Command="{Binding Owner.RunEntropyAnalysisCommand}"
+                                    Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11.5" Margin="0,0,6,0" />
+                            <Button Content="导出 CSV" Click="OnExportCsvClick"
+                                    Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="10,0" FontSize="11.5" />
+                        </StackPanel>
+                        <DockPanel LastChildFill="True" VerticalAlignment="Center">
+                            <Border DockPanel.Dock="Left" Style="{StaticResource ResearchBadgeBorderStyle}" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding EntropyAnalysis.StatusText}" FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" />
+                            </Border>
+                            <TextBlock Text="{Binding EntropyAnalysis.MetadataSummaryText}" FontSize="11.5" Foreground="#334155"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding EntropyAnalysis.MetadataSummaryText}" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </DockPanel>
                 </Border>
 
-                <Border Background="#FEF3C7" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,8"
+                <!-- Slim left-accent warning strip -->
+                <Border Style="{StaticResource ResearchWarningBannerStyle}" Margin="0,0,0,10"
                         Visibility="{Binding EntropyAnalysis.HasWarnings, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="{Binding EntropyAnalysis.WarningsText}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
                 </Border>
 
+                <!-- Main two-column cards -->
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.05*" />
-                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="12" />
                         <ColumnDefinition Width="1.35*" />
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10">
+                    <Border Grid.Column="0" Style="{StaticResource ResearchPanelCardStyle}">
                         <StackPanel>
-                            <TextBlock Text="皮层 EEG 归一化熵值地形图（点击切电极）" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
-                            <TextBlock Text="{Binding EntropyAnalysis.TopomapSummaryText}" FontSize="10.5" Foreground="#64748B" Margin="0,2,0,4" TextWrapping="Wrap" />
-                            <ent:EntropyTopomapControl x:Name="EntropyTopomap" Height="220"
+                            <TextBlock Text="皮层 EEG 归一化熵值地形图（点击切电极）" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" />
+                            <TextBlock Text="{Binding EntropyAnalysis.TopomapSummaryText}" FontSize="11" Foreground="#64748B" Margin="0,3,0,8" TextWrapping="Wrap" />
+                            <ent:EntropyTopomapControl x:Name="EntropyTopomap" Height="300"
                                                        Topomap="{Binding EntropyAnalysis.ActiveTopomap}"
                                                        SelectedChannel="{Binding EntropyAnalysis.SelectedChannel}" />
                             <TextBlock Text="说明：仅对已确认且具备合法坐标的皮层 EEG 通道着色；PE 与 SE 独立归一化到 [0, 1]，不生成混合复杂度总分，也不作临床病理诊断依据。"
-                                       FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                       FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,10,0,0" LineHeight="16" />
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10">
+                    <Border Grid.Column="2" Style="{StaticResource ResearchPanelCardStyle}">
                         <StackPanel>
-                            <TextBlock Text="各通道归一化熵值统计（中位数 / 四分位距 IQR）" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" />
-                            <Grid Margin="2,0,2,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="1.0*" />
-                                    <ColumnDefinition Width="0.9*" />
-                                    <ColumnDefinition Width="0.8*" />
-                                    <ColumnDefinition Width="0.9*" />
-                                    <ColumnDefinition Width="0.8*" />
-                                    <ColumnDefinition Width="Auto" MinWidth="48" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="通道" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" />
-                                <TextBlock Grid.Column="1" Text="PE 中位" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
-                                <TextBlock Grid.Column="2" Text="PE IQR" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
-                                <TextBlock Grid.Column="3" Text="SE 中位" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
-                                <TextBlock Grid.Column="4" Text="SE IQR" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" />
-                                <TextBlock Grid.Column="5" Text="状态" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" Margin="6,0,0,0" />
-                            </Grid>
+                            <TextBlock Text="各通道归一化熵值统计（中位数 / 四分位距 IQR）" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,8" />
+                            <Border Style="{StaticResource ResearchTableHeaderBorderStyle}" Margin="0,0,0,2">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.0*" />
+                                        <ColumnDefinition Width="0.9*" />
+                                        <ColumnDefinition Width="0.8*" />
+                                        <ColumnDefinition Width="0.9*" />
+                                        <ColumnDefinition Width="0.8*" />
+                                        <ColumnDefinition Width="Auto" MinWidth="48" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="通道" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                                    <TextBlock Grid.Column="1" Text="PE 中位" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" />
+                                    <TextBlock Grid.Column="2" Text="PE IQR" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" />
+                                    <TextBlock Grid.Column="3" Text="SE 中位" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" />
+                                    <TextBlock Grid.Column="4" Text="SE IQR" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" />
+                                    <TextBlock Grid.Column="5" Text="状态" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" Margin="8,0,0,0" />
+                                </Grid>
+                            </Border>
                             <ItemsControl ItemsSource="{Binding EntropyAnalysis.ChannelRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="2,4">
+                                        <Border BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="8,5">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="1.0*" />
@@ -112,12 +121,12 @@
                                                     <ColumnDefinition Width="0.8*" />
                                                     <ColumnDefinition Width="Auto" MinWidth="48" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{Binding Channel}" FontSize="10.5" FontWeight="SemiBold" Foreground="#1E293B" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="1" Text="{Binding PeMedianText}" FontSize="10.5" Foreground="#0F172A" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="2" Text="{Binding PeIqrText}" FontSize="10.5" Foreground="#475569" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="3" Text="{Binding SeMedianText}" FontSize="10.5" Foreground="#0F172A" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="4" Text="{Binding SeIqrText}" FontSize="10.5" Foreground="#475569" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                                <Border Grid.Column="5" Background="{Binding QualityBgHex}" CornerRadius="4" Padding="5,1" HorizontalAlignment="Right" Margin="6,0,0,0"
+                                                <TextBlock Grid.Column="0" Text="{Binding Channel}" FontSize="11" FontWeight="SemiBold" Foreground="#1E293B" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="{Binding PeMedianText}" FontSize="11" Foreground="#0F172A" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="2" Text="{Binding PeIqrText}" FontSize="11" Foreground="#475569" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="3" Text="{Binding SeMedianText}" FontSize="11" Foreground="#0F172A" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="4" Text="{Binding SeIqrText}" FontSize="11" Foreground="#475569" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                <Border Grid.Column="5" Background="{Binding QualityBgHex}" CornerRadius="5" Padding="6,2" HorizontalAlignment="Right" Margin="8,0,0,0"
                                                         ToolTip="{Binding ReasonToolTip}" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding QualityText}" FontSize="9.5" FontWeight="SemiBold" Foreground="{Binding QualityFgHex}" />
                                                 </Border>
@@ -129,6 +138,11 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+
+                <!-- Quiet bottom provenance footer -->
+                <Border Style="{StaticResource ResearchFooterProvenanceStyle}" Margin="0,10,0,0">
+                    <TextBlock Text="{Binding EntropyAnalysis.ProvenanceSummaryText}" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" />
+                </Border>
             </StackPanel>
         </ScrollViewer>
     </shared:AnalysisPanelShell>

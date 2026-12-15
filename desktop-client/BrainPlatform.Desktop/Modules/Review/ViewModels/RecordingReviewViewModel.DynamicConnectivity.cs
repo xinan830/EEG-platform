@@ -132,11 +132,7 @@ public sealed partial class RecordingReviewViewModel
             var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
             token.ThrowIfCancellationRequested();
 
-            var selection = montageSelection.Capture();
-            var montage = ResolveAnalysisMontage(recorded, selection.SelectedMontage);
-            if (selection.SelectedMontage is not null && montage is null)
-                throw new ReviewInputMappingException("montage_snapshot_unavailable",
-                    "后端没有当前导联快照，不能沿用旧导联结果。", "montage");
+            var montage = ResolveRequiredAnalysisMontage(recorded);
 
             double startSeconds = 0.0d;
             double? endSeconds = null;

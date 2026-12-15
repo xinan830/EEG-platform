@@ -42,6 +42,8 @@ internal static class ReviewSessionToolbarFactory
 
             new("review.connectivity", "功能连接", "脑网络", "当前时间窗脑功能连接分析（去偏平方 wPLI / 平方相干 / PLV）", vm.OpenConnectivityAnalysisCommand, menuTitle: "功能连接 (wPLI / 平方相干 / PLV)", glyph: "\uE968", defaultPinned: true, keywords: "connectivity wpli coherence plv network"),
             new("review.dynamic_connectivity", "动态连接状态", "脑网络", "滑窗功能连接矩阵聚类（KMeans）、状态带、转移概率与 ARI 稳定性", vm.OpenDynamicConnectivityAnalysisCommand, menuTitle: "动态功能连接状态 (State 1..K)", glyph: "\uE9D9", defaultPinned: false, keywords: "dynamic connectivity states kmeans transition ari silhouette 动态连接"),
+            new("review.envelope_cap", "包络共激活", "脑网络", "探索性频段 Hilbert 包络共激活模式（KMeans、空间分布与转移概率）", vm.OpenEnvelopeCapAnalysisCommand, menuTitle: "探索性包络 CAP (CAP 1..K)", glyph: "\uE9D9", defaultPinned: false, keywords: "envelope cap coactivation hilbert alpha beta 包络共激活"),
+            new("review.gaussian_hmm", "Gaussian-HMM", "脑网络", "观测空间多通道包络 Gaussian-HMM（Viterbi 序列、AIC/BIC 与双转移矩阵）", vm.OpenGaussianHmmAnalysisCommand, menuTitle: "观测空间 Gaussian-HMM (非 TDE-HMM)", glyph: "\uE9D9", defaultPinned: false, keywords: "gaussian hmm hidden markov viterbi aic bic"),
             new("review.microstates", "微状态", "脑网络", "静息态脑电微状态分析（数据驱动微状态地形图、毫秒序列带与转移网络）", vm.OpenMicrostatesAnalysisCommand, menuTitle: "脑电微状态 (Microstates)", glyph: "\uE9D9", defaultPinned: true, keywords: "microstates ms1 ms2 ms3 ms4 gfp transition 脑电微状态"),
             new("review.sleep_staging", "睡眠分期", "睡眠分析", "基于 YASA 的离线 30 秒 AASM 五期自动睡眠分期（W / N1 / N2 / N3 / R）", vm.OpenSleepStagingAnalysisCommand, menuTitle: "睡眠分期 (YASA Hypnogram)", glyph: "\uE708", defaultPinned: true, keywords: "sleep staging hypnogram yasa 睡眠分期 脑电分期"),
         };
@@ -71,6 +73,8 @@ internal static class ReviewSessionToolbarFactory
             SetActive(controller, "review.brainbeat_ind", vm.IsIndividualizedBrainbeatSlotOpen);
             SetActive(controller, "review.connectivity", vm.IsConnectivitySlotOpen);
             SetActive(controller, "review.dynamic_connectivity", vm.IsDynamicConnectivitySlotOpen);
+            SetActive(controller, "review.envelope_cap", vm.IsEnvelopeCapSlotOpen);
+            SetActive(controller, "review.gaussian_hmm", vm.IsGaussianHmmSlotOpen);
             SetActive(controller, "review.microstates", vm.IsMicrostatesSlotOpen);
             SetActive(controller, "review.sleep_staging", vm.IsSleepStagingSlotOpen);
             SetActive(controller, "review.preprocessing", vm.Preprocessing.HasAnyActivePreprocessing);

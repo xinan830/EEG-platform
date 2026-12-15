@@ -314,6 +314,16 @@ public sealed partial class RecordingReviewViewModel
             string.Equals(item.Id, selected.Id, StringComparison.Ordinal) ||
             string.Equals(item.SourceProfileId, selected.Id, StringComparison.Ordinal));
 
+    private HistoricalMontageDescriptor? ResolveRequiredAnalysisMontage(RegisteredRecording recording)
+    {
+        var selected = montageSelection.Capture().SelectedMontage;
+        var montage = ResolveAnalysisMontage(recording, selected);
+        if (selected is not null && montage is null)
+            throw new ReviewInputMappingException("montage_snapshot_unavailable",
+                "后端没有当前导联快照，不能沿用旧导联结果。", "montage");
+        return montage;
+    }
+
     private void InvalidateAnalysisConfiguration() => InvalidateSlots(OpenAnalysisSlots.ToArray());
 
     private void InvalidateSlots(IReadOnlyList<ReviewAnalysisCardViewModel> slots)

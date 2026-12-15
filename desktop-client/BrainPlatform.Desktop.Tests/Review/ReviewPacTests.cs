@@ -2,6 +2,10 @@ using BrainPlatform.Desktop.Modules.Algorithms.Api;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Modules.Review.Analysis;
 using BrainPlatform.Desktop.Modules.Review.ViewModels;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Threading;
 
 namespace BrainPlatform.Desktop.Tests.Review;
 
@@ -115,7 +119,76 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.Null(vm.ActiveChannelResult);
         Assert.Empty(vm.DetailRows);
         vm.PrepareForMontage("new-montage");
-        Assert.Empty(vm.SelectedChannel);
+        Assert.Equal("F3", vm.SelectedChannel);
+    }
+
+    [Fact]
+    public void PacViewModel_PreservesSelectedChannelWhenResponseDoesNotContainIt()
+    {
+        var vm = new PacReviewAnalysisViewModel { SelectedChannel = "F4-REF" };
+        var response = FakePacAlgorithmClient.Response("recording", new PacAnalyzeRequest());
+
+        vm.ApplyResponse(response);
+
+        Assert.Equal("F4-REF", vm.SelectedChannel);
+        Assert.Contains("F4-REF", vm.AvailableChannels);
+        Assert.Null(vm.ActiveChannelResult);
+        Assert.Contains("F4-REF", vm.StatusText);
+        Assert.Contains("未包含", vm.StatusText);
+
+        vm.SetCalculationError("PAC 计算失败：请求通道不可用");
+        Assert.Equal("F4-REF", vm.SelectedChannel);
+        Assert.Contains("O1", vm.AvailableChannels);
+        Assert.False(vm.HasData);
+    }
+
+    [Fact]
+    public void PacChannelComboBinding_KeepsSelectionAcrossResponseOptionRefresh()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var vm = new PacReviewAnalysisViewModel();
+                var combo = new ComboBox();
+                combo.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.AvailableChannels)) { Source = vm });
+                combo.SetBinding(Selector.SelectedValueProperty, new Binding(nameof(vm.SelectedChannel))
+                {
+                    Source = vm,
+                    Mode = BindingMode.TwoWay,
+                    UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged,
+                });
+
+                var first = FakePacAlgorithmClient.Response("recording", new PacAnalyzeRequest());
+                vm.ApplyResponse(first);
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
+                Assert.Equal("O1", combo.SelectedValue);
+
+                var secondChannel = first.Channels[0] with { Channel = "F3" };
+                vm.ApplyResponse(first with
+                {
+                    ChannelNames = ["F3"],
+                    AvailableCorticalChannels = ["F3"],
+                    Channels = [secondChannel],
+                });
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
+
+                Assert.Equal("O1", vm.SelectedChannel);
+                Assert.Equal("O1", combo.SelectedValue);
+                Assert.Contains("O1", vm.AvailableChannels);
+                Assert.Null(vm.ActiveChannelResult);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(failure);
     }
 
     private static async Task<RecordingReviewViewModel> CreatePacReviewAsync(FakePacAlgorithmClient client)
@@ -205,5 +278,18 @@ public sealed partial class RecordingReviewViewModelTests
 
         await vm.CloseAnalysisAsync();
         Assert.False(vm.IsPacAnalysisPanelOpen);
+    }
+
+    [Fact]
+    public async Task PacMontageRefresh_PreservesSelectedChannelInSingleChannelRequest()
+    {
+        var client = new FakePacAlgorithmClient();
+        await using var vm = await CreatePacReviewAsync(client);
+        vm.PacAnalysis.SelectedChannel = "O1-REF";
+
+        await vm.OpenAnalysisAsync(RecordingReviewViewModel.PacPanelId);
+
+        Assert.Equal(["O1-REF"], client.Requests.Single().Channels);
+        Assert.Equal("O1-REF", vm.PacAnalysis.SelectedChannel);
     }
 }

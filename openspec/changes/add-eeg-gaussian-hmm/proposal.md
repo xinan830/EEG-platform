@@ -4,10 +4,10 @@
 
 Phase 6A (`add-exploratory-envelope-cap`) groups individual envelope bins by instantaneous spatial similarity without modeling temporal Markov transitions or emission covariances. Adding a lightweight observation-space Gaussian Hidden Markov Model (`eeg-gaussian-hmm-v1`) over the frozen band-limited envelope features enables principled sequence modeling (Viterbi state decoding, learned transition matrix, log-likelihood, and AIC/BIC) without introducing TensorFlow or claiming equivalence to OSL-Dynamics TDE-HMM/DyNeMo.
 
-## Hard Prerequisites
+## Implementation and delivery gates
 
-1. **Phase 6A archived**: `add-exploratory-envelope-cap` must be implemented, verified, and archived so `envelope_features.py` and its contiguous-run quality mask are frozen before Phase 6B implementation starts.
-2. **`hmmlearn` dependency & packaging audit**: Before writing any solver code, `hmmlearn` must pass an explicit Phase-0-style audit verifying BSD-3-Clause license, Windows x64 + Python 3.12.0 wheel availability, `>=3.10,<3.13` lock compatibility, clean import alongside `numpy`/`scipy`/`scikit-learn`, and PyInstaller frozen-backend bundling.
+1. **Phase 6A contract**: `add-exploratory-envelope-cap` is implemented and automatically verified; its real-recording/manual acceptance and archival remain open. The envelope values, units and clean-run contract remain unchanged by HMM corrections. Do not describe 6A as archived or archive 6B before its prerequisite acceptance is complete.
+2. **Dependency audit versus frozen-build acceptance**: Source-environment license, Windows x64 + Python 3.12.0 wheel, `>=3.10,<3.13` lock and import verification are separate from a real PyInstaller build. Frozen-backend import/health verification through `build_release.ps1` is an unchecked merge/release acceptance gate. Implementation previously preceded the originally planned packaging gate; that ordering cannot be retroactively claimed as verified.
 
 ## What Changes
 

@@ -31,14 +31,14 @@ See `proposal.md` and the analysis/desktop delta specs. Existing EEG preprocessi
    - `standardize_mode`: `"channel_zscore"` (default; computes mean/std across valid selected bins, excludes channels with `std <= 1e-12` and records `excluded_constant_channel_indices`, `channel_means_uv`, `channel_stds_uv`) or `"raw_uv"`.
    - `frame_selection_mode`: `"all_valid"` (default) or `"gfp_quantile"` (retains bins whose spatial GFP across valid channels meets `gfp_quantile`, marking below-threshold bins `available = false` with `BELOW_GFP_THRESHOLD` without bridging across them).
    - Distinct-row check uses unrounded `float64` rows; degenerate KMeans fits (< `K` nonempty clusters) raise `DEGENERATE_STATE_CLUSTERS`.
-   - State order: descending valid-bin occupancy, tie-break ascending original-scale mean envelope (`µV`), labeled `CAP 1..K`.
+   - State order: descending valid-bin occupancy, tie-break ascending original-scale mean envelope (`µV`), then lexicographic original-scale centroid in declared channel order, then first member bin index (never the raw cluster ID), labeled `CAP 1..K`.
 
 3. **Topomap geometry gate reuse**:
    - Reuse existing electrode coordinate lookup and convex-hull / bilateral / anterior-posterior coverage checks (`topomap_geometry.py` / `specparam_topomap.py` pattern). When coverage fails, set `topomap_available = false`, `topomap_unavailable_reason = ...`, and return per-channel values for bar rendering.
 
 4. **Service orchestration, cancellation, and caching**:
    - Route: `POST /api/recordings/{recording_id}/envelope-cap/analyze`.
-   - Capture `gen = self._generation` under `_cache_lock` before `prepare_continuous`, pass `EnvelopeCapExecutionControl` into `prepare_continuous(..., preprocessing_spec=OfflinePreprocessingSpec(..., scope="contiguous_clean_segments"))`, acquire `"batch"` lease on `ScientificComputeCoordinator`, store/return `model_copy(deep=True)` with refreshed `provenance["request_id"]`.
+   - Capture `gen = self._generation` under `_cache_lock` before `prepare_continuous`, pass `EnvelopeAnalysisExecutionControl` into `prepare_continuous(..., preprocessing_spec=OfflinePreprocessingSpec(..., scope="contiguous_clean_segments"))`, acquire `"batch"` lease on `ScientificComputeCoordinator`, store/return `model_copy(deep=True)` with refreshed `provenance["request_id"]`.
 
 5. **WPF Review panel (`review.envelope_cap`)**:
    - Follow the hardened Phase 5 pattern: `PendingEnvelopeCapRefresh` merging `ForceRefresh` and `Debounce`, immediate `MarkStale` / `CanExport = false` on parameter change, full `JsonSerializer.Serialize(request)` dedup key, and `G17` + `provenance_json` CSV export.
@@ -52,3 +52,11 @@ See `proposal.md` and the analysis/desktop delta specs. Existing EEG preprocessi
 ## Migration & Rollback Plan
 
 - Purely additive feature; no DB migration or existing API changes. Rollback removes the new route, service registration, primitive exports, and WPF panel registration.
+
+## Implementation review corrections (2026-12-14)
+
+- Resolve recorded electrode coordinates from `analysis_signal_provenance()["electrode_geometry"]`, not an absent `RecordingSummary` attribute. Recorded geometry is authoritative; missing sites do not fall back to standard coordinates. Preserve the geometry and coordinate source in provenance.
+- Always compute descriptive z patterns over the selected valid bins and record their means/stds. `raw_uv` changes only KMeans input; its z patterns remain descriptive, with null entries for constant channels.
+- The service supplies optional batch chunk context managers to the pure envelope and CAP primitives. Preparation, filter/Hilbert operations, primary/candidate/stability fits, and silhouette scoring release and reacquire admission independently. Native calls remain indivisible; cancellation is checked around them and before publishing results. The shared envelope extraction values, sample grid, and clean-run boundaries remain unchanged.
+- Mark existing desktop results stale before debounce/registration and before invoking cancellation callbacks. Observe RandomSeed as well as all exposed request selectors. Only a verified identical full request may restore an unchanged result without a backend call.
+- Geometry rendering is separated from CAP clustering by responsibility; existing primitive imports remain available to current consumers. API shapes and V/µV units are unchanged.

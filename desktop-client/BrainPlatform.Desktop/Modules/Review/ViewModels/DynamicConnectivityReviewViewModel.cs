@@ -169,12 +169,12 @@ public sealed class DynamicConnectivityReviewViewModel : ObservableObject
     {
         latestResponse = response;
         isStale = false;
-        var effRef = response.Provenance?.GetValueOrDefault("effective_reference")?.ToString() ?? "未指定";
+        var effRef = ResearchDisplayFormatter.FormatReference(response.Provenance);
         MetadataSummaryText =
-            $"{response.MetricLabel} · {response.BandLabel} | {response.ActualStartSeconds:F1}–{response.ActualEndSeconds:F1}s | 覆盖 {response.ValidWindowCount}/{response.TotalWindowCount} 窗 ({response.CoverageRatio * 100:F1}% · 有效 {response.ValidDurationSeconds:F1}s) | 参考: {effRef}";
+            $"{response.ActualStartSeconds:F1}–{response.ActualEndSeconds:F1}s · 覆盖 {response.CoverageRatio * 100:F0}% · {response.Channels.Count} 导 · {effRef}";
         ProvenanceSummaryText =
             $"KMeans (K={response.StateCount}, seed={response.RandomSeed}, 边标准化={(response.StandardizeEdges ? "开" : "关")}) · 5次重复 ARI 均值={response.Stability.MeanAri:F3} / 最小={response.Stability.MinAri:F3} · 单位: {response.EdgeWeightUnit}";
-        StatusText = $"状态聚类完成（{response.Channels.Count} 皮层通道）";
+        StatusText = "已就绪";
 
         StateRows.Clear();
         foreach (var s in response.States)

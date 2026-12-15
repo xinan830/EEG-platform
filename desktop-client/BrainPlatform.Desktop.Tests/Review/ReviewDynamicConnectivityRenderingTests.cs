@@ -51,11 +51,69 @@ public sealed class ReviewDynamicConnectivityRenderingTests
                     MeanMatrix = [[0.0, strength], [strength, 0.0]],
                 };
                 var bitmap = Render(control, 400, 240);
-                var color = Pixel(bitmap, 192, 59); // interior of the upper off-diagonal cell
+                Assert.True(control.MatrixBounds.Width > 100);
+                var cell = control.MatrixBounds.Width / 2.0;
+                var px = (int)Math.Round(control.MatrixBounds.Left + cell * 1.5);
+                var py = (int)Math.Round(control.MatrixBounds.Top + cell * 0.5);
+                var color = Pixel(bitmap, px, py); // interior of the upper off-diagonal cell
                 Assert.Equal(DynamicConnectivityMatrixControl.MapHeat(strength), color);
                 colors.Add(color);
             }
             Assert.NotEqual(colors[0], colors[1]);
+        });
+    }
+
+    [Fact]
+    public void DynamicConnectivityMatrix_Renders19ChannelsWithGenerousBoundsAndHeadroom()
+    {
+        RunSta(() =>
+        {
+            string[] channels =
+            [
+                "Fp1-REF", "Fp2-REF", "F7-REF", "F3-REF", "Fz-REF", "F4-REF", "F8-REF",
+                "T3-REF", "C3-REF", "Cz-REF", "C4-REF", "T4-REF",
+                "T5-REF", "P3-REF", "Pz-REF", "P4-REF", "T6-REF", "O1-REF", "O2-REF",
+            ];
+            var matrix = Enumerable.Range(0, channels.Length)
+                .Select(r => Enumerable.Range(0, channels.Length).Select(c => r == c ? 0.0 : 0.45).ToArray() as IReadOnlyList<double>)
+                .ToArray();
+            var control = new DynamicConnectivityMatrixControl
+            {
+                Channels = channels,
+                State = new DynamicConnectivityStateSummaryDto(1, "State 1", 2, 0.5, 1, 2.0, 10.0, 0.45, 0.45, matrix),
+            };
+
+            Render(control, 560, 440);
+            Assert.True(control.MatrixBounds.Width >= 300);
+            Assert.True(control.MatrixBounds.Left > 0);
+            Assert.True(control.MatrixBounds.Bottom < 440);
+        });
+    }
+
+    [Fact]
+    public void DynamicConnectivityMatrix_HoverUpdatesAndClearsHoveredCell()
+    {
+        RunSta(() =>
+        {
+            var response = RecordingReviewViewModelTests.BuildSampleDynamicConnectivityResponse(
+                "render", new DynamicConnectivityStatesRequest());
+            var control = new DynamicConnectivityMatrixControl
+            {
+                Channels = response.Channels,
+                State = response.States[0],
+                MetricLabel = "去偏平方 wPLI",
+            };
+
+            Render(control, 400, 280);
+            var cell = control.MatrixBounds.Width / 2.0;
+            control.UpdateHoverAt(new Point(control.MatrixBounds.Left + cell * 1.5, control.MatrixBounds.Top + cell * 0.5));
+            Assert.Equal((0, 1, 0.82), control.HoveredCell);
+
+            // Re-render with active hover callout to ensure drawing completes without error.
+            Render(control, 400, 280);
+
+            control.UpdateHoverAt(new Point(0, 0));
+            Assert.Null(control.HoveredCell);
         });
     }
 

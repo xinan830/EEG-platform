@@ -120,6 +120,8 @@ try {
         --collect-submodules yasa `
         --collect-submodules lightgbm `
         --collect-submodules antropy `
+        --hidden-import hmmlearn._hmmc `
+        --copy-metadata hmmlearn `
         --collect-submodules mne_icalabel `
         --collect-data app `
         --collect-data mne `
@@ -164,6 +166,12 @@ foreach ($relativePath in $RequiredBackendPaths) {
     if (-not (Test-Path -LiteralPath (Join-Path $BackendOutDir $relativePath) -PathType Leaf)) {
         throw "Packaged backend is missing required Python 3.12.0 runtime source: $relativePath"
     }
+}
+
+$HmmNativeDirectory = Join-Path $BackendOutDir "_internal\hmmlearn"
+if (-not (Test-Path -LiteralPath $HmmNativeDirectory -PathType Container) -or
+    -not (Get-ChildItem -LiteralPath $HmmNativeDirectory -Filter "_hmmc*.pyd" -File | Select-Object -First 1)) {
+    throw "Packaged backend is missing the hmmlearn native extension"
 }
 
 $BackendExe = Join-Path $BackendOutDir "brain_backend.exe"

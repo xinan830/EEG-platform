@@ -418,6 +418,16 @@
       "decision": "keep",
       "max_lines": 450,
       "reason": "435 lines. The artifact store owns canonical NPZ publication, digest verification, atomic chunk sidecars, and compatible paged reads as one durability boundary; split only if an independent artifact format gains a second owner."
+    },
+    "backend/app/scientific/primitives/specparam_decompose.py": {
+      "decision": "keep",
+      "max_lines": 430,
+      "reason": "418 lines. The module owns one specparam analysis orchestration from Welch input through per-channel fit and typed result construction; cancellation checkpoints follow those scientific phase boundaries. Peak validation and block evidence already have separate owners, so splitting the orchestration further would fragment its channel-level failure and provenance handling. Reassess before adding another analysis phase."
+    },
+    "desktop-client/BrainPlatform.Desktop/Modules/Review/ViewModels/SpecparamReviewAnalysisViewModel.cs": {
+      "decision": "keep",
+      "max_lines": 430,
+      "reason": "406 lines. This ViewModel owns one FOOOF panel's selected-channel state, result projection, peak/quality display rows, and CSV export. The channel-selection guard is part of that same response-update state; splitting it would separate tightly coupled presentation and export fields without creating a reusable owner. Reassess before adding another export or analysis mode."
     }
   }
 }

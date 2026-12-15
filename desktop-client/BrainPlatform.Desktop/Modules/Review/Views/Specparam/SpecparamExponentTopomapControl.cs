@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Shared.Controls;
+using BrainPlatform.Desktop.Shared.Controls.Topomap;
 
 namespace BrainPlatform.Desktop.Modules.Review.Views.Specparam;
 
@@ -39,6 +40,7 @@ public sealed class SpecparamExponentTopomapControl : FrameworkElement
     public SpecparamExponentTopomapControl()
     {
         Cursor = Cursors.Hand;
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         MouseLeftButtonDown += OnMouseLeftDown;
     }
 
@@ -59,29 +61,10 @@ public sealed class SpecparamExponentTopomapControl : FrameworkElement
             _bitmap = null;
             return;
         }
-        var w = map.GridWidth;
-        var h = map.GridHeight;
-        var pixels = new byte[w * h * 4];
         var minV = map.MinExponent;
         var span = Math.Max(1e-6, map.MaxExponent - minV);
-
-        for (var r = 0; r < Math.Min(h, map.GridValues.Count); r++)
-        {
-            var row = map.GridValues[r];
-            for (var c = 0; c < Math.Min(w, row.Count); c++)
-            {
-                if (row[c] is not { } val || !double.IsFinite(val)) continue;
-                var color = MapSequential((val - minV) / span);
-                var offset = (r * w + c) * 4;
-                pixels[offset] = color.B;
-                pixels[offset + 1] = color.G;
-                pixels[offset + 2] = color.R;
-                pixels[offset + 3] = 255;
-            }
-        }
-        var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4);
-        bmp.Freeze();
-        _bitmap = bmp;
+        _bitmap = TopomapBitmapBuilder.BuildBitmap(
+            map.GridValues, map.GridWidth, map.GridHeight, val => MapSequential((val - minV) / span));
     }
 
     private void OnMouseLeftDown(object sender, MouseButtonEventArgs e)
@@ -123,9 +106,10 @@ public sealed class SpecparamExponentTopomapControl : FrameworkElement
             return;
         }
 
+        const double colorbarReserve = 22.0;
         _headBounds = ScalpMapRenderer.DrawHead(
             dc, ActualWidth, ActualHeight, verticalOffset: 4, reservedHeight: 16,
-            pixelsPerDip: dpi, fill: false, showFrontLabel: false, radiusScale: 0.39);
+            pixelsPerDip: dpi, fill: false, showFrontLabel: false, radiusScale: 0.39, horizontalOffset: -colorbarReserve);
         if (_headBounds.IsEmpty) return;
 
         var headCenter = new Point(_headBounds.X + _headBounds.Width / 2, _headBounds.Y + _headBounds.Height / 2);
@@ -134,19 +118,16 @@ public sealed class SpecparamExponentTopomapControl : FrameworkElement
 
         if (_bitmap is null) RebuildBitmap();
         if (_bitmap is not null)
-        {
-            var clip = new EllipseGeometry(headCenter, _headBounds.Width / 2, _headBounds.Height / 2);
-            clip.Freeze();
-            dc.PushClip(clip);
-            dc.DrawImage(_bitmap, _headBounds);
-            dc.Pop();
-        }
+            TopomapBitmapBuilder.DrawClippedTopomap(dc, _bitmap, _headBounds, map.GridWidth, map.GridHeight);
 
-        var outlinePen = new Pen(new SolidColorBrush(Color.FromRgb(100, 116, 139)), 1.3);
-        outlinePen.Freeze();
-        dc.DrawEllipse(null, outlinePen,
-            new Point(_headBounds.X + _headBounds.Width / 2, _headBounds.Y + _headBounds.Height / 2),
-            _headBounds.Width / 2, _headBounds.Height / 2);
+        ScalpMapRenderer.DrawHead(
+            dc, ActualWidth, ActualHeight, verticalOffset: 4, reservedHeight: 16,
+            pixelsPerDip: dpi, fill: false, showFrontLabel: false, radiusScale: 0.39, horizontalOffset: -colorbarReserve);
+
+        var barH = Math.Min(_headBounds.Height * 0.72, 140.0);
+        var barX = Math.Min(ActualWidth - 40.0, _headBounds.Right + 14.0);
+        var barRect = new Rect(barX, headCenter.Y - barH * 0.5, 10.0, barH);
+        TopomapBitmapBuilder.DrawVerticalColorbar(dc, barRect, map.MinExponent, map.MaxExponent, MapSequential, dpi, format: "F2");
 
         foreach (var pt in map.Points)
         {

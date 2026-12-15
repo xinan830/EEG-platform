@@ -35,6 +35,7 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
     private bool useLogFrequencyAxis;
     private bool followCursor = true;
     private string? selectedChannel;
+    private readonly ResearchChannelSelection channelSelection = new();
     private bool isLoading;
     private string statusText = "打开面板或点击「重新拟合」执行 FOOOF 周期与非周期谱分解。";
     private string metadataSummaryText = "等待谱分解…";
@@ -77,6 +78,7 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
     public ObservableCollection<SpecparamMetricRow> MetricRows { get; } = [];
     public ObservableCollection<SpecparamPeakRow> PeakRows { get; } = [];
     public ObservableCollection<string> Warnings { get; } = [];
+    public bool IsUpdatingChannels => channelSelection.IsRefreshing;
 
     public string SelectedFreqRangeId
     {
@@ -119,6 +121,7 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
         get => selectedChannel;
         set
         {
+            if (channelSelection.ShouldIgnoreTransientClear(value)) return;
             if (SetProperty(ref selectedChannel, value))
                 UpdateActiveChannel();
         }
@@ -192,7 +195,9 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
         FreqsHz = [];
         ActiveChannelResult = null;
         ExponentTopomap = null;
-        AvailableChannels.Clear();
+        channelSelection.Clear(AvailableChannels);
+        selectedChannel = null;
+        RaisePropertyChanged(nameof(SelectedChannel));
         MetricRows.Clear();
         PeakRows.Clear();
         Warnings.Clear();
@@ -207,15 +212,10 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
         FreqsHz = response.FreqsHz;
         ExponentTopomap = response.ExponentTopomap;
 
-        AvailableChannels.Clear();
-        foreach (var ch in response.ChannelNames) AvailableChannels.Add(ch);
-
-        if (string.IsNullOrEmpty(SelectedChannel) || !response.ChannelNames.Contains(SelectedChannel, StringComparer.OrdinalIgnoreCase))
-        {
-            var preferred = response.Channels.FirstOrDefault(c => c.Success)?.Channel ?? response.ChannelNames.FirstOrDefault();
-            selectedChannel = preferred;
-            RaisePropertyChanged(nameof(SelectedChannel));
-        }
+        var preferredChannel = response.Channels.FirstOrDefault(c => c.Success)?.Channel;
+        selectedChannel = channelSelection.ReplaceOptions(
+            AvailableChannels, response.ChannelNames, SelectedChannel, preferredChannel);
+        RaisePropertyChanged(nameof(SelectedChannel));
 
         Warnings.Clear();
         foreach (var w in response.Warnings) Warnings.Add(w);
@@ -232,6 +232,8 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
             : response.ExponentTopomap.UnavailableReason ?? "空间坐标或质量门禁未满足";
 
         UpdateActiveChannel();
+        if (ActiveChannelResult is null)
+            StatusText = $"所选通道“{SelectedChannel}”不在本次 FOOOF 结果中；已保留选择，请检查导联映射。";
         RaiseFlags();
     }
 
@@ -291,8 +293,7 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
             return;
         }
         var found = latestResponse.Channels.FirstOrDefault(c =>
-            string.Equals(c.Channel, SelectedChannel, StringComparison.OrdinalIgnoreCase))
-            ?? latestResponse.Channels.FirstOrDefault();
+            string.Equals(c.Channel, SelectedChannel, StringComparison.OrdinalIgnoreCase));
         ActiveChannelResult = found;
 
         if (found is { Success: true })

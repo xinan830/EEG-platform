@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 import hashlib
 from importlib.metadata import PackageNotFoundError, version
 import json
-from threading import RLock
 from typing import Any, Callable
 
 from app.models.dynamic_connectivity import (
@@ -14,6 +12,7 @@ from app.models.dynamic_connectivity import (
     DynamicConnectivityStatesResponse,
 )
 from app.services.analysis.dynamic_connectivity_response import build_dynamic_connectivity_response
+from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 from app.scientific.contracts.preprocessing import (
     ArtifactRejectionSpec,
     ArtifactRemovalSpec,
@@ -77,23 +76,13 @@ class DynamicConnectivityService:
         self._recordings = recordings
         self._offline_preprocessing = offline_preprocessing
         self._coordinator = compute_coordinator
-        self._max_cache_entries = max(4, int(max_cache_entries))
-        self._cache_lock = RLock()
-        self._cache: OrderedDict[str, tuple[str, int, DynamicConnectivityStatesResponse]] = OrderedDict()
-        self._generation = 0
+        self._cache = GenerationBoundedResponseCache[DynamicConnectivityStatesResponse](max_cache_entries)
 
     def clear_caches(self) -> None:
-        with self._cache_lock:
-            self._generation += 1
-            self._cache.clear()
+        self._cache.clear()
 
     def invalidate_recording(self, recording_id: str) -> int:
-        with self._cache_lock:
-            self._generation += 1
-            keys = [k for k, (rid, _, _) in self._cache.items() if rid == recording_id]
-            for k in keys:
-                self._cache.pop(k, None)
-            return len(keys)
+        return self._cache.invalidate_recording(recording_id)
 
     @staticmethod
     def _build_cache_key(
@@ -131,8 +120,7 @@ class DynamicConnectivityService:
         check_cancelled: Callable[[], None] = lambda: None,
     ) -> DynamicConnectivityStatesResponse:
         check_cancelled()
-        with self._cache_lock:
-            gen = self._generation
+        gen = self._cache.snapshot_generation()
         recording = self._recordings.require_recording(recording_id)
         target_recording = (
             self._recordings.select_analysis_montage(recording, request.montage_id)
@@ -259,14 +247,10 @@ class DynamicConnectivityService:
                 cortical_channels,
                 request,
             )
-            with self._cache_lock:
-                if self._generation == gen:
-                    cached = self._cache.get(cache_key)
-                    if cached is not None:
-                        self._cache.move_to_end(cache_key)
-                        hit = cached[2].model_copy(deep=True)
-                        hit.provenance["request_id"] = request_id
-                        return hit
+            hit = self._cache.get(cache_key, gen)
+            if hit is not None:
+                hit.provenance["request_id"] = request_id
+                return hit
 
             sfreq = float(prepared.sfreq)
             total_samples = int(prepared.data.shape[0])
@@ -369,10 +353,6 @@ class DynamicConnectivityService:
             clustering=clustering,
             warnings=warnings,
         )
-        with self._cache_lock:
-            if self._generation == gen:
-                self._cache[cache_key] = (recording_id, gen, response.model_copy(deep=True))
-                self._cache.move_to_end(cache_key)
-                while len(self._cache) > self._max_cache_entries:
-                    self._cache.popitem(last=False)
+        cached_response = self._cache.copy_value(response)
+        self._cache.put_snapshot_if_current(cache_key, recording_id, gen, cached_response)
         return response

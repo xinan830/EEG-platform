@@ -52,3 +52,19 @@ The backend SHALL pass `execution_context` into `prepare_continuous`, coordinate
 #### Scenario: Cache invalidation during preparation prevents stale write-back
 - **WHEN** recording caches are invalidated while `prepare_continuous` is executing
 - **THEN** the in-flight result is not written back to the cache and subsequent requests recompute against the updated state
+
+#### Scenario: Recorded electrode geometry is authoritative
+- **WHEN** analysis provenance contains recorded electrode coordinates
+- **THEN** CAP projects those coordinates, records their source, and never substitutes standard coordinates for missing recorded sites
+
+#### Scenario: Cancellation and interactive work interrupt independent fits
+- **WHEN** cancellation or interactive compute admission is requested during CAP analysis
+- **THEN** independent native envelope operations and primary/candidate/stability fits release their batch leases between operations, cancellation prevents subsequent work and cache publication, and any active native call is allowed to return safely
+
+#### Scenario: Raw fitting still reports descriptive z patterns
+- **WHEN** `standardize_mode="raw_uv"` is selected
+- **THEN** fitting uses raw nonconstant-channel envelopes while state summaries still report z patterns with recorded selected-bin means/stds and null constant-channel entries
+
+#### Scenario: Equal occupancy and amplitude do not expose arbitrary cluster IDs
+- **WHEN** two clusters have equal occupancy and mean amplitude and their raw KMeans IDs are permuted
+- **THEN** lexicographic centroid order followed by first member bin index resolves ties and leaves CAP labels and transition rows unchanged

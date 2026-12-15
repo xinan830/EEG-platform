@@ -26,3 +26,15 @@ The Review ViewModel SHALL preserve pending `ForceRefresh`/`Debounce` intent on 
 #### Scenario: Parameter change blocks stale export and rejects late prior response
 - **WHEN** a slow HMM request is in flight and the user changes `covariance_type` or `state_count`
 - **THEN** `CanExport` becomes `false` immediately, the superseded response cannot overwrite the newer state, and CSV export re-enables only after the latest response applies
+
+#### Scenario: Idle results become stale before debounce or registration
+- **WHEN** any request parameter, including `random_seed`, or a shared scientific input changes while results are visible
+- **THEN** export is disabled synchronously before any await; canceled debounce does not restore export, while exact unchanged requests may reuse verified current data
+
+#### Scenario: A backend response ignores cancellation and arrives late
+- **WHEN** a superseded response is delivered despite its canceled request token, including after panel closure
+- **THEN** token/revision/closure checks prevent it from changing displayed data or enabling export
+
+#### Scenario: Excluded-channel emissions remain unavailable in rendering and export
+- **WHEN** an emission mean or marginal variance is null because a constant channel was excluded from fitting
+- **THEN** C# preserves null during deserialization, channel bars show an unavailable label, and CSV emits an empty field with the exclusion reason recoverable from provenance

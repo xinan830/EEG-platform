@@ -239,6 +239,8 @@ public sealed partial class RecordingReviewViewModel
             else if (slot.IsEntropy && EntropyAnalysis.FollowCursor) _ = RefreshEntropySlotAsync(slot);
             else if (slot.IsPac && PacAnalysis.FollowCursor) _ = RefreshPacSlotAsync(slot);
             else if (slot.IsDynamicConnectivity) DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
+            else if (slot.IsEnvelopeCap) EnvelopeCapAnalysis.CursorSeconds = PositionSeconds;
+            else if (slot.IsGaussianHmm) GaussianHmmAnalysis.CursorSeconds = PositionSeconds;
             else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);
@@ -257,6 +259,8 @@ public sealed partial class RecordingReviewViewModel
             else if (slot.IsEntropy && EntropyAnalysis.FollowCursor) _ = RefreshEntropySlotAsync(slot, playbackAdvance: true);
             else if (slot.IsPac && PacAnalysis.FollowCursor) _ = RefreshPacSlotAsync(slot, playbackAdvance: true);
             else if (slot.IsDynamicConnectivity) DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
+            else if (slot.IsEnvelopeCap) EnvelopeCapAnalysis.CursorSeconds = PositionSeconds;
+            else if (slot.IsGaussianHmm) GaussianHmmAnalysis.CursorSeconds = PositionSeconds;
             else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds, playbackAdvance: true);
@@ -275,6 +279,8 @@ public sealed partial class RecordingReviewViewModel
             else if (slot.IsEntropy && EntropyAnalysis.FollowCursor) _ = RefreshEntropySlotAsync(slot);
             else if (slot.IsPac && PacAnalysis.FollowCursor) _ = RefreshPacSlotAsync(slot);
             else if (slot.IsDynamicConnectivity) DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
+            else if (slot.IsEnvelopeCap) EnvelopeCapAnalysis.CursorSeconds = PositionSeconds;
+            else if (slot.IsGaussianHmm) GaussianHmmAnalysis.CursorSeconds = PositionSeconds;
             else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);

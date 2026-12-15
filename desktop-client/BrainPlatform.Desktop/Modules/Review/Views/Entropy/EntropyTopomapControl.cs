@@ -23,13 +23,14 @@ public sealed class EntropyTopomapControl : FrameworkElement
 
     public event EventHandler<string>? ChannelSelected;
 
-    private WriteableBitmap? bitmap;
+    private BitmapSource? bitmap;
     private Rect headBounds;
 
     public EntropyTopomapControl()
     {
         ClipToBounds = true;
         Cursor = Cursors.Hand;
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
     }
 
     private static void OnChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -78,9 +79,10 @@ public sealed class EntropyTopomapControl : FrameworkElement
         }
 
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        const double colorbarReserve = 24.0;
         headBounds = ScalpMapRenderer.DrawHead(
             dc, ActualWidth, ActualHeight, verticalOffset: 4, reservedHeight: 16,
-            pixelsPerDip: dpi, fill: false, showFrontLabel: false, radiusScale: 0.39);
+            pixelsPerDip: dpi, fill: false, showFrontLabel: false, radiusScale: 0.39, horizontalOffset: -colorbarReserve);
         if (headBounds.IsEmpty) return;
 
         var center = new Point(headBounds.X + headBounds.Width / 2, headBounds.Y + headBounds.Height / 2);
@@ -89,16 +91,18 @@ public sealed class EntropyTopomapControl : FrameworkElement
 
         bitmap ??= RebuildBitmap(map);
         if (bitmap is not null)
-        {
-            var clip = new EllipseGeometry(center, headBounds.Width / 2, headBounds.Height / 2);
-            clip.Freeze();
-            dc.PushClip(clip);
-            dc.DrawImage(bitmap, headBounds);
-            dc.Pop();
-        }
+            TopomapBitmapBuilder.DrawClippedTopomap(dc, bitmap, headBounds, map.GridWidth, map.GridHeight);
 
         ScalpMapRenderer.DrawHead(dc, ActualWidth, ActualHeight, verticalOffset: 4, reservedHeight: 16,
-            pixelsPerDip: dpi, fill: false, showFrontLabel: false, radiusScale: 0.39);
+            pixelsPerDip: dpi, fill: false, showFrontLabel: false, radiusScale: 0.39, horizontalOffset: -colorbarReserve);
+
+        if (map.MinValue is { } minV && map.MaxValue is { } maxV)
+        {
+            var barH = Math.Min(headBounds.Height * 0.72, 160.0);
+            var barX = Math.Min(ActualWidth - 44.0, headBounds.Right + 16.0);
+            var barRect = new Rect(barX, center.Y - barH * 0.5, 10.0, barH);
+            TopomapBitmapBuilder.DrawVerticalColorbar(dc, barRect, minV, maxV, MapSequential, dpi, format: "F3");
+        }
 
         var dotBrush = new SolidColorBrush(Color.FromRgb(15, 23, 42));
         var ringPen = new Pen(Brushes.White, 1.0);
@@ -128,29 +132,14 @@ public sealed class EntropyTopomapControl : FrameworkElement
         }
     }
 
-    private static WriteableBitmap? RebuildBitmap(EntropyTopomapDto map)
+    private static BitmapSource? RebuildBitmap(EntropyTopomapDto map)
     {
         int w = map.GridWidth, h = map.GridHeight;
         if (w <= 0 || h <= 0 || map.GridValues.Count != h
             || map.MinValue is not { } minValue || map.MaxValue is not { } maxValue) return null;
         var span = Math.Max(0.05, maxValue - minValue);
-        var pixels = new byte[w * h * 4];
-        for (var y = 0; y < h; y++)
-        {
-            var row = map.GridValues[y];
-            for (var x = 0; x < w; x++)
-            {
-                var idx = (y * w + x) * 4;
-                if (x >= row.Count || row[x] is not { } v || !double.IsFinite(v)) { pixels[idx + 3] = 0; continue; }
-                var t = Math.Clamp((v - minValue) / span, 0.0, 1.0);
-                var c = MapSequential(t);
-                pixels[idx] = c.B; pixels[idx + 1] = c.G; pixels[idx + 2] = c.R; pixels[idx + 3] = 235;
-            }
-        }
-        var wb = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
-        wb.WritePixels(new Int32Rect(0, 0, w, h), pixels, w * 4, 0);
-        wb.Freeze();
-        return wb;
+        return TopomapBitmapBuilder.BuildBitmap(
+            map.GridValues, w, h, v => MapSequential(Math.Clamp((v - minValue) / span, 0.0, 1.0)), alpha: 255);
     }
 
     private static Color MapSequential(double t)

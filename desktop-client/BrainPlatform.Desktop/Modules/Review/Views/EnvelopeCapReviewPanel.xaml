@@ -1,0 +1,182 @@
+<UserControl x:Class="BrainPlatform.Desktop.Modules.Review.Views.EnvelopeCapReviewPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shared="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis"
+             xmlns:cap="clr-namespace:BrainPlatform.Desktop.Modules.Review.Views.EnvelopeCap">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <shared:AnalysisPanelShell Title="{Binding CardHeaderTitle, FallbackValue='包络共激活模式 (CAP)'}"
+                               CloseCommand="{Binding CloseAnalysisCommand}"
+                               DockCommand="{Binding DockCommand, FallbackValue={x:Null}}"
+                               DockToolTip="{Binding DockToolTip, FallbackValue=停靠 / 分离}"
+                               MaximizeCommand="{Binding MaximizeCommand, FallbackValue={x:Null}}"
+                               MaximizeToolTip="{Binding MaximizeToolTip, FallbackValue=放大 / 还原}"
+                               IsMaximizeVisible="{Binding CanMaximize, FallbackValue=False}"
+                               IsMaximized="{Binding IsMaximized, FallbackValue=False}">
+        <shared:AnalysisPanelShell.HeaderContent>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ComboBox ItemsSource="{Binding EnvelopeCapAnalysis.BandOptions}" SelectedValuePath="Id" DisplayMemberPath="Label"
+                          SelectedValue="{Binding EnvelopeCapAnalysis.SelectedBand, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="104" Margin="0,0,4,0" />
+                <ComboBox ItemsSource="{Binding EnvelopeCapAnalysis.IntervalOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                          SelectedValue="{Binding EnvelopeCapAnalysis.SelectedIntervalSeconds, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="82" Margin="0,0,4,0" />
+                <ComboBox ItemsSource="{Binding EnvelopeCapAnalysis.BinMsOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                          SelectedValue="{Binding EnvelopeCapAnalysis.SelectedBinMs, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="66" Margin="0,0,4,0" />
+                <ComboBox ItemsSource="{Binding EnvelopeCapAnalysis.StandardizeOptions}" SelectedValuePath="Id" DisplayMemberPath="Label"
+                          SelectedValue="{Binding EnvelopeCapAnalysis.SelectedStandardizeMode, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="92" Margin="0,0,4,0" />
+                <ComboBox ItemsSource="{Binding EnvelopeCapAnalysis.FrameSelectionOptions}" SelectedValuePath="Id" DisplayMemberPath="Label"
+                          SelectedValue="{Binding EnvelopeCapAnalysis.SelectedFrameSelectionMode, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="92" Margin="0,0,4,0" />
+                <ComboBox ItemsSource="{Binding EnvelopeCapAnalysis.StateCountOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                          SelectedValue="{Binding EnvelopeCapAnalysis.SelectedStateCount, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="56" />
+            </StackPanel>
+        </shared:AnalysisPanelShell.HeaderContent>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#F8FAFC">
+            <StackPanel Margin="12,8,12,12" Background="#F8FAFC">
+                <Border Style="{StaticResource ResearchToolbarCardStyle}" Margin="0,0,0,10">
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <Button Content="重新计算" Command="{Binding Owner.RunEnvelopeCapAnalysisCommand}"
+                                    Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11.5" Margin="0,0,6,0" />
+                            <Button Content="导出 CSV" Click="OnExportCsvClick" IsEnabled="{Binding EnvelopeCapAnalysis.CanExport}"
+                                    Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="10,0" FontSize="11.5" />
+                        </StackPanel>
+                        <DockPanel LastChildFill="True" VerticalAlignment="Center">
+                            <Border DockPanel.Dock="Left" Style="{StaticResource ResearchBadgeBorderStyle}" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding EnvelopeCapAnalysis.StatusText}" FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" />
+                            </Border>
+                            <TextBlock Text="{Binding EnvelopeCapAnalysis.MetadataSummaryText}" FontSize="11.5" Foreground="#334155"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding EnvelopeCapAnalysis.MetadataSummaryText}" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </DockPanel>
+                </Border>
+
+                <Border Style="{StaticResource ResearchWarningBannerStyle}" Margin="0,0,0,10"
+                        Visibility="{Binding EnvelopeCapAnalysis.HasWarnings, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="{Binding EnvelopeCapAnalysis.WarningsText}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
+                </Border>
+
+                <Border Style="{StaticResource ResearchPanelCardStyle}" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="文件绝对时间包络 CAP 序列带（点击跳转时刻与状态；灰色表示坏段/边缘裁剪/未达阈值间隔）"
+                                   FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" TextWrapping="Wrap" />
+                        <cap:EnvelopeCapRibbonControl x:Name="StateRibbon" Height="58"
+                                                      Bins="{Binding EnvelopeCapAnalysis.Bins}"
+                                                      CursorSeconds="{Binding EnvelopeCapAnalysis.CursorSeconds}" />
+                    </StackPanel>
+                </Border>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.0*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="1.2*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Style="{StaticResource ResearchPanelCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding EnvelopeCapAnalysis.StatePatternTitle}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,8" TextWrapping="Wrap" />
+                            <cap:EnvelopeCapPatternControl Height="280"
+                                                           State="{Binding EnvelopeCapAnalysis.ActiveState}"
+                                                           Channels="{Binding EnvelopeCapAnalysis.Channels}" />
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel Grid.Column="2">
+                        <Border Style="{StaticResource ResearchPanelCardStyle}" Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock Text="数据驱动 CAP 状态统计（点击切换地形图/柱状图）" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" />
+                                <Border Style="{StaticResource ResearchTableHeaderBorderStyle}" Margin="0,0,0,2">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="58" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="状态" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                                        <TextBlock Grid.Column="1" Text="占比" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" />
+                                        <TextBlock Grid.Column="2" Text="频次" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" />
+                                        <TextBlock Grid.Column="3" Text="均长" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" />
+                                        <TextBlock Grid.Column="4" Text="均值" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" />
+                                    </Grid>
+                                </Border>
+                                <ItemsControl ItemsSource="{Binding EnvelopeCapAnalysis.StateRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Click="OnStateRowClick" Tag="{Binding StateId}" Style="{StaticResource ResearchStateRowButtonStyle}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="58" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding StateLabel}" FontSize="11" FontWeight="SemiBold" Foreground="#1D4ED8" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding OccupancyText}" FontSize="11" Foreground="#0F172A" HorizontalAlignment="Right" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding OccurrenceText}" FontSize="11" Foreground="#475569" HorizontalAlignment="Right" />
+                                                    <TextBlock Grid.Column="3" Text="{Binding MeanDurationText}" FontSize="11" Foreground="#475569" HorizontalAlignment="Right" />
+                                                    <TextBlock Grid.Column="4" Text="{Binding MeanEnvelopeText}" FontSize="11" Foreground="#0F172A" HorizontalAlignment="Right" />
+                                                </Grid>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource ResearchPanelCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="邻接转移概率（含自转移）与聚类诊断" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" />
+                                <ItemsControl ItemsSource="{Binding EnvelopeCapAnalysis.TransitionRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock FontSize="11" Foreground="#334155" TextWrapping="Wrap" Margin="0,2">
+                                                <Run Text="{Binding FromLabel, Mode=OneWay}" FontWeight="SemiBold" />
+                                                <Run Text="：" />
+                                                <Run Text="{Binding RowSummary, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <ItemsControl ItemsSource="{Binding EnvelopeCapAnalysis.DiagnosticRows}" Margin="0,8,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,2">
+                                                <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" />
+                                                <Run Text="：" />
+                                                <Run Text="{Binding Value, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <Border Style="{StaticResource ResearchFooterProvenanceStyle}" Margin="0,10,0,0">
+                    <TextBlock TextWrapping="Wrap" FontSize="10.5" Foreground="#64748B">
+                        <Run Text="探索性频段包络模式（非临床诊断） · " FontWeight="SemiBold" />
+                        <Run Text="{Binding EnvelopeCapAnalysis.ProvenanceSummaryText, Mode=OneWay}" />
+                    </TextBlock>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </shared:AnalysisPanelShell>
+</UserControl>

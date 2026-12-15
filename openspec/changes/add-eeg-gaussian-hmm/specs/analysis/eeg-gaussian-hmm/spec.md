@@ -21,7 +21,7 @@ The backend SHALL require explicit `band`, `envelope_bin_ms`, `standardize_mode`
 - **THEN** the backend returns `409 INSUFFICIENT_OBSERVATIONS_FOR_COVARIANCE` without running EM
 
 ### Requirement: Enforce a hard convergence gate and deterministic permutation-invariant labeling
-The backend SHALL select the highest log-likelihood converged fit across `restart_count` seeds, verify finite positive-definite parameters and `monitor_.converged`, and fail with `409 HMM_DID_NOT_CONVERGE` if no restart converges. Converged states SHALL be deterministically labeled `HMM 1..K` with consistent permutation of emissions, covariances, transitions, and posteriors.
+The backend SHALL select the highest-likelihood accepted restart, validate finite stochastic probabilities and positive-definite covariances, and return `409 HMM_DID_NOT_CONVERGE` if none pass. Acceptance requires a finite likelihood plateau without material decrease; iteration exhaustion alone is insufficient. Canonical state labels SHALL be invariant to raw latent-ID permutations.
 
 #### Scenario: Unconverged HMM never reaches the user as a valid result
 - **WHEN** all deterministic restarts fail convergence or produce non-finite parameters
@@ -31,6 +31,14 @@ The backend SHALL select the highest log-likelihood converged fit across `restar
 - **WHEN** two fits converge to equivalent solutions with permuted latent state indices
 - **THEN** deterministic post-fit relabeling produces identical `HMM 1..K` emission patterns, transitions, and occupancy
 
+#### Scenario: Exhausted iterations do not imply convergence
+- **WHEN** the last allowed iteration still improves likelihood by more than `tol`, or likelihood materially decreases
+- **THEN** that fit is rejected even if the upstream convergence flag is true
+
+#### Scenario: A genuine plateau on the final iteration is accepted
+- **WHEN** finite likelihood improvements reach the declared numerical plateau on the last allowed iteration and model parameters remain valid
+- **THEN** the fit can be accepted without requiring an unused iteration
+
 ### Requirement: Report AIC/BIC, dual transitions, multi-seed ARI, and non-TDE-HMM provenance
 The backend SHALL report `log_likelihood`, `n_params`, `aic`, `bic`, `n_iter_used`, `converged_restart_count / restart_count`, multi-seed ARI, optional bounded candidate-K BIC/AIC diagnostics, both learned Markov `transmat_` and empirical gap-safe Viterbi transitions, `µV`/`z` emission summaries, geometry-gated topomaps, `hmmlearn` version, and `model_family = "observation_space_gaussian_hmm_not_tde_hmm"`.
 
@@ -38,9 +46,29 @@ The backend SHALL report `log_likelihood`, `n_params`, `aic`, `bic`, `n_iter_use
 - **WHEN** a Gaussian-HMM fit converges on valid runs
 - **THEN** the response includes `learned_transition_matrix` (`transmat_` in relabeled order) alongside `empirical_transition_matrix` computed without bridging gaps
 
+#### Scenario: Emissions retain fitted parameters instead of hard-partition statistics
+- **WHEN** a state has overlapping posterior assignments or has no Viterbi-assigned bins
+- **THEN** its emission fields and maps use fitted Gaussian means and marginal variances in physical units, while occupancy and duration remain explicitly Viterbi statistics
+
+#### Scenario: Both fit scales retain defined standardized emissions
+- **WHEN** `channel_zscore` or `raw_uv` is requested
+- **THEN** fitted channels have both µV emission means and descriptive z means on the retained-bin basis, with scaling metadata; excluded constant-channel emissions are null and are not interpolated as zeros
+
+#### Scenario: Recorded electrode geometry is authoritative
+- **WHEN** analysis provenance supplies recording geometry, including incomplete geometry
+- **THEN** topomaps use only its projected coordinates, never fill missing sites with template coordinates, and record their coordinate source in response provenance and cache identity
+
 ### Requirement: Enforce cooperative cancellation, compute coordination, and deep-copy cache isolation
-The backend SHALL wire `execution_context` into `prepare_continuous`, check cancellation between restarts and candidate-K diagnostics, acquire a `"batch"` compute lease, guard cache lookup/publish with pre-preparation `_generation`, and return deep-copied responses with refreshed `provenance["request_id"]` under `algorithm_version = "eeg-gaussian-hmm-v1"`.
+The backend SHALL pass cancellation into preprocessing, check EM report boundaries and both sides of independent operations, and release batch admission between operations. Deep-copied cache results SHALL retain request-ID refresh and pre-preparation generation guards. Cancellation SHALL be checked after copying, before success returns and before publication.
 
 #### Scenario: Cache invalidation during preparation prevents stale write-back
 - **WHEN** recording caches are invalidated while `prepare_continuous` is executing
 - **THEN** the in-flight HMM result is not written back to the cache
+
+#### Scenario: Final-fit cancellation does not publish a completed result
+- **WHEN** cancellation arrives during the final restart with candidate-K diagnostics disabled, or during snapshot copying
+- **THEN** the service releases its admission and neither returns success nor publishes a new cache result
+
+#### Scenario: Independent HMM operations yield to queued interactive work
+- **WHEN** interactive work is queued behind a native HMM fit at exhausted compute capacity
+- **THEN** the batch lease is released before decoding or the next fit, allowing the coordinator to admit that interactive work

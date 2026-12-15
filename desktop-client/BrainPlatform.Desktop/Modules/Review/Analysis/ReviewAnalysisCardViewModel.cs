@@ -54,6 +54,8 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public bool IsEntropy => AlgorithmId == RecordingReviewViewModel.EntropyPanelId;
     public bool IsPac => AlgorithmId == RecordingReviewViewModel.PacPanelId;
     public bool IsDynamicConnectivity => AlgorithmId == RecordingReviewViewModel.DynamicConnectivityPanelId;
+    public bool IsEnvelopeCap => AlgorithmId == RecordingReviewViewModel.EnvelopeCapPanelId;
+    public bool IsGaussianHmm => AlgorithmId == RecordingReviewViewModel.GaussianHmmPanelId;
 
     public string CardHeaderTitle => PanelKind switch
     {
@@ -70,6 +72,8 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
         ReviewAnalysisPanelKind.Entropy => "熵值复杂度地图",
         ReviewAnalysisPanelKind.Pac => "PAC 相位耦合",
         ReviewAnalysisPanelKind.DynamicConnectivity => "动态连接状态",
+        ReviewAnalysisPanelKind.EnvelopeCap => "包络共激活模式 (CAP)",
+        ReviewAnalysisPanelKind.GaussianHmm => "Gaussian-HMM",
         ReviewAnalysisPanelKind.Scalar => AlgorithmId switch
         {
             "faa" => "FAA",
@@ -186,6 +190,8 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public EntropyReviewAnalysisViewModel EntropyAnalysis => owner.EntropyAnalysis;
     public PacReviewAnalysisViewModel PacAnalysis => owner.PacAnalysis;
     public DynamicConnectivityReviewViewModel DynamicConnectivityAnalysis => owner.DynamicConnectivityAnalysis;
+    public EnvelopeCapReviewViewModel EnvelopeCapAnalysis => owner.EnvelopeCapAnalysis;
+    public GaussianHmmReviewViewModel GaussianHmmAnalysis => owner.GaussianHmmAnalysis;
     internal RecordingReviewViewModel Owner => owner;
     public BrainPlatform.Desktop.Shared.Time.RecordingTimeDisplayContext TimeDisplay => owner.TimeDisplay;
     public double PositionSeconds => owner.PositionSeconds;

@@ -13,6 +13,7 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
     public const string ScopeWindow = "当前窗口";
 
     private readonly PsdPreviewState preview = new();
+    private readonly ResearchChannelSelection channelSelection = new();
     private string statusText = "PSD 尚未准备。";
     private IReadOnlyList<string> channels = [];
     private string? selectedChannel;
@@ -29,7 +30,11 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
     public ObservableCollection<TopomapBandDisplayItem> TopomapBands { get; } = [];
     public string ValueUnit => preview.ValueUnit;
     public bool HasResult => preview.HasPreview;
-    public IReadOnlyList<string> Channels { get => channels; private set => SetProperty(ref channels, value); }
+    public IReadOnlyList<string> Channels
+    {
+        get => channels;
+        private set => SetProperty(ref channels, value);
+    }
     public IReadOnlyList<PsdTopomapBandOption> TopomapBandOptions { get; } =
     [
         new("", "全部频段"),
@@ -39,7 +44,15 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
         new("beta", "Beta 波"),
         new("gamma", "Gamma 波"),
     ];
-    public string? SelectedChannel { get => selectedChannel; set { if (SetProperty(ref selectedChannel, value)) RaisePropertyChanged(nameof(TopomapField)); } }
+    public string? SelectedChannel
+    {
+        get => selectedChannel;
+        set
+        {
+            if (channelSelection.ShouldIgnoreTransientClear(value)) return;
+            if (SetProperty(ref selectedChannel, value)) RaisePropertyChanged(nameof(TopomapField));
+        }
+    }
     public string SelectedTopomapBandId
     {
         get => selectedTopomapBandId;
@@ -91,9 +104,12 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
 
     public void SetChannels(IEnumerable<string> value)
     {
-        Channels = value.ToArray();
-        if (SelectedChannel is null || !Channels.Contains(SelectedChannel, StringComparer.OrdinalIgnoreCase))
-            SelectedChannel = Channels.FirstOrDefault();
+        var nextSelection = channelSelection.ReplaceOptions(
+            value,
+            SelectedChannel,
+            options => Channels = options);
+        if (!string.Equals(SelectedChannel, nextSelection, StringComparison.Ordinal))
+            SelectedChannel = nextSelection;
     }
     public string StatusText { get => statusText; private set => SetProperty(ref statusText, value); }
 

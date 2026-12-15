@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Media;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Modules.Review.Analysis;
@@ -12,6 +14,34 @@ namespace BrainPlatform.Desktop.Tests.Review;
 
 public sealed class PsdReviewSelectorTests
 {
+    [Fact]
+    public void ChannelSelector_PreservesSelectionWhenResultChannelsRefresh()
+    {
+        WpfTestApplication.Run(() =>
+        {
+            var model = new PsdReviewAnalysisViewModel();
+            model.SetChannels(["O1", "F3"]);
+            model.SelectedChannel = "F3";
+            var selector = new ComboBox();
+            selector.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(model.Channels)) { Source = model });
+            selector.SetBinding(Selector.SelectedItemProperty, new Binding(nameof(model.SelectedChannel))
+            {
+                Source = model,
+                Mode = BindingMode.TwoWay,
+                UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged,
+            });
+            Arrange(selector);
+            Assert.Equal("F3", selector.SelectedItem);
+
+            model.SetChannels(["O1", "C3"]);
+            Arrange(selector);
+
+            Assert.Equal("F3", model.SelectedChannel);
+            Assert.Equal("F3", selector.SelectedItem);
+            Assert.Contains("F3", model.Channels);
+        });
+    }
+
     [Fact]
     public async Task Topomap_selector_renders_five_bands_and_selects_the_psd_band_field()
     {

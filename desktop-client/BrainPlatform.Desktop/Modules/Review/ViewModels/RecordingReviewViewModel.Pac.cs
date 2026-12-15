@@ -128,11 +128,7 @@ public sealed partial class RecordingReviewViewModel
             var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
             token.ThrowIfCancellationRequested();
 
-            var selection = montageSelection.Capture();
-            var montage = ResolveAnalysisMontage(recorded, selection.SelectedMontage);
-            if (selection.SelectedMontage is not null && montage is null)
-                throw new ReviewInputMappingException("montage_snapshot_unavailable",
-                    "后端没有当前导联快照，不能沿用旧导联结果。", "montage");
+            var montage = ResolveRequiredAnalysisMontage(recorded);
 
             if (DurationSeconds < 10d)
             {
@@ -182,7 +178,7 @@ public sealed partial class RecordingReviewViewModel
         {
             if (revision == Volatile.Read(ref pacRevision) && !slot.IsClosed)
             {
-                PacAnalysis.Clear($"PAC 计算失败：{ex.Message}");
+                PacAnalysis.SetCalculationError($"PAC 计算失败：{ex.Message}");
                 slot.AnalysisPreparationText = "PAC 计算不可用";
                 RaiseActiveSlotPreparationIfSame(slot);
             }

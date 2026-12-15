@@ -114,7 +114,10 @@ def test_pac_bad_segment_cutting_and_http_api_provenance(tmp_path: Path):
     app = FastAPI()
     app.include_router(pac_router)
     app.state.pac_service = service
-    app.state.audit_service = SimpleNamespace(record=lambda *a, **k: None)
+    from app.core.api_contract import RequestContextMiddleware
+    from app.services.workspace.audit import AuditService
+    app.add_middleware(RequestContextMiddleware)
+    app.state.audit_service = AuditService(recordings.database_path)
     client = TestClient(app)
 
     resp = client.post(
@@ -128,6 +131,7 @@ def test_pac_bad_segment_cutting_and_http_api_provenance(tmp_path: Path):
             "n_surrogates": 50,
             "random_seed": 7,
         },
+        headers={"X-Request-ID": "pac-real-audit"},
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -138,3 +142,10 @@ def test_pac_bad_segment_cutting_and_http_api_provenance(tmp_path: Path):
     assert body["provenance"]["random_seed"] == 7
     assert body["channels"][0]["peak_phase_histogram"] is not None
     assert len(body["channels"][0]["peak_phase_histogram"]) == 18
+    event, = app.state.audit_service.list_events(summary.id)
+    assert event["action"] == "pac.analyze"
+    assert event["request_id"] == "pac-real-audit"
+    assert event["recording_id"] == summary.id
+    assert event["parameters"] == dict(start_s=body["start_s"], end_s=body["end_s"], channels=1,
+                                       n_surrogates=50, family_size=body["family_size"],
+                                       algorithm_version=body["algorithm_version"])

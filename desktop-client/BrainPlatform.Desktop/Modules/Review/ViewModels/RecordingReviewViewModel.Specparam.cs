@@ -14,8 +14,12 @@ public sealed partial class RecordingReviewViewModel
     private CancellationTokenSource? specparamCancellation;
     private long specparamRevision;
     private double? lastSpecparamCursorSeconds;
-    private ReviewAnalysisCardViewModel? specparamPendingSlot;
+    private SpecparamPendingRefresh? specparamPendingRefresh;
     private string? lastSpecparamRequestKey;
+
+    private sealed record SpecparamPendingRefresh(
+        ReviewAnalysisCardViewModel Slot, bool Debounce, bool PlaybackAdvance,
+        bool ForceRefresh, CancellationToken ExternalToken);
 
     public SpecparamReviewAnalysisViewModel SpecparamAnalysis { get; } = new();
     public ICommand OpenSpecparamAnalysisCommand { get; private set; } = null!;
@@ -55,7 +59,7 @@ public sealed partial class RecordingReviewViewModel
         CancelSpecparamRequest();
         lastSpecparamRequestKey = null;
         lastSpecparamCursorSeconds = null;
-        if (ReferenceEquals(specparamPendingSlot, slot)) specparamPendingSlot = null;
+        if (specparamPendingRefresh?.Slot == slot) specparamPendingRefresh = null;
         SpecparamAnalysis.Clear("FOOOF 谱分解面板已关闭。");
         slot.AnalysisPreparationText = string.Empty;
     }
@@ -64,7 +68,7 @@ public sealed partial class RecordingReviewViewModel
     {
         Interlocked.Increment(ref specparamRevision);
         specparamCancellation?.Cancel();
-        specparamPendingSlot = null;
+        specparamPendingRefresh = null;
         if (!string.IsNullOrEmpty(pendingMessage))
             SpecparamAnalysis.SetLoadingStatus(pendingMessage);
     }
@@ -99,7 +103,13 @@ public sealed partial class RecordingReviewViewModel
 
         if (specparamCancellation is not null)
         {
-            specparamPendingSlot = slot;
+            var previous = specparamPendingRefresh;
+            specparamPendingRefresh = new SpecparamPendingRefresh(
+                slot,
+                previous is null ? debounce : previous.Debounce && debounce,
+                playbackAdvance && (previous?.PlaybackAdvance ?? true),
+                forceRefresh || (previous?.ForceRefresh ?? false),
+                externalToken);
             if (!playbackAdvance)
             {
                 Interlocked.Increment(ref specparamRevision);
@@ -125,11 +135,7 @@ public sealed partial class RecordingReviewViewModel
             var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
             token.ThrowIfCancellationRequested();
 
-            var selection = montageSelection.Capture();
-            var montage = ResolveAnalysisMontage(recorded, selection.SelectedMontage);
-            if (selection.SelectedMontage is not null && montage is null)
-                throw new ReviewInputMappingException("montage_snapshot_unavailable",
-                    "后端没有当前导联快照，不能沿用旧导联结果。", "montage");
+            var montage = ResolveRequiredAnalysisMontage(recorded);
 
             var windowSeconds = Math.Min(SpecparamAnalysis.SelectedWindowSeconds, Math.Max(4d, DurationSeconds));
             if (DurationSeconds < 4d)
@@ -195,12 +201,13 @@ public sealed partial class RecordingReviewViewModel
             if (ReferenceEquals(specparamCancellation, cts))
             {
                 specparamCancellation = null;
-                var pendingSlot = specparamPendingSlot;
-                specparamPendingSlot = null;
-                if (pendingSlot is not null && !pendingSlot.IsClosed && OpenAnalysisSlots.Contains(pendingSlot) &&
-                    (SpecparamAnalysis.FollowCursor || forceRefresh))
+                var pending = specparamPendingRefresh;
+                specparamPendingRefresh = null;
+                if (pending is { Slot.IsClosed: false } && OpenAnalysisSlots.Contains(pending.Slot))
                 {
-                    _ = RefreshSpecparamSlotAsync(pendingSlot);
+                    _ = RefreshSpecparamSlotAsync(
+                        pending.Slot, pending.Debounce, pending.PlaybackAdvance,
+                        pending.ForceRefresh, pending.ExternalToken);
                 }
             }
             cts.Dispose();

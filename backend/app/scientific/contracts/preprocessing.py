@@ -16,7 +16,7 @@ LIVE_SPECTRAL_LOW_HZ = 1.0
 LIVE_SPECTRAL_HIGH_HZ = 50.0
 DEFAULT_NOTCH_Q = float(ANALYSIS_CONTRACT["notch_quality_factor"])
 STANDARD_MONTAGE_NAME = "colin27_1020"
-ARTIFACT_DETECTION_VERSION = 'continuous-artifact-report-v3-exact-ptp'
+ARTIFACT_DETECTION_VERSION = 'continuous-artifact-report-v4-scoped-ptp-signal'
 
 BadChannelPolicy = Literal["none", "exclude", "interpolate"]
 _VALID_BAD_CHANNEL_POLICIES = frozenset({"none", "exclude", "interpolate"})

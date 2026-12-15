@@ -8,7 +8,12 @@ from time import perf_counter
 from fastapi import APIRouter, Request
 
 from app.core.api_contract import error_response
+from app.api.research_analysis_request import execute_request_owned_analysis
 from app.models.microstates import MicrostatesAnalyzeRequest, MicrostatesAnalyzeResponse
+from app.scientific.contracts.analysis_execution import (
+    ResearchAnalysisCancelled,
+    ResearchAnalysisExecutionControl,
+)
 from app.scientific.primitives import MicrostatesUnavailableError
 
 logger = logging.getLogger("brain_platform.microstates")
@@ -16,14 +21,21 @@ router = APIRouter(prefix="/api/recordings", tags=["microstates"])
 
 
 @router.post("/{recording_id}/microstates/analyze", response_model=MicrostatesAnalyzeResponse)
-def analyze_microstates(
+async def analyze_microstates(
     recording_id: str,
     payload: MicrostatesAnalyzeRequest,
     request: Request,
 ):
     started = perf_counter()
     try:
-        result = request.app.state.microstates_service.analyze(recording_id, payload)
+        control = ResearchAnalysisExecutionControl()
+        result = await execute_request_owned_analysis(
+            request,
+            control,
+            lambda: request.app.state.microstates_service.analyze(
+                recording_id, payload, execution_context=control,
+            ),
+        )
         logger.info(
             "microstates_analyze request_id=%s recording_id=%s k=%d bandpass=%s channels=%d gev=%.3f total_ms=%.1f",
             getattr(request.state, "request_id", "unknown"),
@@ -35,6 +47,8 @@ def analyze_microstates(
             (perf_counter() - started) * 1000.0,
         )
         return result
+    except ResearchAnalysisCancelled:
+        return error_response(request, 499, "MICROSTATES_REQUEST_CANCELLED", "微状态分析请求已取消。")
     except KeyError:
         return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")
     except MicrostatesUnavailableError as exc:

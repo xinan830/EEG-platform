@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from typing import Literal, Sequence
+from typing import Callable, Literal, Sequence
 
 import numpy as np
 from specparam import SpectralModel
 
+from app.scientific.contracts.analysis_execution import ResearchAnalysisCancelled
 from app.scientific.primitives.specparam_peak_validation import (
     assign_block_peaks,
     build_bad_sample_mask,
@@ -122,9 +123,12 @@ def _compute_clean_welch_psd_uv2(
     sfreq: float,
     bad_mask: np.ndarray,
     thresholds: SpecparamQualityThresholds,
+    check_cancelled: Callable[[], None] = lambda: None,
 ) -> tuple[np.ndarray, np.ndarray, int, int, int, float, float]:
     try:
-        return compute_clean_welch_psd_uv2(values_v, sfreq, bad_mask, thresholds.min_analysis_duration_s)
+        return compute_clean_welch_psd_uv2(
+            values_v, sfreq, bad_mask, thresholds.min_analysis_duration_s, check_cancelled,
+        )
     except ValueError as exc:
         code, _, msg = str(exc).partition(":")
         raise SpecparamUnavailableError(code, msg or str(exc)) from exc
@@ -160,9 +164,11 @@ def compute_specparam_decomposition(
     filter_high_hz: float | None = None,
     bad_intervals_samples: Sequence[tuple[int, int]] = (),
     thresholds: SpecparamQualityThresholds = DEFAULT_QUALITY_THRESHOLDS,
+    check_cancelled: Callable[[], None] = lambda: None,
 ) -> SpecparamDecompositionResult:
     """Compute clean 4s Welch PSD, non-overlapping block peak validation, and 4-tier quality."""
     data = np.asarray(values_v, dtype=np.float64)
+    check_cancelled()
     if data.ndim != 2 or data.shape[1] != len(channels) or data.shape[1] == 0:
         raise ValueError("输入信号维度与通道列表不匹配")
 
@@ -200,7 +206,7 @@ def compute_specparam_decomposition(
     bad_mask = build_bad_sample_mask(data.shape[0], data, bad_intervals_samples)
     bad_sample_ratio = float(np.mean(bad_mask))
     freqs, psd_uv2, nperseg, clean_segments, total_segments, welch_window_s, effective_duration_s = (
-        _compute_clean_welch_psd_uv2(data, rate, bad_mask, thresholds)
+        _compute_clean_welch_psd_uv2(data, rate, bad_mask, thresholds, check_cancelled)
     )
     freq_resolution_hz = rate / float(nperseg)
     signal_quality, signal_flags = assess_signal_quality(
@@ -214,7 +220,8 @@ def compute_specparam_decomposition(
         )
 
     block_freqs, block_log10_list = compute_non_overlapping_block_spectra(
-        data, rate, bad_mask, nperseg, freqs, float(freq_min_hz), float(effective_max), thresholds
+        data, rate, bad_mask, nperseg, freqs, float(freq_min_hz), float(effective_max), thresholds,
+        check_cancelled,
     )
 
     model_options = dict(
@@ -229,6 +236,7 @@ def compute_specparam_decomposition(
     fit_freqs_out: tuple[float, ...] = ()
     channel_results: list[SpecparamChannelResult] = []
     for idx, ch_name in enumerate(channels):
+        check_cancelled()
         spectrum = np.maximum(psd_uv2[idx], 1e-12)
         if not np.any(spectrum > 1e-11):
             channel_results.append(_failed_channel(ch_name, "flat_or_zero_spectrum"))
@@ -236,7 +244,9 @@ def compute_specparam_decomposition(
 
         model = SpectralModel(**model_options)
         try:
+            check_cancelled()
             model.fit(freqs, spectrum, [float(freq_min_hz), float(effective_max)])
+            check_cancelled()
             fit_freqs = np.asarray(model.data.freqs, dtype=np.float64)
             if not fit_freqs_out and fit_freqs.size > 0:
                 fit_freqs_out = tuple(round(float(f), 4) for f in fit_freqs)
@@ -259,7 +269,13 @@ def compute_specparam_decomposition(
             flat = orig - ap_fit
 
             detected_cfs_per_block, (ci_low, ci_high) = extract_block_peak_and_exponent_evidence(
-                block_freqs, block_log10_list, idx, model_options=model_options, exponent=exponent, thresholds=thresholds
+                block_freqs,
+                block_log10_list,
+                idx,
+                model_options=model_options,
+                exponent=exponent,
+                thresholds=thresholds,
+                check_cancelled=check_cancelled,
             )
             valid_subwindow_count = len(detected_cfs_per_block)
 
@@ -371,11 +387,14 @@ def compute_specparam_decomposition(
                     valid_subwindow_count=valid_subwindow_count,
                 )
             )
+        except ResearchAnalysisCancelled:
+            raise
         except Exception as exc:
             channel_results.append(
                 _failed_channel(ch_name, "specparam_fit_failed", f"{type(exc).__name__}: {str(exc)[:240]}")
             )
 
+    check_cancelled()
     if not any(item.success for item in channel_results):
         raise SpecparamUnavailableError("SPECPARAM_ALL_CHANNELS_FAILED", "所有通道的 FOOOF 频谱拟合均失败。")
 

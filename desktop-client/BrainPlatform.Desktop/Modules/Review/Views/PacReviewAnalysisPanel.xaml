@@ -20,8 +20,7 @@
                                MaximizeCommand="{Binding MaximizeCommand, FallbackValue={x:Null}}"
                                MaximizeToolTip="{Binding MaximizeToolTip, FallbackValue=放大 / 还原}"
                                IsMaximizeVisible="{Binding CanMaximize, FallbackValue=False}"
-                               IsMaximized="{Binding IsMaximized, FallbackValue=False}"
-                               StatusText="{Binding AnalysisPreparationText}">
+                               IsMaximized="{Binding IsMaximized, FallbackValue=False}">
         <shared:AnalysisPanelShell.HeaderContent>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ComboBox ItemsSource="{Binding PacAnalysis.AvailableChannels}"
@@ -39,24 +38,31 @@
         </shared:AnalysisPanelShell.HeaderContent>
 
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#F8FAFC">
-            <StackPanel Margin="10" Background="#F8FAFC">
-                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,8">
-                    <StackPanel>
-                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
-                            <TextBlock Text="{Binding PacAnalysis.MetadataSummaryText}" FontSize="11" Foreground="#475569" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding PacAnalysis.StatusText}" FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" Margin="8,0,0,0" />
-                        </WrapPanel>
-                        <TextBlock Text="{Binding PacAnalysis.ProvenanceSummaryText}" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,4" />
-                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <CheckBox Content="叠加 BH-FDR 显著性 (* q &lt; α)" IsChecked="{Binding PacAnalysis.ShowSignificanceOverlay, Mode=TwoWay}" FontSize="11" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <CheckBox Content="跟随游标" IsChecked="{Binding PacAnalysis.FollowCursor, Mode=TwoWay}" FontSize="11" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <Button Content="重新计算" Command="{Binding Owner.RunPacAnalysisCommand}" Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="24" Padding="9,0" FontSize="11" Margin="0,0,4,0" />
-                            <Button Content="导出 CSV" Click="OnExportCsvClick" Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="24" Padding="8,0" FontSize="11" />
-                        </WrapPanel>
-                    </StackPanel>
+            <StackPanel Margin="12,8,12,12" Background="#F8FAFC">
+                <Border Style="{StaticResource ResearchToolbarCardStyle}" Margin="0,0,0,10">
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <CheckBox Content="显著性 (*)" IsChecked="{Binding PacAnalysis.ShowSignificanceOverlay, Mode=TwoWay}"
+                                      FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,10,0"
+                                      ToolTip="叠加 BH-FDR 多重比较校正显著性标记 (* q &lt; α)" />
+                            <CheckBox Content="跟随游标" IsChecked="{Binding PacAnalysis.FollowCursor, Mode=TwoWay}"
+                                      FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,12,0" />
+                            <Button Content="重新计算" Command="{Binding Owner.RunPacAnalysisCommand}"
+                                    Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11.5" Margin="0,0,6,0" />
+                            <Button Content="导出 CSV" Click="OnExportCsvClick"
+                                    Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="10,0" FontSize="11.5" />
+                        </StackPanel>
+                        <DockPanel LastChildFill="True" VerticalAlignment="Center">
+                            <Border DockPanel.Dock="Left" Style="{StaticResource ResearchBadgeBorderStyle}" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding PacAnalysis.StatusText}" FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" />
+                            </Border>
+                            <TextBlock Text="{Binding PacAnalysis.MetadataSummaryText}" FontSize="11.5" Foreground="#334155"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding PacAnalysis.MetadataSummaryText}" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </DockPanel>
                 </Border>
 
-                <Border Background="#FEF3C7" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,8"
+                <Border Style="{StaticResource ResearchWarningBannerStyle}" Margin="0,0,0,10"
                         Visibility="{Binding PacAnalysis.HasWarnings, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="{Binding PacAnalysis.WarningsText}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
                 </Border>
@@ -64,14 +70,14 @@
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.25*" />
-                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="12" />
                         <ColumnDefinition Width="1.0*" />
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10">
+                    <Border Grid.Column="0" Style="{StaticResource ResearchPanelCardStyle}">
                         <StackPanel>
-                            <TextBlock Text="静态相位—幅值耦合热图 (Tort MI · 纵轴振幅频率 Hz · 点击网格查看 p/q)" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" TextWrapping="Wrap" />
-                            <pac:PacComodulogramControl x:Name="PacHeatmap" Height="270"
+                            <TextBlock Text="静态相位—幅值耦合热图 (Tort MI · 纵轴振幅频率 Hz · 点击网格查看 p/q)" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,8" TextWrapping="Wrap" />
+                            <pac:PacComodulogramControl x:Name="PacHeatmap" Height="300"
                                                         ChannelResult="{Binding PacAnalysis.ActiveChannelResult}"
                                                         PhaseFreqsHz="{Binding PacAnalysis.PhaseFreqsHz}"
                                                         AmpFreqsHz="{Binding PacAnalysis.AmpFreqsHz}"
@@ -79,18 +85,18 @@
                                                         SelectedPhaseIndex="{Binding PacAnalysis.SelectedPhaseIndex}"
                                                         SelectedAmpIndex="{Binding PacAnalysis.SelectedAmpIndex}" />
                             <TextBlock Text="说明：浅灰格表示频带不支持、频带重叠、超 Nyquist 或清洁周期不足；白框与 * 表示经 BH-FDR 校正显著（效应量 MI 与统计显著性分开展示）。"
-                                       FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                       FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,8,0,0" LineHeight="16" />
                         </StackPanel>
                     </Border>
 
                     <StackPanel Grid.Column="2">
-                        <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                        <Border Style="{StaticResource ResearchPanelCardStyle}" Margin="0,0,0,10">
                             <StackPanel>
-                                <TextBlock Text="选中耦合对效应量与显著性明细" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,4" />
+                                <TextBlock Text="选中耦合对效应量与显著性明细" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" />
                                 <ItemsControl ItemsSource="{Binding PacAnalysis.DetailRows}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="2,4">
+                                            <Border BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="4,5">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="2*" />
@@ -106,14 +112,18 @@
                             </StackPanel>
                         </Border>
 
-                        <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10">
+                        <Border Style="{StaticResource ResearchPanelCardStyle}">
                             <StackPanel>
-                                <TextBlock Text="峰值耦合 18 相位箱振幅分布（红虚线=均匀分布）" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,4" TextWrapping="Wrap" />
-                                <pac:PacPhaseHistogramControl Height="130" Histogram="{Binding PacAnalysis.ActiveChannelResult.PeakPhaseHistogram}" />
+                                <TextBlock Text="峰值耦合 18 相位箱振幅分布（红虚线=均匀分布）" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" TextWrapping="Wrap" />
+                                <pac:PacPhaseHistogramControl Height="150" Histogram="{Binding PacAnalysis.ActiveChannelResult.PeakPhaseHistogram}" />
                             </StackPanel>
                         </Border>
                     </StackPanel>
                 </Grid>
+
+                <Border Style="{StaticResource ResearchFooterProvenanceStyle}" Margin="0,10,0,0">
+                    <TextBlock Text="{Binding PacAnalysis.ProvenanceSummaryText}" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" />
+                </Border>
             </StackPanel>
         </ScrollViewer>
     </shared:AnalysisPanelShell>

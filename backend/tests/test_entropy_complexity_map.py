@@ -136,12 +136,16 @@ def test_entropy_http_api_excludes_non_cortical_and_preserves_provenance(tmp_pat
     app = FastAPI()
     app.include_router(entropy_router)
     app.state.entropy_service = service
-    app.state.audit_service = SimpleNamespace(record=lambda *a, **k: None)
+    from app.core.api_contract import RequestContextMiddleware
+    from app.services.workspace.audit import AuditService
+    app.add_middleware(RequestContextMiddleware)
+    app.state.audit_service = AuditService(recordings.database_path)
     client = TestClient(app)
 
     resp = client.post(
         f"/api/recordings/{summary.id}/entropy/analyze",
         json={"start_s": 0.0, "window_s": 30.0},
+        headers={"X-Request-ID": "entropy-real-audit"},
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -154,6 +158,22 @@ def test_entropy_http_api_excludes_non_cortical_and_preserves_provenance(tmp_pat
     assert body["provenance"]["recording_id"] == summary.id
     assert body["provenance"]["parameters"]["perm_order"] == 3
     assert body["provenance"]["quality_summary"]["pe_valid_channels"] == 4
+    cached_resp = client.post(
+        f"/api/recordings/{summary.id}/entropy/analyze",
+        json={"start_s": 0.0, "window_s": 30.0},
+        headers={"X-Request-ID": "entropy-cache-hit"},
+    )
+    assert cached_resp.status_code == 200, cached_resp.text
+    assert cached_resp.json()["provenance"]["request_id"] == "entropy-cache-hit"
+    event = next(
+        event for event in app.state.audit_service.list_events(summary.id)
+        if event["request_id"] == "entropy-real-audit"
+    )
+    assert event["action"] == "entropy.analyze"
+    assert event["request_id"] == "entropy-real-audit"
+    assert event["recording_id"] == summary.id
+    assert event["parameters"] == dict(start_s=body["start_s"], end_s=body["end_s"],
+                                       channels=4, algorithm_version=body["algorithm_version"])
 
 
 @pytest.mark.parametrize("channels, expected", [
@@ -177,6 +197,37 @@ def test_service_preserves_channel_scoped_bad_intervals_and_absolute_time(monkey
     assert [c.spectral_entropy.valid_window_count for c in response.channels] == expected
     assert response.start_s == 10 and response.end_s == 40
     assert response.channel_names == ["Fp1", "C3"]
+
+
+def test_entropy_invalidation_during_compute_does_not_repopulate_cache(monkeypatch):
+    import app.services.analysis.entropy_service as module
+
+    values = np.random.default_rng(21).normal(size=(6000, 2)) * 1e-5
+    recording = SimpleNamespace(id="rec-invalidation")
+    recordings = SimpleNamespace(
+        require_recording=lambda _: recording,
+        analysis_signal_provenance=lambda _: {"analysis_reference": "REF"},
+    )
+    prepared = SimpleNamespace(
+        data=values,
+        sfreq=200.0,
+        channel_names=("Fp1", "C3"),
+        source_identity="input-generation-1",
+        artifact_intervals=(),
+    )
+    monkeypatch.setattr(module, "scientific_channel_names", lambda *_: ("Fp1", "C3"))
+    service = EntropyService(recordings, SimpleNamespace(prepare_continuous=lambda *a, **kw: prepared))
+    compute = module.compute_entropy_complexity_map
+
+    def invalidate_after_compute(*args, **kwargs):
+        result = compute(*args, **kwargs)
+        service.invalidate_recording(recording.id)
+        return result
+
+    monkeypatch.setattr(module, "compute_entropy_complexity_map", invalidate_after_compute)
+    service.analyze(recording.id, EntropyAnalyzeRequest(start_s=0, window_s=30))
+
+    assert len(service._cache) == 0
 
 
 def test_engine_combines_global_channel_and_nonfinite_masks_without_modifying_input():

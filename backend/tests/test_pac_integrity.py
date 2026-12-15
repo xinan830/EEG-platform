@@ -85,6 +85,24 @@ def test_manual_rejection_and_nan_do_not_contaminate_other_segments():
     assert results[0] == results[1]
 
 
+def test_slow_drift_does_not_make_strict_qc_reject_the_whole_recording():
+    sfreq = 200
+    time_s = np.arange(20 * sfreq) / sfreq
+    slow_drift = 1_000e-6 * np.sin(2 * np.pi * 0.2 * time_s)
+    eeg = 10e-6 * np.sin(2 * np.pi * 10 * time_s)
+    source = (slow_drift + eeg)[:, None]
+    target = np.empty_like(source)
+    report = prepare_clean_segments(
+        source.copy(), target, sfreq, ("F3",),
+        ArtifactRejectionSpec(policy="reject", peak_to_peak_uv=300, muscle_zscore_threshold=None),
+        low_hz=1, high_hz=40, notch_hz=None, notch_q=30,
+        valid_channel_names=("F3",), check_cancelled=lambda: None,
+    )
+    assert report is not None
+    assert report.clean_ratio > 0.95
+    assert np.count_nonzero(np.isfinite(target)) > target.size * 0.95
+
+
 def test_pure_engine_masks_supplied_bad_intervals_before_filtering():
     clean, dirty = signal(), signal()
     dirty[1900:2100] = 100

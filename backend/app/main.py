@@ -51,6 +51,8 @@ from app.api.result_scalars import router as result_scalars_router
 from app.api.custom_frequency_inspection import router as custom_frequency_inspection_router
 from app.api.topomap_3d import router as topomap_3d_router
 from app.api.connectivity import router as connectivity_router
+from app.api.envelope_cap import router as envelope_cap_router
+from app.api.gaussian_hmm import router as gaussian_hmm_router
 from app.api.microstates import router as microstates_router
 from app.api.sleep_staging import router as sleep_staging_router
 from app.api.specparam import router as specparam_router
@@ -82,6 +84,8 @@ from app.services.analysis.results.custom_frequency_inspection import CustomFreq
 from app.services.analysis.results.topomap_3d import Topomap3DService
 from app.services.analysis.connectivity_service import ConnectivityService
 from app.services.analysis.dynamic_connectivity_service import DynamicConnectivityService
+from app.services.analysis.envelope_cap_service import EnvelopeCapService
+from app.services.analysis.gaussian_hmm_service import GaussianHmmService
 from app.services.analysis.microstates_service import MicrostatesService
 from app.services.analysis.sleep_staging_service import SleepStagingService
 from app.services.analysis.specparam_service import SpecparamService
@@ -234,6 +238,8 @@ app.state.cache_maintenance_service = CacheMaintenanceService(
         app.state.entropy_service.clear_caches(),
         app.state.pac_service.clear_caches(),
         app.state.dynamic_connectivity_service.clear_caches(),
+        app.state.envelope_cap_service.clear_caches(),
+        app.state.gaussian_hmm_service.clear_caches(),
     ),
 )
 app.state.result_scalars_service = ResultScalarsService(app.state.dynamic_window_service)
@@ -244,6 +250,16 @@ app.state.connectivity_service = ConnectivityService(
     app.state.offline_scientific_preprocessing_service,
 )
 app.state.dynamic_connectivity_service = DynamicConnectivityService(
+    app.state.recording_service,
+    app.state.offline_scientific_preprocessing_service,
+    compute_coordinator=app.state.scientific_compute_coordinator,
+)
+app.state.envelope_cap_service = EnvelopeCapService(
+    app.state.recording_service,
+    app.state.offline_scientific_preprocessing_service,
+    compute_coordinator=app.state.scientific_compute_coordinator,
+)
+app.state.gaussian_hmm_service = GaussianHmmService(
     app.state.recording_service,
     app.state.offline_scientific_preprocessing_service,
     compute_coordinator=app.state.scientific_compute_coordinator,
@@ -278,6 +294,8 @@ app.state.recording_service.add_delete_listener(app.state.specparam_service.inva
 app.state.recording_service.add_delete_listener(app.state.entropy_service.invalidate_recording)
 app.state.recording_service.add_delete_listener(app.state.pac_service.invalidate_recording)
 app.state.recording_service.add_delete_listener(app.state.dynamic_connectivity_service.invalidate_recording)
+app.state.recording_service.add_delete_listener(app.state.envelope_cap_service.invalidate_recording)
+app.state.recording_service.add_delete_listener(app.state.gaussian_hmm_service.invalidate_recording)
 app.include_router(recordings_router)
 app.include_router(preprocessing_router)
 app.include_router(signal_preview_router)
@@ -306,6 +324,8 @@ app.include_router(result_scalars_router)
 app.include_router(custom_frequency_inspection_router)
 app.include_router(topomap_3d_router)
 app.include_router(connectivity_router)
+app.include_router(envelope_cap_router)
+app.include_router(gaussian_hmm_router)
 app.include_router(microstates_router)
 app.include_router(sleep_staging_router)
 app.include_router(specparam_router)

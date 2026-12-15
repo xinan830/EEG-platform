@@ -13,6 +13,11 @@ public sealed partial class RecordingReviewViewModelTests
     {
         public int Calls { get; private set; }
         public SpecparamAnalyzeRequest? LastRequest { get; private set; }
+        public List<SpecparamAnalyzeRequest> Requests { get; } = [];
+        public TaskCompletionSource FirstRequestStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseFirstRequest { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource SecondRequestStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool HoldFirstRequest { get; set; }
 
         public Task<IReadOnlyList<AlgorithmCatalogItem>> ListAlgorithmsAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<AlgorithmCatalogItem>>(Array.Empty<AlgorithmCatalogItem>());
@@ -25,14 +30,24 @@ public sealed partial class RecordingReviewViewModelTests
         public Task<StructuredPreviewResponse> GetStructuredPreviewAsync(string runId, int maxCells, CancellationToken ct) =>
             throw new NotSupportedException();
 
-        public Task<SpecparamAnalyzeResponse> ComputeSpecparamAsync(
+        public async Task<SpecparamAnalyzeResponse> ComputeSpecparamAsync(
             string recordingId,
             SpecparamAnalyzeRequest request,
             CancellationToken cancellationToken = default)
         {
             Calls++;
             LastRequest = request;
-            return Task.FromResult(BuildSampleSpecparamResponse(recordingId, request));
+            Requests.Add(request);
+            if (Calls == 1 && HoldFirstRequest)
+            {
+                FirstRequestStarted.TrySetResult();
+                await ReleaseFirstRequest.Task;
+            }
+            else if (Calls == 2)
+            {
+                SecondRequestStarted.TrySetResult();
+            }
+            return BuildSampleSpecparamResponse(recordingId, request);
         }
     }
 
@@ -114,6 +129,22 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.Contains("Channel,Success,Offset,Exponent,ExponentCILow,ExponentCIHigh,Knee,KneeFreqHz,RSquared,MAE,SignalQuality,AperiodicQuality,PeriodicQuality,ModelQuality,QualityStatus,ReliablePeakCount,TransientPeakCount,PeakCount,AlgorithmVersion,PeaksSummary", csv);
         Assert.Contains("O1,true", csv);
         Assert.Equal("可信", vm.PeakRows[0].ReliabilityText);
+    }
+
+    [Fact]
+    public void SpecparamViewModel_PreservesUnavailableSelectedChannelInsteadOfShowingAnotherChannel()
+    {
+        var vm = new SpecparamReviewAnalysisViewModel { SelectedChannel = "C4" };
+        var response = BuildSampleSpecparamResponse("rec-1", new SpecparamAnalyzeRequest());
+
+        vm.ApplyResponse(response);
+
+        Assert.Equal("C4", vm.SelectedChannel);
+        Assert.Contains("C4", vm.AvailableChannels);
+        Assert.Null(vm.ActiveChannelResult);
+        Assert.False(vm.HasData);
+        Assert.Contains("C4", vm.StatusText);
+        Assert.Contains("不在本次 FOOOF 结果", vm.StatusText);
     }
 
     [Fact]
@@ -232,6 +263,38 @@ public sealed partial class RecordingReviewViewModelTests
 
         await vm.CloseAnalysisAsync(RecordingReviewViewModel.SpecparamPanelId);
         Assert.False(vm.IsSpecparamSlotOpen);
+    }
+
+    [Fact]
+    public async Task SpecparamParameterChangeWithFollowCursorOff_RunsLatestRequestAfterCancellation()
+    {
+        var configuration = Configuration();
+        var profile = Profile("采集导联", configuration);
+        var catalog = new RecordingMontageCatalogResult(profile, AcquisitionMontageStatus.Available,
+            new RawSignalViewDefinition(["F3"]), [new CompatibleRecordingMontage(profile)], []);
+        var montage = new HistoricalMontageDescriptor(profile.Id, "r1", "fingerprint", profile.Name, true,
+            true, null, [new("F3-REF", "F3-REF", "F3", "V", true, null)], profile.Id);
+        var client = new FakeSpecparamAlgorithmClient { HoldFirstRequest = true };
+        var coordinator = new ReviewAnalysisCoordinator(new PanelProvider("rbp") { MontageCatalogue = [montage] });
+        var registered = new RegisteredRecording(
+            Guid.NewGuid().ToString("N"), "sp-pending.edf", ".edf", "sha", 200.0, 100.0, ["F3"], "r1", [montage]);
+        var reader = new FakeReader(Manifest(configuration), 100);
+        await using var vm = new RecordingReviewViewModel(
+            reader, catalog, recordingDirectory: "_temp/specparam-pending-fixture",
+            analysisCoordinators: [coordinator], algorithmClient: client, registeredAnalysisRecording: registered);
+        await vm.InitializeAsync();
+        await vm.SeekAsync(15);
+
+        var opening = vm.OpenAnalysisAsync(RecordingReviewViewModel.SpecparamPanelId);
+        await client.FirstRequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        vm.SpecparamAnalysis.FollowCursor = false;
+        vm.SpecparamAnalysis.SelectedWindowSeconds = 60;
+        client.ReleaseFirstRequest.TrySetResult();
+        await opening;
+        await client.SecondRequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(2, client.Calls);
+        Assert.Equal(60, client.Requests[1].WindowSeconds);
     }
 
     [Fact]

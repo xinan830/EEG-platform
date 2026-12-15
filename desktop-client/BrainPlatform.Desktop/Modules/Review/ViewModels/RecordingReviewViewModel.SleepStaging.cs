@@ -74,9 +74,9 @@ public sealed partial class RecordingReviewViewModel
         {
             SleepStagingAnalysis.SetMicrostructureStatus("正在检测睡眠微结构…");
             var recorded = await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, analysisLifetime.Token);
-            var selection = montageSelection.Capture();
+            var montage = ResolveRequiredAnalysisMontage(recorded);
             var request = new SleepStagingRequest(
-                ResolveAnalysisMontage(recorded, selection.SelectedMontage)?.Id,
+                montage?.Id,
                 SleepStagingAnalysis.ResolveRequestedEeg(),
                 SleepStagingAnalysis.ResolveRequestedEog(),
                 SleepStagingAnalysis.ResolveRequestedEmg());
@@ -130,16 +130,7 @@ public sealed partial class RecordingReviewViewModel
             token.ThrowIfCancellationRequested();
             if (slot.IsClosed || revision != Volatile.Read(ref sleepStagingRevision)) return;
 
-            var selection = montageSelection.Capture();
-            var montage = ResolveAnalysisMontage(recorded, selection.SelectedMontage);
-            if (selection.SelectedMontage is not null && montage is null)
-            {
-                const string msg = "后端没有当前导联快照，不能执行睡眠分期。";
-                SleepStagingAnalysis.Clear(msg);
-                slot.AnalysisPreparationText = msg;
-                RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
+            var montage = ResolveRequiredAnalysisMontage(recorded);
 
             var options = await client.GetSleepStagingOptionsAsync(recorded.Id, montage?.Id, token);
             token.ThrowIfCancellationRequested();

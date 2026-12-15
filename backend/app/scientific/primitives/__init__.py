@@ -28,6 +28,10 @@ from .sleep_staging import (
     complete_sleep_epoch_extent,
     run_yasa_sleep_staging,
 )
+from .entropy_map import (
+    ENTROPY_MAP_ALGORITHM_VERSION, EntropyMetricSummary,
+    build_entropy_topomap, compute_entropy_complexity_map,
+)
 from .fourier import RealFourierTransform, real_fft
 from .sleep_microstructure import STAGES as SLEEP_EVENT_STAGES, build_sleep_event_mask, run_yasa_sleep_events
 from .block_filter import preprocess_blocks
@@ -77,6 +81,38 @@ from .specparam_decompose import (
 
 from .topomap_geometry import idw_geometry
 from .specparam_topomap import build_exponent_topomap
+from .envelope_features import (
+    ENVELOPE_CAP_ALGORITHM_VERSION,
+    MAX_ENVELOPE_BINS,
+    MIN_ENVELOPE_CHANNELS,
+    EnvelopeBinGridSpec,
+    EnvelopeBinRecord,
+    EnvelopeCapUnavailableError,
+    EnvelopeFeatureSet,
+    extract_band_envelope_bins,
+    generate_envelope_bin_grid,
+    validate_envelope_band_and_filter,
+)
+from .envelope_cap_clustering import (
+    EnvelopeCapClusteringResult,
+    EnvelopeCapStateResult,
+    EnvelopeCapTransitionResult,
+    TopomapGeometryContext,
+    cluster_envelope_cap,
+    prepare_envelope_topomap_geometry,
+    render_envelope_state_topomap,
+)
+from .gaussian_hmm import (
+    GAUSSIAN_HMM_ALGORITHM_VERSION,
+    GAUSSIAN_HMM_MODEL_FAMILY,
+    HMMLEARN_VERSION,
+    GaussianHmmFitResult,
+    GaussianHmmUnavailableError,
+    HmmStateResult,
+    HmmTransitionResult,
+    fit_gaussian_hmm,
+    hmm_parameter_count,
+)
 
 __all__ = [
     "PAC_ALGORITHM_VERSION", "DEFAULT_PHASE_FREQS_HZ", "DEFAULT_AMP_FREQS_HZ", "PAC_N_PHASE_BINS", "compute_pac_comodulogram",
@@ -111,6 +147,10 @@ __all__ = [
     "SLEEP_EVENT_STAGES",
     "build_sleep_event_mask",
     "run_yasa_sleep_events",
+    "ENTROPY_MAP_ALGORITHM_VERSION",
+    "EntropyMetricSummary",
+    "build_entropy_topomap",
+    "compute_entropy_complexity_map",
     "RealFourierTransform",
     "real_fft",
     "preprocess_blocks",
@@ -146,4 +186,30 @@ __all__ = [
     "SpecparamDecompositionResult",
     "SpecparamUnavailableError",
     "compute_specparam_decomposition",
+    "ENVELOPE_CAP_ALGORITHM_VERSION",
+    "MAX_ENVELOPE_BINS",
+    "MIN_ENVELOPE_CHANNELS",
+    "EnvelopeBinGridSpec",
+    "EnvelopeBinRecord",
+    "EnvelopeCapUnavailableError",
+    "EnvelopeFeatureSet",
+    "extract_band_envelope_bins",
+    "generate_envelope_bin_grid",
+    "validate_envelope_band_and_filter",
+    "EnvelopeCapClusteringResult",
+    "EnvelopeCapStateResult",
+    "EnvelopeCapTransitionResult",
+    "TopomapGeometryContext",
+    "cluster_envelope_cap",
+    "prepare_envelope_topomap_geometry",
+    "render_envelope_state_topomap",
+    "GAUSSIAN_HMM_ALGORITHM_VERSION",
+    "GAUSSIAN_HMM_MODEL_FAMILY",
+    "HMMLEARN_VERSION",
+    "GaussianHmmFitResult",
+    "GaussianHmmUnavailableError",
+    "HmmStateResult",
+    "HmmTransitionResult",
+    "fit_gaussian_hmm",
+    "hmm_parameter_count",
 ]

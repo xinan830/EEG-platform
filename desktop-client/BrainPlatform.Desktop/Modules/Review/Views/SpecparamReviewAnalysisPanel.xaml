@@ -20,8 +20,7 @@
                                MaximizeCommand="{Binding MaximizeCommand, FallbackValue={x:Null}}"
                                MaximizeToolTip="{Binding MaximizeToolTip, FallbackValue=放大 / 还原}"
                                IsMaximizeVisible="{Binding CanMaximize, FallbackValue=False}"
-                               IsMaximized="{Binding IsMaximized, FallbackValue=False}"
-                               StatusText="{Binding AnalysisPreparationText}">
+                               IsMaximized="{Binding IsMaximized, FallbackValue=False}">
         <shared:AnalysisPanelShell.HeaderContent>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ComboBox ItemsSource="{Binding SpecparamAnalysis.AvailableChannels}"
@@ -47,37 +46,40 @@
         </shared:AnalysisPanelShell.HeaderContent>
 
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#F8FAFC">
-            <StackPanel x:Name="DashboardRoot" Margin="10" Background="#F8FAFC">
-                <!-- Metadata, Follow-Cursor & Export Strip -->
-                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,8">
-                    <StackPanel>
-                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
-                            <TextBlock Text="{Binding SpecparamAnalysis.MetadataSummaryText}"
-                                       FontSize="11" Foreground="#475569" VerticalAlignment="Center" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding SpecparamAnalysis.StatusText}"
-                                       FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0" />
-                        </WrapPanel>
-                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <StackPanel x:Name="DashboardRoot" Margin="12,8,12,12" Background="#F8FAFC">
+                <!-- Single-row compact toolbar -->
+                <Border Style="{StaticResource ResearchToolbarCardStyle}" Margin="0,0,0,10">
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                             <CheckBox Content="跟随游标"
                                       IsChecked="{Binding SpecparamAnalysis.FollowCursor, Mode=TwoWay}"
-                                      FontSize="11" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,10,0"
+                                      FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,10,0"
                                       ToolTip="开启后拖动或播放波形时自动刷新当前位置 FOOOF 分解；取消勾选可锁定当前画面" />
                             <CheckBox Content="对数频率轴"
                                       IsChecked="{Binding SpecparamAnalysis.UseLogFrequencyAxis, Mode=TwoWay}"
-                                      FontSize="11" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                      FontSize="11.5" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,12,0" />
                             <Button Content="重新拟合"
                                     Command="{Binding Owner.RunSpecparamAnalysisCommand}"
-                                    Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="24" Padding="9,0" FontSize="11" Margin="0,0,4,0" />
+                                    Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11.5" Margin="0,0,6,0" />
                             <Button Content="导出图像" Click="OnExportPngClick"
-                                    Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="24" Padding="8,0" FontSize="11" Margin="0,0,4,0" />
+                                    Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="10,0" FontSize="11.5" Margin="0,0,6,0" />
                             <Button Content="导出 CSV" Click="OnExportCsvClick"
-                                    Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="24" Padding="8,0" FontSize="11" />
-                        </WrapPanel>
-                    </StackPanel>
+                                    Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="10,0" FontSize="11.5" />
+                        </StackPanel>
+                        <DockPanel LastChildFill="True" VerticalAlignment="Center">
+                            <Border DockPanel.Dock="Left" Style="{StaticResource ResearchBadgeBorderStyle}" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SpecparamAnalysis.StatusText}"
+                                           FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" />
+                            </Border>
+                            <TextBlock Text="{Binding SpecparamAnalysis.MetadataSummaryText}"
+                                       FontSize="11.5" Foreground="#334155" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding SpecparamAnalysis.MetadataSummaryText}" />
+                        </DockPanel>
+                    </DockPanel>
                 </Border>
 
                 <!-- Warnings -->
-                <Border Background="#FEF3C7" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,8"
+                <Border Style="{StaticResource ResearchWarningBannerStyle}" Margin="0,0,0,10"
                         Visibility="{Binding SpecparamAnalysis.HasWarnings, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="{Binding SpecparamAnalysis.WarningsText}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
                 </Border>
@@ -86,12 +88,12 @@
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.45*" />
-                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="12" />
                         <ColumnDefinition Width="1.0*" />
                     </Grid.ColumnDefinitions>
 
                     <!-- Left: Decomposition + Flattened Spectrum -->
-                    <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10">
+                    <Border Grid.Column="0" Style="{StaticResource ResearchPanelCardStyle}">
                         <StackPanel>
                             <TextBlock Text="FOOOF 频谱周期与非周期分解 (Periodic + Aperiodic Fit)"
                                        FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" />

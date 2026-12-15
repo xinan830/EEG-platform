@@ -76,14 +76,11 @@ public sealed class ConnectivityMatrixControl : FrameworkElement
         var n = channels.Count;
         var col = Math.Clamp((int)((pt.X - gridBounds.X) / (gridBounds.Width / n)), 0, n - 1);
         var row = Math.Clamp((int)((pt.Y - gridBounds.Y) / (gridBounds.Height / n)), 0, n - 1);
+        Cursor = Cursors.Cross;
         if (row != hoveredRow || col != hoveredCol)
         {
             hoveredRow = row;
             hoveredCol = col;
-            var val = row < matrix.Count && col < matrix[row].Count ? matrix[row][col] : 0d;
-            ToolTip = row == col
-                ? $"{channels[row]}（自身导联）"
-                : $"{channels[row]} ↔ {channels[col]} · {MetricLabel ?? "连接"} = {val:0.000}";
             InvalidateVisual();
         }
     }
@@ -96,9 +93,9 @@ public sealed class ConnectivityMatrixControl : FrameworkElement
 
     private void ClearHover()
     {
+        Cursor = null;
         if (hoveredRow < 0 && hoveredCol < 0) return;
         hoveredRow = hoveredCol = -1;
-        ToolTip = null;
         InvalidateVisual();
     }
 
@@ -135,12 +132,17 @@ public sealed class ConnectivityMatrixControl : FrameworkElement
         var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(40, 148, 163, 184)), 0.5);
         var labelSize = Math.Clamp(cell * 0.50, 8.5, 11);
 
+        var hasHover = hoveredRow >= 0 && hoveredCol >= 0 && hoveredRow < n && hoveredCol < n;
         for (var r = 0; r < n; r++)
         {
-            var rowLabel = CreateText(channels[r], labelSize, Color.FromRgb(51, 65, 85));
+            var isHoverRow = hasHover && r == hoveredRow;
+            var rowLabel = CreateText(channels[r], labelSize,
+                isHoverRow ? Color.FromRgb(15, 23, 42) : Color.FromRgb(51, 65, 85), isHoverRow);
             dc.DrawText(rowLabel, new Point(Math.Max(6, originX - rowLabel.Width - 7), originY + r * cell + (cell - rowLabel.Height) * 0.5));
 
-            var colLabel = CreateText(channels[r], labelSize, Color.FromRgb(51, 65, 85));
+            var isHoverCol = hasHover && r == hoveredCol;
+            var colLabel = CreateText(channels[r], labelSize,
+                isHoverCol ? Color.FromRgb(15, 23, 42) : Color.FromRgb(51, 65, 85), isHoverCol);
             var anchor = new Point(originX + r * cell + cell * 0.45, originY - 6);
             dc.PushTransform(new RotateTransform(-45, anchor.X, anchor.Y));
             dc.DrawText(colLabel, new Point(anchor.X, anchor.Y - colLabel.Height * 0.5));
@@ -164,13 +166,65 @@ public sealed class ConnectivityMatrixControl : FrameworkElement
 
         dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(Color.FromRgb(203, 213, 225)), 1.0), gridBounds, 2, 2);
 
-        if (hoveredRow >= 0 && hoveredCol >= 0 && hoveredRow < n && hoveredCol < n)
+        if (hasHover)
         {
+            var bandBrush = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255));
+            dc.DrawRectangle(bandBrush, null, new Rect(originX, originY + hoveredRow * cell, size, cell));
+            dc.DrawRectangle(bandBrush, null, new Rect(originX + hoveredCol * cell, originY, cell, size));
             var hlRect = new Rect(originX + hoveredCol * cell, originY + hoveredRow * cell, cell, cell);
-            dc.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromRgb(15, 23, 42)), 1.6), hlRect);
+            dc.DrawRectangle(null, new Pen(Brushes.White, 2.0), hlRect);
+            dc.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromRgb(15, 23, 42)), 1.2), hlRect);
         }
 
         DrawColorbar(dc, originX + size + 16, originY, size, threshold);
+
+        if (hasHover)
+        {
+            var val = hoveredRow < matrix.Count && hoveredCol < matrix[hoveredRow].Count ? Math.Clamp(matrix[hoveredRow][hoveredCol], 0d, 1d) : 0d;
+            var swatchColor = hoveredRow == hoveredCol ? Color.FromRgb(226, 232, 240) : EvalTurbo(val);
+            if (hoveredRow != hoveredCol && val < threshold) swatchColor = BlendWithWhite(swatchColor, 0.74);
+            DrawHoverCallout(dc, channels, originX, originY, cell, hoveredRow, hoveredCol, val, swatchColor);
+        }
+    }
+
+    private void DrawHoverCallout(
+        DrawingContext dc, IReadOnlyList<string> channels, double originX, double originY, double cell,
+        int row, int col, double val, Color swatchColor)
+    {
+        var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var semiBold = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+        var bold = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+        var metricName = string.IsNullOrWhiteSpace(MetricLabel) ? "连接强度" : MetricLabel!;
+        var titleText = row == col ? $"{channels[row]}（自身导联）" : $"{channels[row]} ↔ {channels[col]}";
+        var valueText = row == col ? "对角线（自身导联）" : $"{metricName}：{val:F4}";
+
+        var titleFt = new FormattedText(titleText, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            semiBold, 10.5, Brushes.White, dpi);
+        var valFt = new FormattedText(valueText, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            bold, 10.5, new SolidColorBrush(Color.FromRgb(248, 250, 252)), dpi);
+
+        var cardW = Math.Max(titleFt.Width, valFt.Width + 14) + 18;
+        var cardH = titleFt.Height + valFt.Height + 14;
+        var cellRect = new Rect(originX + col * cell, originY + row * cell, cell, cell);
+
+        var x = cellRect.Right + 10;
+        if (x + cardW > ActualWidth - 6)
+            x = cellRect.Left - cardW - 10;
+        x = Math.Clamp(x, 4, Math.Max(4, ActualWidth - cardW - 4));
+        var y = Math.Clamp(cellRect.Top + (cellRect.Height - cardH) * 0.5, 4, Math.Max(4, ActualHeight - cardH - 4));
+
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(40, 15, 23, 42)), null,
+            new Rect(x, y + 2, cardW, cardH), 6, 6);
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(240, 15, 23, 42)),
+            new Pen(new SolidColorBrush(Color.FromRgb(100, 116, 139)), 1.0),
+            new Rect(x, y, cardW, cardH), 6, 6);
+
+        dc.DrawText(titleFt, new Point(x + 9, y + 6));
+        var swatchY = y + 6 + titleFt.Height + 2 + (valFt.Height - 8) * 0.5;
+        dc.DrawRoundedRectangle(new SolidColorBrush(swatchColor),
+            new Pen(new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)), 0.8),
+            new Rect(x + 9, swatchY, 8, 8), 2, 2);
+        dc.DrawText(valFt, new Point(x + 23, y + 6 + titleFt.Height + 2));
     }
 
     private void DrawColorbar(DrawingContext dc, double barX, double barY, double barHeight, double threshold)
@@ -193,10 +247,10 @@ public sealed class ConnectivityMatrixControl : FrameworkElement
         }
     }
 
-    private FormattedText CreateText(string text, double size, Color color) =>
+    private FormattedText CreateText(string text, double size, Color color, bool bold = false) =>
         new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            new Typeface("Segoe UI"), size, new SolidColorBrush(color),
-            VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal),
+            size, new SolidColorBrush(color), VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
     private static Color EvalTurbo(double t)
     {

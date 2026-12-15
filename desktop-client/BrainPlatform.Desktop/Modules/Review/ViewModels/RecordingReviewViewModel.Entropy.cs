@@ -14,8 +14,12 @@ public sealed partial class RecordingReviewViewModel
     private CancellationTokenSource? entropyCancellation;
     private long entropyRevision;
     private double? lastEntropyCursorSeconds;
-    private ReviewAnalysisCardViewModel? entropyPendingSlot;
+    private EntropyPendingRefresh? entropyPendingRefresh;
     private string? lastEntropyRequestKey;
+
+    private sealed record EntropyPendingRefresh(
+        ReviewAnalysisCardViewModel Slot, bool Debounce, bool PlaybackAdvance,
+        bool ForceRefresh, CancellationToken ExternalToken);
 
     public EntropyReviewAnalysisViewModel EntropyAnalysis { get; } = new();
     public ICommand OpenEntropyAnalysisCommand { get; private set; } = null!;
@@ -48,7 +52,7 @@ public sealed partial class RecordingReviewViewModel
         CancelEntropyRequest();
         lastEntropyRequestKey = null;
         lastEntropyCursorSeconds = null;
-        if (ReferenceEquals(entropyPendingSlot, slot)) entropyPendingSlot = null;
+        if (entropyPendingRefresh?.Slot == slot) entropyPendingRefresh = null;
         EntropyAnalysis.Clear("熵值与复杂度面板已关闭。");
         slot.AnalysisPreparationText = string.Empty;
     }
@@ -57,7 +61,7 @@ public sealed partial class RecordingReviewViewModel
     {
         Interlocked.Increment(ref entropyRevision);
         entropyCancellation?.Cancel();
-        entropyPendingSlot = null;
+        entropyPendingRefresh = null;
         if (!string.IsNullOrEmpty(pendingMessage))
             EntropyAnalysis.SetLoadingStatus(pendingMessage);
     }
@@ -92,7 +96,13 @@ public sealed partial class RecordingReviewViewModel
 
         if (entropyCancellation is not null)
         {
-            entropyPendingSlot = slot;
+            var previous = entropyPendingRefresh;
+            entropyPendingRefresh = new EntropyPendingRefresh(
+                slot,
+                previous is null ? debounce : previous.Debounce && debounce,
+                playbackAdvance && (previous?.PlaybackAdvance ?? true),
+                forceRefresh || (previous?.ForceRefresh ?? false),
+                externalToken);
             if (!playbackAdvance)
             {
                 Interlocked.Increment(ref entropyRevision);
@@ -118,11 +128,7 @@ public sealed partial class RecordingReviewViewModel
             var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
             token.ThrowIfCancellationRequested();
 
-            var selection = montageSelection.Capture();
-            var montage = ResolveAnalysisMontage(recorded, selection.SelectedMontage);
-            if (selection.SelectedMontage is not null && montage is null)
-                throw new ReviewInputMappingException("montage_snapshot_unavailable",
-                    "后端没有当前导联快照，不能沿用旧导联结果。", "montage");
+            var montage = ResolveRequiredAnalysisMontage(recorded);
 
             if (DurationSeconds < 20d)
             {
@@ -175,11 +181,13 @@ public sealed partial class RecordingReviewViewModel
         {
             if (ReferenceEquals(entropyCancellation, cts)) entropyCancellation = null;
             cts.Dispose();
-            if (entropyPendingSlot is { IsClosed: false } pendingSlot && !analysisLifetime.IsCancellationRequested)
+            if (entropyPendingRefresh is { Slot.IsClosed: false } pending &&
+                OpenAnalysisSlots.Contains(pending.Slot) && !analysisLifetime.IsCancellationRequested)
             {
-                entropyPendingSlot = null;
-                if (!playbackAdvance)
-                    _ = RefreshEntropySlotAsync(pendingSlot);
+                entropyPendingRefresh = null;
+                _ = RefreshEntropySlotAsync(
+                    pending.Slot, pending.Debounce, pending.PlaybackAdvance,
+                    pending.ForceRefresh, pending.ExternalToken);
             }
         }
     }

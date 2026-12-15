@@ -1,0 +1,206 @@
+<UserControl x:Class="BrainPlatform.Desktop.Modules.Review.Views.GaussianHmmReviewPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shared="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis"
+             xmlns:hmm="clr-namespace:BrainPlatform.Desktop.Modules.Review.Views.GaussianHmm">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <shared:AnalysisPanelShell Title="{Binding CardHeaderTitle, FallbackValue='Gaussian-HMM'}"
+                               CloseCommand="{Binding CloseAnalysisCommand}"
+                               DockCommand="{Binding DockCommand, FallbackValue={x:Null}}"
+                               DockToolTip="{Binding DockToolTip, FallbackValue=停靠 / 分离}"
+                               MaximizeCommand="{Binding MaximizeCommand, FallbackValue={x:Null}}"
+                               MaximizeToolTip="{Binding MaximizeToolTip, FallbackValue=放大 / 还原}"
+                               IsMaximizeVisible="{Binding CanMaximize, FallbackValue=False}"
+                               IsMaximized="{Binding IsMaximized, FallbackValue=False}">
+        <shared:AnalysisPanelShell.HeaderContent>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ComboBox ItemsSource="{Binding GaussianHmmAnalysis.BandOptions}" SelectedValuePath="Id" DisplayMemberPath="Label"
+                          SelectedValue="{Binding GaussianHmmAnalysis.SelectedBand, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="104" Margin="0,0,4,0" />
+                <ComboBox ItemsSource="{Binding GaussianHmmAnalysis.IntervalOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                          SelectedValue="{Binding GaussianHmmAnalysis.SelectedIntervalSeconds, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="82" Margin="0,0,4,0" />
+                <ComboBox ItemsSource="{Binding GaussianHmmAnalysis.BinMsOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                          SelectedValue="{Binding GaussianHmmAnalysis.SelectedBinMs, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="66" Margin="0,0,4,0" />
+                <ComboBox ItemsSource="{Binding GaussianHmmAnalysis.StandardizeOptions}" SelectedValuePath="Id" DisplayMemberPath="Label"
+                          SelectedValue="{Binding GaussianHmmAnalysis.SelectedStandardizeMode, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="92" Margin="0,0,4,0" />
+                <ComboBox ItemsSource="{Binding GaussianHmmAnalysis.CovarianceOptions}" SelectedValuePath="Id" DisplayMemberPath="Label"
+                          SelectedValue="{Binding GaussianHmmAnalysis.SelectedCovarianceType, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="112" Margin="0,0,4,0" />
+                <ComboBox ItemsSource="{Binding GaussianHmmAnalysis.StateCountOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
+                          SelectedValue="{Binding GaussianHmmAnalysis.SelectedStateCount, UpdateSourceTrigger=PropertyChanged}"
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="56" />
+            </StackPanel>
+        </shared:AnalysisPanelShell.HeaderContent>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#F8FAFC">
+            <StackPanel Margin="12,8,12,12" Background="#F8FAFC">
+                <Border Style="{StaticResource ResearchToolbarCardStyle}" Margin="0,0,0,10">
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <Button Content="重新拟合" Command="{Binding Owner.RunGaussianHmmAnalysisCommand}"
+                                    Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11.5" Margin="0,0,6,0" />
+                            <Button Content="导出 CSV" Click="OnExportCsvClick" IsEnabled="{Binding GaussianHmmAnalysis.CanExport}"
+                                    Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="10,0" FontSize="11.5" />
+                        </StackPanel>
+                        <DockPanel LastChildFill="True" VerticalAlignment="Center">
+                            <Border DockPanel.Dock="Left" Style="{StaticResource ResearchBadgeBorderStyle}" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding GaussianHmmAnalysis.StatusText}" FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" />
+                            </Border>
+                            <TextBlock Text="{Binding GaussianHmmAnalysis.MetadataSummaryText}" FontSize="11.5" Foreground="#334155"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding GaussianHmmAnalysis.MetadataSummaryText}" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </DockPanel>
+                </Border>
+
+                <Border Style="{StaticResource ResearchWarningBannerStyle}" Margin="0,0,0,10"
+                        Visibility="{Binding GaussianHmmAnalysis.HasWarnings, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="{Binding GaussianHmmAnalysis.WarningsText}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
+                </Border>
+
+                <Border Style="{StaticResource ResearchPanelCardStyle}" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="文件绝对时间 Viterbi 状态序列带（点击跳转时刻与状态；灰色表示坏段/边缘裁剪/过短不可用段）"
+                                   FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" TextWrapping="Wrap" />
+                        <hmm:GaussianHmmRibbonControl x:Name="StateRibbon" Height="58"
+                                                      Bins="{Binding GaussianHmmAnalysis.Bins}"
+                                                      CursorSeconds="{Binding GaussianHmmAnalysis.CursorSeconds}" />
+                    </StackPanel>
+                </Border>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.0*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="1.2*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Style="{StaticResource ResearchPanelCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding GaussianHmmAnalysis.StatePatternTitle}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,8" TextWrapping="Wrap" />
+                            <hmm:GaussianHmmPatternControl Height="280"
+                                                           State="{Binding GaussianHmmAnalysis.ActiveState}"
+                                                           Channels="{Binding GaussianHmmAnalysis.Channels}" />
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel Grid.Column="2">
+                        <Border Style="{StaticResource ResearchPanelCardStyle}" Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock Text="HMM 状态统计（点击切换发射均值分布）" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" />
+                                <Border Style="{StaticResource ResearchTableHeaderBorderStyle}" Margin="0,0,0,2">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="58" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="状态" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                                        <TextBlock Grid.Column="1" Text="占比" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" />
+                                        <TextBlock Grid.Column="2" Text="频次" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" />
+                                        <TextBlock Grid.Column="3" Text="均长" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" />
+                                        <TextBlock Grid.Column="4" Text="均值" FontSize="11" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Right" />
+                                    </Grid>
+                                </Border>
+                                <ItemsControl ItemsSource="{Binding GaussianHmmAnalysis.StateRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Click="OnStateRowClick" Tag="{Binding StateId}" Style="{StaticResource ResearchStateRowButtonStyle}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="58" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding StateLabel}" FontSize="11" FontWeight="SemiBold" Foreground="#7C3AED" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding OccupancyText}" FontSize="11" Foreground="#0F172A" HorizontalAlignment="Right" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding OccurrenceText}" FontSize="11" Foreground="#475569" HorizontalAlignment="Right" />
+                                                    <TextBlock Grid.Column="3" Text="{Binding MeanDurationText}" FontSize="11" Foreground="#475569" HorizontalAlignment="Right" />
+                                                    <TextBlock Grid.Column="4" Text="{Binding MeanEnvelopeText}" FontSize="11" Foreground="#0F172A" HorizontalAlignment="Right" />
+                                                </Grid>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource ResearchPanelCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="学习转移矩阵 (transmat_) 与经验 Viterbi 转移" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,8" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="模型学习转移 (transmat_)" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,3" />
+                                        <ItemsControl ItemsSource="{Binding GaussianHmmAnalysis.LearnedTransitionRows}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock FontSize="10.5" Foreground="#334155" TextWrapping="Wrap" Margin="0,2">
+                                                        <Run Text="{Binding FromLabel, Mode=OneWay}" FontWeight="SemiBold" />
+                                                        <Run Text="：" />
+                                                        <Run Text="{Binding RowSummary, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="无桥接经验转移 (Viterbi)" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,3" />
+                                        <ItemsControl ItemsSource="{Binding GaussianHmmAnalysis.EmpiricalTransitionRows}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock FontSize="10.5" Foreground="#334155" TextWrapping="Wrap" Margin="0,2">
+                                                        <Run Text="{Binding FromLabel, Mode=OneWay}" FontWeight="SemiBold" />
+                                                        <Run Text="：" />
+                                                        <Run Text="{Binding RowSummary, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding GaussianHmmAnalysis.DiagnosticRows}" Margin="0,8,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,2">
+                                                <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" />
+                                                <Run Text="：" />
+                                                <Run Text="{Binding Value, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <Border Style="{StaticResource ResearchFooterProvenanceStyle}" Margin="0,10,0,0">
+                    <TextBlock TextWrapping="Wrap" FontSize="10.5" Foreground="#64748B">
+                        <Run Text="观测空间 Gaussian-HMM（非 TDE-HMM / DyNeMo） · " FontWeight="SemiBold" />
+                        <Run Text="{Binding GaussianHmmAnalysis.ConvergenceSummaryText, Mode=OneWay}" />
+                    </TextBlock>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </shared:AnalysisPanelShell>
+</UserControl>

@@ -243,13 +243,15 @@ def detect_artifact_segments(
     spec: ArtifactRejectionSpec,
     *,
     start_sample_offset: int = 0,
+    amplitude_values_v: np.ndarray | None = None,
     muscle_values_v: np.ndarray | None = None,
     valid_channel_names: Sequence[str] | None = None,
 ) -> ArtifactSegmentReport:
     """Detect amplitude-PTP, MNE muscle z-score, and manual bad segments on sample-major V data.
 
-    Pass unfiltered broadband ``muscle_values_v`` when ``values_v`` has already been low-pass
-    filtered below the muscle EMG band so 110-140 Hz EMG bursts are not attenuated away.
+    ``amplitude_values_v`` may provide the finite-run analysis-band signal used for PTP
+    detection while ``values_v`` remains the broadband source used for masking/manual
+    coordinates. Pass unfiltered broadband ``muscle_values_v`` so EMG is not attenuated.
     """
     norm = spec.normalized()
     data = np.asarray(values_v, dtype=np.float64)
@@ -261,6 +263,9 @@ def detect_artifact_segments(
     muscle_data = data if muscle_values_v is None else np.asarray(muscle_values_v, dtype=np.float64)
     if muscle_data.shape != data.shape:
         raise ValueError("肌电检测源矩阵形状必须与主信号矩阵一致")
+    amplitude_data = data if amplitude_values_v is None else np.asarray(amplitude_values_v, dtype=np.float64)
+    if amplitude_data.shape != data.shape:
+        raise ValueError("峰峰值检测源矩阵形状必须与主信号矩阵一致")
     rate = float(sfreq_hz)
     if not np.isfinite(rate) or rate <= 0:
         raise ValueError("采样率必须为有限正数")
@@ -276,7 +281,7 @@ def detect_artifact_segments(
 
     if norm.peak_to_peak_uv is not None:
         found.extend(_detect_amplitude_ptp_segments(
-            data, rate, names,
+            amplitude_data, rate, names,
             threshold_v=norm.peak_to_peak_uv * 1e-6,
             window_s=norm.amplitude_window_s,
             min_duration_samples=min_dur_samples,

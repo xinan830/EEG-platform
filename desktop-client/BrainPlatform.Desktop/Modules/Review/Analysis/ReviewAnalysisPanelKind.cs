@@ -17,4 +17,6 @@ public enum ReviewAnalysisPanelKind
     Entropy,
     Pac,
     DynamicConnectivity,
+    EnvelopeCap,
+    GaussianHmm,
 }

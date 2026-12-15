@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 import hashlib
 import json
-from threading import Lock
+from typing import Any
 
 import numpy as np
 
@@ -30,6 +29,7 @@ from app.services.analysis.microstates_reference import (
     microstates_reference_profile_id,
     resolve_selected_microstates_reference,
 )
+from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 from app.scientific.primitives import idw_geometry
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
 from app.services.recordings.electrode_locations import resolve_montage_2d_coordinates
@@ -72,18 +72,13 @@ class MicrostatesService:
     ) -> None:
         self._recordings = recordings
         self._offline_preprocessing = offline_preprocessing
-        self._cache_lock = Lock()
-        self._cache: OrderedDict[str, tuple[str, MicrostatesAnalyzeResponse]] = OrderedDict()
+        self._cache = GenerationBoundedResponseCache[MicrostatesAnalyzeResponse](_CACHE_CAPACITY)
 
     def clear_caches(self) -> None:
-        with self._cache_lock:
-            self._cache.clear()
+        self._cache.clear()
 
     def invalidate_recording(self, recording_id: str) -> None:
-        with self._cache_lock:
-            keys = [k for k, (rec_id, _) in self._cache.items() if rec_id == recording_id]
-            for k in keys:
-                self._cache.pop(k, None)
+        self._cache.invalidate_recording(recording_id)
 
     @staticmethod
     def _build_cache_key(
@@ -120,7 +115,12 @@ class MicrostatesService:
         self,
         recording_id: str,
         request: MicrostatesAnalyzeRequest,
+        *,
+        execution_context: Any = None,
     ) -> MicrostatesAnalyzeResponse:
+        check_cancelled = execution_context.check_cancelled if execution_context is not None else lambda: None
+        check_cancelled()
+        generation = self._cache.snapshot_generation()
         recording = self._recordings.require_recording(recording_id)
         effective_montage_id = request.montage_id or recording.selected_montage_id
         target_recording = (
@@ -155,7 +155,9 @@ class MicrostatesService:
             artifact_rejection_spec=art_spec if (art_spec and art_spec.is_active) else None,
             artifact_removal_spec=rem_spec if (rem_spec and rem_spec.is_active) else None,
             raw_unprojected=False,
+            execution_context=execution_context,
         )
+        check_cancelled()
 
         cache_key = self._build_cache_key(
             recording_id,
@@ -164,11 +166,9 @@ class MicrostatesService:
             reference_identity,
             effective_montage_id,
         )
-        with self._cache_lock:
-            cached = self._cache.get(cache_key)
-            if cached is not None:
-                self._cache.move_to_end(cache_key)
-                return cached[1]
+        cached = self._cache.get(cache_key, generation)
+        if cached is not None:
+            return cached
 
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
@@ -194,6 +194,7 @@ class MicrostatesService:
         coords_list: list[tuple[float, float]] = []
 
         for idx, ch_name in enumerate(prepared.channel_names):
+            check_cancelled()
             ch_fold = ch_name.casefold()
             if ch_fold not in scientific:
                 if ch_fold not in seen_excluded:
@@ -248,7 +249,9 @@ class MicrostatesService:
             smooth_window_ms=request.smooth_window_ms,
             bad_intervals_samples=bad_intervals_rel,
             apply_average_reference=apply_algorithm_average_reference,
+            check_cancelled=check_cancelled,
         )
+        check_cancelled()
 
         warnings = list(result.warnings)
         preprocessing_active = any(spec is not None and spec.is_active for spec in (bad_spec, art_spec, rem_spec))
@@ -363,10 +366,10 @@ class MicrostatesService:
             },
         )
 
-        with self._cache_lock:
-            self._cache[cache_key] = (recording_id, response)
-            self._cache.move_to_end(cache_key)
-            while len(self._cache) > _CACHE_CAPACITY:
-                self._cache.popitem(last=False)
+        publish = lambda: self._cache.put_if_current(cache_key, recording_id, generation, response)
+        if execution_context is None:
+            publish()
+        else:
+            execution_context.publish_if_active(publish)
 
         return response

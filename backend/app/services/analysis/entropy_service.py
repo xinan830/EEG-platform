@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 import hashlib
 from importlib.metadata import PackageNotFoundError, version
 import json
-from threading import RLock
 from typing import Any
 
 import numpy as np
@@ -20,7 +18,7 @@ from app.models.entropy import (
 )
 from app.scientific.contracts.preprocessing import STANDARD_MONTAGE_NAME
 from app.scientific.primitives import NON_CORTICAL_CHANNEL_KEYS, canonical_channel_key
-from app.scientific.primitives.entropy_map import (
+from app.scientific.primitives import (
     ENTROPY_MAP_ALGORITHM_VERSION,
     EntropyMetricSummary,
     build_entropy_topomap,
@@ -32,6 +30,7 @@ from app.services.recordings.recording_channel_roles import (
     role_fingerprint,
     scientific_channel_names,
 )
+from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 
 try:
     IMPLEMENTATION_IDENTITY = f"brain-platform-backend-{version('brain-platform-backend')}"
@@ -68,20 +67,13 @@ class EntropyService:
     def __init__(self, recordings: Any, offline_preprocessing: Any, *, max_cache_entries: int = 24) -> None:
         self._recordings = recordings
         self._offline_preprocessing = offline_preprocessing
-        self._max_cache_entries = max(4, int(max_cache_entries))
-        self._cache_lock = RLock()
-        self._cache: OrderedDict[str, tuple[str, EntropyAnalyzeResponse]] = OrderedDict()
+        self._cache = GenerationBoundedResponseCache[EntropyAnalyzeResponse](max_cache_entries)
 
     def clear_caches(self) -> None:
-        with self._cache_lock:
-            self._cache.clear()
+        self._cache.clear()
 
     def invalidate_recording(self, recording_id: str) -> int:
-        with self._cache_lock:
-            keys = [k for k, (rid, _) in self._cache.items() if rid == recording_id]
-            for k in keys:
-                self._cache.pop(k, None)
-            return len(keys)
+        return self._cache.invalidate_recording(recording_id)
 
     @staticmethod
     def _build_cache_key(
@@ -103,7 +95,11 @@ class EntropyService:
 
     def analyze(
         self, recording_id: str, request: EntropyAnalyzeRequest, *, request_id: str | None = None,
+        execution_context: Any = None,
     ) -> EntropyAnalyzeResponse:
+        check_cancelled = execution_context.check_cancelled if execution_context is not None else lambda: None
+        check_cancelled()
+        generation = self._cache.snapshot_generation()
         if request.spectral_low_hz >= request.spectral_high_hz:
             raise EntropyUnavailableError("INVALID_SPECTRAL_BAND", "频谱熵下限频率必须小于上限频率。")
         recording = self._recordings.require_recording(recording_id)
@@ -128,7 +124,9 @@ class EntropyService:
             bad_channel_spec=bad_spec if (bad_spec and bad_spec.is_active) else None,
             artifact_rejection_spec=art_spec if (art_spec and art_spec.is_active) else None,
             artifact_removal_spec=rem_spec if (rem_spec and rem_spec.is_active) else None,
+            execution_context=execution_context,
         )
+        check_cancelled()
 
         storage_dir = getattr(self._recordings, "storage_dir", None)
         roles = (
@@ -140,11 +138,11 @@ class EntropyService:
         cache_key = self._build_cache_key(
             recording_id, str(getattr(prepared, "source_identity", "") or ""), roles_sig, request,
         )
-        with self._cache_lock:
-            cached = self._cache.get(cache_key)
-            if cached is not None:
-                self._cache.move_to_end(cache_key)
-                return cached[1]
+        cached = self._cache.get(cache_key, generation)
+        if cached is not None:
+            check_cancelled()
+            cached.provenance["request_id"] = request_id
+            return cached
 
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
@@ -219,6 +217,7 @@ class EntropyService:
                 perm_delay=request.perm_delay,
                 spectral_low_hz=request.spectral_low_hz,
                 spectral_high_hz=request.spectral_high_hz,
+                check_cancelled=check_cancelled,
             )
         except ValueError as exc:
             msg = str(exc)
@@ -304,9 +303,9 @@ class EntropyService:
                 },
             },
         )
-        with self._cache_lock:
-            self._cache[cache_key] = (recording_id, response)
-            self._cache.move_to_end(cache_key)
-            while len(self._cache) > self._max_cache_entries:
-                self._cache.popitem(last=False)
+        publish = lambda: self._cache.put_if_current(cache_key, recording_id, generation, response)
+        if execution_context is None:
+            publish()
+        else:
+            execution_context.publish_if_active(publish)
         return response

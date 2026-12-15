@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 import hashlib
 from importlib.metadata import PackageNotFoundError, version
 import json
 import logging
-from threading import Lock
 from typing import Any
 
 import numpy as np
@@ -28,6 +26,7 @@ from app.scientific.primitives import (
     compute_specparam_decomposition,
 )
 from app.services.analysis.connectivity_service import _is_single_electrode_formula
+from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
 from app.services.recordings.electrode_locations import recording_map_coordinates, resolve_montage_2d_coordinates
 from app.services.recordings.recording_channel_roles import (
@@ -58,18 +57,13 @@ class SpecparamService:
     ) -> None:
         self._recordings = recordings
         self._offline_preprocessing = offline_preprocessing
-        self._cache_lock = Lock()
-        self._cache: OrderedDict[str, tuple[str, SpecparamAnalyzeResponse]] = OrderedDict()
+        self._cache = GenerationBoundedResponseCache[SpecparamAnalyzeResponse](_CACHE_CAPACITY)
 
     def clear_caches(self) -> None:
-        with self._cache_lock:
-            self._cache.clear()
+        self._cache.clear()
 
     def invalidate_recording(self, recording_id: str) -> None:
-        with self._cache_lock:
-            keys = [k for k, (rec_id, _) in self._cache.items() if rec_id == recording_id]
-            for k in keys:
-                self._cache.pop(k, None)
+        self._cache.invalidate_recording(recording_id)
 
     @staticmethod
     def _build_cache_key(
@@ -97,7 +91,11 @@ class SpecparamService:
         recording_id: str,
         request: SpecparamAnalyzeRequest,
         request_id: str | None = None,
+        execution_context: Any = None,
     ) -> SpecparamAnalyzeResponse:
+        check_cancelled = execution_context.check_cancelled if execution_context is not None else lambda: None
+        check_cancelled()
+        generation = self._cache.snapshot_generation()
         recording = self._recordings.require_recording(recording_id)
         target_recording = (
             self._recordings.select_analysis_montage(recording, request.montage_id)
@@ -119,7 +117,9 @@ class SpecparamService:
             bad_channel_spec=bad_spec if (bad_spec and bad_spec.is_active) else None,
             artifact_rejection_spec=art_spec if (art_spec and art_spec.is_active) else None,
             artifact_removal_spec=rem_spec if (rem_spec and rem_spec.is_active) else None,
+            execution_context=execution_context,
         )
+        check_cancelled()
 
         storage_dir = getattr(self._recordings, "storage_dir", None)
         roles = resolve_recording_roles(storage_dir, target_recording) if (storage_dir is not None and hasattr(target_recording, "extension")) else ()
@@ -131,11 +131,10 @@ class SpecparamService:
             roles_sig,
             request,
         )
-        with self._cache_lock:
-            cached = self._cache.get(cache_key)
-            if cached is not None:
-                self._cache.move_to_end(cache_key)
-                return cached[1]
+        cached = self._cache.get(cache_key, generation)
+        if cached is not None:
+            check_cancelled()
+            return cached
 
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
@@ -167,6 +166,7 @@ class SpecparamService:
         seen_excluded = {c.casefold() for c in excluded_non_cortical}
 
         for idx, ch_name in enumerate(prepared.channel_names):
+            check_cancelled()
             ch_fold = ch_name.casefold()
             if ch_fold not in scientific or canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
                 if ch_fold not in seen_excluded:
@@ -225,7 +225,9 @@ class SpecparamService:
             filter_low_hz=request.low_hz,
             filter_high_hz=request.high_hz,
             bad_intervals_samples=rejected_intervals_rel,
+            check_cancelled=check_cancelled,
         )
+        check_cancelled()
         for ch_res in result.channels:
             if not ch_res.success:
                 logger.warning(
@@ -375,10 +377,10 @@ class SpecparamService:
             },
         )
 
-        with self._cache_lock:
-            self._cache[cache_key] = (recording_id, response)
-            self._cache.move_to_end(cache_key)
-            while len(self._cache) > _CACHE_CAPACITY:
-                self._cache.popitem(last=False)
+        publish = lambda: self._cache.put_if_current(cache_key, recording_id, generation, response)
+        if execution_context is None:
+            publish()
+        else:
+            execution_context.publish_if_active(publish)
 
         return response

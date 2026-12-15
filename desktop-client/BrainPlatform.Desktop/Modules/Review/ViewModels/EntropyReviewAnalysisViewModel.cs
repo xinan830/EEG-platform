@@ -29,6 +29,7 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
     private double selectedWindowSeconds = 60.0d;
     private bool followCursor = true;
     private string selectedChannel = string.Empty;
+    private readonly ResearchChannelSelection channelSelection = new();
     private string statusText = "打开面板后自动计算归一化排列熵与频谱熵。";
     private string metadataSummaryText = string.Empty;
     private string provenanceSummaryText = string.Empty;
@@ -52,6 +53,7 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
 
     public ObservableCollection<string> AvailableChannels { get; } = [];
     public ObservableCollection<EntropyChannelRow> ChannelRows { get; } = [];
+    public bool IsUpdatingChannels => channelSelection.IsRefreshing;
 
     public string SelectedMetric
     {
@@ -80,6 +82,7 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
         get => selectedChannel;
         set
         {
+            if (channelSelection.ShouldIgnoreTransientClear(value)) return;
             if (!SetProperty(ref selectedChannel, value)) return;
             UpdateActiveChannel();
         }
@@ -101,7 +104,9 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
     public void Clear(string message)
     {
         latestResponse = null;
-        AvailableChannels.Clear();
+        channelSelection.Clear(AvailableChannels);
+        selectedChannel = string.Empty;
+        RaisePropertyChanged(nameof(SelectedChannel));
         ChannelRows.Clear();
         ActiveTopomap = null;
         ActiveChannelResult = null;
@@ -115,19 +120,15 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
     public void ApplyResponse(EntropyAnalyzeResponse response)
     {
         latestResponse = response;
-        AvailableChannels.Clear();
-        foreach (var ch in response.ChannelNames) AvailableChannels.Add(ch);
-        if (AvailableChannels.Count > 0 && !AvailableChannels.Contains(SelectedChannel, StringComparer.OrdinalIgnoreCase))
-            selectedChannel = AvailableChannels[0];
+        selectedChannel = channelSelection.ReplaceOptions(
+            AvailableChannels, response.ChannelNames, SelectedChannel) ?? string.Empty;
         RaisePropertyChanged(nameof(SelectedChannel));
 
-        var effRef = response.Provenance?.GetValueOrDefault("effective_reference")?.ToString() ?? "未指定";
+        var effRef = ResearchDisplayFormatter.FormatReference(response.Provenance);
         MetadataSummaryText =
-            $"{response.ChannelNames.Count} 皮层导 | {response.StartSeconds:F1}–{response.EndSeconds:F1}s | 10s 窗 / 5s 步 | 参考: {effRef}";
+            $"{response.StartSeconds:F1}–{response.EndSeconds:F1}s · {response.ChannelNames.Count} 导 · {effRef}";
         ProvenanceSummaryText =
-            $"算法 {response.AlgorithmVersion} · AntroPy {response.AntropyVersion} · 采样率 {response.SamplingRateHz:F0} Hz · 排除非皮层: {(response.ExcludedNonCorticalChannels.Count > 0 ? string.Join(", ", response.ExcludedNonCorticalChannels) : "无")}";
-        StatusText = $"计算完成（有效总滑窗 {response.TotalWindowCount} 个）";
-
+            $"算法 {response.AlgorithmVersion} · AntroPy {response.AntropyVersion} · 10s 窗 / 5s 步 · 有效滑窗 {response.TotalWindowCount} · 采样率 {response.SamplingRateHz:F0} Hz · 排除非皮层: {(response.ExcludedNonCorticalChannels.Count > 0 ? string.Join(", ", response.ExcludedNonCorticalChannels) : "无")}";
         ChannelRows.Clear();
         foreach (var ch in response.Channels)
         {
@@ -156,6 +157,9 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
         }
         UpdateTopomapView();
         UpdateActiveChannel();
+        StatusText = ActiveChannelResult is null
+            ? $"所选通道“{SelectedChannel}”不在本次熵值结果中；已保留选择，请检查导联映射。"
+            : "已就绪";
         RaiseFlags();
     }
 
@@ -184,8 +188,7 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
     {
         if (latestResponse is null) { ActiveChannelResult = null; return; }
         ActiveChannelResult = latestResponse.Channels.FirstOrDefault(c =>
-            string.Equals(c.Channel, SelectedChannel, StringComparison.OrdinalIgnoreCase))
-            ?? latestResponse.Channels.FirstOrDefault();
+            string.Equals(c.Channel, SelectedChannel, StringComparison.OrdinalIgnoreCase));
     }
 
     public string? BuildCsvContent()

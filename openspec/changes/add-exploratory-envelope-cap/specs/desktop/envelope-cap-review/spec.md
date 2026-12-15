@@ -26,3 +26,11 @@ The Review ViewModel SHALL preserve pending `ForceRefresh`/`Debounce` intent on 
 #### Scenario: Parameter change blocks stale export and rejects late prior response
 - **WHEN** a slow CAP request is in flight and the user changes `band` or clicks refresh
 - **THEN** `CanExport` becomes `false` immediately, the superseded response cannot overwrite the newer state, and CSV export re-enables only after the latest response applies
+
+#### Scenario: Debounce and shared input cancellation immediately disable export
+- **WHEN** a request parameter including random seed changes, a debounced refresh begins, or shared Analysis input invalidation cancels a request
+- **THEN** existing data becomes stale before awaiting debounce/registration or running cancellation callbacks, and cancelled refreshes never re-enable export
+
+#### Scenario: A backend response arrives despite cancellation
+- **WHEN** a superseded request ignores cancellation and eventually returns, including after panel closure
+- **THEN** it cannot apply its response, restore export, or discard a pending forced refresh for the current request

@@ -91,6 +91,7 @@ def _window_spectral_entropy(
     sfreq: float,
     low_hz: float,
     high_hz: float,
+    check_cancelled: Callable[[], None] = lambda: None,
 ) -> float | None:
     """Compute normalized Shannon spectral entropy on 4 s Hann 50%-overlap Welch PSD."""
     n_samples = segment_v.size
@@ -108,6 +109,7 @@ def _window_spectral_entropy(
     psd_acc = np.zeros(freqs.size, dtype=np.float64)
     seg_count = 0
     for start in range(0, n_samples - nperseg + 1, step):
+        check_cancelled()
         sub = segment_v[start:start + nperseg]
         tapered = (sub - float(np.mean(sub))) * window
         fft_vals = np.fft.rfft(tapered)
@@ -144,6 +146,7 @@ def compute_entropy_complexity_map(
     perm_delay: int = 1,
     spectral_low_hz: float = 1.0,
     spectral_high_hz: float = 40.0,
+    check_cancelled: Callable[[], None] = lambda: None,
 ) -> EntropyMapResult:
     """Compute normalized PE and SE per channel over clean non-spliced 10 s / 5 s windows."""
     data = np.asarray(values_v, dtype=np.float64)
@@ -170,6 +173,7 @@ def compute_entropy_complexity_map(
 
     channel_results: list[EntropyChannelResult] = []
     for ch_idx, ch_name in enumerate(channel_names):
+        check_cancelled()
         col = data[:, ch_idx]
         bad_mask = global_bad | (~np.isfinite(col))
         for start, end in channel_bad.get(str(ch_name).casefold(), ()):
@@ -181,6 +185,7 @@ def compute_entropy_complexity_map(
         saw_flat = False
 
         for start in window_starts:
+            check_cancelled()
             end = start + win_samples
             if np.any(bad_mask[start:end]):
                 continue
@@ -192,7 +197,9 @@ def compute_entropy_complexity_map(
             if math.isfinite(pe):
                 pe_vals.append(min(1.0, max(0.0, pe)))
             if nyquist_ok:
-                se = _window_spectral_entropy(seg, rate, float(spectral_low_hz), float(spectral_high_hz))
+                se = _window_spectral_entropy(
+                    seg, rate, float(spectral_low_hz), float(spectral_high_hz), check_cancelled,
+                )
                 if se is not None:
                     se_vals.append(se)
 

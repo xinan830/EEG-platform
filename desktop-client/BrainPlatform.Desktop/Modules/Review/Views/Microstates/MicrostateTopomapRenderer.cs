@@ -3,6 +3,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Shared.Controls;
+using BrainPlatform.Desktop.Shared.Controls.Topomap;
 
 namespace BrainPlatform.Desktop.Modules.Review.Views.Microstates;
 
@@ -18,31 +19,9 @@ public static class MicrostateTopomapRenderer
         int height,
         double maxAbsUv)
     {
-        if (gridValues is null || width <= 0 || height <= 0 || gridValues.Count == 0)
-            return null;
-
-        var pixels = new byte[width * height * 4];
         var safeMax = maxAbsUv > 1e-9 && double.IsFinite(maxAbsUv) ? maxAbsUv : 1.0;
-
-        for (var row = 0; row < Math.Min(height, gridValues.Count); row++)
-        {
-            var rowValues = gridValues[row];
-            for (var col = 0; col < Math.Min(width, rowValues.Count); col++)
-            {
-                if (rowValues[col] is not { } value || !double.IsFinite(value))
-                    continue;
-                var color = MicrostatePalette.MapBipolar(value, safeMax);
-                var offset = (row * width + col) * 4;
-                pixels[offset] = color.B;
-                pixels[offset + 1] = color.G;
-                pixels[offset + 2] = color.R;
-                pixels[offset + 3] = 255;
-            }
-        }
-
-        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
-        bitmap.Freeze();
-        return bitmap;
+        return TopomapBitmapBuilder.BuildBitmap(
+            gridValues, width, height, value => MicrostatePalette.MapBipolar(value, safeMax));
     }
 
     public static void DrawFullTopomap(
@@ -69,16 +48,11 @@ public static class MicrostateTopomapRenderer
 
         if (bitmap is not null)
         {
-            var clip = new EllipseGeometry(
-                new Point(bounds.X + bounds.Width / 2.0, bounds.Y + bounds.Height / 2.0),
-                bounds.Width / 2.0,
-                bounds.Height / 2.0);
-            clip.Freeze();
-            dc.PushClip(clip);
-            dc.DrawImage(bitmap, bounds);
-            if (item.GridValues.Count > 1)
-                DrawContours(dc, item.GridValues, item.GridWidth, item.GridHeight, bounds, maxAbsUv);
-            dc.Pop();
+            TopomapBitmapBuilder.DrawClippedTopomap(dc, bitmap, bounds, item.GridWidth, item.GridHeight, ctx =>
+            {
+                if (item.GridValues.Count > 1)
+                    DrawContours(ctx, item.GridValues, item.GridWidth, item.GridHeight, bounds, maxAbsUv);
+            });
         }
 
         // Redraw crisp head outline over clipped image.
@@ -111,7 +85,7 @@ public static class MicrostateTopomapRenderer
             var clip = new EllipseGeometry(center, radius - 1.5, radius - 1.5);
             clip.Freeze();
             dc.PushClip(clip);
-            dc.DrawImage(bitmap, bounds);
+            dc.DrawImage(bitmap, TopomapBitmapBuilder.ComputeAlignedImageRect(bounds, bitmap.PixelWidth, bitmap.PixelHeight));
             dc.Pop();
         }
 

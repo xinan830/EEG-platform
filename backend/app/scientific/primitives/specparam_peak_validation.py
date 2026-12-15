@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Sequence
+from typing import Callable, Sequence
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -11,6 +11,7 @@ from scipy.signal import find_peaks, get_window
 from scipy.stats import t
 from specparam import SpectralModel
 
+from app.scientific.contracts.analysis_execution import ResearchAnalysisCancelled
 from .specparam_quality import DEFAULT_QUALITY_THRESHOLDS, SpecparamQualityThresholds
 
 
@@ -33,6 +34,7 @@ def compute_clean_welch_psd_uv2(
     sfreq: float,
     bad_mask: np.ndarray,
     min_analysis_duration_s: float,
+    check_cancelled: Callable[[], None] = lambda: None,
 ) -> tuple[np.ndarray, np.ndarray, int, int, int, float, float]:
     """Fixed 4s Hann window (50% overlap) with non-overlapping effective duration accounting."""
     n_samples, n_channels = values_v.shape
@@ -48,6 +50,7 @@ def compute_clean_welch_psd_uv2(
     total_segments = 0
     clean_segments = 0
     for start in range(0, n_samples - nperseg + 1, step):
+        check_cancelled()
         total_segments += 1
         end = start + nperseg
         if np.any(bad_mask[start:end]):
@@ -84,6 +87,7 @@ def compute_non_overlapping_block_spectra(
     freq_min_hz: float,
     freq_max_hz: float,
     thresholds: SpecparamQualityThresholds = DEFAULT_QUALITY_THRESHOLDS,
+    check_cancelled: Callable[[], None] = lambda: None,
 ) -> tuple[np.ndarray, list[np.ndarray]]:
     """Partition accepted 4 s windows on the original Welch grid into disjoint time blocks.
 
@@ -95,6 +99,7 @@ def compute_non_overlapping_block_spectra(
     starts = []
     next_free = 0
     for start in range(0, len(values_v) - nperseg + 1, nperseg // 2):
+        check_cancelled()
         if start >= next_free and not bad_mask[start:start + nperseg].any():
             starts.append(start)
             next_free = start + nperseg
@@ -105,8 +110,10 @@ def compute_non_overlapping_block_spectra(
     scale = 1e12 / (sfreq * np.sum(window ** 2))
     blocks = []
     for group in np.array_split(starts, count):
+        check_cancelled()
         power = np.zeros((values_v.shape[1], block_freqs.size))
         for start in group:
+            check_cancelled()
             segment = values_v[start:start + nperseg]
             centered = segment - segment.mean(axis=0)
             fft = np.fft.rfft(centered * window[:, None], axis=0)
@@ -119,6 +126,7 @@ def compute_non_overlapping_block_spectra(
 def exponent_interval(
     freqs: np.ndarray, spectra: list[np.ndarray], exponent: float, model_options: dict,
     min_blocks: int,
+    check_cancelled: Callable[[], None] = lambda: None,
 ) -> tuple[float | None, float | None]:
     """Approximate 95% interval using a delete-one-block jackknife with the original model.
 
@@ -132,6 +140,7 @@ def exponent_interval(
     powers = np.power(10.0, np.stack(spectra))
     estimates = []
     for omitted in range(n):
+        check_cancelled()
         psd = np.delete(powers, omitted, axis=0).mean(axis=0)
         try:
             model = SpectralModel(**model_options)
@@ -146,6 +155,8 @@ def exponent_interval(
                 if not np.log(freqs[0]) <= np.log(ap[1]) / ap[2] <= np.log(freqs[-1]):
                     return None, None
             estimates.append(float(ap[-1]))
+        except ResearchAnalysisCancelled:
+            raise
         except Exception:
             # Third-party fit errors affect only the interval, never the primary estimate.
             return None, None
@@ -181,6 +192,7 @@ def extract_block_peak_and_exponent_evidence(
     model_options: dict,
     exponent: float,
     thresholds: SpecparamQualityThresholds,
+    check_cancelled: Callable[[], None] = lambda: None,
 ) -> tuple[list[list[float]], tuple[float | None, float | None]]:
     """Independently detect local peaks and estimate exponent 95% CI across valid blocks."""
     if not block_log10_list or block_freqs.size < 6:
@@ -190,6 +202,7 @@ def extract_block_peak_and_exponent_evidence(
     detected_cfs_per_block: list[list[float]] = []
 
     for blk in block_log10_list:
+        check_cancelled()
         spec = blk[channel_idx]
         if not np.all(np.isfinite(spec)) or not np.any(spec > -11):
             continue
@@ -201,6 +214,8 @@ def extract_block_peak_and_exponent_evidence(
                 flat = spec - local.results.model.get_component("aperiodic", space="log")
                 if not np.isfinite(flat).all():
                     continue
+            except ResearchAnalysisCancelled:
+                raise
             except Exception:
                 continue  # Failed block fits cannot provide peak evidence.
         else:
@@ -211,7 +226,9 @@ def extract_block_peak_and_exponent_evidence(
         peak_indices, _ = find_peaks(flat, height=height_thresh, prominence=max(0.10, 1.5 * mad))
         detected_cfs_per_block.append([float(block_freqs[i]) for i in peak_indices])
 
-    interval = exponent_interval(block_freqs, spectra, exponent, model_options, thresholds.min_valid_subwindows)
+    interval = exponent_interval(
+        block_freqs, spectra, exponent, model_options, thresholds.min_valid_subwindows, check_cancelled,
+    )
     return detected_cfs_per_block, interval
 
 
