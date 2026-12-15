@@ -3,6 +3,11 @@
   "strong_review_lines": 600,
   "critical_lines": 1000,
   "reviews": {
+    "backend/app/scientific/primitives/source_forward_inverse.py": {
+      "decision": "keep",
+      "max_lines": 410,
+      "reason": "The MNE adapter keeps verified channel order, forward and inverse operator identity, projector handling and solver cancellation in one owner. The current file is 401 lines. Reassess extracting operator cache ownership before expanding the solver contract."
+    },
     "backend/tests/test_microstates.py": {
       "decision": "keep",
       "max_lines": 560,

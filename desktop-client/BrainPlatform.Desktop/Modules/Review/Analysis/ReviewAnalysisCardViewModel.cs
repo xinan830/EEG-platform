@@ -56,6 +56,7 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public bool IsDynamicConnectivity => AlgorithmId == RecordingReviewViewModel.DynamicConnectivityPanelId;
     public bool IsEnvelopeCap => AlgorithmId == RecordingReviewViewModel.EnvelopeCapPanelId;
     public bool IsGaussianHmm => AlgorithmId == RecordingReviewViewModel.GaussianHmmPanelId;
+    public bool IsSourceLocalization => AlgorithmId == RecordingReviewViewModel.SourceLocalizationPanelId;
 
     public string CardHeaderTitle => PanelKind switch
     {
@@ -74,6 +75,7 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
         ReviewAnalysisPanelKind.DynamicConnectivity => "动态连接状态",
         ReviewAnalysisPanelKind.EnvelopeCap => "包络共激活模式 (CAP)",
         ReviewAnalysisPanelKind.GaussianHmm => "Gaussian-HMM",
+        ReviewAnalysisPanelKind.SourceLocalization => "3D 源定位 (模板)",
         ReviewAnalysisPanelKind.Scalar => AlgorithmId switch
         {
             "faa" => "FAA",
@@ -107,6 +109,7 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public ICommand DockCommand { get; }
     public ICommand MaximizeCommand { get; }
     public ICommand FocusCommand { get; }
+    public ICommand RunSourceLocalizationCommand => owner.RunSourceLocalizationAnalysisCommand;
 
     public bool CanMaximize => !IsBottomPreferred && !IsFloating;
 
@@ -192,6 +195,7 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public DynamicConnectivityReviewViewModel DynamicConnectivityAnalysis => owner.DynamicConnectivityAnalysis;
     public EnvelopeCapReviewViewModel EnvelopeCapAnalysis => owner.EnvelopeCapAnalysis;
     public GaussianHmmReviewViewModel GaussianHmmAnalysis => owner.GaussianHmmAnalysis;
+    public SourceLocalizationReviewViewModel SourceLocalizationAnalysis => owner.SourceLocalizationAnalysis;
     internal RecordingReviewViewModel Owner => owner;
     public BrainPlatform.Desktop.Shared.Time.RecordingTimeDisplayContext TimeDisplay => owner.TimeDisplay;
     public double PositionSeconds => owner.PositionSeconds;

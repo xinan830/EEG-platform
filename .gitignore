@@ -34,6 +34,7 @@ ANT-Amplify/
 # Local release packages and generated PyInstaller specification
 /dist/
 /backend/brain_backend.spec
+backend/app/assets/source_model/*.fif
 
 # Keep reusable verification sources, not local results or build artifacts
 /_verify/*

@@ -1,0 +1,289 @@
+using System.Net;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using BrainPlatform.Desktop.Modules.Algorithms.Api;
+using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
+using BrainPlatform.Desktop.Modules.Review.Analysis;
+using BrainPlatform.Desktop.Modules.Review.ViewModels;
+using BrainPlatform.Desktop.Modules.Review.Views.SourceLocalization;
+
+namespace BrainPlatform.Desktop.Tests.Review;
+
+public sealed partial class RecordingReviewViewModelTests
+{
+    private sealed class FakeSourceLocalizationClient : IAlgorithmClient, ISourceLocalizationClient
+    {
+        public int StatusCalls { get; private set; }
+        public int AnalyzeCalls { get; private set; }
+        public SourceLocalizationGateResponse GateToReturn { get; set; } = new(
+            "template-source-gate-v5", false, true, false, true, true,
+            "SOURCE_MODEL_LICENSE_REVIEW_REQUIRED", "第三方数据再分发权尚未完成审核，禁止执行。",
+            "标准模板估计，非个体 MRI 定位", "fsaverage-ico5-bem3-sloreta-v1", "v1",
+            "source_model", [], false);
+
+        public Task<IReadOnlyList<AlgorithmCatalogItem>> ListAlgorithmsAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<AlgorithmCatalogItem>>(Array.Empty<AlgorithmCatalogItem>());
+        public Task<AnalysisRunResponse> CreateRunAsync(AnalysisRunRequest req, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<AnalysisRunResponse> GetRunAsync(string runId, CancellationToken ct) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlyList<RunArtifact>> ListArtifactsAsync(string runId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RunArtifact>>(Array.Empty<RunArtifact>());
+        public Task<StructuredPreviewResponse> GetStructuredPreviewAsync(string runId, int maxCells, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<SourceLocalizationGateResponse> GetSourceLocalizationStatusAsync(
+            bool forceRefresh = false, CancellationToken cancellationToken = default)
+        {
+            StatusCalls++;
+            return Task.FromResult(GateToReturn);
+        }
+
+        public Task<SourceLocalizationResponse> AnalyzeSourceLocalizationAsync(
+            string recordingId, SourceLocalizationRequest request, CancellationToken cancellationToken = default)
+        {
+            AnalyzeCalls++;
+            return Task.FromResult(BuildSampleSourceLocalizationResponse(recordingId, request.SelectedReference));
+        }
+    }
+
+    private static SourceSurfaceGeometry BuildSampleFsaverageSurface(string modelId = SourceSurfaceCompatibility.RequiredSurfaceId)
+    {
+        var n = SourceSurfaceCompatibility.ExpectedTotalVertices;
+        var verts = new float[n * 3];
+        var sulc = new float[n];
+        for (var i = 0; i < n; i++)
+        {
+            verts[i * 3] = (i % 64) * 0.002f - 0.06f;
+            verts[i * 3 + 1] = ((i / 64) % 64) * 0.002f - 0.06f;
+            verts[i * 3 + 2] = (i < SourceSurfaceCompatibility.ExpectedHemiVertices ? -0.02f : 0.02f);
+            sulc[i] = (i % 2 == 0) ? 0.4f : -0.4f;
+        }
+        return new SourceSurfaceGeometry(
+            modelId, "gnm_native", n,
+            SourceSurfaceCompatibility.ExpectedHemiVertices,
+            SourceSurfaceCompatibility.ExpectedHemiVertices,
+            verts, sulc, SourceSurfaceCompatibility.RequiredDisplaySurfaceSha256);
+    }
+
+    private static SourceLocalizationResponse BuildSampleSourceLocalizationResponse(string recordingId, string selectedRef)
+    {
+        var n = SourceSurfaceCompatibility.ExpectedTotalVertices;
+        var scoresLh = new float[n];
+        scoresLh[100] = 4.5f;
+        var scoresRh = new float[n];
+        scoresRh[SourceSurfaceCompatibility.ExpectedHemiVertices + 200] = 6.25f;
+        var b64Lh = EncodeScores(scoresLh);
+        var b64Rh = EncodeScores(scoresRh);
+
+        var prov = new SourceLocalizationProvenanceDto(
+            "source-localization-v1", "fsaverage-ico5-bem3-sloreta-v1", "v1", "template-source-gate-v5", "1.13.2",
+            "sLORETA", "sLORETA (dimensionless standardized score)",
+            SourceSurfaceCompatibility.RequiredSurfaceId, SourceSurfaceCompatibility.RequiredVertexMappingId,
+            "fsaverage_mri", SourceSurfaceCompatibility.ExpectedHemiVertices, SourceSurfaceCompatibility.ExpectedHemiVertices,
+            "montage-19", selectedRef, "average_reference_projection",
+            ["Fp1", "Fp2", "F7", "F3", "Fz", "F4", "F8", "T3", "C3", "Cz", "C4", "T4", "T5", "P3", "Pz", "P4", "T6", "O1", "O2"],
+            ["M1", "EOG1"], "reject", false, 250.0, 250.0, false, 0.85, "ad_hoc_diagonal", 3.0, 0.2, 0.8,
+            "标准模板估计，非个体 MRI 定位", "sha-manifest", SourceSurfaceCompatibility.RequiredDisplaySurfaceSha256);
+
+        SourceLocalizationFrameDto[] frames =
+        [
+            new(2.0, 500, true, null, "lh", 100, [-20.0, 10.0, 40.0], 4.5, b64Lh, 2.0),
+            new(8.0, 2000, false, "REJECTED_OR_NON_FINITE_GAP", null, null, null, null, null, null),
+            new(12.0, 3000, true, null, "rh", 200, [24.0, -12.0, 38.0], 6.25, b64Rh, 12.0),
+        ];
+
+        return new SourceLocalizationResponse(
+            recordingId, "req-1", true, "SOURCE_LOCALIZATION_OK", "ok", "标准模板估计，非个体 MRI 定位",
+            0.0, 20.0, frames, b64Lh, "lh", 100, [-20.0, 10.0, 40.0], 4.5, 42.0, [], prov);
+    }
+
+    private static string EncodeScores(float[] scores)
+    {
+        var bytes = new byte[scores.Length * 4];
+        Buffer.BlockCopy(scores, 0, bytes, 0, bytes.Length);
+        return Convert.ToBase64String(bytes);
+    }
+
+    [Fact]
+    public async Task SourceLocalization_ClosedGateShowsServerReasonAndNeverGeneratesDemoValues()
+    {
+        var configuration = Configuration();
+        var profile = Profile("采集导联", configuration);
+        var catalog = new RecordingMontageCatalogResult(profile, AcquisitionMontageStatus.Available,
+            new RawSignalViewDefinition(["F3", "O1"]), [new CompatibleRecordingMontage(profile)], []);
+        var montage = new HistoricalMontageDescriptor(profile.Id, "r1", "fp", profile.Name, true,
+            true, null, [new("F3-REF", "F3-REF", "F3", "V", true, null), new("O1-REF", "O1-REF", "O1", "V", true, null)], profile.Id);
+        var client = new FakeSourceLocalizationClient();
+        var coordinator = new ReviewAnalysisCoordinator(new PanelProvider("rbp") { MontageCatalogue = [montage] });
+        var registered = new RegisteredRecording(
+            Guid.NewGuid().ToString("N"), "sl.edf", ".edf", "sha", 250.0, 30.0, ["F3", "O1"], "r1", [montage]);
+        var reader = new FakeReader(Manifest(configuration), 30);
+
+        await using var vm = new RecordingReviewViewModel(
+            reader, catalog, recordingDirectory: "_temp/sl-fixture",
+            analysisCoordinators: [coordinator], algorithmClient: client, registeredAnalysisRecording: registered);
+        await vm.InitializeAsync();
+        await vm.OpenAnalysisAsync(RecordingReviewViewModel.SourceLocalizationPanelId);
+
+        Assert.True(vm.IsSourceLocalizationSlotOpen);
+        Assert.Equal(1, client.StatusCalls);
+        Assert.Equal(0, client.AnalyzeCalls);
+        Assert.False(vm.SourceLocalizationAnalysis.HasData);
+        Assert.False(vm.SourceLocalizationAnalysis.CanExport);
+        Assert.Contains("SOURCE_MODEL_LICENSE_REVIEW_REQUIRED", vm.SourceLocalizationAnalysis.GateReasonText);
+    }
+
+    [Fact]
+    public void SourceLocalization_SurfaceCompatibilityAndDualReferenceExport()
+    {
+        var fsSurface = BuildSampleFsaverageSurface();
+        var allenSurface = BuildSampleFsaverageSurface("allen-vh-m-cortex-v1");
+        var resp = BuildSampleSourceLocalizationResponse("rec-sl", "REF");
+
+        var (okFs, _) = SourceSurfaceCompatibility.Validate(fsSurface, resp.Provenance);
+        Assert.True(okFs);
+
+        var (okAllen, allenReason) = SourceSurfaceCompatibility.Validate(allenSurface, resp.Provenance);
+        Assert.False(okAllen);
+        Assert.Contains("Allen", allenReason);
+
+        var vm = new SourceLocalizationReviewViewModel();
+        vm.ApplyResponse(resp, fsSurface, "rec-sl", "montage-19");
+        Assert.True(vm.HasData);
+        Assert.True(vm.CanExport);
+        Assert.True(vm.CanExportImage);
+        Assert.Equal("标准模板估计，非个体 MRI 定位", vm.TemplateBoundaryNotice);
+        Assert.Contains("平均参考投影", vm.EffectiveSolverReferenceDisplay);
+        Assert.Contains("dimensionless", vm.MethodUnitSummary);
+        Assert.Contains("距估计峰皮层扩散", vm.PeakSummaryText);
+
+        // Switching frame updates PeakSummaryText and blocks PNG export on gap frames
+        vm.SelectedFrameIndex = 2;
+        Assert.Contains("RH #200", vm.PeakSummaryText);
+        Assert.True(vm.CanExportImage);
+
+        Assert.True(vm.TryCreateExportSnapshot(out var snapRh, requireNonGapFrame: true));
+        var csv = vm.BuildCsvContent(snapRh!);
+        var sidecar = vm.BuildPngSidecarText(snapRh!);
+        Assert.Contains("# boundary_notice=标准模板估计，非个体 MRI 定位", csv);
+        Assert.Contains("recording_id=rec-sl,request_id=req-1", csv);
+        Assert.Contains("# provenance_json=", csv);
+        Assert.Contains("1,8,,2000,false,REJECTED_OR_NON_FINITE_GAP,,,", csv);
+        Assert.Contains("RecordingId: rec-sl", sidecar);
+        Assert.Contains("RequestId: req-1", sidecar);
+        Assert.Contains("SelectedFrameIndex: 2", sidecar);
+        Assert.Contains("ProvenanceJson:", sidecar);
+
+        vm.SelectedFrameIndex = 1; // gap frame
+        Assert.False(vm.CanExportImage);
+        Assert.False(vm.TryCreateExportSnapshot(out _, requireNonGapFrame: true));
+        Assert.Contains("间隙", vm.PeakSummaryText);
+
+        // Tampering any identity field must reject surface & disable export
+        var badMapping = resp with { Provenance = resp.Provenance! with { VertexMappingId = "wrong-mapping" } };
+        vm.ApplyResponse(badMapping, fsSurface);
+        Assert.False(vm.HasData);
+        Assert.False(vm.CanExport);
+        Assert.NotEmpty(vm.CompatibilityError);
+
+        var badMethod = resp with { Provenance = resp.Provenance! with { Method = "invalid" } };
+        vm.ApplyResponse(badMethod, fsSurface);
+        Assert.False(vm.HasData);
+        Assert.False(vm.CanExport);
+    }
+
+    [Fact]
+    public void SourceLocalization_BackendJsonRoundTripAndCortexJsonSha256Check()
+    {
+        var resp = BuildSampleSourceLocalizationResponse("rec-json", "AVG");
+        var json = JsonSerializer.Serialize(resp);
+        var roundTripped = JsonSerializer.Deserialize<SourceLocalizationResponse>(json)!;
+        var fsSurface = BuildSampleFsaverageSurface();
+
+        // Simulate ParseFromCortexJson with real npz_sha256 field
+        var cortexPayload = JsonSerializer.Serialize(new
+        {
+            model_id = fsSurface.ModelId,
+            target_coordinate_frame = fsSurface.CoordinateFrame,
+            vertex_count = fsSurface.VertexCount,
+            lh_vertex_count = fsSurface.LhVertexCount,
+            rh_vertex_count = fsSurface.RhVertexCount,
+            npz_sha256 = SourceSurfaceCompatibility.RequiredDisplaySurfaceSha256,
+            vertices_f32_b64 = EncodeScores(fsSurface.Vertices),
+            sulc_f32_b64 = EncodeScores(fsSurface.Sulc),
+        });
+        var parsedSurface = SourceSurfaceCompatibility.ParseFromCortexJson(cortexPayload);
+        var (ok, reason) = SourceSurfaceCompatibility.ValidateResponse(parsedSurface, roundTripped, "rec-json", "montage-19");
+        Assert.True(ok, reason);
+
+        var corrupt = roundTripped with { SummaryValuesF32B64 = "not-base64" };
+        var vm = new SourceLocalizationReviewViewModel();
+        vm.ApplyResponse(corrupt, parsedSurface, "rec-json", "montage-19");
+        Assert.False(vm.HasData);
+        Assert.False(vm.CanExport);
+
+        var tamperedSurface = parsedSurface with { NpzSha256 = "deadbeef" };
+        var (okBad, _) = SourceSurfaceCompatibility.ValidateResponse(tamperedSurface, roundTripped);
+        Assert.False(okBad);
+    }
+
+    [Fact]
+    public void SourceCortexCanvas_RendersClosedCompatibleAndIncompatibleStatesAndOccludesBackPeak()
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var canvas = new SourceCortexCanvasControl { GateStatusMessage = "门禁未开放" };
+                RenderCanvas(canvas, 420, 320);
+
+                var resp = BuildSampleSourceLocalizationResponse("rec-sl", "REF");
+                canvas.SurfaceGeometry = BuildSampleFsaverageSurface();
+                canvas.Response = resp;
+                // Vertex 100 (LH, z=-0.02) is behind RH (z=+0.02) at yaw=0 -> occluded
+                canvas.SetCameraAngles(0.0, 0.0);
+                RenderCanvas(canvas, 420, 320);
+                Assert.False(canvas.LastPeakVisible);
+
+                // Rotate 180 deg around Y so LH faces front -> peak becomes visible
+                canvas.SetCameraAngles(Math.PI, 0.0);
+                RenderCanvas(canvas, 420, 320);
+                Assert.True(canvas.LastPeakVisible);
+
+                // Colorbar & cortex share exact transfer function
+                Assert.Equal(SourceCortexCanvasControl.SampleCortexColor(0.0), SourceCortexCanvasControl.SampleCortexColor(0.10));
+
+                // Invalid base64 / NaN rejected cleanly
+                Assert.False(SourceCortexCanvasControl.TryDecodeScores("not!base64!", 4, out _, out _));
+                var nanScores = new float[SourceSurfaceCompatibility.ExpectedTotalVertices];
+                nanScores[0] = float.NaN;
+                Assert.False(SourceCortexCanvasControl.TryDecodeScores(EncodeScores(nanScores), nanScores.Length, out _, out _));
+
+                canvas.ActiveFrameIndex = 1; // gap frame
+                RenderCanvas(canvas, 420, 320);
+
+                canvas.SurfaceGeometry = BuildSampleFsaverageSurface("allen-vh-m-cortex-v1");
+                canvas.ActiveFrameIndex = -1;
+                RenderCanvas(canvas, 420, 320);
+            }
+            catch (Exception ex) { error = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)));
+        if (error is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+
+        static void RenderCanvas(FrameworkElement el, int w, int h)
+        {
+            el.Measure(new Size(w, h));
+            el.Arrange(new Rect(0, 0, w, h));
+            el.UpdateLayout();
+            var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(el);
+        }
+    }
+}

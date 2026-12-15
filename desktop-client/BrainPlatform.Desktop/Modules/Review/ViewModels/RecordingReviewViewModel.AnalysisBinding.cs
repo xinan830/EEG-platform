@@ -293,6 +293,7 @@ public sealed partial class RecordingReviewViewModel
         RaisePropertyChanged(nameof(IsDynamicConnectivityAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsEnvelopeCapAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsGaussianHmmAnalysisPanelOpen));
+        RaisePropertyChanged(nameof(IsSourceLocalizationAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsFaaAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsIapfAnalysisPanelOpen));
         RaisePropertyChanged(nameof(IsThetaBetaAnalysisPanelOpen));

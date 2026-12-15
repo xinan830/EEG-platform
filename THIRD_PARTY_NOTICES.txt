@@ -240,6 +240,8 @@ Applies to:
   - `backend/app/assets/topomap_3d/colin27_1020_gnm_mapping_v4.json`
     (Generated from MNE-Python `mne/channels/data/montages/colin27_1020.elc`
     via proportional cranial arc/projection fitting onto GNM scalp landmarks.
+    MNE `colin27_1020.elc` is also used offline for standard-template 19-channel
+    EEG source localization sensor coordinates.
     Note: MNE `colin27_1020.elc` is redistributed under MNE-Python's BSD-3-Clause
     license; do not conflate this electrode coordinate file with the MNI Colin27
     T1 MRI volume license.)
@@ -295,6 +297,12 @@ Applies to:
   - `desktop-client/BrainPlatform.Desktop/Assets/Topomap3D/mri/fsaverage_aparc_aseg.mgz`
     (byte-for-byte identical to MNE `MNE-fsaverage-data/fsaverage/mri/aparc+aseg.mgz`,
     SHA-256 `4c7db4478ccc171f7c891378f2974d0e140ae96131a5acd202bf7f44098f56b5`)
+  - `backend/app/assets/source_model/fsaverage-bem-sol.fif`,
+    `backend/app/assets/source_model/fsaverage-src.fif`, and
+    `backend/app/assets/source_model/fsaverage-trans.fif`
+    (Standard-template `fsaverage` three-layer BEM solution, ico-5 cortical
+    source space, and head-to-MRI transform derived from MNE-Python's
+    `MNE-fsaverage-data` package for offline template EEG source estimation.)
 
 All or portions of this licensed product (such portions are the "Software") have
 been obtained under license from The General Hospital Corporation "MGH" and are

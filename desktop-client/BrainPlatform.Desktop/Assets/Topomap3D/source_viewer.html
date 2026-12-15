@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3D Source Localization Viewer</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: radial-gradient(circle at 50% 42%, #ffffff 0%, #f4f7fb 78%, #eaf0f7 100%);
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    color: #0f172a;
+  }
+  #canvas-host { position: absolute; inset: 0; cursor: grab; }
+  #canvas-host.dragging { cursor: grabbing; }
+
+  .top-right-bar {
+    position: absolute; top: 10px; right: 12px; z-index: 20;
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  .glass-btn, .glass-select {
+    display: inline-flex; align-items: center; gap: 4px;
+    height: 29px; padding: 0 10px; font-size: 11.5px; font-weight: 500;
+    color: #1e293b; background: rgba(255,255,255,0.92); backdrop-filter: blur(8px);
+    border: 1px solid #cbd5e1; border-radius: 7px; cursor: pointer; font-family: inherit;
+    transition: all 0.15s ease;
+  }
+  .glass-btn:hover, .glass-select:hover { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+  .glass-btn.active { background: #eff6ff; border-color: #60a5fa; color: #1d4ed8; font-weight: 600; }
+
+  .side-card {
+    position: absolute; right: 12px; top: 52%; transform: translateY(-50%); z-index: 18;
+    background: rgba(255,255,255,0.92); backdrop-filter: blur(8px);
+    border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 10px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+  }
+  .colorbar-title { font-size: 10px; font-weight: 600; color: #334155; text-align: center; margin-bottom: 6px; line-height: 1.3; }
+  .colorbar-body { display: flex; align-items: stretch; gap: 6px; height: 156px; }
+  #colorbar-canvas { width: 14px; height: 156px; border-radius: 4px; border: 1px solid #cbd5e1; }
+  .colorbar-ticks { display: flex; flex-direction: column; justify-content: space-between; font-size: 9.5px; color: #475569; min-width: 34px; font-variant-numeric: tabular-nums; }
+
+  .bottom-left-stack {
+    position: absolute; left: 10px; bottom: 10px; z-index: 18;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none;
+  }
+  .hint-pill {
+    background: rgba(255,255,255,0.88); border: 1px solid #e2e8f0; border-radius: 7px;
+    padding: 4px 9px; font-size: 10.5px; color: #475569;
+  }
+
+  #vertex-tooltip {
+    position: absolute; z-index: 30; pointer-events: none; display: none;
+    background: rgba(15, 23, 42, 0.92); color: #ffffff; padding: 6px 10px;
+    border-radius: 7px; font-size: 11px; line-height: 1.45; max-width: 250px;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.24);
+  }
+  #vertex-tooltip .sub { font-size: 10px; color: #cbd5e1; }
+  #vertex-tooltip .val { font-size: 11px; color: #7dd3fc; font-weight: 600; margin-top: 2px; }
+
+  #center-notice {
+    position: absolute; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center;
+    padding: 24px; text-align: center; background: rgba(248, 250, 252, 0.92);
+    font-size: 12.5px; font-weight: 500; color: #475569; line-height: 1.6;
+  }
+  #center-notice.error { color: #b91c1c; }
+  #center-notice.hidden { display: none; }
+</style>
+</head>
+<body>
+  <div id="canvas-host"></div>
+
+  <div class="top-right-bar">
+    <select id="cmap-select" class="glass-select" title="选择色带">
+      <option value="turbo" selected>色带：Turbo</option>
+      <option value="inferno">色带：Inferno</option>
+      <option value="viridis">色带：Viridis</option>
+    </select>
+    <button id="shell-toggle-btn" class="glass-btn active" title="显示/隐藏外层透明人头壳">头壳：开</button>
+    <button id="xray-toggle-btn" class="glass-btn active" title="切换皮层透视/实体">透视皮层</button>
+    <button id="reset-btn" class="glass-btn" title="复位视角">复位视角</button>
+  </div>
+
+  <div id="colorbar-card" class="side-card">
+    <div class="colorbar-title">sLORETA<br/>(无量纲·逐帧)</div>
+    <div class="colorbar-body">
+      <canvas id="colorbar-canvas" width="14" height="156"></canvas>
+      <div class="colorbar-ticks">
+        <span id="tick-max">1.00</span>
+        <span id="tick-mid">0.50</span>
+        <span id="tick-min">0.00</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-left-stack">
+    <div id="hint-pill" class="hint-pill">标准模板估计，非个体 MRI 定位 · 外层头壳仅作方位参照 · 左键旋转 / Shift+左键平移 / 滚轮缩放</div>
+  </div>
+
+  <div id="vertex-tooltip"></div>
+  <div id="center-notice">等待检查标准模板源定位门禁…</div>
+
+  <script type="module" src="./source_viewer.js"></script>
+</body>
+</html>

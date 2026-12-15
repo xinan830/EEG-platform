@@ -451,10 +451,14 @@ def test_persisted_reviewed_ica_survives_memory_eviction_and_rejects_expired_mod
     )
     assert prepared.artifact_removal_evidence["ica_model_reused"] is True
     assert prepared.artifact_removal_evidence["ica_fit_fingerprint"] == fit_fp
+    assert len(prepared.artifact_removal_evidence["decision_digest"]) == 64
 
     # Simulate true model expiration (both memory and persisted disk models invalidated/deleted)
     offline_prep.invalidate_recording(rec.id)
-    with pytest.raises(ValueError, match="ICA_REVIEW_MODEL_EXPIRED"):
+    from app.scientific.contracts.artifact_removal import IcaReviewError
+
+    with pytest.raises(IcaReviewError) as expired:
         offline_prep.prepare_continuous(
             car_rec, low_hz=1.0, high_hz=50.0, notch_hz=50.0, preprocessing_spec=confirmed,
         )
+    assert expired.value.code == "ICA_REVIEW_MODEL_EXPIRED"

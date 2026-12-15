@@ -1,0 +1,158 @@
+"""Unit tests for exact absolute-time slicing, clean-run resampling, and zero-leakage gap isolation."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from app.scientific.primitives import SourceLocalizationUnavailableError
+from app.services.analysis.source_localization_sampling import (
+    compute_resampling_ratio,
+    resample_clean_runs_and_sample_slots,
+    validate_and_slice_window,
+)
+
+
+def test_unresampled_exact_index_eliminates_off_by_one():
+    sfreq = 250.0
+    n_samples = 1000  # 4.0 s -> 4 frames: 0.0, 1.0, 2.0, 3.0 -> indices 0, 250, 500, 750
+    sub_data = np.arange(n_samples, dtype=np.float64)[:, None] * np.ones((1, 2))
+    valid_mask = np.ones(n_samples, dtype=bool)
+
+    s_idx, e_idx, a_start, a_end = validate_and_slice_window(n_samples, sfreq, 0.0, 4.0)
+    assert (s_idx, e_idx, a_start, a_end) == (0, 1000, 0.0, 4.0)
+    up, down, eff_sfreq, resampled = compute_resampling_ratio(sfreq, 250.0, 40.0)
+    assert (up, down, eff_sfreq, resampled) == (1, 1, 250.0, False)
+
+    slots, vecs = resample_clean_runs_and_sample_slots(
+        sub_data,
+        valid_mask,
+        start_sample=s_idx,
+        end_sample=e_idx,
+        orig_sfreq=sfreq,
+        actual_start_s=a_start,
+        actual_end_s=a_end,
+        max_time_points=4,
+        up=up,
+        down=down,
+        resampling_applied=resampled,
+    )
+    assert [s.sample_index for s in slots] == [0, 250, 500, 750]
+    assert [s.actual_time_s for s in slots] == [0.0, 1.0, 2.0, 3.0]
+    assert [float(v[0]) for v in vecs] == [0.0, 250.0, 500.0, 750.0]
+
+
+def test_nonzero_start_and_gap_never_snaps_to_clean_neighbor():
+    sfreq = 250.0
+    total = 3500  # 14.0 s
+    s_idx, e_idx, a_start, a_end = validate_and_slice_window(total, sfreq, 2.0, 14.0)
+    assert (s_idx, e_idx) == (500, 3500)
+
+    n = e_idx - s_idx
+    sub_data = np.arange(s_idx, e_idx, dtype=np.float64)[:, None]
+    valid_mask = np.ones(n, dtype=bool)
+    # Gap at [2500, 3050) -> 10.0s .. 12.2s (12.0s = abs_idx 3000 is inside gap)
+    valid_mask[2500 - s_idx : 3050 - s_idx] = False
+
+    slots, vecs = resample_clean_runs_and_sample_slots(
+        sub_data,
+        valid_mask,
+        start_sample=s_idx,
+        end_sample=e_idx,
+        orig_sfreq=sfreq,
+        actual_start_s=a_start,
+        actual_end_s=a_end,
+        max_time_points=6,
+        up=1,
+        down=1,
+        resampling_applied=False,
+    )
+    # 6 frames over [2, 14) -> 2, 4, 6, 8, 10, 12 -> abs 500, 1000, 1500, 2000, 2500(gap), 3000(gap)
+    assert [s.sample_index for s in slots] == [500, 1000, 1500, 2000, 2500, 3000]
+    assert [s.available for s in slots] == [True, True, True, True, False, False]
+    assert [float(v[0]) for v in vecs] == [500.0, 1000.0, 1500.0, 2000.0]
+
+
+def test_resampling_500_and_300_to_250_short_run_and_passband_checks():
+    with pytest.raises(ValueError, match="不足以覆盖声明通带上限"):
+        compute_resampling_ratio(500.0, 64.0, 40.0)
+
+    with pytest.raises(ValueError, match="超出录音总时长"):
+        validate_and_slice_window(2500, 250.0, 0.0, 12.0)
+
+    # 300 Hz -> 250 Hz (up=5, down=6, min_run_samples=12)
+    up, down, eff_sfreq, resampled = compute_resampling_ratio(300.0, 250.0, 40.0)
+    assert (up, down, eff_sfreq, resampled) == (5, 6, 250.0, True)
+
+    sub_data = np.ones((600, 2), dtype=np.float64)
+    valid_mask = np.zeros(600, dtype=bool)
+    valid_mask[0:300] = True
+    # Isolated 6-sample clean island around abs_idx=450 (< min_run_samples=12)
+    valid_mask[448:454] = True
+
+    slots, _ = resample_clean_runs_and_sample_slots(
+        sub_data,
+        valid_mask,
+        start_sample=0,
+        end_sample=600,
+        orig_sfreq=300.0,
+        actual_start_s=0.0,
+        actual_end_s=2.0,
+        max_time_points=4,
+        up=up,
+        down=down,
+        resampling_applied=True,
+    )
+    # 0.0, 0.5 (in clean run), 1.0 (gap), 1.5 (abs_idx=450 in too-short clean island)
+    assert [s.available for s in slots] == [True, True, False, False]
+    assert slots[2].reason == "REJECTED_OR_NON_FINITE_GAP"
+    assert slots[3].reason == "CLEAN_RUN_TOO_SHORT_FOR_RESAMPLING"
+
+
+def test_single_frame_and_short_window_no_duplicate_indices():
+    sfreq = 250.0
+    sub_data = np.arange(3, dtype=np.float64)[:, None]
+    valid_mask = np.ones(3, dtype=bool)
+    slots, vecs = resample_clean_runs_and_sample_slots(
+        sub_data,
+        valid_mask,
+        start_sample=0,
+        end_sample=3,
+        orig_sfreq=sfreq,
+        actual_start_s=0.0,
+        actual_end_s=3.0 / sfreq,
+        max_time_points=12,
+        up=1,
+        down=1,
+        resampling_applied=False,
+    )
+    assert len(slots) <= 3
+    assert len({s.sample_index for s in slots}) == len(slots)
+    assert len(vecs) == len(slots)
+
+    assert validate_and_slice_window(10, 250.0, 0.0, 0.0001) == (0, 1, 0.0, 0.0001)
+    with pytest.raises(SourceLocalizationUnavailableError):
+        validate_and_slice_window(10, 250.0, 0.0001, 0.0002)
+
+
+def test_half_open_window_and_unique_downsampled_frames():
+    assert validate_and_slice_window(1000, 250.0, 0.0, 1.001) == (0, 251, 0.0, 1.001)
+    slots, vectors = resample_clean_runs_and_sample_slots(
+        np.arange(20.0)[:, None], np.ones(20, dtype=bool),
+        start_sample=0, end_sample=20, orig_sfreq=1000.0,
+        actual_start_s=0.0, actual_end_s=0.02,
+        max_time_points=12, up=1, down=4, resampling_applied=True,
+    )
+    assert [slot.actual_time_s for slot in slots] == [0.0, 0.004, 0.008, 0.012, 0.016]
+    assert len(vectors) == 5
+
+
+def test_fractional_time_inside_gap_cannot_snap_across_its_end():
+    slots, _ = resample_clean_runs_and_sample_slots(
+        np.arange(6.0)[:, None], np.array([True, True, False, True, True, True]),
+        start_sample=0, end_sample=6, orig_sfreq=1000.0,
+        actual_start_s=0.0, actual_end_s=0.0055,
+        max_time_points=2, up=1, down=1, resampling_applied=False,
+    )
+    assert slots[1].time_s == 0.00275
+    assert not slots[1].available

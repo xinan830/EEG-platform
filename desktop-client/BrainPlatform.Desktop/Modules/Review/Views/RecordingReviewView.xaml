@@ -35,6 +35,7 @@
             <DataTemplate x:Key="DynamicConnectivityPanelTemplate"><analysis:DynamicConnectivityReviewPanel /></DataTemplate>
             <DataTemplate x:Key="EnvelopeCapPanelTemplate"><analysis:EnvelopeCapReviewPanel /></DataTemplate>
             <DataTemplate x:Key="GaussianHmmPanelTemplate"><analysis:GaussianHmmReviewPanel /></DataTemplate>
+            <DataTemplate x:Key="SourceLocalizationPanelTemplate"><analysis:SourceLocalizationReviewPanel /></DataTemplate>
             <Style x:Key="ReviewAnalysisPanelContentStyle" TargetType="ContentControl">
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Individualized}">
@@ -84,6 +85,9 @@
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.GaussianHmm}">
                         <Setter Property="ContentTemplate" Value="{StaticResource GaussianHmmPanelTemplate}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.SourceLocalization}">
+                        <Setter Property="ContentTemplate" Value="{StaticResource SourceLocalizationPanelTemplate}" />
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Scalar}">
                         <Setter Property="ContentTemplate" Value="{StaticResource ScalarPanelTemplate}" />

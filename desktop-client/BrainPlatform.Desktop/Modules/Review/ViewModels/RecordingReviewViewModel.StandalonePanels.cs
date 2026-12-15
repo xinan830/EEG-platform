@@ -5,7 +5,7 @@ namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
 public sealed partial class RecordingReviewViewModel
 {
     internal static bool IsStandalonePanelId(string algorithmId) =>
-        algorithmId is ConnectivityPanelId or SleepStagingPanelId or MicrostatesPanelId or SpecparamPanelId or EntropyPanelId or PacPanelId or DynamicConnectivityPanelId or EnvelopeCapPanelId or GaussianHmmPanelId;
+        algorithmId is ConnectivityPanelId or SleepStagingPanelId or MicrostatesPanelId or SpecparamPanelId or EntropyPanelId or PacPanelId or DynamicConnectivityPanelId or EnvelopeCapPanelId or GaussianHmmPanelId or SourceLocalizationPanelId;
 
     internal ReviewAnalysisCardViewModel CreateStandaloneSlot(string algorithmId)
     {
@@ -21,6 +21,7 @@ public sealed partial class RecordingReviewViewModel
             DynamicConnectivityPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "动态连接状态", ReviewAnalysisPanelKind.DynamicConnectivity, null, coordinator, PositionSeconds),
             EnvelopeCapPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "包络共激活模式 (CAP)", ReviewAnalysisPanelKind.EnvelopeCap, null, coordinator, PositionSeconds),
             GaussianHmmPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "Gaussian-HMM", ReviewAnalysisPanelKind.GaussianHmm, null, coordinator, PositionSeconds),
+            SourceLocalizationPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "3D 源定位 (模板)", ReviewAnalysisPanelKind.SourceLocalization, null, coordinator, PositionSeconds),
             _ => throw new InvalidOperationException($"未知独立面板：{algorithmId}"),
         };
     }
@@ -36,6 +37,7 @@ public sealed partial class RecordingReviewViewModel
         if (slot.IsDynamicConnectivity) { ClearDynamicConnectivitySlot(slot); return true; }
         if (slot.IsEnvelopeCap) { ClearEnvelopeCapSlot(slot); return true; }
         if (slot.IsGaussianHmm) { ClearGaussianHmmSlot(slot); return true; }
+        if (slot.IsSourceLocalization) { ClearSourceLocalizationSlot(slot); return true; }
         return false;
     }
 
@@ -49,6 +51,7 @@ public sealed partial class RecordingReviewViewModel
         if (slot.IsDynamicConnectivity) { CancelDynamicConnectivityRequest(); return true; }
         if (slot.IsEnvelopeCap) { CancelEnvelopeCapRequest(); return true; }
         if (slot.IsGaussianHmm) { CancelGaussianHmmRequest(); return true; }
+        if (slot.IsSourceLocalization) { CancelSourceLocalizationRequest(); return true; }
         return false;
     }
 
@@ -63,6 +66,7 @@ public sealed partial class RecordingReviewViewModel
         if (slot.IsDynamicConnectivity) return RunTrueAsync(RefreshDynamicConnectivitySlotAsync(slot, externalToken: token));
         if (slot.IsEnvelopeCap) return RunTrueAsync(RefreshEnvelopeCapSlotAsync(slot, externalToken: token));
         if (slot.IsGaussianHmm) return RunTrueAsync(RefreshGaussianHmmSlotAsync(slot, externalToken: token));
+        if (slot.IsSourceLocalization) return RunTrueAsync(RefreshSourceLocalizationSlotAsync(slot, externalToken: token));
         return Task.FromResult(false);
     }
 

@@ -2,9 +2,12 @@ namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
 
 internal static class ResearchDisplayFormatter
 {
-    internal static string FormatReference(IReadOnlyDictionary<string, object?>? provenance)
+    internal static string FormatReference(IReadOnlyDictionary<string, object?>? provenance) =>
+        FormatReference(provenance?.GetValueOrDefault("effective_reference")?.ToString());
+
+    internal static string FormatReference(string? rawValue)
     {
-        var raw = provenance?.GetValueOrDefault("effective_reference")?.ToString()?.Trim();
+        var raw = rawValue?.Trim();
         if (string.IsNullOrEmpty(raw)) return "未指定参考";
 
         var key = raw.ToLowerInvariant();

@@ -9,7 +9,8 @@
 
 param(
     [string]$OutputDirectory = "",
-    [string]$SdkSourcePath = ""
+    [string]$SdkSourcePath = "",
+    [switch]$IncludeSourceModel
 )
 
 Set-StrictMode -Version Latest
@@ -32,6 +33,8 @@ $StorageOutDir = Join-Path $OutDir "storage"
 
 $VenvPython    = Join-Path $BackendDir ".venv\Scripts\python.exe"
 $EntryScript   = Join-Path $BackendDir "app\server_entry.py"
+$SourceModelSourceDir = Join-Path $BackendDir "app\assets\source_model"
+$SourceModelVerifier = Join-Path $BackendDir "scripts\verify_source_model_bundle.py"
 $CsprojPath    = Join-Path $DesktopDir "BrainPlatform.Desktop\BrainPlatform.Desktop.csproj"
 $DefaultSdk    = Join-Path $Root "..\ANT-Amplify\Ant SDK\windows\64bit\eego-SDK.dll"
 $SdkPath       = if ([string]::IsNullOrWhiteSpace($SdkSourcePath)) { $DefaultSdk } else { [System.IO.Path]::GetFullPath($SdkSourcePath) }
@@ -62,6 +65,17 @@ Step "Pre-flight checks"
 Require $VenvPython  "Create venv first: python -m venv backend\.venv then install deps"
 Require $EntryScript "backend\app\server_entry.py is missing"
 Require $CsprojPath  "desktop-client project file not found"
+
+$SourceModelBundleIncluded = $false
+if ($IncludeSourceModel) {
+    if (-not (Test-Path -LiteralPath $SourceModelSourceDir -PathType Container)) {
+        throw "Source-model release is blocked: missing $SourceModelSourceDir"
+    }
+    & $VenvPython $SourceModelVerifier $SourceModelSourceDir
+    if ($LASTEXITCODE -ne 0) { throw "Source-model release is blocked: asset integrity, redistribution approval, or independent validation approval is incomplete" }
+    $SourceModelBundleIncluded = $true
+}
+
 Require $SdkPath     "Provide -SdkSourcePath with the licensed x64 eego-SDK.dll"
 
 & $VenvPython -c "import sys, pyedflib; assert (3, 10) <= sys.version_info[:2] < (3, 13); assert pyedflib.__version__ == '0.1.42'"
@@ -99,6 +113,15 @@ Write-Host "SDK packaged -> $SdkOutDir\eego-SDK.dll" -ForegroundColor Green
 # ---------------------------------------------------------------------------
 Step "Step 1/3 - PyInstaller: package Python backend"
 
+$SourceModelRequiredFiles = @(
+    "fsaverage-bem-sol.fif", "fsaverage-src.fif", "fsaverage-trans.fif",
+    "LICENSE_NOTICE.txt", "validation_report.json", "manifest.json"
+)
+$PyiSourceModelArgs = @()
+if ($SourceModelBundleIncluded) {
+    $PyiSourceModelArgs = @("--add-data", "$SourceModelSourceDir;app/assets/source_model")
+}
+
 $PyiWork = Join-Path $Root "dist\_pyibuild"
 $PyiModuleWork = Join-Path $PyiWork "brain_backend"
 New-Item -ItemType Directory -Force -Path $PyiModuleWork | Out-Null
@@ -129,6 +152,7 @@ try {
         --collect-data lspopt `
         --collect-data mne_icalabel `
         --collect-binaries lightgbm `
+        $PyiSourceModelArgs `
         --hidden-import app.main `
         $EntryScript
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
@@ -172,6 +196,25 @@ $HmmNativeDirectory = Join-Path $BackendOutDir "_internal\hmmlearn"
 if (-not (Test-Path -LiteralPath $HmmNativeDirectory -PathType Container) -or
     -not (Get-ChildItem -LiteralPath $HmmNativeDirectory -Filter "_hmmc*.pyd" -File | Select-Object -First 1)) {
     throw "Packaged backend is missing the hmmlearn native extension"
+}
+
+$SourceModelDir = Join-Path $BackendOutDir "_internal\app\assets\source_model"
+if ($SourceModelBundleIncluded) {
+    foreach ($assetName in $SourceModelRequiredFiles) {
+        Require (Join-Path $SourceModelDir $assetName) "Packaged source_model is missing required file: $assetName"
+    }
+    & $VenvPython $SourceModelVerifier $SourceModelDir
+    if ($LASTEXITCODE -ne 0) { throw "Packaged source_model bundle or SHA-256 verification failed" }
+    $PackagedCortex = Join-Path $BackendOutDir "_internal\app\assets\topomap_3d\fsaverage_ico5_cortex_v1.npz"
+    Require $PackagedCortex "Packaged fsaverage display surface is missing"
+    $PackagedModelManifest = Get-Content -LiteralPath (Join-Path $SourceModelDir "manifest.json") -Raw | ConvertFrom-Json
+    $PackagedCortexDigest = (Get-FileHash -LiteralPath $PackagedCortex -Algorithm SHA256).Hash
+    if ($PackagedCortexDigest -ne $PackagedModelManifest.geometry.display_surface_sha256) {
+        throw "Packaged fsaverage display surface SHA-256 does not match the authorized model"
+    }
+} elseif (Test-Path -LiteralPath $SourceModelDir -PathType Container) {
+    Remove-Item -LiteralPath $SourceModelDir -Recurse -Force
+    Write-Host "Excluded unapproved source_model assets from normal release bundle" -ForegroundColor Yellow
 }
 
 $BackendExe = Join-Path $BackendOutDir "brain_backend.exe"

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+
 from contextlib import contextmanager
 import numpy as np
 
@@ -11,6 +14,7 @@ from app.scientific.ica_classifier import ICLABEL_MIN_SFREQ_HZ, compute_ica_fit_
 from app.scientific.primitives import preprocess_blocks
 from app.services.preprocessing.artifact_references import prepare_artifact_references
 from app.services.preprocessing.ica_review_cache import compute_recording_ica_fit_fingerprint
+from app.services.preprocessing.ica_review_decision import validate_ica_application_decision
 from app.services.preprocessing.mapped_arrays import MappedArrays
 
 
@@ -96,6 +100,10 @@ def apply_prepared_removal(
 ):
     cache = getattr(recordings, "ica_review_cache", None)
     reviewed = cache.require_reviewed_model(recording.id, spec) if spec.method == "ica_infomax" else None
+    decision = None
+    if reviewed is not None:
+        decision = cache.get_review_decision(recording.id, spec.ica_fit_fingerprint)
+        validate_ica_application_decision(recording.id, spec, decision)
     with prepare_artifact_references(recordings, recording, spec, sample_count=session.sample_count,
             sfreq=session.sampling_rate_hz, filters=filters, allocate=owner.allocate,
             release=owner.release, check_cancelled=check_cancelled,
@@ -123,6 +131,9 @@ def apply_prepared_removal(
             prefitted_ica=fitted, ica_fit_fingerprint=fingerprint, references=references)
         evidence = result.to_evidence()
         evidence["ica_model_reused"] = reused
+        if decision is not None:
+            canonical = json.dumps(decision, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            evidence["decision_digest"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
         return result.data_v, evidence
 
 

@@ -19,4 +19,5 @@ public enum ReviewAnalysisPanelKind
     DynamicConnectivity,
     EnvelopeCap,
     GaussianHmm,
+    SourceLocalization,
 }

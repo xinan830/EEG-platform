@@ -159,8 +159,8 @@
                         <RadioButton x:Name="NavSource" Tag="source"
                                      Style="{StaticResource ImagingNavItemStyle}" Checked="OnModeItemChecked">
                             <StackPanel>
-                                <TextBlock Text="源定位 (sLORETA)" FontSize="13.5" FontWeight="SemiBold" Foreground="#0F172A" />
-                                <TextBlock Text="3D 偶极子 · 皮层热区 · MRI 联动" FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0" />
+                                <TextBlock Text="3D 源定位示意 (模板演示)" FontSize="13.5" FontWeight="SemiBold" Foreground="#0F172A" />
+                                <TextBlock Text="解剖示意场景（非真实 EEG 求解）" FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0" />
                             </StackPanel>
                         </RadioButton>
 

@@ -17,23 +17,10 @@ from app.scientific.primitives import (
     canonical_channel_key,
     compute_functional_connectivity,
 )
+from app.services.analysis.montage_formula_validation import is_single_electrode_formula as _is_single_electrode_formula
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
 from app.services.recordings.recording_channel_roles import resolve_recording_roles, scientific_channel_names
 from app.services.recordings.recordings import RecordingService
-
-
-def _is_single_electrode_formula(channel: str, formula: dict) -> bool:
-    kind = str(formula.get("negative_kind", "")).casefold()
-    negatives = formula.get("negative_labels") or ()
-    positive = str(formula.get("positive", "")).strip()
-    return bool(
-        positive
-        and canonical_channel_key(positive) == canonical_channel_key(channel)
-        and (
-            (kind == "originalhardwarereference" and not negatives)
-            or (kind == "mean" and len(negatives) >= 2)
-        )
-    )
 
 
 class ConnectivityService:

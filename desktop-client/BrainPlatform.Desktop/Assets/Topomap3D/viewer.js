@@ -295,7 +295,7 @@ function updateColorbarUI() {
     : (isSource ? `场景：${ensureSourceLayer().getPreset().label}` : `分布：${PRESETS[state.presetIndex].label}`);
   const gradStops = [...cm.stops].reverse().map(([p, rgb]) => `rgb(${rgb[0]},${rgb[1]},${rgb[2]}) ${((1 - p) * 100).toFixed(1)}%`).join(", ");
   document.getElementById("colorbar-gradient").style.background = `linear-gradient(to bottom, ${gradStops})`;
-  document.getElementById("colorbar-unit").textContent = isConnectome ? (state.connectomeData?.metricLabel || "连接强度") : (isSource ? "sLORETA (nA·m)" : state.scaleInfo.unit);
+  document.getElementById("colorbar-unit").textContent = isConnectome ? (state.connectomeData?.metricLabel || "连接强度") : (isSource ? "示意相对强度" : state.scaleInfo.unit);
   document.getElementById("tick-max").textContent = isConnectome ? "1.00" : (isSource ? "100" : state.scaleInfo.maxText);
   document.getElementById("tick-mid").textContent = isConnectome ? (state.connectomeData ? "0.50" : "0.60") : (isSource ? "50" : state.scaleInfo.midText);
   document.getElementById("tick-min").textContent = isConnectome ? (state.connectomeData ? "0.00" : "0.20") : (isSource ? "0" : state.scaleInfo.minText);

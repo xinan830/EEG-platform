@@ -1,0 +1,51 @@
+{
+  "schema_version": 2,
+  "model_id": "fsaverage-ico5-bem3-sloreta-v1",
+  "model_version": "v1",
+  "mne_version": "1.13.2",
+  "license_verified": true,
+  "license_spdx_summary": "FreeSurfer-1.0-Part-B + BSD-3-Clause",
+  "boundary_notice": "标准模板估计，非个体 MRI 定位；仅用于科研参考，不可用于临床诊断。",
+  "geometry": {
+    "geometry_verified": true,
+    "coord_frame": "MRI (FIFFV_COORD_MRI=5)",
+    "bem_sigmas": [
+      0.30000001192092896,
+      0.006000000052154064,
+      0.30000001192092896
+    ],
+    "bem_radii_m": {
+      "brain": 0.07988465653332058,
+      "skull": 0.09889598299740004,
+      "head": 0.10198749577064169
+    },
+    "lh_vertices": 10242,
+    "rh_vertices": 10242,
+    "total_vertices": 20484,
+    "montage": "colin27_1020",
+    "sensor_count": 19,
+    "display_surface_id": "fsaverage-ico5-pial-gnm",
+    "display_surface_sha256": "7b5440bcc850a97af630fd21abff091b5fb550a0d315a68c6836199964453828",
+    "vertex_mapping_id": "fsaverage-ico5-lh-rh-vertno-v1"
+  },
+  "sizes_bytes": {
+    "fsaverage-bem-sol.fif": 236668040,
+    "fsaverage-src.fif": 17532127,
+    "fsaverage-trans.fif": 212,
+    "LICENSE_NOTICE.txt": 42131,
+    "validation_report.json": 405181
+  },
+  "sha256": {
+    "fsaverage-bem-sol.fif": "ad6a6edd2a3793e7a0d916bafe149690ec9f95e0a591dbeaf86ff5ab2150360f",
+    "fsaverage-src.fif": "7e772329b88a5741c824e46dc37678717bba8812a7d9ed09ca66380408ded125",
+    "fsaverage-trans.fif": "a30002293d88c1a38b5a6998b5287b6dfe60196c6ca7c9e4081faabd77e5010b",
+    "LICENSE_NOTICE.txt": "34dc236aabd01e1e98031ec0f907c43507c361f990e7dcc3e438f9aa4968bb3b"
+  },
+  "scientific_validation": {
+    "passed": true,
+    "report_file": "validation_report.json",
+    "report_sha256": "905e0dc2ff3d07e7628247e6135a8fe383c3f70ed7301de2c5565de75a4db6fe"
+  },
+  "algorithm_version": "source-localization-v1",
+  "license_review_status": "approved"
+}

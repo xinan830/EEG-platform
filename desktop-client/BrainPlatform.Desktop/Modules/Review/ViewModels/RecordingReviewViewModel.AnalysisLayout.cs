@@ -48,6 +48,7 @@ public sealed partial class RecordingReviewViewModel
     public bool IsDynamicConnectivitySlotOpen => GetOpenSlot(DynamicConnectivityPanelId) is not null;
     public bool IsEnvelopeCapSlotOpen => GetOpenSlot(EnvelopeCapPanelId) is not null;
     public bool IsGaussianHmmSlotOpen => GetOpenSlot(GaussianHmmPanelId) is not null;
+    public bool IsSourceLocalizationSlotOpen => GetOpenSlot(SourceLocalizationPanelId) is not null;
     public bool IsStftSlotOpen => GetOpenSlot("stft") is not null;
     public bool IsFaaSlotOpen => GetOpenSlot("faa") is not null;
     public bool IsIapfSlotOpen => GetOpenSlot("iapf") is not null;
