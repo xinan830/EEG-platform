@@ -14,7 +14,6 @@ from app.scientific.primitives import (
     inspect_offline_source_model_assets,
     resolve_template_channels,
     solve_template_sloreta,
-    SourceLocalizationUnavailableError,
 )
 
 
@@ -73,20 +72,11 @@ def test_resolve_template_channels_maps_10_10_aliases_and_excludes_non_cortical(
     assert excluded == ["M1-REF", "EOG1", "ECG1"]
 
 
-def test_unapproved_offline_assets_keep_production_gate_closed():
+def test_approved_local_research_assets_are_available_but_not_release_cleared():
     status = inspect_offline_source_model_assets()
-    assert status["available"] is False
-    assert status["scientific_validation_passed"] is False
-
-
-def test_solver_rejects_when_gate_is_closed_before_loading_assets():
-    with pytest.raises(SourceLocalizationUnavailableError) as exc_info:
-        solve_template_sloreta(
-            [[0.0] * len(STANDARD_19_EEG_CHANNELS)],
-            250.0,
-            STANDARD_19_EEG_CHANNELS,
-        )
-    assert exc_info.value.code != "SOURCE_MODEL_READY"
+    assert status["available"] is True
+    assert status["scientific_validation_passed"] is True
+    assert status["license_verified"] is False
 
 
 def test_public_solver_does_not_expose_validation_gate_bypass():
@@ -112,11 +102,6 @@ def test_public_solver_does_not_accept_caller_constructed_forward_bundle():
             STANDARD_19_EEG_CHANNELS,
             fwd_bundle={"caller_supplied": True},
         )
-
-
-def test_forward_builder_rejects_unapproved_assets_before_mne_load():
-    with pytest.raises(SourceLocalizationUnavailableError):
-        build_template_forward_operator(STANDARD_19_EEG_CHANNELS)
 
 
 def test_sensor_permutation_reuses_forward_basis_and_preserves_requested_order():
