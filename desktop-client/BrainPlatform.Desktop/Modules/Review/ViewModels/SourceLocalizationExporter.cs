@@ -48,7 +48,10 @@ public static class SourceLocalizationExporter
         sb.AppendLine($"# filter_and_resample={snapshot.FilterAndResampleSummary}");
         sb.AppendLine($"# algorithm_version={p.AlgorithmVersion},model_id={p.ModelId},method={p.Method},unit={p.Unit}");
         sb.AppendLine($"# selected_recording_reference={p.SelectedRecordingReference},effective_solver_reference={p.EffectiveSolverReference}");
-        sb.AppendLine($"# surface_id={p.SurfaceId},vertex_mapping_id={p.VertexMappingId},clean_sample_ratio={p.CleanSampleRatio.ToString("G17", CultureInfo.InvariantCulture)}");
+        sb.AppendLine($"# solver_surface_id={p.SurfaceId},solver_vertex_mapping_id={p.VertexMappingId},solver_surface_sha256={p.DisplaySurfaceSha256}");
+        sb.AppendLine($"# display_mesh={p.DisplayMeshId}/{p.DisplayMeshVersion},display_mapping_id={p.DisplayMappingId},display_mapping_asset_sha256={p.DisplayMappingAssetSha256}");
+        sb.AppendLine($"# source_recording_sha256={p.SourceRecordingSha256},backend_implementation_version={p.BackendImplementationVersion}");
+        sb.AppendLine($"# preprocessing_strategy={p.PreprocessingStrategy},clean_sample_ratio={p.CleanSampleRatio.ToString("G17", CultureInfo.InvariantCulture)}");
         sb.AppendLine($"# provenance_json={snapshot.ProvenanceJson}");
         sb.AppendLine("frame_index,target_time_s,actual_time_s,sample_index,available,reason,peak_hemi,peak_vertex_index,peak_value");
         for (var i = 0; i < resp.Frames.Count; i++)
@@ -88,8 +91,13 @@ public static class SourceLocalizationExporter
             $"EffectiveSolverReference: {snapshot.EffectiveSolverReference}",
             $"FilterAndResample: {snapshot.FilterAndResampleSummary}",
             $"ColorScaleMaxPerFrame: {snapshot.ColorScaleMax.ToString("G9", CultureInfo.InvariantCulture)}",
-            $"Surface: {p.SurfaceId} / {p.VertexMappingId} / {p.DisplaySurfaceSha256}",
+            $"SolverSurface: {p.SurfaceId} / {p.VertexMappingId} / {p.DisplaySurfaceSha256}",
+            $"DisplayMesh: {p.DisplayMeshId} / {p.DisplayMeshVersion}",
+            $"DisplayMapping: {p.DisplayMappingId} / {p.DisplayMappingAssetSha256}",
             $"Model: {p.ModelId} ({p.ModelVersion}) / MNE {p.MneVersion}",
+            $"SourceRecordingSha256: {p.SourceRecordingSha256 ?? "unavailable"}",
+            $"BackendImplementationVersion: {p.BackendImplementationVersion}",
+            $"PreprocessingStrategy: {p.PreprocessingStrategy}",
             $"CleanSampleRatio: {p.CleanSampleRatio:F4}",
             $"AssetManifestSha256: {p.AssetManifestSha256}",
             $"ProvenanceJson: {snapshot.ProvenanceJson}");

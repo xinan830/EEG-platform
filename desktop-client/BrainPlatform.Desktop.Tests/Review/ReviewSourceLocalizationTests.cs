@@ -85,9 +85,15 @@ public sealed partial class RecordingReviewViewModelTests
             "fsaverage_mri", SourceSurfaceCompatibility.ExpectedHemiVertices, SourceSurfaceCompatibility.ExpectedHemiVertices,
             "montage-19", selectedRef, "average_reference_projection",
             ["Fp1", "Fp2", "F7", "F3", "Fz", "F4", "F8", "T3", "C3", "Cz", "C4", "T4", "T5", "P3", "Pz", "P4", "T6", "O1", "O2"],
-            ["M1", "EOG1"], "reject", false, 250.0, 250.0, false, 0.85, "ad_hoc_diagonal", 3.0, 0.2, 0.8,
+            ["M1", "EOG1"], "bandpass+notch+artifact_rejection_reject", false, 250.0, 250.0, false, 0.85, "ad_hoc_diagonal", 3.0, 0.2, 0.8,
             "标准模板估计，非个体 MRI 定位", "sha-manifest", SourceSurfaceCompatibility.RequiredDisplaySurfaceSha256,
-            DisplayContract: "template-source-full-window-f32-v1");
+            DisplayContract: "template-source-full-window-f32-v1",
+            DisplayMeshId: SourceSurfaceCompatibility.RequiredDisplayMeshId,
+            DisplayMeshVersion: SourceSurfaceCompatibility.RequiredDisplayMeshVersion,
+            DisplayMappingId: SourceSurfaceCompatibility.RequiredDisplayMappingId,
+            DisplayMappingAssetSha256: SourceSurfaceCompatibility.RequiredDisplayMappingAssetSha256,
+            SourceRecordingSha256: new string('a', 64),
+            BackendImplementationVersion: "brain-platform-backend@0.1.0");
 
         SourceLocalizationFrameDto[] frames =
         [
@@ -176,6 +182,11 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.Contains("# boundary_notice=标准模板估计，非个体 MRI 定位", csv);
         Assert.Contains("recording_id=rec-sl,request_id=req-1", csv);
         Assert.Contains("# provenance_json=", csv);
+        Assert.Contains("display_mapping_id=fsaverage-ico5-to-ico6-pial-barycentric-v1", csv);
+        Assert.Contains("source_recording_sha256=", csv);
+        Assert.Contains("DisplayMapping: fsaverage-ico5-to-ico6-pial-barycentric-v1", sidecar);
+        Assert.Contains("SourceRecordingSha256:", sidecar);
+        Assert.Contains("BackendImplementationVersion: brain-platform-backend@0.1.0", sidecar);
         Assert.Contains("1,8,,2000,false,REJECTED_OR_NON_FINITE_GAP,,,", csv);
         Assert.Contains("RecordingId: rec-sl", sidecar);
         Assert.Contains("RequestId: req-1", sidecar);
@@ -231,7 +242,14 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.True(ok, reason);
 
         var revised = roundTripped with { Provenance = roundTripped.Provenance! with { AlgorithmVersion = "source-localization-next" } };
-        Assert.True(SourceSurfaceCompatibility.ValidateResponse(parsedSurface, revised).IsCompatible);
+        Assert.False(SourceSurfaceCompatibility.ValidateResponse(parsedSurface, revised).IsCompatible);
+        var legacyVersion = roundTripped with { Provenance = roundTripped.Provenance! with { AlgorithmVersion = "source-localization-v1" } };
+        Assert.False(SourceSurfaceCompatibility.ValidateResponse(parsedSurface, legacyVersion).IsCompatible);
+        var badRenderMapping = roundTripped with
+        {
+            Provenance = roundTripped.Provenance! with { DisplayMappingId = "unknown-mapping" },
+        };
+        Assert.False(SourceSurfaceCompatibility.ValidateResponse(parsedSurface, badRenderMapping).IsCompatible);
         var legacy = roundTripped with { Provenance = roundTripped.Provenance! with { DisplayContract = null } };
         Assert.False(SourceSurfaceCompatibility.ValidateResponse(parsedSurface, legacy).IsCompatible);
         var incompatible = roundTripped with { Provenance = roundTripped.Provenance! with { DisplayContract = "unknown" } };

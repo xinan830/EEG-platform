@@ -10,8 +10,8 @@
     },
     "backend/app/services/analysis/source_localization_service.py": {
       "decision": "split",
-      "max_lines": 430,
-      "reason": "Source localization orchestration now includes bounded full-window accumulation. Extract resampling and summary execution into a dedicated service before further growth.",
+      "max_lines": 435,
+      "reason": "Source localization orchestration now includes bounded full-window accumulation and direct recording-hash provenance. Extract resampling and summary execution into a dedicated service before further growth.",
       "follow_up": "Separate full-window summary execution and retain cancellation and cache ownership in the orchestration service."
     },
     "backend/app/scientific/primitives/source_forward_inverse.py": {

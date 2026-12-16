@@ -9,6 +9,7 @@ from typing import Callable, Mapping
 import mne
 import numpy as np
 
+from app.core.provenance import implementation_version
 from app.models.source_localization import (
     SOLVER_EFFECTIVE_REFERENCE,
     SourceLocalizationFrameDto,
@@ -27,6 +28,12 @@ from app.scientific.primitives import (
     SourceEstimateResult,
 )
 from app.services.analysis.source_localization_sampling import SampledTimeSlot
+from app.services.analysis.results.topomap_3d_cortex import (
+    FSAVERAGE_DISPLAY_MAPPING_ID,
+    FSAVERAGE_DISPLAY_MODEL_ID,
+    FSAVERAGE_DISPLAY_MODEL_VERSION,
+    FSAVERAGE_DISPLAY_NPZ_SHA256,
+)
 
 
 @dataclass(frozen=True)
@@ -49,6 +56,7 @@ class SourceLocalizationEvidenceBundle:
     ica_review_model_fingerprint: str | None
     ica_decision_digest: str | None
     preprocessing_identity: str
+    source_recording_sha256: str | None
     original_sfreq_hz: float
     effective_sfreq_hz: float
     resampling_applied: bool
@@ -64,6 +72,22 @@ def _encode_f32_b64(values: np.ndarray) -> str:
     if not np.all(np.isfinite(arr)):
         raise ValueError("Source estimate contains non-finite float32 values.")
     return base64.b64encode(arr.tobytes()).decode("ascii")
+
+
+def _preprocessing_strategy(request: SourceLocalizationRequest, evidence: SourceLocalizationEvidenceBundle) -> str:
+    """Name the processing steps actually used; parameter values remain separate provenance fields."""
+    steps = ["bandpass"]
+    if request.notch_hz is not None:
+        steps.append("notch")
+    if evidence.bad_channel_policy != "none":
+        steps.append(f"bad_channel_{evidence.bad_channel_policy}")
+    if evidence.artifact_rejection_policy != "none":
+        steps.append(f"artifact_rejection_{evidence.artifact_rejection_policy}")
+    if evidence.artifact_removal_applied:
+        steps.append(f"artifact_removal_{evidence.artifact_removal_method}")
+    if evidence.resampling_applied:
+        steps.append("resample_poly")
+    return "+".join(steps)
 
 
 def build_source_localization_response(
@@ -149,6 +173,10 @@ def build_source_localization_response(
         surface_id=DISPLAY_FSAVERAGE_MODEL_ID,
         vertex_mapping_id=DISPLAY_VERTEX_MAPPING_ID,
         display_surface_sha256=result.display_surface_sha256,
+        display_mesh_id=FSAVERAGE_DISPLAY_MODEL_ID,
+        display_mesh_version=FSAVERAGE_DISPLAY_MODEL_VERSION,
+        display_mapping_id=FSAVERAGE_DISPLAY_MAPPING_ID,
+        display_mapping_asset_sha256=FSAVERAGE_DISPLAY_NPZ_SHA256,
         coordinate_frame=result.coordinate_frame,
         lh_vertex_count=lh_n,
         rh_vertex_count=int(result.rh_vertex_count),
@@ -169,7 +197,7 @@ def build_source_localization_response(
         notch_hz=float(request.notch_hz) if request.notch_hz is not None else None,
         bad_channel_policy=evidence.bad_channel_policy,
         artifact_rejection_policy=evidence.artifact_rejection_policy,
-        preprocessing_strategy=evidence.artifact_rejection_policy,
+        preprocessing_strategy=_preprocessing_strategy(request, evidence),
         artifact_removal_requested=evidence.artifact_removal_requested,
         artifact_removal_method=evidence.artifact_removal_method,
         artifact_removal_applied=bool(evidence.artifact_removal_applied),
@@ -178,6 +206,8 @@ def build_source_localization_response(
         ica_review_model_fingerprint=evidence.ica_review_model_fingerprint,
         ica_decision_digest=evidence.ica_decision_digest,
         preprocessing_identity=evidence.preprocessing_identity,
+        source_recording_sha256=evidence.source_recording_sha256,
+        backend_implementation_version=implementation_version(),
         original_sfreq_hz=float(evidence.original_sfreq_hz),
         effective_sfreq_hz=float(evidence.effective_sfreq_hz),
         resampling_applied=bool(evidence.resampling_applied),

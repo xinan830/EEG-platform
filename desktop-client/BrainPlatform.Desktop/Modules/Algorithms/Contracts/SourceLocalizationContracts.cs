@@ -97,7 +97,13 @@ public sealed record SourceLocalizationProvenanceDto(
     [property: JsonPropertyName("ica_decision_digest")] string? IcaDecisionDigest = null,
     [property: JsonPropertyName("preprocessing_identity")] string PreprocessingIdentity = "",
     [property: JsonPropertyName("annotated_artifact_ratio")] double AnnotatedArtifactRatio = 0.0,
-    [property: JsonPropertyName("display_contract")] string? DisplayContract = null);
+    [property: JsonPropertyName("display_contract")] string? DisplayContract = null,
+    [property: JsonPropertyName("display_mesh_id")] string DisplayMeshId = "",
+    [property: JsonPropertyName("display_mesh_version")] string DisplayMeshVersion = "",
+    [property: JsonPropertyName("display_mapping_id")] string DisplayMappingId = "",
+    [property: JsonPropertyName("display_mapping_asset_sha256")] string DisplayMappingAssetSha256 = "",
+    [property: JsonPropertyName("source_recording_sha256")] string? SourceRecordingSha256 = null,
+    [property: JsonPropertyName("backend_implementation_version")] string BackendImplementationVersion = "");
 
 public sealed record SourceLocalizationResponse(
     [property: JsonPropertyName("recording_id")] string RecordingId,

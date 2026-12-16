@@ -315,6 +315,7 @@ class SourceLocalizationService:
                 ica_review_model_fingerprint=ica_model_fp,
                 ica_decision_digest=ica_decision_digest,
                 preprocessing_identity=source_id,
+                source_recording_sha256=getattr(target_recording, "source_sha256", None),
                 original_sfreq_hz=orig_sfreq,
                 effective_sfreq_hz=effective_sfreq,
                 resampling_applied=resampling_applied,

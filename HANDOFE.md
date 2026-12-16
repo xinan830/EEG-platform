@@ -6,7 +6,7 @@
 
 当前主线是把 WPF「数据回溯 → 3D 源定位（模板）」从录音、所选导联、离线预处理到 sLORETA 求解和皮层显示验收成一条链路。用户明确要求**保留目前的头模、MRI 资产及显示外观**，修复范围集中在求解、版本契约、并发和耗时。Python 继续使用 **3.12.0**，Windows x64 后端对本机 WPF 供给结果。
 
-工作区为 `D:/AI/EEG-platform`。最近核对的 HEAD 为 `2fa098d9`，当前有多项未提交改动，包含用户此前的头模与 MRI 联动工作。本轮结束前未提交或推送。接手先看 `git status --short --branch`、[工程开发契约](docs/工程开发契约.md) 和 [OpenSpec 任务](openspec/changes/build-template-eeg-source-localization/tasks.md)。
+工作区为 `D:/AI/EEG-platform`。最近核对的 HEAD 为 `0ea4a578`；本轮 3D 溯源收口改动尚未提交。本轮不修改求解公式、头模或 MRI 坐标链。接手先看 `git status --short --branch`、[工程开发契约](docs/工程开发契约.md) 和 [OpenSpec 任务](openspec/changes/build-template-eeg-source-localization/tasks.md)。
 
 ## 已完成的修复
 
@@ -14,7 +14,7 @@
 | --- | --- |
 | 选 AVG 并开启 ICA 后报拟合指纹不匹配 | 审查与分析曾在不同滤波范围或坏段处理范围上生成指纹。现在按有效拟合带、导联快照、通道顺序、陷波和有效样本掩码匹配。采用同一配置时，1–50 Hz 审查和 1–40 Hz 分析可以复用有效输入相同的 ICA。ANT AVG 与 POP AVG 是不同的导联快照，切换后应按当前快照审查，失配返回结构化 409。 |
 | 科学门禁未开放 | 求解器已经到 v2，资产清单和批准摘要仍是 v1。已对齐 `source-localization-v2-full-window-summary`、清单与批准报告。仿真重跑写入候选报告目录，显式激活已固定摘要的证据才会更新生效清单。相关文件的换行规则已在 `.gitattributes` 固定。 |
-| 后端已返回数据，WPF 报「表面或结果身份不兼容」 | WPF 曾写死 v1 算法版本。现在校验 `provenance.display_contract = template-source-full-window-f32-v1`，并继续核对模型、网格、坐标、半球、单位和导联。具体算法版本保留在溯源和导出中。 |
+| 后端已返回数据，WPF 报「表面或结果身份不兼容」 | WPF 校验 `provenance.display_contract = template-source-full-window-f32-v1`，并核对当前已确认的 `source-localization-v2-full-window-summary`、求解模型、网格、坐标、半球、单位、导联及 ico-6 显示映射身份。 |
 | 并发估计偶发 HTTP 500，MNE 报 `src ... got None` | MNE 准备逆算子副本时会临时修改共享的 `src`，只锁住缓存构建无法避免竞争。现在应用层串行保护每次逆算子应用，等锁期间支持取消。 |
 | 全时段平均算得慢，反复输出 SSP | 20 秒窗在 250 Hz 下约有 5,000 个样本。原实现每个 128 样本批次都重新读取并校验约 242 MiB 模型资产。现按请求复用已校验的审批，发布响应或缓存前再作严格检查，保留逐批投影、全部有效样本和取消边界。 |
 
@@ -25,6 +25,8 @@
 - **显示帧数只控制逐帧结果。** 汇总使用全时段所有有效的重采样样本。拒绝坏段和非有限样本保留间隙，避免跨间隙滤波、插值或补零。当前求解网格为 fsaverage ico-5，每侧 10,242 顶点。报告口径为「标准模板估计，非个体 MRI 定位」。
 
 ## 进展与验证证据
+
+- 2026-12-16 3D 溯源窄范围收口：结果 provenance 与 CSV/PNG sidecar 显式记录 ico-6 显示网格/映射身份及 NPZ 哈希、源录音 SHA-256（可用时）和后端实现版本；`preprocessing_strategy` 改为实际处理步骤摘要；WPF 只接受已确认的 v2 算法版本。阶段 6（2026-12-15）中的 v1 记载保留为历史证据，不能作为 v2 验收证据。验证：WPF 源定位定向测试 3 项通过；后端源定位 API 与 3D 拓扑合并测试 20 项通过、1 项失败（`test_topomap_3d.py:55` 的两份第三方声明文件全文一致性断言失败，当前两份文件内容不同，本轮未改许可文件）；ico-6 映射定向测试 1 项通过（15 项因筛选未运行）；OpenSpec strict 与 `git diff --check` 通过。5.6 WPF/WebView/GPU 实机验收和 6.3 冻结包断网验收仍待完成。
 
 - 仿真报告通过 3 个随机种子 × 30 个已知源位置的预注册矩阵和 16 项检查。当前批准摘要为 `ed0386056877e436e3e67c7ccf4fec99cfb1cb840cb577695574c43a8a2a238c`。另外一次完整重跑也通过，候选位于 `backend/.tmp/source-localization-validation/`。以代码固定摘要和 [生效清单](backend/app/assets/source_model/manifest.json) 为准。
 - 真实数据使用本地 1000 Hz WPF 录音 `D:/AI/Data/实验/recordings/20261001-165105_8e0c630a60d14913ae9f5c60d7b23edf`，POP 平均参考，绝对时间 10–30 秒。测试在隔离数据库里确认 ICA 成分 4、8，保留实际录音及生产确认记录。

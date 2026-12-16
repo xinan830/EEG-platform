@@ -89,7 +89,7 @@ Every successful response SHALL identify the inverse method, model and algorithm
 
 ### Requirement: Desktop visualization preserves source-model identity
 
-The response SHALL identify the display contract for full-window summary, frame payload and cortical geometry. The desktop SHALL verify this identifier, the surface identity, coordinates, vertex order, units and requested montage before applying results. The solver version SHALL remain in provenance and exports.
+The response SHALL identify the display contract for full-window summary, frame payload and cortical geometry. The desktop SHALL verify this identifier, the surface identity, coordinates, vertex order, units and requested montage before applying results. The only approved solver version SHALL be `source-localization-v2-full-window-summary`, and it SHALL remain in provenance and exports.
 
 #### Scenario: An approved solver revision retains the same display contract
 - **WHEN** the backend returns a scientifically approved version with the same display contract
@@ -102,6 +102,19 @@ The response SHALL identify the display contract for full-window summary, frame 
 #### Scenario: A request solves several full-window batches
 - **WHEN** the model passes strict verification and the local asset signature remains stable within the request
 - **THEN** its batches reuse that approval and the service performs a strict verification before returning or storing the result in the analysis cache
+
+### Requirement: Exported source results retain resolvable identities
+
+Provenance and image/table exports SHALL include the source recording SHA-256 when available and the backend implementation version. They SHALL identify the ico-5 solver surface separately from the actual ico-6 display mesh and mapping asset. The desktop SHALL accept only the current approved solver version.
+
+#### Scenario: Source result is exported with the ico-6 display mesh
+- **WHEN** the desktop exports a successfully displayed ico-5 source estimate on the declared ico-6 mesh
+- **THEN** provenance and exports include the ico-5 solver identity, ico-6 mesh ID/version, mapping ID and containing asset SHA-256, plus the source hash and backend implementation version when available
+
+#### Scenario: Result uses an unapproved algorithm or display mapping
+- **WHEN** the algorithm version or ico-6 display mesh/mapping identity differs from the current approved contract
+- **THEN** the desktop refuses to render or export the result
+
 The desktop SHALL render authorized estimates only on matching cortical geometry. A higher-resolution display mesh MAY be used with a validated mapping while preserving ico-5 solver provenance. The view SHALL show method, template limitation, references, time interval, and quality state.
 
 #### Scenario: Compatible source result is displayed

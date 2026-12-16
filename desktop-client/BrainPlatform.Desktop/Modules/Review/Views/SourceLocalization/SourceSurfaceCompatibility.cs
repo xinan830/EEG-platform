@@ -19,6 +19,11 @@ public static class SourceSurfaceCompatibility
     public const string RequiredSurfaceId = "fsaverage-ico5-pial-gnm";
     public const string RequiredVertexMappingId = "fsaverage-ico5-lh-rh-vertno-v1";
     public const string RequiredDisplaySurfaceSha256 = "7b5440bcc850a97af630fd21abff091b5fb550a0d315a68c6836199964453828";
+    public const string RequiredAlgorithmVersion = "source-localization-v2-full-window-summary";
+    public const string RequiredDisplayMeshId = "fsaverage-ico6-pial-gnm";
+    public const string RequiredDisplayMeshVersion = "v2";
+    public const string RequiredDisplayMappingId = "fsaverage-ico5-to-ico6-pial-barycentric-v1";
+    public const string RequiredDisplayMappingAssetSha256 = "0e5bcb1f6d234fcebbb4b35445801e878027a8569a602fc62e65d16da145d743";
     public const string RequiredDisplayCoordinateFrame = "gnm_native";
     public const string RequiredResultCoordinateFrame = "fsaverage_mri";
     public const string RequiredMethod = "sLORETA";
@@ -56,8 +61,8 @@ public static class SourceSurfaceCompatibility
             return (false, "缺少源定位溯源元数据，无法核验表面兼容性。");
         if (!string.Equals(provenance.DisplayContract, RequiredDisplayContract, StringComparison.Ordinal))
             return (false, $"源定位显示契约不兼容（后端：{provenance.DisplayContract ?? "未声明"}）。");
-        if (string.IsNullOrWhiteSpace(provenance.AlgorithmVersion))
-            return (false, "源定位结果缺少算法版本溯源。");
+        if (!string.Equals(provenance.AlgorithmVersion, RequiredAlgorithmVersion, StringComparison.Ordinal))
+            return (false, $"源定位算法版本不兼容：{provenance.AlgorithmVersion}（要求 {RequiredAlgorithmVersion}）。");
         if (!string.Equals(provenance.ModelId, RequiredModelId, StringComparison.Ordinal))
             return (false, $"源定位模型 ID 不匹配：{provenance.ModelId}。");
         if (!string.Equals(provenance.Method, RequiredMethod, StringComparison.Ordinal))
@@ -72,6 +77,11 @@ public static class SourceSurfaceCompatibility
             return (false, $"顶点映射标识不匹配：{provenance.VertexMappingId}。");
         if (!string.Equals(provenance.DisplaySurfaceSha256, surface.NpzSha256, StringComparison.OrdinalIgnoreCase))
             return (false, "结果绑定的显示表面 SHA-256 与当前加载表面不一致。");
+        if (!string.Equals(provenance.DisplayMeshId, RequiredDisplayMeshId, StringComparison.Ordinal) ||
+            !string.Equals(provenance.DisplayMeshVersion, RequiredDisplayMeshVersion, StringComparison.Ordinal) ||
+            !string.Equals(provenance.DisplayMappingId, RequiredDisplayMappingId, StringComparison.Ordinal) ||
+            !string.Equals(provenance.DisplayMappingAssetSha256, RequiredDisplayMappingAssetSha256, StringComparison.OrdinalIgnoreCase))
+            return (false, "结果绑定的 ico-6 显示网格或 ico-5→ico-6 映射身份不匹配。");
         if (!string.Equals(provenance.CoordinateFrame, RequiredResultCoordinateFrame, StringComparison.Ordinal))
             return (false, $"结果坐标系不匹配：{provenance.CoordinateFrame}（要求 {RequiredResultCoordinateFrame}）。");
         if (provenance.LhVertexCount != ExpectedHemiVertices || provenance.RhVertexCount != ExpectedHemiVertices)

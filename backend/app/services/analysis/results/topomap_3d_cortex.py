@@ -19,6 +19,9 @@ FSAVERAGE_NPZ_NAME = "fsaverage_ico5_cortex_v1.npz"
 FSAVERAGE_META_NAME = "fsaverage_ico5_cortex_v1.json"
 FSAVERAGE_DISPLAY_NPZ_NAME = "fsaverage_ico6_cortex_v2.npz"
 FSAVERAGE_DISPLAY_META_NAME = "fsaverage_ico6_cortex_v2.json"
+FSAVERAGE_DISPLAY_MODEL_ID = "fsaverage-ico6-pial-gnm"
+FSAVERAGE_DISPLAY_MODEL_VERSION = "v2"
+FSAVERAGE_DISPLAY_MAPPING_ID = "fsaverage-ico5-to-ico6-pial-barycentric-v1"
 FSAVERAGE_DISPLAY_NPZ_SHA256 = "0e5bcb1f6d234fcebbb4b35445801e878027a8569a602fc62e65d16da145d743"
 
 
@@ -169,15 +172,15 @@ def _load_fsaverage_ico6_display_mesh() -> dict[str, object]:
     actual_sha = sha256(npz_bytes).hexdigest()
     mapping = meta.get("display_mapping", {})
     if (
-        meta.get("model_id") != "fsaverage-ico6-pial-gnm"
+        meta.get("model_id") != FSAVERAGE_DISPLAY_MODEL_ID
         or meta.get("source_subject") != "fsaverage"
         or meta.get("target_coordinate_frame") != "gnm_native"
         or int(meta.get("vertex_count", -1)) != 81924
         or int(meta.get("triangle_count", -1)) != 163840
         or actual_sha != str(meta.get("npz_sha256", "")).lower()
         or actual_sha != FSAVERAGE_DISPLAY_NPZ_SHA256
-        or meta.get("model_version") != "v2"
-        or mapping.get("id") != "fsaverage-ico5-to-ico6-pial-barycentric-v1"
+        or meta.get("model_version") != FSAVERAGE_DISPLAY_MODEL_VERSION
+        or mapping.get("id") != FSAVERAGE_DISPLAY_MAPPING_ID
         or mapping.get("source_model_id") != "fsaverage-ico5-pial-gnm"
         or mapping.get("value_interpolation") != "piecewise-linear-barycentric"
         or float(mapping.get("max_projection_error_gnm", float("inf"))) > 0.0015
@@ -259,7 +262,7 @@ def _load_fsaverage_ico6_display_mesh() -> dict[str, object]:
         "lh_vertex_count": 40962,
         "rh_vertex_count": 40962,
         "npz_sha256": actual_sha,
-        "display_mapping_id": mapping["id"],
+        "display_mapping_id": FSAVERAGE_DISPLAY_MAPPING_ID,
         "vertices_f32_b64": _b64(vertices, "<f4"),
         "triangles_i32_b64": _b64(triangles, "<i4"),
         "sulc_f32_b64": _b64(sulc, "<f4"),

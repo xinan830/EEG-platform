@@ -28,6 +28,12 @@ from app.scientific.primitives import (
 )
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
 from app.services.analysis.source_localization_service import SourceLocalizationService
+from app.services.analysis.results.topomap_3d_cortex import (
+    FSAVERAGE_DISPLAY_MAPPING_ID,
+    FSAVERAGE_DISPLAY_MODEL_ID,
+    FSAVERAGE_DISPLAY_MODEL_VERSION,
+    FSAVERAGE_DISPLAY_NPZ_SHA256,
+)
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
 from app.services.recordings.recordings import RecordingService
 
@@ -232,6 +238,14 @@ def test_real_ref_avg_snapshots_validation_and_zero_leakage(tmp_path: Path, monk
     assert prov["display_surface_sha256"] == APPROVED_DISPLAY_SURFACE_SHA256
     assert prov["surface_id"] == DISPLAY_FSAVERAGE_MODEL_ID
     assert prov["vertex_mapping_id"] == DISPLAY_VERTEX_MAPPING_ID
+    assert prov["display_mesh_id"] == FSAVERAGE_DISPLAY_MODEL_ID
+    assert prov["display_mesh_version"] == FSAVERAGE_DISPLAY_MODEL_VERSION
+    assert prov["display_mapping_id"] == FSAVERAGE_DISPLAY_MAPPING_ID
+    assert prov["display_mapping_asset_sha256"] == FSAVERAGE_DISPLAY_NPZ_SHA256
+    assert prov["source_recording_sha256"] == rec.source_sha256
+    assert prov["backend_implementation_version"]
+    assert "bandpass" in prov["preprocessing_strategy"]
+    assert "notch" in prov["preprocessing_strategy"]
     assert prov["ica_applied"] is False
     assert prov["artifact_removal_applied"] is False
     assert all(f["peak_position_mm"] is not None and f["actual_time_s"] is not None for f in b_ref["frames"])
@@ -450,3 +464,6 @@ def test_21ch_mean_reference_and_ica_scope_parity(tmp_path: Path, monkeypatch):
     assert sl_resp.status_code == 200, sl_resp.text
     assert sl_resp.json()["provenance"]["high_hz"] == 40.0
     assert sl_resp.json()["provenance"]["ica_applied"] is True
+    strategy = sl_resp.json()["provenance"]["preprocessing_strategy"].split("+")
+    assert "artifact_rejection_reject" in strategy
+    assert "artifact_removal_ica_infomax" in strategy

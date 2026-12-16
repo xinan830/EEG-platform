@@ -122,6 +122,10 @@ class SourceLocalizationProvenanceDto(BaseModel):
     surface_id: str
     vertex_mapping_id: str
     display_surface_sha256: str
+    display_mesh_id: str
+    display_mesh_version: str
+    display_mapping_id: str
+    display_mapping_asset_sha256: str
     coordinate_frame: str
     lh_vertex_count: int
     rh_vertex_count: int
@@ -151,6 +155,8 @@ class SourceLocalizationProvenanceDto(BaseModel):
     ica_review_model_fingerprint: str | None = None
     ica_decision_digest: str | None = None
     preprocessing_identity: str = ""
+    source_recording_sha256: str | None = None
+    backend_implementation_version: str
     original_sfreq_hz: float
     effective_sfreq_hz: float
     resampling_applied: bool
