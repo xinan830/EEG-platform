@@ -18,7 +18,7 @@ from .source_geometry import DISPLAY_VERTEX_MAPPING_ID, STANDARD_19_EEG_CHANNELS
 from .source_localization_gate import inspect_offline_source_model_assets
 from .source_model_approval import APPROVED_DISPLAY_SURFACE_SHA256
 
-SOURCE_LOCALIZATION_ALGORITHM_VERSION = "source-localization-v1"
+SOURCE_LOCALIZATION_ALGORITHM_VERSION = "source-localization-v2-full-window-summary"
 SOURCE_LOCALIZATION_METHOD = "sLORETA"
 SOURCE_LOCALIZATION_UNIT = "sLORETA (dimensionless standardized score)"
 SOURCE_MODEL_ID = "fsaverage-ico5-bem3-sloreta-v1"

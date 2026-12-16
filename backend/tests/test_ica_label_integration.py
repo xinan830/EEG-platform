@@ -289,9 +289,11 @@ def test_review_and_continuous_execution_share_cache_on_car_and_fallback_on_ref(
     offline_prep.ica_review_cache.save_review_decision(rec.id, fit_fp, confirmed_excl)
     prepared_car = offline_prep.prepare_continuous(
         car_rec,
-        low_hz=1.0, high_hz=50.0, notch_hz=50.0,
+        # The source-localization analysis uses 1–40 Hz while the review used
+        # 1–50 Hz; at 250 Hz both share the same 1–100 Hz ICA fit input.
+        low_hz=1.0, high_hz=40.0, notch_hz=50.0,
         preprocessing_spec=OfflinePreprocessingSpec(
-            filter_spec=ScientificFilterSpec(1.0, 50.0, 50.0),
+            filter_spec=ScientificFilterSpec(1.0, 40.0, 50.0),
             artifact_rejection=art_spec,
             artifact_removal=ArtifactRemovalSpec(
                 method="ica_infomax",

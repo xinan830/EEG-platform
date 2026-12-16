@@ -131,6 +131,8 @@ def validate_common_reference_group(
     if req_norm.startswith("MEAN(") and req_norm.endswith(")"):
         labels = sorted(canonical_channel_key(label.strip()) for label in req_norm[5:-1].split(","))
         req_norm = f"MEAN({','.join(labels)})"
+        if verified_ref == "AVG" and set(labels) == seen_positives and len(labels) == len(seen_positives):
+            req_norm = "AVG"
     if req_norm != verified_ref:
         raise SourceLocalizationUnavailableError(
             "SOURCE_LOCALIZATION_REFERENCE_CONFLICT",

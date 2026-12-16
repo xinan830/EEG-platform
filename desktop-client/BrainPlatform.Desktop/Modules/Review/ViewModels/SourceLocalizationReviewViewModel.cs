@@ -25,6 +25,7 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
     private double selectedSnr = 3.0d;
     private int selectedFrameIndex = -1;
     private bool isStale;
+    private bool isDetailsExpanded;
     private long exportGeneration;
     private string statusText = "等待检查标准模板源定位门禁…";
     private string gateReasonText = "标准模板源定位尚未运行。";
@@ -36,6 +37,10 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
     private string methodUnitSummary = "sLORETA · 无量纲标准化分数（非物理电流单位）";
     private string cleanCoverageText = "--";
     private string peakSummaryText = "--";
+    private string compactPeakText = "--";
+    private string compactReferenceText = "--";
+    private string compactCoverageText = "--";
+    private string compactMethodText = "sLORETA (无量纲)";
 
     public IReadOnlyList<SourceLocValueOption> IntervalOptions { get; } =
     [
@@ -51,7 +56,7 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
         new(20, "20 帧"),
     ];
     public IReadOnlyList<SourceLocValueOption> SnrOptions { get; } = [new(3.0d, "SNR 3.0 (冻结)")];
-    public ObservableCollection<SourceLocFrameOption> FrameOptions { get; } = [new(-1, "平均活动 (有效帧均值)", true)];
+    public ObservableCollection<SourceLocFrameOption> FrameOptions { get; } = [new(-1, "平均活动 (全时段有效样本)", true)];
 
     public double SelectedIntervalSeconds { get => selectedIntervalSeconds; set => SetProperty(ref selectedIntervalSeconds, value); }
     public int SelectedMaxTimePoints { get => selectedMaxTimePoints; set => SetProperty(ref selectedMaxTimePoints, value); }
@@ -64,10 +69,17 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
             if (SetProperty(ref selectedFrameIndex, value))
             {
                 UpdateSelectedFrameMetrics();
+                RaisePropertyChanged(nameof(SelectedFrameOption));
                 RaisePropertyChanged(nameof(CanExportImage));
             }
         }
     }
+    public SourceLocFrameOption? SelectedFrameOption
+    {
+        get => FrameOptions.FirstOrDefault(o => o.Index == selectedFrameIndex) ?? FrameOptions.FirstOrDefault();
+        set { if (value is not null) SelectedFrameIndex = value.Index; }
+    }
+    public bool IsDetailsExpanded { get => isDetailsExpanded; set => SetProperty(ref isDetailsExpanded, value); }
 
     public SourceLocalizationGateResponse? GateStatus => gateStatus;
     public SourceLocalizationResponse? LatestResponse => latestResponse;
@@ -87,6 +99,7 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
     public bool CanExportImage => CanExport && !IsSelectedFrameGap;
     public bool HasWarnings => latestResponse?.Warnings is { Count: > 0 };
     public string WarningsText => latestResponse?.Warnings is { Count: > 0 } w ? string.Join("；", w) : string.Empty;
+    public string CompactWarningBadgeText => latestResponse?.Warnings is { Count: > 0 } w ? $"⚠ {w.Count} 项提示" : string.Empty;
     public string TemplateBoundaryNotice => TemplateNoticeConstant;
 
     public string StatusText { get => statusText; private set => SetProperty(ref statusText, value); }
@@ -99,6 +112,10 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
     public string MethodUnitSummary { get => methodUnitSummary; private set => SetProperty(ref methodUnitSummary, value); }
     public string CleanCoverageText { get => cleanCoverageText; private set => SetProperty(ref cleanCoverageText, value); }
     public string PeakSummaryText { get => peakSummaryText; private set => SetProperty(ref peakSummaryText, value); }
+    public string CompactPeakText { get => compactPeakText; private set => SetProperty(ref compactPeakText, value); }
+    public string CompactReferenceText { get => compactReferenceText; private set => SetProperty(ref compactReferenceText, value); }
+    public string CompactCoverageText { get => compactCoverageText; private set => SetProperty(ref compactCoverageText, value); }
+    public string CompactMethodText { get => compactMethodText; private set => SetProperty(ref compactMethodText, value); }
 
     public void SetLoadingStatus(string message) => StatusText = message;
 
@@ -141,6 +158,7 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
         RaisePropertyChanged(nameof(LatestResponse));
         RaisePropertyChanged(nameof(HasWarnings));
         RaisePropertyChanged(nameof(WarningsText));
+        RaisePropertyChanged(nameof(CompactWarningBadgeText));
         RaiseStateFlags();
     }
 
@@ -196,6 +214,9 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
                 var remText = p.ArtifactRemovalApplied ? p.ArtifactRemovalMethod : "未应用去伪迹";
                 MethodUnitSummary = $"{p.Method} · {p.Unit} · 滤波 {p.LowHz:F1}–{p.HighHz:F1} Hz · 去伪迹：{remText}";
                 CleanCoverageText = $"{p.CleanSampleRatio * 100.0:F1}% ({response.Frames.Count(f => f.Available)}/{response.Frames.Count} 帧可用)";
+                CompactReferenceText = $"{SelectedReferenceDisplay} → 平均参考 (CAR)";
+                CompactCoverageText = $"{p.CleanSampleRatio * 100.0:F0}% · {response.Frames.Count(f => f.Available)}/{response.Frames.Count} 帧";
+                CompactMethodText = $"sLORETA (无量纲) · {p.LowHz:F0}–{p.HighHz:F0} Hz";
                 MetadataSummaryText =
                     $"{p.EffectiveChannels.Count} 导 | {p.EffectiveStartSeconds:F1}–{p.EffectiveEndSeconds:F1}s | " +
                     $"采样 {p.EffectiveSfreqHz:F0} Hz (目标 {p.OriginalSfreqHz:F0}→{p.EffectiveSfreqHz:F0}) | " +
@@ -216,6 +237,7 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
         RaisePropertyChanged(nameof(RawCortexJson));
         RaisePropertyChanged(nameof(HasWarnings));
         RaisePropertyChanged(nameof(WarningsText));
+        RaisePropertyChanged(nameof(CompactWarningBadgeText));
         RaiseStateFlags();
     }
 
@@ -233,6 +255,7 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
         RaisePropertyChanged(nameof(LatestResponse));
         RaisePropertyChanged(nameof(HasWarnings));
         RaisePropertyChanged(nameof(WarningsText));
+        RaisePropertyChanged(nameof(CompactWarningBadgeText));
         RaiseStateFlags();
     }
 
@@ -292,6 +315,7 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
         if (latestResponse is not { Available: true } resp)
         {
             PeakSummaryText = "--";
+            CompactPeakText = "--";
             return;
         }
         if (selectedFrameIndex >= 0 && selectedFrameIndex < resp.Frames.Count)
@@ -300,6 +324,7 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
             if (!f.Available)
             {
                 PeakSummaryText = $"当前时刻 {f.TimeSeconds:F2} s 位于坏段/非有限间隙（不可用，无有效峰值）";
+                CompactPeakText = "间隙帧 (不可用)";
                 return;
             }
             var tDisp = f.ActualTimeSeconds ?? f.TimeSeconds;
@@ -307,17 +332,21 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
                 ? $" · MRI ({pos[0]:F1}, {pos[1]:F1}, {pos[2]:F1}) mm"
                 : string.Empty;
             PeakSummaryText = $"单帧峰值 ({tDisp:F3} s)：{f.PeakHemi?.ToUpperInvariant()} #{f.PeakVertexIndex} · 分数 {f.PeakValue ?? 0:F3}{posDisp}";
+            CompactPeakText = $"{f.PeakHemi?.ToUpperInvariant()} #{f.PeakVertexIndex} · {f.PeakValue ?? 0:F2} ({tDisp:F2}s)";
             return;
         }
         PeakSummaryText = resp.PeakHemi is not null && resp.PeakVertexIndex.HasValue && resp.PeakValue.HasValue
-            ? $"汇总峰值 (有效帧均值)：{resp.PeakHemi.ToUpperInvariant()} #{resp.PeakVertexIndex} · 分数 {resp.PeakValue:F3} · 距估计峰皮层扩散 {resp.SpatialDispersionMm ?? 0:F1} mm"
+            ? $"汇总峰值 (全时段有效样本均值)：{resp.PeakHemi.ToUpperInvariant()} #{resp.PeakVertexIndex} · 分数 {resp.PeakValue:F3} · 距估计峰皮层扩散 {resp.SpatialDispersionMm ?? 0:F1} mm"
+            : "--";
+        CompactPeakText = resp.PeakHemi is not null && resp.PeakVertexIndex.HasValue && resp.PeakValue.HasValue
+            ? $"{resp.PeakHemi.ToUpperInvariant()} #{resp.PeakVertexIndex} · {resp.PeakValue:F2}"
             : "--";
     }
 
     private void RebuildFrameOptions(IReadOnlyList<SourceLocalizationFrameDto> frames)
     {
         FrameOptions.Clear();
-        FrameOptions.Add(new(-1, "平均活动 (有效帧均值)", true));
+        FrameOptions.Add(new(-1, "平均活动 (全时段有效样本)", true));
         for (var i = 0; i < frames.Count; i++)
         {
             var f = frames[i];
@@ -326,6 +355,7 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
             FrameOptions.Add(new(i, label, f.Available));
         }
         SelectedFrameIndex = -1;
+        RaisePropertyChanged(nameof(SelectedFrameOption));
     }
 
     private void ResetMetrics()
@@ -333,9 +363,14 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
         SelectedReferenceDisplay = "--";
         CleanCoverageText = "--";
         PeakSummaryText = "--";
+        CompactPeakText = "--";
+        CompactReferenceText = "--";
+        CompactCoverageText = "--";
+        CompactMethodText = "sLORETA (无量纲)";
         FrameOptions.Clear();
-        FrameOptions.Add(new(-1, "平均活动 (有效帧均值)", true));
+        FrameOptions.Add(new(-1, "平均活动 (全时段有效样本)", true));
         SelectedFrameIndex = -1;
+        RaisePropertyChanged(nameof(SelectedFrameOption));
     }
 
     private void RaiseStateFlags()

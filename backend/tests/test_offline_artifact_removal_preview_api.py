@@ -189,8 +189,8 @@ def test_step3_end_to_end_ica_api_continuous_pipeline_composition_and_bounded_wi
             },
         },
     )
-    assert psd_mismatch.status_code == 422
-    assert "ICA_FIT_FINGERPRINT_MISMATCH" in psd_mismatch.text
+    assert psd_mismatch.status_code == 409
+    assert psd_mismatch.json()["code"] == "ICA_FIT_FINGERPRINT_MISMATCH"
 
     # 4) STFT configured endpoint supports bad_channels & artifact_rejection and rejects active artifact_removal.
     stft_clean = client.post(

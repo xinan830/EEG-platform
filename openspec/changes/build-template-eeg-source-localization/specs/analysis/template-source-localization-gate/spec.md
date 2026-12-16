@@ -3,15 +3,27 @@
 ## MODIFIED Requirements
 
 ### Requirement: Asset integrity never grants solver authorization
-The asset inspector SHALL distinguish hash verification from scientific authorization. Solver availability SHALL remain false until an independently reviewed geometry, licensing, forward-model, inverse-solver, and known-source simulation gate is implemented and passes its declared acceptance criteria.
+The asset inspector SHALL distinguish hash verification, scientific authorization, and redistribution approval. Locally staged assets in a source runtime SHALL require the pinned notice and binary hashes, geometry, and approved evidence matching the executing solver. Frozen runtime and packaging SHALL also require explicit redistribution approval.
 
 #### Scenario: Files match the local manifest
 - **WHEN** all named files match manifest hashes but the scientific acceptance record is missing or failing
 - **THEN** asset integrity is reported separately and execution remains unavailable with a scientific-validation-required code
 
 #### Scenario: All scientific gates pass
-- **WHEN** the packaged model, license record, coordinate geometry, forward model, inverse solver, and documented known-source robustness evaluation all pass the versioned acceptance criteria
-- **THEN** the inspector reports the validated model version and allows only the supported offline template analysis path
+- **WHEN** locally staged assets, the pinned notice, coordinate geometry, and approved known-source evidence match the executing solver
+- **THEN** the source runtime allows the supported offline template analysis and reports the actual redistribution approval separately
+
+#### Scenario: A new scientific validation is generated
+- **WHEN** a simulation completes against the locally staged model
+- **THEN** it writes candidate evidence outside the active bundle. Activation requires the exact code-pinned SHA-256 and updates the manifest algorithm version, report digest and size from the approved candidate.
+
+#### Scenario: The running solver differs from its approved evidence
+- **WHEN** the executing algorithm version, approved algorithm version, and manifest version differ
+- **THEN** the inspector returns the scientific-validation-required code with the version mismatch and does not read recording data
+
+#### Scenario: Redistribution approval is pending
+- **WHEN** the Windows release packaging check or frozen runtime encounters a model without recorded redistribution approval
+- **THEN** packaging and frozen solver execution remain blocked even if local scientific validation has passed
 
 ## ADDED Requirements
 
@@ -41,6 +53,20 @@ The system SHALL bind each estimate to the recording's absolute time range, orde
 - **WHEN** preprocessing marks samples invalid or the selected data contain non-finite values
 - **THEN** the solver excludes those samples according to its declared segmentation policy and preserves their absolute-time gaps in the result, or returns unavailable when no adequate clean interval remains
 
+#### Scenario: A reviewed ICA model is reused with an equivalent fit input
+- **WHEN** source localization requests an explicitly reviewed ICA model and its effective fit band, ordered signal/reference view, notch, rejection policy, and valid-sample mask match the reviewed input
+- **THEN** a downstream analysis-band difference alone does not invalidate the reviewed model
+- **AND** changes to an effective fit input or to a dedicated EOG/ECG scoring band used to create the review decision require a new review
+
+#### Scenario: ICA fitting has rejected samples
+- **WHEN** a recording has rejected or non-finite samples
+- **THEN** the ICA broadband fit and dedicated scoring references are masked before filtering and filtered independently across contiguous runs
+- **AND** the review and application use the same valid-sample mask and fingerprint
+
+#### Scenario: Source summary is requested with different display frame counts
+- **WHEN** the same analysis window and preprocessing are requested with different display frame counts
+- **THEN** the summary uses all eligible resampled clean samples and remains unchanged
+
 #### Scenario: A request ends between samples or resolves repeated resampling positions
 - **WHEN** the window is a half-open recording interval and multiple requested times resolve to the same output sample
 - **THEN** every original sample inside the interval is eligible and each clean-run output sample contributes at most once
@@ -62,7 +88,21 @@ Every successful response SHALL identify the inverse method, model and algorithm
 - **THEN** the response reports a structured unavailable status and reason, with no zero-filled or stale source values
 
 ### Requirement: Desktop visualization preserves source-model identity
-The desktop SHALL render only source values returned by the authorized analysis result and SHALL bind them to the matching cortical surface identity and coordinate frame. It SHALL display the method, template limitation, selected recording reference, effective average-reference solver projection, time interval, and quality state with the visualization.
+
+The response SHALL identify the display contract for full-window summary, frame payload and cortical geometry. The desktop SHALL verify this identifier, the surface identity, coordinates, vertex order, units and requested montage before applying results. The solver version SHALL remain in provenance and exports.
+
+#### Scenario: An approved solver revision retains the same display contract
+- **WHEN** the backend returns a scientifically approved version with the same display contract
+- **THEN** the desktop renders compatible summary and frame values and retains the exact solver version in exports
+
+#### Scenario: Two requests apply a shared MNE inverse
+- **WHEN** concurrent production requests reuse an inverse operator that MNE temporarily mutates while preparing its copy
+- **THEN** applications of that operator are serialized, waiting requests remain cancellable, and both requests retain their own channel data and results
+
+#### Scenario: A request solves several full-window batches
+- **WHEN** the model passes strict verification and the local asset signature remains stable within the request
+- **THEN** its batches reuse that approval and the service performs a strict verification before returning or storing the result in the analysis cache
+The desktop SHALL render authorized estimates only on matching cortical geometry. A higher-resolution display mesh MAY be used with a validated mapping while preserving ico-5 solver provenance. The view SHALL show method, template limitation, references, time interval, and quality state.
 
 #### Scenario: Compatible source result is displayed
 - **WHEN** a successful source result matches the loaded surface model and coordinate frame
@@ -71,3 +111,21 @@ The desktop SHALL render only source values returned by the authorized analysis 
 #### Scenario: Source result and surface model do not match
 - **WHEN** the result model identity, vertex mapping, or coordinate frame differs from the loaded display surface
 - **THEN** the desktop refuses to overlay the values and presents an explicit compatibility error
+
+#### Scenario: Higher-resolution display surface is loaded
+- **WHEN** an ico-5 source estimate is rendered on an ico-6 pial display mesh
+- **THEN** the desktop applies only the declared and validated ico-5-to-ico-6 display mapping, preserves source-result provenance as ico-5, and labels the higher-resolution mesh as display geometry rather than higher-resolution source estimation
+
+#### Scenario: High-resolution display mapping is absent or invalid
+- **WHEN** the display mapping is missing, has an invalid digest, or fails vertex/topology validation
+- **THEN** the desktop rejects the overlay and reports the compatibility failure rather than silently using nearest-vertex or stale values
+
+#### Scenario: Template MRI is opened at a source point
+- **WHEN** source navigation opens the bundled MNI152 template in the multiplanar layout
+- **THEN** the three orthogonal views and the native 3D volume show the linked MNI305-to-MNI152 target without a pial mesh overlay
+- **AND** moving the cursor shows RAS coordinates in millimeters without the raw voxel and intensity string
+- **AND** an unregistered local MRI disables source navigation until the template is restored at the latest valid target
+
+#### Scenario: MRI navigation is closed while asynchronous work is pending
+- **WHEN** the user returns to the source view while MRI initialization, source navigation, or template restoration is pending
+- **THEN** the completed operation SHALL NOT reopen the MRI view or overwrite the newer view state

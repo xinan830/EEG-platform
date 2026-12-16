@@ -15,6 +15,7 @@ from pathlib import Path
 
 import mne
 import numpy as np
+from scipy.spatial import cKDTree
 
 ICO_LEVEL = 6
 ICO6_HEMI_VERTS = 40962
@@ -26,6 +27,101 @@ ICO5_NPZ_PATH = ASSETS_DIR / "fsaverage_ico5_cortex_v1.npz"
 ICO5_JSON_PATH = ASSETS_DIR / "fsaverage_ico5_cortex_v1.json"
 NPZ_PATH = ASSETS_DIR / "fsaverage_ico6_cortex_v2.npz"
 JSON_PATH = ASSETS_DIR / "fsaverage_ico6_cortex_v2.json"
+
+
+def _closest_triangle_projection(point: np.ndarray, triangles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return closest points and barycentric weights for one point and candidate triangles."""
+    a, b, c = triangles[:, 0], triangles[:, 1], triangles[:, 2]
+    ab, ac, ap = b - a, c - a, point - a
+    d1, d2 = np.einsum("ij,ij->i", ab, ap), np.einsum("ij,ij->i", ac, ap)
+    closest = np.empty_like(a)
+    weights = np.zeros((len(a), 3), dtype=np.float64)
+    assigned = np.zeros(len(a), dtype=bool)
+
+    def assign(mask: np.ndarray, points: np.ndarray, values: np.ndarray) -> None:
+        indices = np.flatnonzero(mask)
+        closest[indices] = points[indices]
+        weights[indices] = values[indices]
+        assigned[indices] = True
+
+    mask = (d1 <= 0) & (d2 <= 0)
+    assign(mask, a, np.tile((1.0, 0.0, 0.0), (len(a), 1)))
+    bp = point - b
+    d3, d4 = np.einsum("ij,ij->i", ab, bp), np.einsum("ij,ij->i", ac, bp)
+    mask = (d3 >= 0) & (d4 <= d3) & ~assigned
+    assign(mask, b, np.tile((0.0, 1.0, 0.0), (len(a), 1)))
+
+    vc = d1 * d4 - d3 * d2
+    v = d1 / np.maximum(d1 - d3, 1e-30)
+    mask = (vc <= 0) & (d1 >= 0) & (d3 <= 0) & ~assigned
+    assign(mask, a + v[:, None] * ab, np.column_stack((1 - v, v, np.zeros(len(a)))))
+    cp = point - c
+    d5, d6 = np.einsum("ij,ij->i", ab, cp), np.einsum("ij,ij->i", ac, cp)
+    mask = (d6 >= 0) & (d5 <= d6) & ~assigned
+    assign(mask, c, np.tile((0.0, 0.0, 1.0), (len(a), 1)))
+
+    vb = d5 * d2 - d1 * d6
+    w = d2 / np.maximum(d2 - d6, 1e-30)
+    mask = (vb <= 0) & (d2 >= 0) & (d6 <= 0) & ~assigned
+    assign(mask, a + w[:, None] * ac, np.column_stack((1 - w, np.zeros(len(a)), w)))
+    va = d3 * d6 - d5 * d4
+    w = (d4 - d3) / np.maximum((d4 - d3) + (d5 - d6), 1e-30)
+    mask = (va <= 0) & ((d4 - d3) >= 0) & ((d5 - d6) >= 0) & ~assigned
+    assign(mask, b + w[:, None] * (c - b), np.column_stack((np.zeros(len(a)), 1 - w, w)))
+
+    mask = ~assigned
+    denom = 1.0 / np.maximum(va + vb + vc, 1e-30)
+    v, w = vb * denom, vc * denom
+    assign(mask, a + ab * v[:, None] + ac * w[:, None], np.column_stack((1 - v - w, v, w)))
+    return closest, weights
+
+
+def build_ico5_display_mapping(
+    source_vertices: np.ndarray, source_faces: np.ndarray, display_vertices: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    """Map ico-6 pial vertices to closest ico-5 triangles using barycentric weights."""
+    source_count = len(source_vertices)
+    indices = np.zeros((len(display_vertices), 3), dtype=np.int32)
+    weights = np.zeros((len(display_vertices), 3), dtype=np.float32)
+    source_to_display = np.r_[np.arange(ICO5_HEMI_VERTS), ICO6_HEMI_VERTS + np.arange(ICO5_HEMI_VERTS)]
+    if not np.allclose(display_vertices[source_to_display], source_vertices, atol=1e-6, rtol=0):
+        raise RuntimeError("ico-6 nested ico-5 vertices do not preserve source vertex identity")
+    indices[source_to_display, 0] = np.arange(source_count)
+    weights[source_to_display, 0] = 1.0
+
+    new_indices = np.setdiff1d(np.arange(len(display_vertices)), source_to_display, assume_unique=False)
+    max_projection_error = 0.0
+    for display_start, source_start in ((0, 0), (ICO6_HEMI_VERTS, ICO5_HEMI_VERTS)):
+        display_end = display_start + ICO6_HEMI_VERTS
+        source_end = source_start + ICO5_HEMI_VERTS
+        hemi_faces_mask = np.all((source_faces >= source_start) & (source_faces < source_end), axis=1)
+        hemi_faces = source_faces[hemi_faces_mask]
+        incident: list[list[int]] = [[] for _ in range(ICO5_HEMI_VERTS)]
+        for face_index, face in enumerate(hemi_faces):
+            for vertex_index in face:
+                incident[int(vertex_index) - source_start].append(face_index)
+        tree = cKDTree(source_vertices[source_start:source_end])
+        hemi_new = new_indices[(new_indices >= display_start) & (new_indices < display_end)]
+        _, nearest = tree.query(display_vertices[hemi_new], k=8)
+        for display_index, nearby_vertices in zip(hemi_new, nearest, strict=True):
+            candidate_faces = np.unique(
+                [face for vertex in nearby_vertices for face in incident[int(vertex)]]
+            )
+            candidate_source_faces = hemi_faces[candidate_faces]
+            projected, barycentric = _closest_triangle_projection(
+                display_vertices[display_index], source_vertices[candidate_source_faces]
+            )
+            best = int(np.argmin(np.sum((projected - display_vertices[display_index]) ** 2, axis=1)))
+            indices[display_index] = candidate_source_faces[best]
+            weights[display_index] = barycentric[best].astype(np.float32)
+            max_projection_error = max(
+                max_projection_error,
+                float(np.linalg.norm(projected[best] - display_vertices[display_index])),
+            )
+
+    if max_projection_error > 0.0015 or not np.allclose(weights.sum(axis=1), 1.0, atol=1e-5):
+        raise RuntimeError(f"ico-5 to ico-6 display mapping failed validation: max={max_projection_error:.6g}")
+    return indices, weights, source_to_display.astype(np.int32), max_projection_error
 
 # Verified fsaverage RAS (mm) -> gnm_native 4x3 affine matrix (max_err = 1.52e-8).
 FALLBACK_AFFINE_4X3 = np.array(
@@ -189,6 +285,12 @@ def main() -> None:
     sulc = np.concatenate([sulc_l_full[:ICO6_HEMI_VERTS], sulc_r_full[:ICO6_HEMI_VERTS]]).astype(
         np.float32
     )
+    source_npz = np.load(ICO5_NPZ_PATH)
+    map_indices, map_weights, source_to_display, projection_error = build_ico5_display_mapping(
+        np.asarray(source_npz["vertices"], dtype=np.float32),
+        np.asarray(source_npz["triangles"], dtype=np.int32),
+        vertices,
+    )
 
     np.savez_compressed(
         NPZ_PATH,
@@ -198,16 +300,31 @@ def main() -> None:
         atlas_lobes=atlas_lobes,
         atlas_dk=atlas_dk,
         atlas_yeo7=atlas_yeo7,
+        ico5_vertex_indices=map_indices,
+        ico5_barycentric_weights=map_weights,
+        ico5_to_ico6_vertex_indices=source_to_display,
     )
 
     sha256 = hashlib.sha256(NPZ_PATH.read_bytes()).hexdigest()
     meta["model_id"] = "fsaverage-ico6-pial-gnm"
     meta["model_version"] = "v2"
+    meta["source_surface"] = "FreeSurfer fsaverage pial, ico-6 decimation"
+    meta["provenance"]["cortex_geometry"] = (
+        "FreeSurfer fsaverage pial surface decimated to ico-6 (81,924 vertices), "
+        "affine-aligned to GNM cranial vault (-2 deg pitch); ico-5 solver vertices "
+        "are nested and retain exact identity."
+    )
     meta["vertex_count"] = int(vertices.shape[0])
     meta["triangle_count"] = int(triangles.shape[0])
     meta["lh_vertex_count"] = ICO6_HEMI_VERTS
     meta["rh_vertex_count"] = ICO6_HEMI_VERTS
     meta["npz_sha256"] = sha256
+    meta["display_mapping"] = {
+        "id": "fsaverage-ico5-to-ico6-pial-barycentric-v1",
+        "source_model_id": "fsaverage-ico5-pial-gnm",
+        "max_projection_error_gnm": projection_error,
+        "value_interpolation": "piecewise-linear-barycentric",
+    }
     JSON_PATH.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     size_kb = NPZ_PATH.stat().st_size / 1024.0

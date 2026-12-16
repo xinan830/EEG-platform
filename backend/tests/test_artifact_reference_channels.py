@@ -6,7 +6,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from app.scientific.contracts.artifact_removal import ArtifactRemovalSpec
+from app.scientific.contracts.artifact_removal import ArtifactRemovalSpec, IcaReviewError
 from app.scientific.contracts.preprocessing import ArtifactRejectionSpec, ScientificFilterSpec
 from app.services.preprocessing.artifact_inspection import inspect_recording_ica_components
 from app.services.recordings.recording_channel_roles import discover_artifact_references
@@ -111,16 +111,16 @@ def test_dedicated_reference_ica_review_and_execution_reuse_without_eeg_pollutio
     spec = ArtifactRemovalSpec(method="ica_infomax", eog_channels=("AUX_Eye",),
         ecg_channels=("AUX_Heart",), ica_n_components=3)
     filters = dict(low_hz=1, high_hz=50, notch_hz=50)
+    from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
+    offline_prep = OfflineScientificPreprocessingService.for_recordings(service)
     review = inspect_recording_ica_components(service, recording, removal_spec=spec,
-        artifact_rejection_spec=qc, **filters)
+        artifact_rejection_spec=qc, offline_preprocessing=offline_prep, **filters)
     assert review["eog_channels_used"] == ["AUX_Eye"]
     assert review["ecg_channels_used"] == ["AUX_Heart"]
     assert review["channels"] == list(recording.channels)
     assert all(row["ecg_score"] is not None for row in review["components"])
     selected = max(review["components"], key=lambda row: abs(row["eog_score"]))["component_index"]
     applied = replace(spec, ica_fit_fingerprint=review["ica_fit_fingerprint"], ica_exclude_components=(selected,))
-    from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
-    offline_prep = OfflineScientificPreprocessingService.for_recordings(service)
     offline_prep.ica_review_cache.save_review_decision(recording.id, review["ica_fit_fingerprint"], [selected])
     output = offline_prep.prepare_continuous(recording,
         artifact_removal_spec=applied, artifact_rejection_spec=qc, **filters)
@@ -134,9 +134,32 @@ def test_dedicated_reference_ica_review_and_execution_reuse_without_eeg_pollutio
     automatic_ecg = offline_prep.prepare_continuous(recording,
         artifact_removal_spec=replace(applied, ecg_channels=()), artifact_rejection_spec=qc, **filters)
     assert automatic_ecg is output
-    with pytest.raises(ValueError, match="ICA_FIT_FINGERPRINT_MISMATCH"):
+    with pytest.raises(IcaReviewError) as conflict:
         offline_prep.prepare_continuous(recording,
             artifact_removal_spec=replace(applied, eog_channels=("F3",)), artifact_rejection_spec=qc, **filters)
+    assert conflict.value.code == "ICA_FIT_FINGERPRINT_MISMATCH"
+
+
+def test_reviewed_ica_applies_across_analysis_high_cut_when_effective_fit_is_unchanged(tmp_path):
+    from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
+
+    service, recording, _ = make_recording(tmp_path)
+    recording = replace(recording, channel_identities=(
+        ("AUX_Eye", "unconfirmed"), ("AUX_Heart", "unconfirmed"),
+    ))
+    offline_prep = OfflineScientificPreprocessingService.for_recordings(service)
+    spec = ArtifactRemovalSpec(method="ica_infomax", ica_n_components=3)
+    review = inspect_recording_ica_components(service, recording, removal_spec=spec,
+        offline_preprocessing=offline_prep, low_hz=1, high_hz=50, notch_hz=50)
+    offline_prep.ica_review_cache.save_review_decision(recording.id, review["ica_fit_fingerprint"], [])
+    reviewed = replace(spec, ica_fit_fingerprint=review["ica_fit_fingerprint"], ica_exclude_components=())
+
+    # 250 Hz data produce the same effective 1–100 Hz broadband ICA fit for
+    # either main analysis high cut; application must reuse the confirmed model.
+    prepared = offline_prep.prepare_continuous(recording, low_hz=1, high_hz=40,
+        notch_hz=50, artifact_removal_spec=reviewed)
+    assert prepared.artifact_removal_evidence["ica_model_reused"] is True
+    assert prepared.artifact_removal_evidence["ica_fit_fingerprint"] == review["ica_fit_fingerprint"]
 
 
 def test_selecting_existing_eeg_proxy_preserves_fitting_and_output(tmp_path):

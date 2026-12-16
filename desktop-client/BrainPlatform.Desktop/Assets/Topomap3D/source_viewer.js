@@ -1,6 +1,9 @@
 import * as THREE from "./vendor/three.module.min.js";
-import { evalColormap, srgbToLinear } from "./colormaps.js";
-import { buildCortexMesh, buildScalpMeshes, decodeB64, disposeCortexMesh } from "./scalp_cortex_meshes.js";
+import { srgbToLinear } from "./colormaps.js";
+import { evalSourceColor01 } from "./source_color_scale.js";
+import { getDisplayIndexForSourceVertex, interpolateIco5ValuesToIco6 } from "./source_display_mapping.js";
+import { buildCortexMesh, buildScalpMeshes, decodeB64, disposeCortexMesh, nearestTriangleVertexIndex } from "./scalp_cortex_meshes.js";
+import { mountSourceMriBridge, gnmToFsaverageRas, isValidSourcePeak } from "./source_mri_bridge.js";
 
 const REQUIRED_SURFACE_ID = "fsaverage-ico5-pial-gnm";
 const REQUIRED_NPZ_SHA256 = "7b5440bcc850a97af630fd21abff091b5fb550a0d315a68c6836199964453828";
@@ -12,10 +15,12 @@ const centerNotice = document.getElementById("center-notice");
 const tooltip = document.getElementById("vertex-tooltip");
 const colorbarCanvas = document.getElementById("colorbar-canvas");
 const colorbarCard = document.getElementById("colorbar-card");
+const sourceTopBar = document.getElementById("source-top-bar");
+const bottomStack = document.querySelector(".bottom-left-stack");
+const hintPill = document.getElementById("hint-pill");
+const mriLocateBtn = document.getElementById("mri-locate-btn");
 
-const renderer = new THREE.WebGLRenderer({
-  antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance",
-});
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
 renderer.setClearColor(0xf4f7fb, 1);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(host.clientWidth || 600, host.clientHeight || 440);
@@ -34,51 +39,18 @@ const rimLight = new THREE.DirectionalLight(0xffffff, 0.45); rimLight.position.s
 const rootGroup = new THREE.Group();
 scene.add(rootGroup);
 
-const camState = { yaw: 1.48, pitch: 0.14, distance: 2.38, target: new THREE.Vector3(0, -0.02, 0), dragging: false, panning: false, lastX: 0, lastY: 0 };
+const camState = { yaw: 1.48, pitch: 0.14, distance: 2.22, target: new THREE.Vector3(0, -0.02, 0), dragging: false, panning: false, lastX: 0, lastY: 0 };
 const state = {
-  colormap: "turbo",
-  showShell: true,
-  xrayCortex: true,
-  scalpData: null,
-  scalpDepth: null,
-  scalpFrosted: null,
-  cortexMesh: null,
-  cortexSolidMat: null,
-  cortexXrayMat: null,
-  cortexData: null,
-  peakGroup: null,
-  scores: null,
-  maxScore: 1e-6,
-  peakGlobal: -1,
-  hasValidValues: false,
+  colormap: "turbo", showShell: true, xrayCortex: true,
+  scalpData: null, scalpDepth: null, scalpFrosted: null,
+  cortexMesh: null, cortexSolidMat: null, cortexXrayMat: null, cortexData: null,
+  peakGroup: null, selectedGroup: null, scores: null, displayScores: null, maxScore: 1e-6,
+  peakGlobal: -1, peakPositionMm: null, peakValue: null, frameLabel: "",
+  selectedGlobal: -1, pointerDownX: 0, pointerDownY: 0, hasValidValues: false,
 };
 
 const raycaster = new THREE.Raycaster();
 const pointerNdc = new THREE.Vector2();
-
-function evalInferno01(t) {
-  const c = Math.max(0, Math.min(1, t));
-  if (c < 0.5) {
-    const f = c * 2;
-    return [(140 + 97 * f) / 255, (36 + 69 * f) / 255, (108 - 71 * f) / 255];
-  }
-  const f2 = (c - 0.5) * 2;
-  return [(237 + 15 * f2) / 255, (105 + 139 * f2) / 255, (37 + 127 * f2) / 255];
-}
-
-function evalSourceColor01(norm, ao, cmap) {
-  let r = (188 / 255) * ao, g = (198 / 255) * ao, b = (212 / 255) * ao;
-  if (norm > 0.16) {
-    const t = Math.max(0, Math.min(1, (norm - 0.16) / 0.84));
-    const blend = Math.pow(t, 0.65);
-    const [hr, hg, hb] = cmap === "inferno" ? evalInferno01(0.35 + 0.65 * t) : evalColormap(0.18 + 0.82 * t, cmap);
-    const shade = 0.92 + 0.08 * ao;
-    r = r * (1 - blend) + hr * shade * blend;
-    g = g * (1 - blend) + hg * shade * blend;
-    b = b * (1 - blend) + hb * shade * blend;
-  }
-  return [r, g, b];
-}
 
 function redrawColorbar() {
   const ctx = colorbarCanvas.getContext("2d");
@@ -110,24 +82,71 @@ function updateCamera() {
   camera.lookAt(camState.target);
 }
 
-function ensurePeakMarker() {
-  if (state.peakGroup) return state.peakGroup;
-  const grp = new THREE.Group();
-  const core = new THREE.Mesh(
-    new THREE.SphereGeometry(0.022, 20, 16),
-    new THREE.MeshBasicMaterial({ color: 0xdc2626 })
-  );
-  const halo = new THREE.Mesh(
-    new THREE.SphereGeometry(0.036, 20, 16),
-    new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.45, depthWrite: false })
-  );
-  grp.add(core, halo);
-  grp.renderOrder = 6;
-  grp.visible = false;
-  rootGroup.add(grp);
-  state.peakGroup = grp;
-  return grp;
+function positionSphereMarker(key, idx, radius, coreColor, haloColor, renderOrder) {
+  if (!state[key]) {
+    const grp = new THREE.Group();
+    grp.add(
+      new THREE.Mesh(new THREE.SphereGeometry(radius, 20, 16), new THREE.MeshBasicMaterial({ color: coreColor })),
+      new THREE.Mesh(new THREE.SphereGeometry(radius * 1.65, 20, 16), new THREE.MeshBasicMaterial({ color: haloColor, transparent: true, opacity: 0.45, depthWrite: false }))
+    );
+    grp.renderOrder = renderOrder;
+    grp.visible = false;
+    rootGroup.add(grp);
+    state[key] = grp;
+  }
+  const v = state.cortexData.normVerts;
+  state[key].position.set(v[idx * 3], v[idx * 3 + 1], v[idx * 3 + 2]);
 }
+
+function describeVertex(vIdx, display = false) {
+  const hemiCount = display ? state.cortexData?.atlases?.dk?.regionIds.length / 2 : EXPECTED_HEMI_VERTICES;
+  const isRh = vIdx >= hemiCount;
+  const hemiVert = isRh ? vIdx - hemiCount : vIdx;
+  const atlasSet = display ? state.cortexData?.atlases : state.cortexData?.sourceAtlases;
+  const dk = atlasSet?.dk;
+  const dkReg = dk ? dk.regionsById.get(dk.regionIds[vIdx]) : null;
+  const lobe = atlasSet?.lobes;
+  const lobeReg = lobe ? lobe.regionsById.get(lobe.regionIds[vIdx]) : null;
+  const regionLabel = dkReg && dkReg.code !== "unknown" ? `${lobeReg?.name || ""} · ${dkReg.name}` : (lobeReg?.name || "皮层");
+  return { hemiShort: isRh ? "RH" : "LH", hemiLabel: isRh ? "右半球 (RH)" : "左半球 (LH)", hemiVert, regionLabel };
+}
+
+function getActiveMriTarget() {
+  if (!state.hasValidValues || !state.cortexData) return null;
+  if (state.selectedGlobal >= 0) {
+    const mni305Mm = gnmToFsaverageRas(state.cortexData.rawVerts, state.selectedGlobal);
+    if (!mni305Mm) return null;
+    const d = describeVertex(state.selectedGlobal, true);
+    const sc = state.displayScores ? state.displayScores[state.selectedGlobal].toFixed(3) : "--";
+    return { mni305Mm, label: `皮层选点 ${d.hemiShort} #${d.hemiVert} (${d.regionLabel}, ${sc})${state.frameLabel ? " · " + state.frameLabel : ""}` };
+  }
+  if (state.peakGlobal >= 0 && state.peakGlobal < EXPECTED_TOTAL_VERTICES &&
+      isValidSourcePeak({ peakHemi: state.peakGlobal >= EXPECTED_HEMI_VERTICES ? "rh" : "lh", peakVertexIndex: state.peakGlobal % EXPECTED_HEMI_VERTICES, peakPositionMm: state.peakPositionMm })) {
+    const d = describeVertex(state.peakGlobal);
+    const pv = Number.isFinite(state.peakValue) ? state.peakValue.toFixed(3) : state.maxScore.toFixed(3);
+    return { mni305Mm: state.peakPositionMm, label: `sLORETA 峰值 ${d.hemiShort} #${d.hemiVert} (${d.regionLabel}, ${pv})${state.frameLabel ? " · " + state.frameLabel : ""}` };
+  }
+  return null;
+}
+
+function updateMriButtonState() {
+  const target = getActiveMriTarget();
+  mriLocateBtn.disabled = !target;
+  mriLocateBtn.textContent = state.selectedGlobal >= 0 ? "在 MRI 中定位选点 →" : "在 MRI 中定位 →";
+  if (state.selectedGlobal >= 0) {
+    const d = describeVertex(state.selectedGlobal, true);
+    hintPill.textContent = `已选 ${d.hemiShort} #${d.hemiVert} (${d.regionLabel}) · 点「在 MRI 中定位选点 →」（点空白恢复峰值）`;
+  } else {
+    hintPill.textContent = "标准模板估计，非个体 MRI 定位 · 左键旋转 · 点击皮层选点 · 滚轮缩放";
+  }
+}
+
+const mriBridge = mountSourceMriBridge((mriOpen) => {
+  sourceTopBar.classList.toggle("hidden", mriOpen);
+  bottomStack.classList.toggle("hidden", mriOpen);
+  tooltip.style.display = "none";
+  applyMaterialAndShellVisibility();
+});
 
 function applyMaterialAndShellVisibility() {
   const active = !!state.cortexMesh && state.hasValidValues;
@@ -136,12 +155,11 @@ function applyMaterialAndShellVisibility() {
   if (state.cortexMesh) {
     state.cortexMesh.visible = true;
     state.cortexMesh.material = state.xrayCortex ? state.cortexXrayMat : state.cortexSolidMat;
-    if (state.cortexMesh.userData?.hindbrainMesh) {
-      state.cortexMesh.userData.hindbrainMesh.visible = true;
-    }
+    if (state.cortexMesh.userData?.hindbrainMesh) state.cortexMesh.userData.hindbrainMesh.visible = true;
   }
   if (state.peakGroup) state.peakGroup.visible = active && state.peakGlobal >= 0;
-  colorbarCard.style.display = active ? "block" : "none";
+  if (state.selectedGroup) state.selectedGroup.visible = active && state.selectedGlobal >= 0;
+  colorbarCard.style.display = active && !mriBridge.isVisible() ? "block" : "none";
 }
 
 function repaintCortex() {
@@ -152,19 +170,17 @@ function repaintCortex() {
   const n = state.cortexData.vCount;
   for (let i = 0; i < n; i++) {
     const ao = 0.84 + 0.16 * Math.max(-1, Math.min(1, sulc[i] || 0));
-    const norm = state.hasValidValues && state.scores ? Math.max(0, Math.min(1, state.scores[i] / state.maxScore)) : 0;
+    const norm = state.hasValidValues && state.displayScores ? Math.max(0, Math.min(1, state.displayScores[i] / state.maxScore)) : 0;
     const [r, g, b] = evalSourceColor01(norm, ao, state.colormap);
-    arr[i * 3] = srgbToLinear(r);
-    arr[i * 3 + 1] = srgbToLinear(g);
-    arr[i * 3 + 2] = srgbToLinear(b);
+    arr[i * 3] = srgbToLinear(r); arr[i * 3 + 1] = srgbToLinear(g); arr[i * 3 + 2] = srgbToLinear(b);
   }
   colAttr.needsUpdate = true;
 
-  if (state.hasValidValues && state.peakGlobal >= 0 && state.peakGlobal < n) {
-    const grp = ensurePeakMarker();
-    const v = state.cortexData.normVerts;
-    grp.position.set(v[state.peakGlobal * 3], v[state.peakGlobal * 3 + 1], v[state.peakGlobal * 3 + 2]);
-  }
+  const peakDisplay = getDisplayIndexForSourceVertex(state.peakGlobal, state.cortexData.displayMapping);
+  if (state.hasValidValues && peakDisplay >= 0 && peakDisplay < n)
+    positionSphereMarker("peakGroup", peakDisplay, 0.022, 0xdc2626, 0xfef08a, 6);
+  if (state.hasValidValues && state.selectedGlobal >= 0 && state.selectedGlobal < n)
+    positionSphereMarker("selectedGroup", state.selectedGlobal, 0.020, 0x0ea5e9, 0xbae6fd, 7);
   redrawColorbar();
   applyMaterialAndShellVisibility();
 }
@@ -173,9 +189,7 @@ function loadScalp(payload) {
   if (state.scalpDepth) { rootGroup.remove(state.scalpDepth); state.scalpDepth.geometry.dispose(); }
   if (state.scalpFrosted) { rootGroup.remove(state.scalpFrosted); state.scalpFrosted.geometry.dispose(); }
   const built = buildScalpMeshes(payload);
-  state.scalpDepth = built.depthMesh;
-  state.scalpFrosted = built.frostedMesh;
-  state.scalpData = built.scalpData;
+  state.scalpDepth = built.depthMesh; state.scalpFrosted = built.frostedMesh; state.scalpData = built.scalpData;
   rootGroup.add(state.scalpDepth, state.scalpFrosted);
   applyMaterialAndShellVisibility();
 }
@@ -187,12 +201,14 @@ function loadCortex(payload) {
     showNotice("显示表面与 fsaverage-ico5-pial-gnm 基线不匹配，已拒绝加载。", true);
     return;
   }
+  let built;
+  try { built = buildCortexMesh(payload, state.scalpData.mapPoint); }
+  catch (error) { showNotice(error?.message || "皮层网格或 ico-5→ico-6 映射无效，拒绝着色。", true); return; }
   if (state.cortexMesh) {
     if (state.cortexMesh.userData?.hindbrainMesh) rootGroup.remove(state.cortexMesh.userData.hindbrainMesh);
     rootGroup.remove(state.cortexMesh);
     disposeCortexMesh(state.cortexMesh);
   }
-  const built = buildCortexMesh(payload, state.scalpData.mapPoint);
   state.cortexMesh = built.mesh;
   state.cortexSolidMat = built.solidMaterial;
   state.cortexXrayMat = new THREE.MeshStandardMaterial({
@@ -206,9 +222,10 @@ function loadCortex(payload) {
 }
 
 function showNotice(text, isError = false) {
-  state.hasValidValues = false;
-  state.scores = null;
-  state.peakGlobal = -1;
+  state.hasValidValues = false; state.scores = null; state.displayScores = null; state.peakGlobal = -1;
+  state.peakPositionMm = null; state.peakValue = null; state.frameLabel = ""; state.selectedGlobal = -1;
+  mriBridge.close();
+  updateMriButtonState();
   centerNotice.textContent = text || "";
   centerNotice.classList.toggle("error", !!isError);
   centerNotice.classList.toggle("hidden", !text);
@@ -216,46 +233,62 @@ function showNotice(text, isError = false) {
 }
 
 function applySourceValues(msg) {
-  if (!state.cortexData || state.cortexData.vCount !== EXPECTED_TOTAL_VERTICES) return;
+  if (!state.cortexData || state.cortexData.sourceVertexCount !== EXPECTED_TOTAL_VERTICES || !state.cortexData.displayMapping) return;
   let arr;
-  try {
-    arr = decodeB64(msg.valuesF32B64 || "", Float32Array);
-  } catch {
-    showNotice("皮层估计数组 Base64 解码失败，拒绝绘制。", true);
-    return;
-  }
-  if (arr.length !== EXPECTED_TOTAL_VERTICES) {
-    showNotice("皮层顶点数组长度与 fsaverage 不一致，拒绝绘制。", true);
-    return;
-  }
+  try { arr = decodeB64(msg.valuesF32B64 || "", Float32Array); }
+  catch { showNotice("皮层估计数组 Base64 解码失败，拒绝绘制。", true); return; }
+  if (arr.length !== EXPECTED_TOTAL_VERTICES) { showNotice("皮层顶点数组长度与 fsaverage 不一致，拒绝绘制。", true); return; }
   let maxVal = 1e-6;
   for (let i = 0; i < arr.length; i++) {
-    if (!Number.isFinite(arr[i])) {
-      showNotice("皮层估计数组包含非有限数值，拒绝绘制。", true);
-      return;
-    }
+    if (!Number.isFinite(arr[i])) { showNotice("皮层估计数组包含非有限数值，拒绝绘制。", true); return; }
     if (arr[i] > maxVal) maxVal = arr[i];
   }
+  const displayScores = interpolateIco5ValuesToIco6(arr, state.cortexData.displayMapping);
+  if (!displayScores) { showNotice("ico-5→ico-6 显示插值失败，拒绝着色。", true); return; }
   state.scores = arr;
+  state.displayScores = displayScores;
   state.maxScore = maxVal;
-  state.peakGlobal = (msg.peakHemi === "rh" && Number.isInteger(msg.peakVertexIndex))
-    ? EXPECTED_HEMI_VERTICES + msg.peakVertexIndex
-    : (Number.isInteger(msg.peakVertexIndex) ? msg.peakVertexIndex : -1);
+  const validPeak = isValidSourcePeak(msg);
+  state.peakGlobal = validPeak ? (msg.peakHemi === "rh" ? EXPECTED_HEMI_VERTICES + msg.peakVertexIndex : msg.peakVertexIndex) : -1;
+  state.peakPositionMm = validPeak ? msg.peakPositionMm : null;
+  state.peakValue = typeof msg.peakValue === "number" ? msg.peakValue : null;
+  state.frameLabel = typeof msg.frameLabel === "string" ? msg.frameLabel : "";
+  state.selectedGlobal = -1;
   state.hasValidValues = true;
   centerNotice.classList.add("hidden");
   repaintCortex();
+  updateMriButtonState();
+  if (mriBridge.isVisible()) mriBridge.syncIfVisible(getActiveMriTarget());
+}
+
+function raycastCortexVertex(clientX, clientY) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointerNdc, camera);
+  const hits = raycaster.intersectObject(state.cortexMesh, false);
+  let vIdx = -1;
+  if (hits.length > 0 && hits[0].face) {
+    const hit = hits[0];
+    const point = state.cortexMesh.worldToLocal(hit.point.clone());
+    const position = state.cortexMesh.geometry.getAttribute("position");
+    vIdx = nearestTriangleVertexIndex(point, position, [hit.face.a, hit.face.b, hit.face.c]);
+  }
+  return { rect, vIdx: (vIdx >= 0 && vIdx < state.cortexData.vCount) ? vIdx : -1 };
 }
 
 // Mouse orbit / pan / zoom / hover
 host.addEventListener("pointerdown", (ev) => {
-  if (ev.button !== 0) return;
+  if (ev.button !== 0 || mriBridge.isVisible()) return;
   camState.dragging = true;
   camState.panning = ev.shiftKey;
   camState.lastX = ev.clientX; camState.lastY = ev.clientY;
+  state.pointerDownX = ev.clientX; state.pointerDownY = ev.clientY;
   host.classList.add("dragging");
   host.setPointerCapture(ev.pointerId);
 });
 host.addEventListener("pointermove", (ev) => {
+  if (mriBridge.isVisible()) { tooltip.style.display = "none"; return; }
   if (camState.dragging) {
     const dx = ev.clientX - camState.lastX, dy = ev.clientY - camState.lastY;
     camState.lastX = ev.clientX; camState.lastY = ev.clientY;
@@ -270,30 +303,29 @@ host.addEventListener("pointermove", (ev) => {
     return;
   }
   if (!state.cortexMesh || !state.hasValidValues || !state.scores) { tooltip.style.display = "none"; return; }
-  const rect = renderer.domElement.getBoundingClientRect();
-  pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-  pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
-  raycaster.setFromCamera(pointerNdc, camera);
-  const hits = raycaster.intersectObject(state.cortexMesh, false);
-  if (hits.length === 0) { tooltip.style.display = "none"; return; }
-  const vIdx = hits[0].face?.a ?? -1;
-  if (vIdx < 0 || vIdx >= EXPECTED_TOTAL_VERTICES) { tooltip.style.display = "none"; return; }
-  const hemi = vIdx < EXPECTED_HEMI_VERTICES ? "左半球 (LH)" : "右半球 (RH)";
-  const hemiVert = vIdx < EXPECTED_HEMI_VERTICES ? vIdx : vIdx - EXPECTED_HEMI_VERTICES;
-  const dk = state.cortexData.atlases?.dk;
-  const dkReg = dk ? dk.regionsById.get(dk.regionIds[vIdx]) : null;
-  const lobe = state.cortexData.atlases?.lobes;
-  const lobeReg = lobe ? lobe.regionsById.get(lobe.regionIds[vIdx]) : null;
-  const regionLabel = dkReg && dkReg.code !== "unknown" ? `${lobeReg?.name || ""} · ${dkReg.name}` : (lobeReg?.name || "皮层");
-  tooltip.innerHTML = `<div><strong>${hemi} #${hemiVert}</strong></div><div class="sub">${regionLabel}</div><div class="val">sLORETA: ${state.scores[vIdx].toFixed(3)}</div>`;
+  const { rect, vIdx } = raycastCortexVertex(ev.clientX, ev.clientY);
+  if (vIdx < 0) { tooltip.style.display = "none"; return; }
+  const d = describeVertex(vIdx, true);
+  tooltip.innerHTML = `<div><strong>${d.hemiLabel} #${d.hemiVert}</strong></div><div class="sub">${d.regionLabel}</div><div class="val">sLORETA: ${state.displayScores[vIdx].toFixed(3)}</div>`;
   tooltip.style.left = `${Math.min(rect.width - 180, ev.clientX - rect.left + 12)}px`;
   tooltip.style.top = `${Math.max(8, ev.clientY - rect.top - 10)}px`;
   tooltip.style.display = "block";
 });
-const endDrag = () => { camState.dragging = false; host.classList.remove("dragging"); };
+const endDrag = (ev) => {
+  const wasClick = camState.dragging && !camState.panning && ev?.type === "pointerup" &&
+    Math.hypot(ev.clientX - state.pointerDownX, ev.clientY - state.pointerDownY) < 5;
+  camState.dragging = false;
+  host.classList.remove("dragging");
+  if (wasClick && state.cortexMesh && state.hasValidValues && !mriBridge.isVisible()) {
+    const { vIdx } = raycastCortexVertex(ev.clientX, ev.clientY);
+    state.selectedGlobal = vIdx;
+    repaintCortex();
+    updateMriButtonState();
+  }
+};
 host.addEventListener("pointerup", endDrag);
 host.addEventListener("pointercancel", endDrag);
-host.addEventListener("dblclick", () => { camState.yaw = 1.48; camState.pitch = 0.14; camState.distance = 2.38; camState.target.set(0, -0.02, 0); });
+host.addEventListener("dblclick", () => { camState.yaw = 1.48; camState.pitch = 0.14; camState.distance = 2.22; camState.target.set(0, -0.02, 0); });
 host.addEventListener("wheel", (ev) => {
   ev.preventDefault();
   camState.distance = Math.max(1.25, Math.min(4.2, camState.distance * (1 + Math.sign(ev.deltaY) * 0.08)));
@@ -312,13 +344,18 @@ document.getElementById("xray-toggle-btn").addEventListener("click", (ev) => {
   ev.currentTarget.textContent = state.xrayCortex ? "透视皮层" : "实体皮层";
   applyMaterialAndShellVisibility();
 });
+mriLocateBtn.addEventListener("click", () => {
+  const target = getActiveMriTarget();
+  if (target) mriBridge.openAndLocate(target);
+});
 document.getElementById("reset-btn").addEventListener("click", () => {
-  camState.yaw = 1.48; camState.pitch = 0.14; camState.distance = 2.38; camState.target.set(0, -0.02, 0);
+  camState.yaw = 1.48; camState.pitch = 0.14; camState.distance = 2.22; camState.target.set(0, -0.02, 0);
 });
 
 window.addEventListener("resize", () => {
   const w = host.clientWidth || 1, h = host.clientHeight || 1;
   camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h);
+  mriBridge.resize();
 });
 
 window.chrome?.webview?.addEventListener("message", (ev) => {
@@ -329,13 +366,9 @@ window.chrome?.webview?.addEventListener("message", (ev) => {
   else if (msg.type === "setSourceValues") applySourceValues(msg);
   else if (msg.type === "clearState") showNotice(msg.message, !!msg.isError);
   else if (msg.type === "capturePng") {
-    updateCamera();
-    renderer.render(scene, camera);
-    window.chrome?.webview?.postMessage({
-      type: "capturedPng",
-      requestId: msg.requestId,
-      dataUrl: renderer.domElement.toDataURL("image/png"),
-    });
+    let dataUrl = mriBridge.isVisible() ? mriBridge.captureCanvasDataUrl() : null;
+    if (!dataUrl) { updateCamera(); renderer.render(scene, camera); dataUrl = renderer.domElement.toDataURL("image/png"); }
+    window.chrome?.webview?.postMessage({ type: "capturedPng", requestId: msg.requestId, dataUrl });
   }
 });
 

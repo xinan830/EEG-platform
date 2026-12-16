@@ -1,0 +1,9 @@
+# These files participate in the exact-byte source-model evidence and asset pins.
+backend/app/assets/source_model/LICENSE_NOTICE.txt text eol=crlf
+backend/app/assets/source_model/validation_report.json -text whitespace=cr-at-eol
+backend/app/scientific/primitives/source_forward_inverse.py text eol=crlf
+backend/app/scientific/primitives/source_geometry.py text eol=lf
+backend/app/scientific/primitives/source_model_approval.py text eol=lf
+backend/scripts/run_source_localization_validation.py text eol=crlf
+backend/scripts/source_localization_validation_sim.py text eol=crlf
+backend/scripts/source_localization_validation_report.py text eol=lf

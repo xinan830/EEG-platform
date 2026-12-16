@@ -9,9 +9,10 @@ from contextlib import contextmanager
 import numpy as np
 
 from app.scientific.artifact_removal import apply_offline_artifact_removal, fit_ica_model
+from app.scientific.contracts.artifact_removal import IcaReviewError
 from app.scientific.contracts.preprocessing import ScientificFilterSpec
 from app.scientific.ica_classifier import ICLABEL_MIN_SFREQ_HZ, compute_ica_fit_bandpass_hz
-from app.scientific.primitives import preprocess_blocks
+from app.scientific.primitives import filter_clean_segments
 from app.services.preprocessing.artifact_references import prepare_artifact_references
 from app.services.preprocessing.ica_review_cache import compute_recording_ica_fit_fingerprint
 from app.services.preprocessing.ica_review_decision import validate_ica_application_decision
@@ -67,12 +68,25 @@ def prepare_broadband_ica_fit_matrix(
                     start, stop, names, check_cancelled=check_cancelled,
                 ).values_v
             src = allocated_source
-        broadband = owner.allocate(target.shape)
-        preprocess_blocks(
-            src, broadband, sfreq, owner.allocate,
-            low_hz=fit_low_hz, high_hz=fit_high_hz, notch_hz=filters.notch_hz, notch_q=filters.notch_q,
-            check_cancelled=check_cancelled, release=owner.release, block_samples=block_samples,
-        )
+        # ICA must never filter through samples excluded by the reviewed input.
+        # Mask every channel in a rejected row before resetting filter state.
+        masked_source = owner.allocate(target.shape)
+        try:
+            for start in range(0, len(target), block_samples):
+                check_cancelled()
+                stop = min(start + block_samples, len(target))
+                block = np.array(src[start:stop], copy=True)
+                valid = np.all(np.isfinite(target[start:stop]), axis=1)
+                block[~valid] = np.nan
+                masked_source[start:stop] = block
+            broadband = owner.allocate(target.shape)
+            filter_clean_segments(
+                masked_source, broadband, sfreq, allocate=owner.allocate,
+                low_hz=fit_low_hz, high_hz=fit_high_hz, notch_hz=filters.notch_hz, notch_q=filters.notch_q,
+                check_cancelled=check_cancelled, release=owner.release,
+            )
+        finally:
+            owner.release(masked_source)
         if allocated_source is not None:
             owner.release(allocated_source)
             allocated_source = None
@@ -96,7 +110,7 @@ def prepare_broadband_ica_fit_matrix(
 def apply_prepared_removal(
     recordings, recording, session, target, names, spec, *,
     filters: ScientificFilterSpec, bad_spec, artifact_spec,
-    owner, check_cancelled, raw_source=None,
+    owner, check_cancelled, raw_source=None, fit_validity_mask_sha256: str | None = None,
 ):
     cache = getattr(recordings, "ica_review_cache", None)
     reviewed = cache.require_reviewed_model(recording.id, spec) if spec.method == "ica_infomax" else None
@@ -116,6 +130,7 @@ def apply_prepared_removal(
                 channel_names=names,
                 sampling_rate_hz=session.sampling_rate_hz,
                 sample_count=session.sample_count,
+                fit_valid_rows=np.all(np.isfinite(target), axis=1),
                 low_hz=filters.low_hz,
                 high_hz=filters.high_hz,
                 notch_hz=filters.notch_hz,
@@ -125,7 +140,10 @@ def apply_prepared_removal(
                 removal_spec=spec,
             )
             if spec.ica_fit_fingerprint and fingerprint != spec.ica_fit_fingerprint:
-                raise ValueError("ICA_FIT_FINGERPRINT_MISMATCH: 输入或辅助通道已变化，请重新审查 ICA")
+                raise IcaReviewError(
+                    "ICA_FIT_FINGERPRINT_MISMATCH",
+                    "当前导联、信号或预处理设置与已审查的 ICA 输入不一致，请按当前配置重新审查。",
+                )
             fitted, reused = reviewed, True
         result = apply_offline_artifact_removal(target, session.sampling_rate_hz, names, spec,
             prefitted_ica=fitted, ica_fit_fingerprint=fingerprint, references=references)
@@ -150,15 +168,24 @@ def prepare_reviewed_ica(
     """Shared reference & broadband-fit preparation for whole-recording ICA review and execution."""
     owner = MappedArrays()
     try:
+        fit_low_hz, fit_high_hz, _ = compute_ica_fit_bandpass_hz(
+            pre_ica.sfreq, main_low_hz=filters.low_hz, main_high_hz=filters.high_hz,
+        )
+        ref_filters = (
+            ScientificFilterSpec(fit_low_hz, fit_high_hz, filters.notch_hz, filters.notch_q,
+                                 scope="contiguous_clean_segments")
+            if float(pre_ica.sfreq) >= ICLABEL_MIN_SFREQ_HZ else filters
+        )
         with prepare_artifact_references(
             recordings,
             recording,
             spec,
             sample_count=len(pre_ica.data),
             sfreq=pre_ica.sfreq,
-            filters=filters,
+            filters=ref_filters,
             allocate=owner.allocate,
             release=owner.release,
+            rejected_rows=~np.all(np.isfinite(pre_ica.data), axis=1),
         ) as references:
             with prepare_broadband_ica_fit_matrix(
                 recordings,

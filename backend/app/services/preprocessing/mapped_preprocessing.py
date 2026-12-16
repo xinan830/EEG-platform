@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
+
+import numpy as np
 
 from app.scientific.primitives import preprocess_blocks
 from app.algorithm_runtime.execution_control import ExecutionControl
@@ -51,24 +54,34 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
         block_samples = max(1, min(65536, (8 * 1024**2) // (8 * len(names))))
         source = None
         report = None
+        raw_valid_rows_sha256: str | None = None
         if annotated_source is not None:
             if (annotated_source.channel_names != names or annotated_source.data.shape != shape
                     or annotated_source.sfreq != session.sampling_rate_hz
                     or annotated_source.source_identity != session.identity
                     or annotated_source.artifact_report is None):
                 raise ValueError('ARTIFACT_REPORT_SOURCE_MISMATCH: 坏段报告与当前输入不一致')
+            raw_valid_rows_sha256 = annotated_source.raw_valid_rows_sha256
+            raw_mask_hasher = hashlib.sha256() if raw_valid_rows_sha256 is None else None
             for start in range(0, session.sample_count, block_samples):
                 check_cancelled()
                 stop = min(start + block_samples, session.sample_count)
                 target[start:stop] = annotated_source.data[start:stop]
+                if raw_mask_hasher is not None:
+                    raw_mask_hasher.update(np.all(np.isfinite(target[start:stop]), axis=1).astype(np.bool_, copy=False).tobytes())
+            if raw_mask_hasher is not None:
+                raw_valid_rows_sha256 = raw_mask_hasher.hexdigest()
         else:
             source = owner.allocate(shape)
+            raw_mask_hasher = hashlib.sha256()
             for start in range(0, session.sample_count, block_samples):
                 check_cancelled()
                 stop = min(start + block_samples, session.sample_count)
                 source[start:stop] = session.read_samples(
                     start, stop, names, check_cancelled=check_cancelled,
                 ).values_v
+                raw_mask_hasher.update(np.all(np.isfinite(source[start:stop]), axis=1).astype(np.bool_, copy=False).tobytes())
+            raw_valid_rows_sha256 = raw_mask_hasher.hexdigest()
             if filter_scope == "contiguous_clean_segments":
                 from app.services.preprocessing.clean_segment_preparation import prepare_clean_segments
                 report = prepare_clean_segments(source, target, session.sampling_rate_hz, names,
@@ -121,7 +134,8 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
                     recordings, recording, session, target, names, norm_rem,
                     filters=ScientificFilterSpec(low_hz, high_hz, notch_hz, notch_q, scope=filter_scope),
                     bad_spec=bad_channel_spec, artifact_spec=artifact_rejection_spec,
-                    owner=owner, check_cancelled=check_cancelled, raw_source=source)
+                    owner=owner, check_cancelled=check_cancelled, raw_source=source,
+                    fit_validity_mask_sha256=raw_valid_rows_sha256)
             finally:
                 if source is not None:
                     owner.release(source)
@@ -133,6 +147,7 @@ def mapped_preprocess(recordings: Any, recording: Any, *, low_hz: float,
             artifact_removal_evidence=artifact_removal_evidence,
             artifact_report=report,
             source_identity=session.identity,
+            raw_valid_rows_sha256=raw_valid_rows_sha256,
         )
     except BaseException:
         owner.close()

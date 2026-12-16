@@ -96,7 +96,8 @@ public sealed record SourceLocalizationProvenanceDto(
     [property: JsonPropertyName("ica_review_model_fingerprint")] string? IcaReviewModelFingerprint = null,
     [property: JsonPropertyName("ica_decision_digest")] string? IcaDecisionDigest = null,
     [property: JsonPropertyName("preprocessing_identity")] string PreprocessingIdentity = "",
-    [property: JsonPropertyName("annotated_artifact_ratio")] double AnnotatedArtifactRatio = 0.0);
+    [property: JsonPropertyName("annotated_artifact_ratio")] double AnnotatedArtifactRatio = 0.0,
+    [property: JsonPropertyName("display_contract")] string? DisplayContract = null);
 
 public sealed record SourceLocalizationResponse(
     [property: JsonPropertyName("recording_id")] string RecordingId,

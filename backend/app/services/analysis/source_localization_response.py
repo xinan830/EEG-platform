@@ -72,6 +72,8 @@ def build_source_localization_response(
     request_id: str | None,
     request: SourceLocalizationRequest,
     result: SourceEstimateResult,
+    summary_vec: np.ndarray,
+    asset_dir: object,
     slots: list[SampledTimeSlot],
     evidence: SourceLocalizationEvidenceBundle,
     check_cancelled: Callable[[], None] = lambda: None,
@@ -128,7 +130,14 @@ def build_source_localization_response(
         )
 
     check_cancelled()
-    summary_vec = np.mean(np.stack(valid_vectors, axis=1), axis=1)
+    from pathlib import Path
+    base = Path(asset_dir) if asset_dir is not None else Path(__file__).resolve().parents[2] / "assets" / "source_model"
+    src = mne.read_source_spaces(str(base / "fsaverage-src.fif"), verbose="ERROR")
+    positions = np.vstack([src[0]["rr"][src[0]["vertno"]], src[1]["rr"][src[1]["vertno"]]]) * 1000.0
+    peak = int(np.argmax(summary_vec))
+    distances = np.linalg.norm(positions - positions[peak], axis=1)
+    weights = summary_vec ** 2
+    dispersion = float(np.sqrt(np.sum(weights * distances ** 2) / max(float(weights.sum()), 1e-30)))
     provenance = SourceLocalizationProvenanceDto(
         algorithm_version=SOURCE_LOCALIZATION_ALGORITHM_VERSION,
         model_id=SOURCE_MODEL_ID,
@@ -193,11 +202,11 @@ def build_source_localization_response(
         end_s=float(request.end_s),
         frames=frames,
         summary_values_f32_b64=_encode_f32_b64(summary_vec),
-        peak_hemi=result.peak_hemi,  # type: ignore[arg-type]
-        peak_vertex_index=int(result.peak_vertex_hemi),
-        peak_position_mm=[float(v) for v in result.peak_position_mm],
-        peak_value=float(result.peak_value),
-        spatial_dispersion_mm=float(result.spatial_dispersion_mm),
+        peak_hemi="lh" if peak < lh_n else "rh",
+        peak_vertex_index=peak if peak < lh_n else peak - lh_n,
+        peak_position_mm=positions[peak].tolist(),
+        peak_value=float(summary_vec[peak]),
+        spatial_dispersion_mm=dispersion,
         warnings=evidence.warnings,
         provenance=provenance,
     )

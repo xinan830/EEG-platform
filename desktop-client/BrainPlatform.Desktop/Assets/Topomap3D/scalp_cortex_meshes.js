@@ -1,5 +1,6 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { srgbToLinear } from "./colormaps.js";
+import { SOURCE_MESH_ID, validateIco5ToIco6Mapping } from "./source_display_mapping.js";
 
 /**
  * Right-handed GNM->Three.js anatomical coordinate transform, height-graded frosted
@@ -11,6 +12,24 @@ export function decodeB64(b64, TypedArrayCtor) {
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new TypedArrayCtor(bytes.buffer);
+}
+
+export function nearestTriangleVertexIndex(point, position, candidates) {
+  if (!point || !position || !Array.isArray(candidates) || candidates.length !== 3) return -1;
+  let bestIndex = -1;
+  let bestDistance = Infinity;
+  for (const index of candidates) {
+    if (!Number.isInteger(index) || index < 0 || index >= position.count) continue;
+    const dx = position.getX(index) - point.x;
+    const dy = position.getY(index) - point.y;
+    const dz = position.getZ(index) - point.z;
+    const distance = dx * dx + dy * dy + dz * dz;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestIndex = index;
+    }
+  }
+  return bestIndex;
 }
 
 // Proper right-handed basis (det = +1, zero L/R mirroring):
@@ -236,10 +255,31 @@ export function disposeCortexMesh(cortexMesh) {
 }
 
 export function buildCortexMesh(cortexPayload, mapPoint) {
-  const rawVerts = decodeB64(cortexPayload.vertices_f32_b64, Float32Array);
-  const rawTris = decodeB64(cortexPayload.triangles_i32_b64, Int32Array);
-  const sulc = decodeB64(cortexPayload.sulc_f32_b64, Float32Array);
+  let renderPayload = cortexPayload;
+  let displayMapping = null;
+  if (cortexPayload.model_id === SOURCE_MESH_ID) {
+    const display = cortexPayload.display_mesh;
+    displayMapping = validateIco5ToIco6Mapping({
+      ...display,
+      sourceIndices: decodeB64(display?.ico5_vertex_indices_i32_b64 || "", Int32Array),
+      barycentricWeights: decodeB64(display?.ico5_barycentric_weights_f32_b64 || "", Float32Array),
+      sourceToDisplay: decodeB64(display?.ico5_to_ico6_vertex_indices_i32_b64 || "", Int32Array),
+    }, cortexPayload.vertex_count, cortexPayload.lh_vertex_count);
+    if (!displayMapping || display.vertex_count !== 81924 || display.triangle_count !== 163840 ||
+        !display.vertices_f32_b64 || !display.triangles_i32_b64 || !display.sulc_f32_b64 || !display.atlases) {
+      throw new Error("fsaverage ico-5→ico-6 显示映射缺失或无效，拒绝皮层着色。");
+    }
+    renderPayload = { ...cortexPayload, ...display, atlases: display.atlases };
+  }
+  const rawVerts = decodeB64(renderPayload.vertices_f32_b64, Float32Array);
+  const rawTris = decodeB64(renderPayload.triangles_i32_b64, Int32Array);
+  const sulc = decodeB64(renderPayload.sulc_f32_b64, Float32Array);
   const vCount = rawVerts.length / 3;
+  if (rawVerts.length !== renderPayload.vertex_count * 3 || rawTris.length !== renderPayload.triangle_count * 3 ||
+      sulc.length !== vCount || vCount !== renderPayload.vertex_count ||
+      Array.from(rawTris).some((index) => index < 0 || index >= vCount)) {
+    throw new Error("皮层显示几何数组长度或三角索引无效，拒绝加载。");
+  }
   const normVerts = new Float32Array(rawVerts.length);
   for (let i = 0; i < vCount; i++) {
     const [x, y, z] = mapPoint(rawVerts[i * 3], rawVerts[i * 3 + 1], rawVerts[i * 3 + 2]);
@@ -270,12 +310,22 @@ export function buildCortexMesh(cortexPayload, mapPoint) {
   }
 
   const atlases = {};
-  for (const [id, atlas] of Object.entries(cortexPayload.atlases || {})) {
+  for (const [id, atlas] of Object.entries(renderPayload.atlases || {})) {
     const regionIds = decodeB64(atlas.vertex_region_ids_i16_b64, Int16Array);
     const regionsById = new Map();
     for (const r of atlas.regions) regionsById.set(r.id, r);
     atlases[id] = { ...atlas, regionIds, regionsById };
   }
 
-  return { mesh, hindbrainMesh, solidMaterial, cortexData: { normVerts, sulc, vCount, atlases, hindbrain: hindbrainData } };
+  const sourceAtlases = {};
+  for (const [id, atlas] of Object.entries(cortexPayload.atlases || {})) {
+    const regionIds = decodeB64(atlas.vertex_region_ids_i16_b64, Int16Array);
+    if (regionIds.length !== cortexPayload.vertex_count) throw new Error("ico-5 脑区标签数与求解顶点数不一致。");
+    const regionsById = new Map(atlas.regions.map((region) => [region.id, region]));
+    sourceAtlases[id] = { ...atlas, regionIds, regionsById };
+  }
+  return { mesh, hindbrainMesh, solidMaterial, cortexData: {
+    rawVerts, rawTris, normVerts, sulc, vCount, atlases, sourceAtlases, sourceVertexCount: cortexPayload.vertex_count,
+    sourceHemiCount: cortexPayload.lh_vertex_count, displayMapping, hindbrain: hindbrainData,
+  } };
 }

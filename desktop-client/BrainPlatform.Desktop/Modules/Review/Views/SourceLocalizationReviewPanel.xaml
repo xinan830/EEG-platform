@@ -10,6 +10,39 @@
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVis" />
+            <Style x:Key="DetailsToggleButtonStyle" TargetType="ToggleButton">
+                <Setter Property="Background" Value="#F8FAFC" />
+                <Setter Property="BorderBrush" Value="#E2E8F0" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Foreground" Value="#475569" />
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Padding" Value="10,5" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                <TextBlock x:Name="Label" Text="契约详情 ▾" Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#EFF6FF" />
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#BFDBFE" />
+                                    <Setter Property="Foreground" Value="#1D4ED8" />
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#EFF6FF" />
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#93C5FD" />
+                                    <Setter TargetName="Label" Property="Text" Value="收起详情 ▴" />
+                                    <Setter Property="Foreground" Value="#1D4ED8" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -25,98 +58,121 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ComboBox ItemsSource="{Binding SourceLocalizationAnalysis.IntervalOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
                           SelectedValue="{Binding SourceLocalizationAnalysis.SelectedIntervalSeconds, UpdateSourceTrigger=PropertyChanged}"
-                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="84" Margin="0,0,4,0" />
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="82" Margin="0,0,4,0" />
                 <ComboBox ItemsSource="{Binding SourceLocalizationAnalysis.TimePointOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
                           SelectedValue="{Binding SourceLocalizationAnalysis.SelectedMaxTimePoints, UpdateSourceTrigger=PropertyChanged}"
-                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="64" Margin="0,0,4,0" />
-                <ComboBox ItemsSource="{Binding SourceLocalizationAnalysis.SnrOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
-                          SelectedValue="{Binding SourceLocalizationAnalysis.SelectedSnr, UpdateSourceTrigger=PropertyChanged}"
-                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="76" />
+                          Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="62" Margin="0,0,4,0" />
+                <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5" Padding="7,3"
+                        VerticalAlignment="Center" ToolTip="固定正则化参数 SNR = 3.0">
+                    <TextBlock Text="SNR 3.0" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" />
+                </Border>
             </StackPanel>
         </shared:AnalysisPanelShell.HeaderContent>
 
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#F8FAFC">
-            <StackPanel Margin="12,8,12,12" Background="#F8FAFC">
-                <Border Style="{StaticResource ResearchToolbarCardStyle}" Margin="0,0,0,10">
-                    <DockPanel LastChildFill="True">
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                            <ComboBox ItemsSource="{Binding SourceLocalizationAnalysis.FrameOptions}" SelectedValuePath="Index" DisplayMemberPath="Label"
-                                      SelectedValue="{Binding SourceLocalizationAnalysis.SelectedFrameIndex, UpdateSourceTrigger=PropertyChanged}"
-                                      Height="26" MinWidth="136" FontSize="11.5" VerticalContentAlignment="Center" Margin="0,0,6,0" />
-                            <Button Content="重新估计" Command="{Binding RunSourceLocalizationCommand}"
-                                    Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11.5" Margin="0,0,6,0" />
-                            <Button Content="导出图像" Click="OnExportImageClick" IsEnabled="{Binding SourceLocalizationAnalysis.CanExportImage}"
-                                    Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="10,0" FontSize="11.5" Margin="0,0,6,0" />
-                            <Button Content="导出 CSV" Click="OnExportCsvClick" IsEnabled="{Binding SourceLocalizationAnalysis.CanExport}"
-                                    Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="10,0" FontSize="11.5" />
-                        </StackPanel>
-                        <DockPanel LastChildFill="True" VerticalAlignment="Center">
-                            <Border DockPanel.Dock="Left" Style="{StaticResource ResearchBadgeBorderStyle}" Margin="0,0,8,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding SourceLocalizationAnalysis.StatusText}" FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" />
-                            </Border>
-                            <TextBlock Text="{Binding SourceLocalizationAnalysis.MetadataSummaryText}" FontSize="11.5" Foreground="#334155"
-                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding SourceLocalizationAnalysis.MetadataSummaryText}" VerticalAlignment="Center" />
-                        </DockPanel>
-                    </DockPanel>
-                </Border>
+        <Grid Background="#F8FAFC">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-                <Border Style="{StaticResource ResearchWarningBannerStyle}" Margin="0,0,0,10">
-                    <TextBlock FontSize="11" Foreground="#92400E" TextWrapping="Wrap">
-                        <Run Text="边界声明：" FontWeight="SemiBold" />
-                        <Run Text="{Binding SourceLocalizationAnalysis.TemplateBoundaryNotice, Mode=OneWay}" />
-                        <Run Text=" · 不替代个体 MRI 或临床定位。" />
-                    </TextBlock>
-                </Border>
-
-                <Border Style="{StaticResource ResearchWarningBannerStyle}" Margin="0,0,0,10"
-                        Visibility="{Binding SourceLocalizationAnalysis.HasWarnings, Converter={StaticResource BoolToVis}}">
-                    <TextBlock Text="{Binding SourceLocalizationAnalysis.WarningsText}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
-                </Border>
-
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1.4*" />
-                        <ColumnDefinition Width="12" />
-                        <ColumnDefinition Width="1.0*" MinWidth="270" />
-                    </Grid.ColumnDefinitions>
-
-                    <Border Grid.Column="0" Style="{StaticResource ResearchPanelCardStyle}">
-                        <StackPanel>
-                            <TextBlock Text="fsaverage 标准皮层 sLORETA 活动分布（外层透明头壳仅作解剖方位参照 · 非物理电流单位）"
-                                       FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,8" />
-                            <sl:SourceCortexWebViewControl x:Name="CortexViewer" Height="440"
-                                                           SurfaceGeometry="{Binding SourceLocalizationAnalysis.SurfaceGeometry}"
-                                                           RawCortexJson="{Binding SourceLocalizationAnalysis.RawCortexJson}"
-                                                           Response="{Binding SourceLocalizationAnalysis.LatestResponse}"
-                                                           ActiveFrameIndex="{Binding SourceLocalizationAnalysis.SelectedFrameIndex}"
-                                                           GateStatusMessage="{Binding SourceLocalizationAnalysis.GateReasonText}"
-                                                           CompatibilityError="{Binding SourceLocalizationAnalysis.CompatibilityError}" />
-                        </StackPanel>
-                    </Border>
-
-                    <StackPanel Grid.Column="2">
-                        <Border Style="{StaticResource ResearchPanelCardStyle}" Margin="0,0,0,10">
-                            <StackPanel>
-                                <TextBlock Text="求解参考与方法契约" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,8" />
-                                <TextBlock FontSize="11.5" Foreground="#475569" Text="方法与量纲：" />
-                                <TextBlock Text="{Binding SourceLocalizationAnalysis.MethodUnitSummary}" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" TextWrapping="Wrap" Margin="0,2,0,8" />
-                                <TextBlock FontSize="11.5" Foreground="#475569" Text="录音所选参考（前端/预处理保留）：" />
-                                <TextBlock Text="{Binding SourceLocalizationAnalysis.SelectedReferenceDisplay}" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" TextWrapping="Wrap" Margin="0,2,0,8" />
-                                <TextBlock FontSize="11.5" Foreground="#475569" Text="源定位求解参考（MNE 强制约束）：" />
-                                <TextBlock Text="{Binding SourceLocalizationAnalysis.EffectiveSolverReferenceDisplay}" FontSize="11.5" FontWeight="SemiBold" Foreground="#1D4ED8" TextWrapping="Wrap" Margin="0,2,0,8" />
-                                <TextBlock FontSize="11.5" Foreground="#475569" Text="清洁样本覆盖率：" />
-                                <TextBlock Text="{Binding SourceLocalizationAnalysis.CleanCoverageText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,2,0,8" />
-                                <TextBlock FontSize="11.5" Foreground="#475569" Text="峰值皮层位置与空间扩散：" />
-                                <TextBlock Text="{Binding SourceLocalizationAnalysis.PeakSummaryText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" TextWrapping="Wrap" Margin="0,2,0,0" />
-                            </StackPanel>
+            <!-- Row 0: Single Clean Control Bar -->
+            <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,7">
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                        <Button Content="重新估计" Command="{Binding RunSourceLocalizationCommand}"
+                                Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="27" Padding="12,0" FontSize="11.5" Margin="0,0,6,0" />
+                        <Button Content="导出图像" Click="OnExportImageClick" IsEnabled="{Binding SourceLocalizationAnalysis.CanExportImage}"
+                                Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="27" Padding="10,0" FontSize="11.5" Margin="0,0,6,0" />
+                        <Button Content="导出 CSV" Click="OnExportCsvClick" IsEnabled="{Binding SourceLocalizationAnalysis.CanExport}"
+                                Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="27" Padding="10,0" FontSize="11.5" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Style="{StaticResource ResearchBadgeBorderStyle}" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding SourceLocalizationAnalysis.StatusText}" FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" />
+                        </Border>
+                        <ComboBox ItemsSource="{Binding SourceLocalizationAnalysis.FrameOptions}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding SourceLocalizationAnalysis.SelectedFrameOption, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                  Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="156" Height="27" Margin="8,0,0,0" />
+                        <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding SourceLocalizationAnalysis.HasWarnings, Converter={StaticResource BoolToVis}}"
+                                ToolTip="{Binding SourceLocalizationAnalysis.WarningsText}">
+                            <TextBlock Text="{Binding SourceLocalizationAnalysis.CompactWarningBadgeText}" FontSize="10.5" Foreground="#B45309" FontWeight="SemiBold" />
                         </Border>
                     </StackPanel>
-                </Grid>
+                </DockPanel>
+            </Border>
 
-                <Border Style="{StaticResource ResearchFooterProvenanceStyle}" Margin="0,10,0,0">
-                    <TextBlock Text="{Binding SourceLocalizationAnalysis.ProvenanceSummaryText}" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" />
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
+            <!-- Row 1: Full-Bleed 3D / MRI Hero Stage -->
+            <Border Grid.Row="1" Margin="10,8,10,8" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                    CornerRadius="10" ClipToBounds="True" MinHeight="380">
+                <sl:SourceCortexWebViewControl x:Name="CortexViewer"
+                                               SurfaceGeometry="{Binding SourceLocalizationAnalysis.SurfaceGeometry}"
+                                               RawCortexJson="{Binding SourceLocalizationAnalysis.RawCortexJson}"
+                                               Response="{Binding SourceLocalizationAnalysis.LatestResponse}"
+                                               ActiveFrameIndex="{Binding SourceLocalizationAnalysis.SelectedFrameIndex}"
+                                               GateStatusMessage="{Binding SourceLocalizationAnalysis.GateReasonText}"
+                                               CompatibilityError="{Binding SourceLocalizationAnalysis.CompatibilityError}" />
+            </Border>
+
+            <!-- Row 2: Sleek Single-Row Metrics Strip -->
+            <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="14,8">
+                <DockPanel LastChildFill="True">
+                    <ToggleButton DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0"
+                                  IsChecked="{Binding SourceLocalizationAnalysis.IsDetailsExpanded, Mode=TwoWay}"
+                                  Style="{StaticResource DetailsToggleButtonStyle}" />
+                    <UniformGrid Columns="4">
+                        <StackPanel Margin="0,0,10,0">
+                            <TextBlock Text="峰值皮层" FontSize="10.5" Foreground="#64748B" />
+                            <TextBlock Text="{Binding SourceLocalizationAnalysis.CompactPeakText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding SourceLocalizationAnalysis.PeakSummaryText}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,10,0">
+                            <TextBlock Text="参考投影" FontSize="10.5" Foreground="#64748B" />
+                            <TextBlock Text="{Binding SourceLocalizationAnalysis.CompactReferenceText}" FontSize="12" FontWeight="SemiBold" Foreground="#1D4ED8"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding SourceLocalizationAnalysis.EffectiveSolverReferenceDisplay}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,10,0">
+                            <TextBlock Text="样本覆盖" FontSize="10.5" Foreground="#64748B" />
+                            <TextBlock Text="{Binding SourceLocalizationAnalysis.CompactCoverageText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding SourceLocalizationAnalysis.CleanCoverageText}" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="方法 · 模板边界" FontSize="10.5" Foreground="#64748B" />
+                            <TextBlock Text="{Binding SourceLocalizationAnalysis.CompactMethodText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding SourceLocalizationAnalysis.TemplateBoundaryNotice}" />
+                        </StackPanel>
+                    </UniformGrid>
+                </DockPanel>
+            </Border>
+
+            <!-- Row 3: Collapsible Scientific Contract & Provenance Drawer -->
+            <Border Grid.Row="3" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="14,10"
+                    Visibility="{Binding SourceLocalizationAnalysis.IsDetailsExpanded, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="{Binding SourceLocalizationAnalysis.MethodUnitSummary, StringFormat='方法与量纲：{0}'}" FontSize="11" Foreground="#334155" TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SourceLocalizationAnalysis.SelectedReferenceDisplay, StringFormat='录音所选参考：{0}'}" FontSize="11" Foreground="#334155" TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SourceLocalizationAnalysis.EffectiveSolverReferenceDisplay, StringFormat='求解强制参考：{0}'}" FontSize="11" Foreground="#1D4ED8" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="{Binding SourceLocalizationAnalysis.PeakSummaryText, StringFormat='峰值与扩散：{0}'}" FontSize="11" Foreground="#334155" TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SourceLocalizationAnalysis.CleanCoverageText, StringFormat='清洁样本覆盖：{0}'}" FontSize="11" Foreground="#334155" TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SourceLocalizationAnalysis.WarningsText, StringFormat='质量提示：{0}'}" FontSize="11" Foreground="#B45309" TextWrapping="Wrap"
+                                       Visibility="{Binding SourceLocalizationAnalysis.HasWarnings, Converter={StaticResource BoolToVis}}" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Text="{Binding SourceLocalizationAnalysis.ProvenanceSummaryText}" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+        </Grid>
     </shared:AnalysisPanelShell>
 </UserControl>

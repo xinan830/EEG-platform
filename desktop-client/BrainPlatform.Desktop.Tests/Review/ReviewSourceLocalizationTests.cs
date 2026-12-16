@@ -79,14 +79,15 @@ public sealed partial class RecordingReviewViewModelTests
         var b64Rh = EncodeScores(scoresRh);
 
         var prov = new SourceLocalizationProvenanceDto(
-            "source-localization-v1", "fsaverage-ico5-bem3-sloreta-v1", "v1", "template-source-gate-v5", "1.13.2",
+            "source-localization-v2-full-window-summary", "fsaverage-ico5-bem3-sloreta-v1", "v1", "template-source-gate-v5", "1.13.2",
             "sLORETA", "sLORETA (dimensionless standardized score)",
             SourceSurfaceCompatibility.RequiredSurfaceId, SourceSurfaceCompatibility.RequiredVertexMappingId,
             "fsaverage_mri", SourceSurfaceCompatibility.ExpectedHemiVertices, SourceSurfaceCompatibility.ExpectedHemiVertices,
             "montage-19", selectedRef, "average_reference_projection",
             ["Fp1", "Fp2", "F7", "F3", "Fz", "F4", "F8", "T3", "C3", "Cz", "C4", "T4", "T5", "P3", "Pz", "P4", "T6", "O1", "O2"],
             ["M1", "EOG1"], "reject", false, 250.0, 250.0, false, 0.85, "ad_hoc_diagonal", 3.0, 0.2, 0.8,
-            "标准模板估计，非个体 MRI 定位", "sha-manifest", SourceSurfaceCompatibility.RequiredDisplaySurfaceSha256);
+            "标准模板估计，非个体 MRI 定位", "sha-manifest", SourceSurfaceCompatibility.RequiredDisplaySurfaceSha256,
+            DisplayContract: "template-source-full-window-f32-v1");
 
         SourceLocalizationFrameDto[] frames =
         [
@@ -159,9 +160,13 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.Contains("平均参考投影", vm.EffectiveSolverReferenceDisplay);
         Assert.Contains("dimensionless", vm.MethodUnitSummary);
         Assert.Contains("距估计峰皮层扩散", vm.PeakSummaryText);
+        Assert.NotNull(vm.SelectedFrameOption);
+        Assert.Equal(-1, vm.SelectedFrameOption!.Index);
+        Assert.Contains("LH #100", vm.CompactPeakText);
 
         // Switching frame updates PeakSummaryText and blocks PNG export on gap frames
         vm.SelectedFrameIndex = 2;
+        Assert.Equal(2, vm.SelectedFrameOption!.Index);
         Assert.Contains("RH #200", vm.PeakSummaryText);
         Assert.True(vm.CanExportImage);
 
@@ -193,6 +198,12 @@ public sealed partial class RecordingReviewViewModelTests
         vm.ApplyResponse(badMethod, fsSurface);
         Assert.False(vm.HasData);
         Assert.False(vm.CanExport);
+
+        Assert.Equal("平均参考 (4导)", ResearchDisplayFormatter.FormatReference("MEAN(C3,C4,M1,M2)"));
+        var mean21 = resp with { Provenance = resp.Provenance! with { SelectedRecordingReference = "MEAN(C3,C4,Cz,F3,F4,F7,F8,Fp1,Fp2,Fz,M1,M2,O1,O2,P3,Pz,P4,T3,T4,T5,T6)" } };
+        vm.ApplyResponse(mean21, fsSurface, "rec-sl", "montage-19");
+        Assert.Equal("平均参考 (21导)", vm.SelectedReferenceDisplay);
+        Assert.Contains("平均参考 (21导)", vm.CompactReferenceText);
     }
 
     [Fact]
@@ -218,6 +229,13 @@ public sealed partial class RecordingReviewViewModelTests
         var parsedSurface = SourceSurfaceCompatibility.ParseFromCortexJson(cortexPayload);
         var (ok, reason) = SourceSurfaceCompatibility.ValidateResponse(parsedSurface, roundTripped, "rec-json", "montage-19");
         Assert.True(ok, reason);
+
+        var revised = roundTripped with { Provenance = roundTripped.Provenance! with { AlgorithmVersion = "source-localization-next" } };
+        Assert.True(SourceSurfaceCompatibility.ValidateResponse(parsedSurface, revised).IsCompatible);
+        var legacy = roundTripped with { Provenance = roundTripped.Provenance! with { DisplayContract = null } };
+        Assert.False(SourceSurfaceCompatibility.ValidateResponse(parsedSurface, legacy).IsCompatible);
+        var incompatible = roundTripped with { Provenance = roundTripped.Provenance! with { DisplayContract = "unknown" } };
+        Assert.False(SourceSurfaceCompatibility.ValidateResponse(parsedSurface, incompatible).IsCompatible);
 
         var corrupt = roundTripped with { SummaryValuesF32B64 = "not-base64" };
         var vm = new SourceLocalizationReviewViewModel();

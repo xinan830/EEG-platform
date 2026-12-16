@@ -115,6 +115,7 @@ def inspect_recording_ica_components(
     # Full-recording review uses the exact same continuous pre-ICA matrix as mapped_preprocess
     # and caches the fitted ICA model under a verified fingerprint so user-confirmed ICs never drift.
     if duration_s is None and float(start_s) == 0.0:
+        from app.scientific.contracts.preprocessing import OfflinePreprocessingSpec, ScientificFilterSpec
         ica_cache = offline_preprocessing.ica_review_cache
         ica_token = ica_cache.publication_token(recording.id) if ica_cache is not None else None
         with recordings.open_access_session(
@@ -127,11 +128,25 @@ def inspect_recording_ica_components(
             sfreq = float(session.sampling_rate_hz)
             total = int(session.sample_count)
             channel_names = tuple(session.channel_names)
+        pre_ica = offline_preprocessing.prepare_continuous(
+            target_recording,
+            low_hz=low_hz,
+            high_hz=high_hz,
+            notch_hz=notch_hz,
+            bad_channel_spec=norm_bad if norm_bad.is_active else None,
+            artifact_rejection_spec=norm_art if norm_art.is_active else None,
+            preprocessing_spec=OfflinePreprocessingSpec(
+                ScientificFilterSpec(low_hz, high_hz, notch_hz, scope="contiguous_clean_segments"),
+                norm_bad, norm_art,
+            ),
+            artifact_reference_channels=(*spec.eog_channels, *spec.ecg_channels),
+        )
         fit_fp = compute_recording_ica_fit_fingerprint(
             identity=identity,
-            channel_names=channel_names,
+            channel_names=tuple(pre_ica.channel_names),
             sampling_rate_hz=sfreq,
             sample_count=total,
+            fit_valid_rows=np.all(np.isfinite(pre_ica.data), axis=1),
             low_hz=low_hz,
             high_hz=high_hz,
             notch_hz=notch_hz,
@@ -140,15 +155,6 @@ def inspect_recording_ica_components(
             removal_spec=spec,
         )
         cached = ica_cache.get(fit_fp, recording_id=recording.id) if ica_cache is not None else None
-        pre_ica = offline_preprocessing.prepare_continuous(
-            target_recording,
-            low_hz=low_hz,
-            high_hz=high_hz,
-            notch_hz=notch_hz,
-            bad_channel_spec=norm_bad if norm_bad.is_active else None,
-            artifact_rejection_spec=norm_art if norm_art.is_active else None,
-            artifact_reference_channels=(*spec.eog_channels, *spec.ecg_channels),
-        )
         if cached is not None:
             fitted = cached
             cache_hit = True

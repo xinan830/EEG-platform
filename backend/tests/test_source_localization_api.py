@@ -53,7 +53,7 @@ def _write_edf(path: Path, data_v: np.ndarray, ch_names: tuple[str, ...], sfreq:
 
 def _build_test_app(tmp_path: Path) -> tuple[FastAPI, RecordingService, OfflineScientificPreprocessingService, SourceLocalizationService]:
     storage = tmp_path / "storage"
-    recordings = RecordingService(storage_dir=storage)
+    recordings = RecordingService(storage_dir=storage, database_path=tmp_path / "recordings.sqlite3")
     prep = OfflineScientificPreprocessingService.for_recordings(recordings)
     coord = ScientificComputeCoordinator()
     service = SourceLocalizationService(recordings, prep, compute_coordinator=coord)
@@ -175,9 +175,12 @@ def _import_sample_recording(tmp_path: Path, recordings: RecordingService, *, wi
     return recordings.require_recording(rec.id)
 
 
-def test_closed_gate_blocks_and_validates_frozen_v1_scope(tmp_path: Path):
+def test_closed_gate_blocks_and_enforces_request_bounds(tmp_path: Path):
     gate.invalidate_source_model_gate_cache()
-    app, recordings, _, _ = _build_test_app(tmp_path)
+    app, recordings, prep, _ = _build_test_app(tmp_path)
+    app.state.source_localization_service = SourceLocalizationService(
+        recordings, prep, asset_dir=tmp_path / "missing_bundle"
+    )
     rec = _import_sample_recording(tmp_path, recordings)
     client = TestClient(app)
 
@@ -224,6 +227,7 @@ def test_real_ref_avg_snapshots_validation_and_zero_leakage(tmp_path: Path, monk
     assert r_ref.status_code == 200, r_ref.text
     b_ref = r_ref.json()
     prov = b_ref["provenance"]
+    assert prov["display_contract"] == "template-source-full-window-f32-v1"
     assert prov["selected_recording_reference"] == "REF"
     assert prov["display_surface_sha256"] == APPROVED_DISPLAY_SURFACE_SHA256
     assert prov["surface_id"] == DISPLAY_FSAVERAGE_MODEL_ID
@@ -244,6 +248,15 @@ def test_real_ref_avg_snapshots_validation_and_zero_leakage(tmp_path: Path, monk
     s_avg = np.frombuffer(base64.b64decode(b_avg["summary_values_f32_b64"]), dtype="<f4")
     assert s_ref.shape == (EXPECTED_TOTAL_VERTICES,)
     assert float(np.max(np.abs(s_ref - s_avg))) < 1e-4
+
+    dense_frames = client.post(
+        f"/api/recordings/{rec.id}/source-localization/analyze",
+        json={"start_s": 2.0, "end_s": 14.0, "montage_id": "m-avg", "selected_reference": "AVG", "channel_names": avg_chs, "max_time_points": 20},
+    )
+    assert dense_frames.status_code == 200, dense_frames.text
+    more = dense_frames.json()
+    np.testing.assert_array_equal(s_avg, np.frombuffer(base64.b64decode(more["summary_values_f32_b64"]), dtype="<f4"))
+    assert more["peak_position_mm"] == b_avg["peak_position_mm"]
 
     # Conflicting selected_reference declaration rejected
     conflict = client.post(
@@ -377,3 +390,63 @@ def test_reference_claim_and_inflight_invalidation(tmp_path, monkeypatch):
 
     monkeypatch.setattr(svc_mod, "solve_template_sloreta", unrelated)
     assert service.analyze(rec.id, req).available
+
+
+def test_21ch_mean_reference_and_ica_scope_parity(tmp_path: Path, monkeypatch):
+    from app.services.analysis import source_localization_service as svc_mod
+    from app.services.analysis.montage_formula_validation import validate_common_reference_group
+
+    all_21 = [*STANDARD_19_EEG_CHANNELS, "M1", "M2"]
+    formulas_21 = {
+        name.casefold(): {"positive": name, "negative_kind": "mean", "negative_labels": all_21}
+        for name in STANDARD_19_EEG_CHANNELS
+    }
+    explicit_21 = f"MEAN({','.join(all_21)})"
+    assert len(explicit_21) > 64
+    verified_21 = validate_common_reference_group(STANDARD_19_EEG_CHANNELS, formulas_21, set(), explicit_21)
+    assert verified_21.startswith("MEAN(") and "M1" in verified_21 and "M2" in verified_21
+    with pytest.raises(svc_mod.SourceLocalizationUnavailableError) as lying_avg:
+        validate_common_reference_group(STANDARD_19_EEG_CHANNELS, formulas_21, set(), "AVG")
+    assert lying_avg.value.code == "SOURCE_LOCALIZATION_REFERENCE_CONFLICT"
+
+    formulas_19 = {
+        name.casefold(): {"positive": name, "negative_kind": "mean", "negative_labels": list(STANDARD_19_EEG_CHANNELS)}
+        for name in STANDARD_19_EEG_CHANNELS
+    }
+    assert validate_common_reference_group(
+        STANDARD_19_EEG_CHANNELS, formulas_19, set(), f"MEAN({','.join(STANDARD_19_EEG_CHANNELS)})"
+    ) == "AVG"
+
+    _authorize_staged_assets(monkeypatch)
+    clear_source_operator_caches()
+    app, recordings, offline, _ = _build_test_app(tmp_path)
+    rec = _import_sample_recording(tmp_path, recordings, with_montages=True)
+    from app.scientific.contracts.preprocessing import ArtifactRejectionSpec
+    from app.services.preprocessing.artifact_inspection import inspect_recording_ica_components
+
+    art_spec = ArtifactRejectionSpec(policy="reject", peak_to_peak_uv=120.0)
+    inspect = inspect_recording_ica_components(
+        recordings, rec, low_hz=1.0, high_hz=50.0, notch_hz=50.0,
+        artifact_rejection_spec=art_spec, offline_preprocessing=offline,
+        montage_id="m-ref",
+    )
+    fp = inspect["ica_fit_fingerprint"]
+    offline.ica_review_cache.save_review_decision(rec.id, fp, [0])
+
+    client = TestClient(app)
+    sl_resp = client.post(
+        f"/api/recordings/{rec.id}/source-localization/analyze",
+        json={
+            "start_s": 2.0, "end_s": 14.0, "montage_id": "m-ref",
+            "selected_reference": "REF",
+            "channel_names": [f"{c}-REF" for c in STANDARD_19_EEG_CHANNELS],
+            "low_hz": 1.0, "high_hz": 40.0, "notch_hz": 50.0,
+            "preprocessing": {
+                "artifact_rejection": {"policy": "reject", "peak_to_peak_uv": 120.0},
+                "artifact_removal": {"enabled": True, "method": "ica_infomax", "ica_exclude_components": [0], "ica_fit_fingerprint": fp},
+            },
+        },
+    )
+    assert sl_resp.status_code == 200, sl_resp.text
+    assert sl_resp.json()["provenance"]["high_hz"] == 40.0
+    assert sl_resp.json()["provenance"]["ica_applied"] is True

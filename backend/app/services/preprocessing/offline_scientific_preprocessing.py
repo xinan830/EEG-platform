@@ -152,6 +152,9 @@ class OfflineScientificPreprocessingService:
                 artifact_removal_spec.normalized() if artifact_removal_spec is not None else ArtifactRemovalSpec()
             ),
         )
+        if resolved_spec.artifact_removal.method == "ica_infomax":
+            resolved_spec = replace(resolved_spec, filter_spec=replace(
+                resolved_spec.filter_spec, scope="contiguous_clean_segments"))
         if recording.sfreq is not None:
             resolved_spec = resolved_spec.validate(float(recording.sfreq))
         else:

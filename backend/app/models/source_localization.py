@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.models.analysis_config import OfflinePreprocessingRequest
 
 SOURCE_METHOD_SLORETA = "sLORETA"
+SOURCE_LOCALIZATION_DISPLAY_CONTRACT = "template-source-full-window-f32-v1"
 SOLVER_EFFECTIVE_REFERENCE = "average_reference_projection"
 MAX_SOURCE_LOCALIZATION_DURATION_S = 60.0
 
@@ -44,7 +45,7 @@ class SourceLocalizationRequest(BaseModel):
     start_s: float = Field(..., ge=0.0)
     end_s: float = Field(..., gt=0.0)
     montage_id: str = Field(..., min_length=1, max_length=128)
-    selected_reference: str = Field(..., min_length=1, max_length=64)
+    selected_reference: str = Field(..., min_length=1, max_length=512)
     channel_names: list[str] = Field(..., min_length=19, max_length=64)
     method: Literal["sLORETA"] = SOURCE_METHOD_SLORETA
     max_time_points: int = Field(default=12, ge=1, le=25)
@@ -111,6 +112,7 @@ class SourceLocalizationProvenanceDto(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     algorithm_version: str
+    display_contract: Literal["template-source-full-window-f32-v1"] = SOURCE_LOCALIZATION_DISPLAY_CONTRACT
     model_id: str
     model_version: str
     gate_version: str

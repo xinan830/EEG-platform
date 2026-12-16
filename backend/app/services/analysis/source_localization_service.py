@@ -39,6 +39,7 @@ from app.services.analysis.source_localization_sampling import (
     resample_clean_runs_and_sample_slots,
     validate_and_slice_window,
 )
+from app.services.analysis.source_localization_solver_execution import execute_source_solve, run_with_source_gate
 MIN_CLEAN_SAMPLE_RATIO = 0.20
 
 
@@ -129,6 +130,7 @@ class SourceLocalizationService:
         solver_fn: Callable[..., Any],
         check_cancelled: Callable[[], None],
         use_cache: bool = True,
+        verify_assets: Callable[[], None] = lambda: None,
     ) -> SourceLocalizationResponse:
         """Shared preprocessing, exact sampling, solve, and response pipeline."""
         bad_spec, art_spec, rem_spec = request.preprocessing.to_specs()
@@ -187,9 +189,11 @@ class SourceLocalizationService:
             if use_cache:
                 with self._request_lock:
                     check_cancelled()
-                    hit = self._cache.get(cache_key, self._cache.snapshot_generation())
+                    generation = self._cache.snapshot_generation()
+                    hit = self._cache.get(cache_key, generation)
                 if hit is not None:
                     hit.request_id = request_id
+                    verify_assets()
                     check_cancelled()
                     return hit
             orig_sfreq = float(prepared.sfreq)
@@ -245,7 +249,7 @@ class SourceLocalizationService:
 
             check_cancelled()
             frame_matrix_v = np.stack(valid_vectors, axis=0)
-            result = solver_fn(
+            result = execute_source_solve(solver_fn,
                 frame_matrix_v,
                 effective_sfreq,
                 kept_names,
@@ -254,6 +258,30 @@ class SourceLocalizationService:
                 check_cancelled=check_cancelled,
             )
             check_cancelled()
+
+            # Display frames are sparse; summarize every valid resampled sample.
+            from scipy.signal import resample_poly
+            from app.services.analysis.source_localization_sampling import contiguous_true_runs
+            summary_sum = None
+            summary_count = 0
+            for run_start, run_end in contiguous_true_runs(valid_mask):
+                check_cancelled()
+                if resampling_applied and run_end - run_start < max(8, 2 * down):
+                    continue
+                run = sub_data[run_start:run_end]
+                if resampling_applied:
+                    run = resample_poly(run, up, down, axis=0, padtype="line")
+                for offset in range(0, len(run), 128):
+                    check_cancelled()
+                    chunk = run[offset:offset + 128]
+                    partial = execute_source_solve(solver_fn, chunk, effective_sfreq, kept_names, asset_dir=self._asset_dir,
+                                        snr=request.snr, check_cancelled=check_cancelled)
+                    values = np.sum(partial.scores, axis=1, dtype=np.float64)
+                    summary_sum = values if summary_sum is None else summary_sum + values
+                    summary_count += len(chunk)
+            if not summary_count:
+                raise SourceLocalizationUnavailableError("SOURCE_LOCALIZATION_INSUFFICIENT_CLEAN_DATA", "没有可用于汇总的有效样本。")
+            summary_vec = summary_sum / summary_count
 
             rem_ev = getattr(prepared, "artifact_removal_evidence", None) or {}
             rem_method = str(rem_ev.get("method") or (rem_spec.method if rem_spec.is_active else "none"))
@@ -301,14 +329,17 @@ class SourceLocalizationService:
                 request_id=request_id,
                 request=request,
                 result=result,
+                summary_vec=summary_vec,
+                asset_dir=self._asset_dir,
                 slots=slots,
                 evidence=evidence,
                 check_cancelled=check_cancelled,
             )
             if use_cache:
+                verify_assets()
                 with self._request_lock:
                     check_cancelled()
-                    self._cache.put_if_current(cache_key, recording_id, self._cache.snapshot_generation(), response)
+                    self._cache.put_if_current(cache_key, recording_id, generation, response)
             return response
 
     def analyze(
@@ -364,15 +395,15 @@ class SourceLocalizationService:
                 f"无法解析指定的分析导联方案：{request.montage_id}",
             ) from exc
 
-        response = self._run_pipeline(
+        response = run_with_source_gate(gate, lambda verify: self._run_pipeline(
             recording_id=recording_id, target_recording=target_recording, request=request,
             request_id=request_id,
             model_version=model_version,
             manifest_sha256=manifest_sha,
             solver_fn=solve_template_sloreta,
             check_cancelled=check_cancelled,
-            use_cache=True,
-        )
+            verify_assets=verify,
+        ), inspect_offline_source_model_assets, self._asset_dir)
         check_cancelled()
         return response
 

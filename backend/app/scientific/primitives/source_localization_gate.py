@@ -13,6 +13,7 @@ from typing import Mapping
 import mne
 
 from .source_geometry import validate_source_model_geometry
+from .source_gate_execution_scope import approved_batch_gate
 from .source_model_approval import (
     APPROVED_ASSET_SHA256,
     APPROVED_DISPLAY_SURFACE_SHA256,
@@ -143,8 +144,8 @@ def get_cached_source_model_gate_status(
         else (Path(__file__).resolve().parents[2] / "assets" / "source_model").resolve()
     )
     cache_key = str(base)
+    sig = _fast_asset_signature(base)
     if not force_refresh:
-        sig = _fast_asset_signature(base)
         with _GATE_CACHE_LOCK:
             cached = _FAST_GATE_CACHE.get(cache_key)
             if cached is not None and cached[0] == sig:
@@ -152,8 +153,9 @@ def get_cached_source_model_gate_status(
 
     result = inspect_offline_source_model_assets(base)
     sig_after = _fast_asset_signature(base)
-    with _GATE_CACHE_LOCK:
-        _FAST_GATE_CACHE[cache_key] = (sig_after, copy.deepcopy(result))
+    if sig == sig_after:
+        with _GATE_CACHE_LOCK:
+            _FAST_GATE_CACHE[cache_key] = (sig_after, copy.deepcopy(result))
     return copy.deepcopy(result)
 
 
@@ -170,7 +172,9 @@ def _asset_signature(base: Path) -> tuple[tuple[str, str], ...]:
     return tuple(signature)
 
 
-def inspect_offline_source_model_assets(asset_dir: Path | str | None = None) -> dict[str, object]:
+def inspect_offline_source_model_assets(
+    asset_dir: Path | str | None = None, *, allow_scoped_reuse: bool = True,
+) -> dict[str, object]:
     """Check fixed offline assets and cache only against a full filesystem signature."""
     base = (
         Path(asset_dir).resolve()
@@ -178,6 +182,9 @@ def inspect_offline_source_model_assets(asset_dir: Path | str | None = None) -> 
         else (Path(__file__).resolve().parents[2] / "assets" / "source_model").resolve()
     )
     cache_key = str(base)
+    batch_gate = approved_batch_gate(base) if allow_scoped_reuse else None
+    if batch_gate is not None and batch_gate[0] == _fast_asset_signature(base):
+        return batch_gate[1]
     with _GATE_CACHE_LOCK:
         signature = _asset_signature(base)
         cached = _GATE_CACHE.get(cache_key)
@@ -221,6 +228,8 @@ def _inspect_offline_source_model_assets(
     content_hashes: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     """Authorize only exact release-pinned assets and independently checked evidence."""
+    from .source_forward_inverse import SOURCE_LOCALIZATION_ALGORITHM_VERSION
+
     base = (
         Path(asset_dir).resolve()
         if asset_dir is not None
@@ -245,7 +254,6 @@ def _inspect_offline_source_model_assets(
     identity_ok = (
         model_id == APPROVED_SOURCE_MODEL_ID
         and model_version == APPROVED_SOURCE_MODEL_VERSION
-        and manifest.get("algorithm_version") == APPROVED_SOURCE_ALGORITHM_VERSION
         and manifest.get("mne_version") == APPROVED_MNE_VERSION
     )
     if not identity_ok:
@@ -253,7 +261,7 @@ def _inspect_offline_source_model_assets(
 
     license_ok = bool(
         APPROVED_SOURCE_MODEL_LICENSE_REVIEWED
-        and manifest.get("license_verified", False)
+        and manifest.get("license_verified") is True
     )
     for name, approved_sha256 in APPROVED_ASSET_SHA256.items():
         try:
@@ -265,8 +273,20 @@ def _inspect_offline_source_model_assets(
         except Exception:
             return _blocked("SOURCE_MODEL_MANIFEST_INVALID", "离线源定位资产路径或清单无效。", base, missing=[name], model_id=model_id, model_version=model_version)
     license_ok = license_ok and str(digests.get("LICENSE_NOTICE.txt", "")).lower() == APPROVED_ASSET_SHA256["LICENSE_NOTICE.txt"]
-    if not license_ok:
+    if getattr(sys, "frozen", False) and not license_ok:
         return _blocked("SOURCE_MODEL_LICENSE_REVIEW_REQUIRED", "资产许可文本已固定，但第三方数据再分发权尚未完成审核，禁止执行。", base, assets=True, model_id=model_id, model_version=model_version)
+
+    if not (
+        manifest.get("algorithm_version")
+        == APPROVED_SOURCE_ALGORITHM_VERSION
+        == SOURCE_LOCALIZATION_ALGORITHM_VERSION
+    ):
+        return _blocked(
+            "SOURCE_MODEL_SCIENTIFIC_VALIDATION_REQUIRED",
+            f"源定位算法版本与已批准证据不匹配。运行版本：{SOURCE_LOCALIZATION_ALGORITHM_VERSION}，"
+            f"批准版本：{APPROVED_SOURCE_ALGORITHM_VERSION}，清单版本：{manifest.get('algorithm_version')}",
+            base, assets=True, license_ok=license_ok, model_id=model_id, model_version=model_version,
+        )
 
     geom_meta = manifest.get("geometry")
     sizes_meta = manifest.get("sizes_bytes")
@@ -358,7 +378,11 @@ def _inspect_offline_source_model_assets(
             geometry_verified=geom_ok,
             scientific_validation_passed=False,
             code="SOURCE_MODEL_SCIENTIFIC_VALIDATION_REQUIRED",
-            message="资产指纹已核对；几何或经代码固定批准的仿真证据未通过，禁止执行。",
+            message=(
+                "模型几何、顶点映射或文件大小校验失败，禁止执行。"
+                if not geom_ok
+                else "仿真报告未匹配批准摘要、运行代码或验证门槛，禁止执行。"
+            ),
             boundary_notice=TEMPLATE_BOUNDARY_NOTICE,
             base=base,
             model_id=model_id,
@@ -370,7 +394,7 @@ def _inspect_offline_source_model_assets(
     return _gate_payload(
         available=True,
         assets_verified=True,
-        license_verified=True,
+        license_verified=license_ok,
         geometry_verified=True,
         scientific_validation_passed=True,
         code="SOURCE_MODEL_READY",

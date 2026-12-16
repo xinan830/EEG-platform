@@ -382,3 +382,28 @@ def test_montage_preview_http_endpoints_and_missing_montage_404():
     assert len(bio_resp.json()["sites"]) == 128
     assert missing_resp.status_code == 404
     assert missing_resp.json()["code"] == "MONTAGE_NOT_FOUND"
+
+
+def test_fsaverage_ico6_display_mapping_preserves_ico5_solver_grid():
+    import base64
+    from app.services.analysis.results.topomap_3d_cortex import load_cortex_atlas_payload
+
+    payload = load_cortex_atlas_payload("fsaverage")
+    display = payload["display_mesh"]
+    assert payload["model_id"] == "fsaverage-ico5-pial-gnm"
+    assert payload["vertex_count"] == 20484
+    assert display["model_id"] == "fsaverage-ico6-pial-gnm"
+    assert display["source_model_id"] == payload["model_id"]
+    assert display["vertex_count"] == 81924
+    assert display["display_mapping_id"] == "fsaverage-ico5-to-ico6-pial-barycentric-v1"
+
+    indices = np.frombuffer(base64.b64decode(display["ico5_vertex_indices_i32_b64"]), dtype="<i4").reshape(-1, 3)
+    weights = np.frombuffer(base64.b64decode(display["ico5_barycentric_weights_f32_b64"]), dtype="<f4").reshape(-1, 3)
+    source_to_display = np.frombuffer(base64.b64decode(display["ico5_to_ico6_vertex_indices_i32_b64"]), dtype="<i4")
+    source_scores = np.linspace(0.0, 1.0, payload["vertex_count"], dtype=np.float32)
+    display_scores = np.sum(source_scores[indices] * weights, axis=1)
+
+    assert np.array_equal(source_to_display, np.r_[np.arange(10242), 40962 + np.arange(10242)])
+    assert np.allclose(weights.sum(axis=1), 1.0, atol=1e-5)
+    assert np.allclose(display_scores[source_to_display], source_scores, atol=1e-7)
+    assert np.all(display_scores >= source_scores.min()) and np.all(display_scores <= source_scores.max())

@@ -17,6 +17,9 @@ CORTEX_NPZ_NAME = "allen_vh_m_cortex_v1.npz"
 CORTEX_META_NAME = "allen_vh_m_cortex_v1.json"
 FSAVERAGE_NPZ_NAME = "fsaverage_ico5_cortex_v1.npz"
 FSAVERAGE_META_NAME = "fsaverage_ico5_cortex_v1.json"
+FSAVERAGE_DISPLAY_NPZ_NAME = "fsaverage_ico6_cortex_v2.npz"
+FSAVERAGE_DISPLAY_META_NAME = "fsaverage_ico6_cortex_v2.json"
+FSAVERAGE_DISPLAY_NPZ_SHA256 = "0e5bcb1f6d234fcebbb4b35445801e878027a8569a602fc62e65d16da145d743"
 
 
 def _b64(array: np.ndarray, dtype: str) -> str:
@@ -145,5 +148,123 @@ def load_cortex_atlas_payload(model: str = "allen") -> dict[str, object]:
             raise MappingAssetsInvalid("fsaverage 皮层资产模型标识不正确。")
         if "dk" not in fs_payload["atlases"]:
             raise MappingAssetsInvalid("fsaverage 皮层资产缺少 DK-68 图谱。")
+        fs_payload["display_mesh"] = _load_fsaverage_ico6_display_mesh()
         return fs_payload
     raise KeyError(model)
+
+
+@lru_cache(maxsize=1)
+def _load_fsaverage_ico6_display_mesh() -> dict[str, object]:
+    """Load an optional high-resolution render mesh and validated ico-5 value map."""
+    package = files("app.assets.topomap_3d")
+    meta_resource = package.joinpath(FSAVERAGE_DISPLAY_META_NAME)
+    npz_resource = package.joinpath(FSAVERAGE_DISPLAY_NPZ_NAME)
+    if not meta_resource.is_file() or not npz_resource.is_file():
+        raise MappingAssetsInvalid("fsaverage ico-6 显示表面或映射资产缺失。")
+    try:
+        meta = json.loads(meta_resource.read_bytes().decode("utf-8-sig"))
+        npz_bytes = npz_resource.read_bytes()
+    except (OSError, ValueError) as exc:
+        raise MappingAssetsInvalid("fsaverage ico-6 显示表面或映射资产无法读取。") from exc
+    actual_sha = sha256(npz_bytes).hexdigest()
+    mapping = meta.get("display_mapping", {})
+    if (
+        meta.get("model_id") != "fsaverage-ico6-pial-gnm"
+        or meta.get("source_subject") != "fsaverage"
+        or meta.get("target_coordinate_frame") != "gnm_native"
+        or int(meta.get("vertex_count", -1)) != 81924
+        or int(meta.get("triangle_count", -1)) != 163840
+        or actual_sha != str(meta.get("npz_sha256", "")).lower()
+        or actual_sha != FSAVERAGE_DISPLAY_NPZ_SHA256
+        or meta.get("model_version") != "v2"
+        or mapping.get("id") != "fsaverage-ico5-to-ico6-pial-barycentric-v1"
+        or mapping.get("source_model_id") != "fsaverage-ico5-pial-gnm"
+        or mapping.get("value_interpolation") != "piecewise-linear-barycentric"
+        or float(mapping.get("max_projection_error_gnm", float("inf"))) > 0.0015
+    ):
+        raise MappingAssetsInvalid("fsaverage 高分辨率显示表面或 ico-5 映射 metadata 无效。")
+
+    with np.load(BytesIO(npz_bytes), allow_pickle=False) as archive:
+        vertices = np.asarray(archive["vertices"], dtype="<f4")
+        triangles = np.asarray(archive["triangles"], dtype="<i4")
+        sulc = np.asarray(archive["sulc"], dtype="<f4")
+        atlas_arrays = {
+            "lobes": np.asarray(archive["atlas_lobes"], dtype="<i2"),
+            "dk": np.asarray(archive["atlas_dk"], dtype="<i2"),
+            "yeo7": np.asarray(archive["atlas_yeo7"], dtype="<i2"),
+        }
+        source_indices = np.asarray(archive["ico5_vertex_indices"], dtype="<i4")
+        barycentric = np.asarray(archive["ico5_barycentric_weights"], dtype="<f4")
+        source_to_display = np.asarray(archive["ico5_to_ico6_vertex_indices"], dtype="<i4")
+
+    source_npz = package.joinpath(FSAVERAGE_NPZ_NAME).read_bytes()
+    with np.load(BytesIO(source_npz), allow_pickle=False) as archive:
+        source_vertices = np.asarray(archive["vertices"], dtype="<f4")
+
+    if (
+        vertices.shape != (81924, 3)
+        or triangles.shape != (163840, 3)
+        or sulc.shape != (81924,)
+        or not np.all(np.isfinite(vertices))
+        or not np.all(np.isfinite(sulc))
+        or int(triangles.min()) < 0
+        or int(triangles.max()) >= len(vertices)
+        or any(values.shape != (len(vertices),) for values in atlas_arrays.values())
+        or source_indices.shape != (len(vertices), 3)
+        or barycentric.shape != (len(vertices), 3)
+        or source_to_display.shape != (20484,)
+        or source_vertices.shape != (20484, 3)
+        or int(source_indices.min()) < 0
+        or int(source_indices.max()) >= 20484
+        or not np.all(np.isfinite(barycentric))
+        or not np.allclose(barycentric.sum(axis=1), 1.0, atol=1e-5)
+        or np.any(barycentric < -1e-5)
+        or np.any(barycentric > 1.00001)
+    ):
+        raise MappingAssetsInvalid("fsaverage ico-6 网格或 ico-5 数值映射数组无效。")
+    expected_identity = np.r_[np.arange(10242), 40962 + np.arange(10242)]
+    if not np.array_equal(source_to_display, expected_identity):
+        raise MappingAssetsInvalid("fsaverage ico-5/ico-6 嵌套顶点身份映射不匹配。")
+    if not np.array_equal(source_indices[source_to_display, 0], np.arange(20484)) or not np.all(
+        barycentric[source_to_display, 0] == 1.0
+    ):
+        raise MappingAssetsInvalid("fsaverage ico-5 原生顶点未在高分辨率映射中保持恒等。")
+    if not np.allclose(vertices[source_to_display], source_vertices, atol=1e-6, rtol=0):
+        raise MappingAssetsInvalid("fsaverage ico-6 显示几何与 ico-5 求解表面顶点坐标不一致。")
+    display_hemi = np.arange(len(vertices)) >= 40962
+    source_hemi = source_indices >= 10242
+    if not np.all((source_hemi == display_hemi[:, None]) | (barycentric <= 1e-5)):
+        raise MappingAssetsInvalid("fsaverage ico-5/ico-6 显示映射跨越了左右半球。")
+    if np.any(triangles < 0) or np.any(triangles >= len(vertices)):
+        raise MappingAssetsInvalid("fsaverage ico-6 三角面包含越界顶点索引。")
+    if not np.all((triangles >= 40962) == display_hemi[triangles[:, :1]]):
+        raise MappingAssetsInvalid("fsaverage ico-6 三角拓扑跨越左右半球。")
+
+    atlases: dict[str, object] = {}
+    for atlas_id, atlas_meta in meta["atlases"].items():
+        ids = atlas_arrays[atlas_id]
+        atlases[atlas_id] = {
+            "id": atlas_meta["id"],
+            "name": atlas_meta["name"],
+            "regions": atlas_meta["regions"],
+            "vertex_region_ids_i16_b64": _b64(ids, "<i2"),
+        }
+    return {
+        "model_id": meta["model_id"],
+        "source_model_id": mapping["source_model_id"],
+        "model_version": meta["model_version"],
+        "target_coordinate_frame": meta["target_coordinate_frame"],
+        "vertex_count": 81924,
+        "triangle_count": 163840,
+        "lh_vertex_count": 40962,
+        "rh_vertex_count": 40962,
+        "npz_sha256": actual_sha,
+        "display_mapping_id": mapping["id"],
+        "vertices_f32_b64": _b64(vertices, "<f4"),
+        "triangles_i32_b64": _b64(triangles, "<i4"),
+        "sulc_f32_b64": _b64(sulc, "<f4"),
+        "ico5_vertex_indices_i32_b64": _b64(source_indices, "<i4"),
+        "ico5_barycentric_weights_f32_b64": _b64(barycentric, "<f4"),
+        "ico5_to_ico6_vertex_indices_i32_b64": _b64(source_to_display, "<i4"),
+        "atlases": atlases,
+    }

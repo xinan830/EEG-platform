@@ -3,6 +3,17 @@
   "strong_review_lines": 600,
   "critical_lines": 1000,
   "reviews": {
+    "backend/app/scientific/primitives/source_localization_gate.py": {
+      "decision": "keep",
+      "max_lines": 410,
+      "reason": "门禁的文件指纹、几何及科研证据判定保留在同一所有者，请求期间的批准复用放在独立模块中。"
+    },
+    "backend/app/services/analysis/source_localization_service.py": {
+      "decision": "split",
+      "max_lines": 430,
+      "reason": "Source localization orchestration now includes bounded full-window accumulation. Extract resampling and summary execution into a dedicated service before further growth.",
+      "follow_up": "Separate full-window summary execution and retain cancellation and cache ownership in the orchestration service."
+    },
     "backend/app/scientific/primitives/source_forward_inverse.py": {
       "decision": "keep",
       "max_lines": 410,
@@ -385,8 +396,8 @@
     },
     "backend/app/services/preprocessing/offline_scientific_preprocessing.py": {
       "decision": "keep",
-      "max_lines": 420,
-      "reason": "414 physical lines. Single orchestration owner for offline continuous/bounded preprocessing, reviewed ICA preparation, and cache invalidation. Settings resets both preparation caches through this owner without deleting reviewed ICA models. No formula logic; retain the 420-line cap and reassess before adding a new preprocessing stage."
+      "max_lines": 425,
+      "reason": "422 lines. The facade owns selection of continuous preprocessing scope; ICA gap isolation adds a small scope normalization without introducing a new stage. Reassess the boundary before further growth."
     },
     "desktop-client/BrainPlatform.Desktop/Shared/Controls/Analysis/MultiAnalysisDockHost.cs": {
       "decision": "split",

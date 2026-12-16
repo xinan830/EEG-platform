@@ -92,6 +92,67 @@ def test_application_version_invalidates_results_without_invalidating_reviewed_f
     assert with_offline_preprocessing({}, {}) == {}
 
 
+def test_ica_fit_identity_tracks_effective_band_and_finite_row_mask_not_analysis_band():
+    import hashlib
+    from app.services.preprocessing.ica_review_cache import compute_ica_fit_fingerprint
+
+    spec = ArtifactRemovalSpec(method="ica_infomax")
+    valid = np.ones(1000, dtype=np.bool_)
+    valid[200:240] = False
+    common = dict(
+        recording_id="rec", source_sha256="source", signal_view_sha256="avg-view",
+        channel_names=("F3-AVG", "C4-AVG", "O1-AVG"), sampling_rate_hz=1000,
+        sample_count=valid.size, notch_hz=50, bad_channel_spec=None,
+        artifact_rejection_spec=None, removal_spec=spec,
+        fit_low_hz=1, fit_high_hz=100,
+        fit_validity_mask_sha256=hashlib.sha256(valid.tobytes()).hexdigest(),
+    )
+    first = compute_ica_fit_fingerprint(low_hz=1, high_hz=50, **common)
+    # At 1000 Hz both analysis filters produce the same 1–100 Hz ICA fit copy.
+    same_fit = compute_ica_fit_fingerprint(low_hz=1, high_hz=40, **common)
+    different_band = compute_ica_fit_fingerprint(**{**common, "low_hz": 1, "high_hz": 50, "fit_high_hz": 98})
+    changed_mask = valid.copy()
+    changed_mask[200:240] = True
+    different_mask = compute_ica_fit_fingerprint(**{
+        **common, "low_hz": 1, "high_hz": 40,
+        "fit_validity_mask_sha256": hashlib.sha256(changed_mask.tobytes()).hexdigest(),
+    })
+    different_order = compute_ica_fit_fingerprint(**{
+        **common, "low_hz": 1, "high_hz": 40,
+        "channel_names": ("C4-AVG", "F3-AVG", "O1-AVG"),
+    })
+    external_ref_spec = ArtifactRemovalSpec(method="ica_infomax", ecg_channels=("AUX_ECG",))
+    reference_context = compute_ica_fit_fingerprint(**{
+        **common, "removal_spec": external_ref_spec, "low_hz": 1, "high_hz": 50,
+    })
+    same_fit_reference_context = compute_ica_fit_fingerprint(**{
+        **common, "removal_spec": external_ref_spec, "low_hz": 1, "high_hz": 40,
+    })
+    changed_fit_reference_context = compute_ica_fit_fingerprint(**{
+        **common, "removal_spec": external_ref_spec, "low_hz": 1, "high_hz": 40, "fit_high_hz": 98,
+    })
+    assert first == same_fit
+    assert first != different_band
+    assert first != different_mask
+    assert first != different_order
+    assert reference_context == same_fit_reference_context
+    assert reference_context != changed_fit_reference_context
+
+
+def test_recording_ica_fit_identity_still_tracks_low_rate_nyquist_limited_band():
+    from types import SimpleNamespace
+    from app.services.preprocessing.ica_fit_identity import compute_recording_ica_fit_fingerprint
+
+    identity = SimpleNamespace(recording_id="low-rate", source_sha256="source", signal_view_sha256="avg")
+    args = dict(identity=identity, channel_names=("F3", "C4", "O1", "O2"),
+        sampling_rate_hz=80, sample_count=800, fit_valid_rows=np.ones(800, dtype=np.bool_),
+        low_hz=1, notch_hz=None, bad_channel_spec=None, artifact_rejection_spec=None,
+        removal_spec=ArtifactRemovalSpec(method="ica_infomax"))
+    low_band = compute_recording_ica_fit_fingerprint(high_hz=30, **args)
+    nyquist_limited = compute_recording_ica_fit_fingerprint(high_hz=50, **args)
+    assert low_band != nyquist_limited
+
+
 def test_failed_spectral_gate_retains_reconstruction_gap_provenance():
     from app.services.preprocessing.analysis_preprocess_cache import PreprocessedRecording
     from app.services.analysis.spectral_analysis import SpectralAnalysisService

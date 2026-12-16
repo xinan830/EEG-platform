@@ -273,7 +273,8 @@ public sealed partial class RecordingReviewViewModel
                     if (kinds[0] == MontageNegativeKind.Mean)
                     {
                         var firstNegs = eegChannels[0].NegativeLabels;
-                        return firstNegs.Count >= 19 ? "AVG" : $"MEAN({string.Join(",", firstNegs)})";
+                        var isStandard19Avg = firstNegs.Count == 19 && firstNegs.All(l => Standard19CorticalKeys.Contains(l.Trim()));
+                        return isStandard19Avg ? "AVG" : $"MEAN({string.Join(",", firstNegs)})";
                     }
                     if (kinds[0] == MontageNegativeKind.Channel)
                     {
@@ -293,4 +294,12 @@ public sealed partial class RecordingReviewViewModel
             return "REF";
         return montage.Label;
     }
+
+    private static readonly HashSet<string> Standard19CorticalKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Fp1", "Fp2", "F7", "F3", "Fz", "F4", "F8",
+        "T3", "C3", "Cz", "C4", "T4",
+        "T5", "P3", "Pz", "P4", "T6",
+        "O1", "O2", "T7", "T8", "P7", "P8",
+    };
 }

@@ -303,6 +303,9 @@ public partial class SourceCortexWebViewControl : UserControl
             string? b64 = response.SummaryValuesF32B64;
             string? peakHemi = response.PeakHemi;
             int? peakVert = response.PeakVertexIndex;
+            IReadOnlyList<double>? peakPosMm = response.PeakPositionMm;
+            double? peakValue = response.PeakValue;
+            string frameLabel = "平均活动";
             if (activeFrameIndex >= 0 && activeFrameIndex < response.Frames.Count)
             {
                 var f = response.Frames[activeFrameIndex];
@@ -314,6 +317,9 @@ public partial class SourceCortexWebViewControl : UserControl
                 b64 = f.ValuesF32B64;
                 peakHemi = f.PeakHemi;
                 peakVert = f.PeakVertexIndex;
+                peakPosMm = f.PeakPositionMm;
+                peakValue = f.PeakValue;
+                frameLabel = $"第 {activeFrameIndex + 1} 帧 ({(f.ActualTimeSeconds ?? f.TimeSeconds):F2}s)";
             }
 
             if (string.IsNullOrWhiteSpace(b64))
@@ -333,6 +339,9 @@ public partial class SourceCortexWebViewControl : UserControl
                 valuesF32B64 = b64,
                 peakHemi,
                 peakVertexIndex = peakVert,
+                peakPositionMm = peakPosMm,
+                peakValue,
+                frameLabel,
             }));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

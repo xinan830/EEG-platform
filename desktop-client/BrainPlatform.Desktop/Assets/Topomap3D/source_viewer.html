@@ -16,37 +16,65 @@
   #canvas-host.dragging { cursor: grabbing; }
 
   .top-right-bar {
-    position: absolute; top: 10px; right: 12px; z-index: 20;
-    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    position: absolute; top: 12px; right: 14px; z-index: 20;
+    display: flex; align-items: center; gap: 5px; flex-wrap: nowrap;
   }
   .glass-btn, .glass-select {
     display: inline-flex; align-items: center; gap: 4px;
-    height: 29px; padding: 0 10px; font-size: 11.5px; font-weight: 500;
+    height: 27px; padding: 0 9px; font-size: 11px; font-weight: 500;
     color: #1e293b; background: rgba(255,255,255,0.92); backdrop-filter: blur(8px);
-    border: 1px solid #cbd5e1; border-radius: 7px; cursor: pointer; font-family: inherit;
+    border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; font-family: inherit;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
     transition: all 0.15s ease;
   }
   .glass-btn:hover, .glass-select:hover { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
   .glass-btn.active { background: #eff6ff; border-color: #60a5fa; color: #1d4ed8; font-weight: 600; }
+  .glass-btn.accent { background: #2563eb; border-color: #1d4ed8; color: #ffffff; font-weight: 600; }
+  .glass-btn.accent:hover { background: #1d4ed8; border-color: #1e40af; color: #ffffff; }
+  .glass-btn:disabled { opacity: 0.48; cursor: not-allowed; pointer-events: none; }
+  .hidden { display: none !important; }
+
+  #mri-host {
+    position: absolute; inset: 0; z-index: 22; background: #0d121c;
+    padding: 48px 8px 34px 8px; display: flex; flex-direction: column;
+  }
+  #mri-canvas { width: 100%; height: 100%; flex: 1; min-height: 0; display: block; outline: none; border-radius: 6px; }
+  #mri-status {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 26;
+    background: rgba(15, 23, 42, 0.88); color: #e2e8f0; padding: 9px 16px; border-radius: 9px;
+    font-size: 12px; border: 1px solid rgba(148, 163, 184, 0.25); pointer-events: none;
+  }
+  #mri-top-bar {
+    position: absolute; top: 8px; left: 10px; right: 10px; z-index: 24;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+  }
+  #mri-top-bar .mri-bar-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  #mri-coord-pill {
+    position: absolute; left: 10px; right: 10px; bottom: 7px; z-index: 24;
+    background: rgba(15, 23, 42, 0.84); border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 7px; padding: 4px 10px; font-size: 10.5px; color: #e2e8f0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+  }
 
   .side-card {
-    position: absolute; right: 12px; top: 52%; transform: translateY(-50%); z-index: 18;
+    position: absolute; right: 14px; bottom: 12px; z-index: 18;
     background: rgba(255,255,255,0.92); backdrop-filter: blur(8px);
-    border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 10px;
-    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 8px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
   }
-  .colorbar-title { font-size: 10px; font-weight: 600; color: #334155; text-align: center; margin-bottom: 6px; line-height: 1.3; }
-  .colorbar-body { display: flex; align-items: stretch; gap: 6px; height: 156px; }
-  #colorbar-canvas { width: 14px; height: 156px; border-radius: 4px; border: 1px solid #cbd5e1; }
-  .colorbar-ticks { display: flex; flex-direction: column; justify-content: space-between; font-size: 9.5px; color: #475569; min-width: 34px; font-variant-numeric: tabular-nums; }
+  .colorbar-title { font-size: 9.5px; font-weight: 600; color: #334155; text-align: center; margin-bottom: 5px; line-height: 1.25; }
+  .colorbar-body { display: flex; align-items: stretch; gap: 5px; height: 112px; }
+  #colorbar-canvas { width: 10px; height: 112px; border-radius: 3px; border: 1px solid #cbd5e1; }
+  .colorbar-ticks { display: flex; flex-direction: column; justify-content: space-between; font-size: 9px; color: #475569; min-width: 30px; font-variant-numeric: tabular-nums; }
 
   .bottom-left-stack {
-    position: absolute; left: 10px; bottom: 10px; z-index: 18;
+    position: absolute; left: 14px; bottom: 12px; z-index: 18; max-width: calc(100% - 140px);
     display: flex; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none;
   }
   .hint-pill {
-    background: rgba(255,255,255,0.88); border: 1px solid #e2e8f0; border-radius: 7px;
-    padding: 4px 9px; font-size: 10.5px; color: #475569;
+    background: rgba(255,255,255,0.84); border: 1px solid #e2e8f0; border-radius: 6px;
+    padding: 3px 8px; font-size: 10.5px; color: #64748b;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
   }
 
   #vertex-tooltip {
@@ -70,7 +98,7 @@
 <body>
   <div id="canvas-host"></div>
 
-  <div class="top-right-bar">
+  <div id="source-top-bar" class="top-right-bar">
     <select id="cmap-select" class="glass-select" title="选择色带">
       <option value="turbo" selected>色带：Turbo</option>
       <option value="inferno">色带：Inferno</option>
@@ -78,13 +106,39 @@
     </select>
     <button id="shell-toggle-btn" class="glass-btn active" title="显示/隐藏外层透明人头壳">头壳：开</button>
     <button id="xray-toggle-btn" class="glass-btn active" title="切换皮层透视/实体">透视皮层</button>
+    <button id="mri-locate-btn" class="glass-btn accent" disabled title="在标准脑四视图 MRI 中定位当前 sLORETA 峰值或选中顶点">在 MRI 中定位 →</button>
     <button id="reset-btn" class="glass-btn" title="复位视角">复位视角</button>
   </div>
 
+  <div id="mri-host" class="hidden">
+    <canvas id="mri-canvas"></canvas>
+    <div id="mri-status" class="hidden"></div>
+    <div id="mri-coord-pill"></div>
+  </div>
+
+  <div id="mri-top-bar" class="hidden">
+    <select id="mri-layout-select" class="glass-select" title="选择 MRI 切片布局">
+      <option value="multiplanar" selected>四视图（三切面 + 3D）</option>
+      <option value="render">纯 3D 立体剖面</option>
+      <option value="axial">轴位切片 (Axial)</option>
+      <option value="coronal">冠状位切片 (Coronal)</option>
+      <option value="sagittal">矢状位切片 (Sagittal)</option>
+    </select>
+    <div class="mri-bar-right">
+      <button id="mri-back-btn" class="glass-btn accent" title="返回 3D 源定位视图">← 返回源定位</button>
+      <button id="mri-clip-btn" class="glass-btn" title="切换 3D 脑部剖切面">3D 剖切：关</button>
+      <button id="mri-atlas-btn" class="glass-btn" title="叠加 FreeSurfer 皮层与深部核团参考图谱（标准模板近似叠加）">核团叠加：关</button>
+      <button id="mri-open-btn" class="glass-btn" title="导入本地 .nii / .nii.gz / .mgz / .mgh 文件">打开 MRI...</button>
+      <button id="mri-template-btn" class="glass-btn hidden" title="恢复 MNI152 高清标准脑 MRI" disabled>恢复标准 MRI</button>
+      <input id="mri-file-input" type="file" accept=".nii,.nii.gz,.mgz,.mgh" class="hidden" />
+      <button id="mri-reset-btn" class="glass-btn" title="复位 MRI 视角">复位视角</button>
+    </div>
+  </div>
+
   <div id="colorbar-card" class="side-card">
-    <div class="colorbar-title">sLORETA<br/>(无量纲·逐帧)</div>
+    <div class="colorbar-title">sLORETA<br/>(无量纲)</div>
     <div class="colorbar-body">
-      <canvas id="colorbar-canvas" width="14" height="156"></canvas>
+      <canvas id="colorbar-canvas" width="10" height="112"></canvas>
       <div class="colorbar-ticks">
         <span id="tick-max">1.00</span>
         <span id="tick-mid">0.50</span>
@@ -94,7 +148,7 @@
   </div>
 
   <div class="bottom-left-stack">
-    <div id="hint-pill" class="hint-pill">标准模板估计，非个体 MRI 定位 · 外层头壳仅作方位参照 · 左键旋转 / Shift+左键平移 / 滚轮缩放</div>
+    <div id="hint-pill" class="hint-pill">标准模板估计，非个体 MRI 定位 · 左键旋转 · 点击皮层选点 · 滚轮缩放</div>
   </div>
 
   <div id="vertex-tooltip"></div>

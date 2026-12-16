@@ -5,43 +5,89 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
-from app.scientific.primitives.source_geometry import validate_source_model_geometry
-from app.scientific.primitives.source_model_bundle_check import verify_bundle_structure_and_assets
+from app.scientific.primitives.source_forward_inverse import SOURCE_LOCALIZATION_ALGORITHM_VERSION
+from app.scientific.primitives.source_localization_gate import inspect_offline_source_model_assets
+from app.scientific.primitives.source_model_approval import (
+    APPROVED_ASSET_SHA256,
+    APPROVED_MNE_VERSION,
+    APPROVED_SOURCE_ALGORITHM_VERSION,
+    APPROVED_SOURCE_MODEL_ID,
+    APPROVED_SOURCE_MODEL_VERSION,
+    APPROVED_VALIDATION_REPORT_SHA256,
+)
+from app.scientific.primitives.source_model_bundle_check import sha256_file
 
 
-def write_validation_reports(report: dict[str, Any], asset_dir: Path, openspec_path: Path) -> Path:
-    """Persist one report and synchronize manifest sizes, geometry, and digest atomically."""
-    manifest_path = asset_dir / "manifest.json"
-    report_path = asset_dir / "validation_report.json"
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    sizes = dict(manifest.get("sizes_bytes") or {})
-    sizes["validation_report.json"] = report_path.stat().st_size
-    manifest["sizes_bytes"] = sizes
-    manifest["geometry"] = validate_source_model_geometry(asset_dir)
-    manifest["scientific_validation"] = {
-        "passed": report["overall_passed"],
-        "report_file": "validation_report.json",
-        "report_sha256": _sha256(report_path),
-    }
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    integrity_errors, _ = verify_bundle_structure_and_assets(
-        asset_dir, require_release_approval=False, verify_geometry=False
-    )
-    if integrity_errors:
-        raise RuntimeError(f"Manifest integrity check failed after writing report: {integrity_errors}")
-    openspec_path.write_text(_render_markdown(report), encoding="utf-8")
+def write_validation_reports(report: dict[str, Any], output_dir: Path) -> Path:
+    """Generate candidate evidence without modifying the active bundle."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    report_path = output_dir / "validation_report.json"
+    _replace_file(report_path, (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    _replace_file(output_dir / "validation-report.md", _render_markdown(report).encode("utf-8"))
     return report_path
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest().lower()
+def activate_validation_report(candidate_path: Path, asset_dir: Path, openspec_path: Path) -> None:
+    """Activate exact reviewed bytes, then verify through the runtime gate."""
+    candidate = candidate_path.read_bytes()
+    digest = hashlib.sha256(candidate).hexdigest()
+    if digest != APPROVED_VALIDATION_REPORT_SHA256:
+        raise ValueError("Candidate report does not match the independently reviewed SHA-256 pin")
+    report = json.loads(candidate)
+    manifest_path = asset_dir / "manifest.json"
+    report_path = asset_dir / "validation_report.json"
+    previous_manifest = manifest_path.read_bytes()
+    previous_report = report_path.read_bytes()
+    manifest = json.loads(previous_manifest)
+    if (
+        report.get("algorithm_version") != SOURCE_LOCALIZATION_ALGORITHM_VERSION
+        or report.get("algorithm_version") != APPROVED_SOURCE_ALGORITHM_VERSION
+        or report.get("model_id") != manifest.get("model_id")
+        or report.get("model_id") != APPROVED_SOURCE_MODEL_ID
+        or manifest.get("model_version") != APPROVED_SOURCE_MODEL_VERSION
+        or report.get("mne_version") != manifest.get("mne_version")
+        or report.get("mne_version") != APPROVED_MNE_VERSION
+        or report.get("overall_passed") is not True
+    ):
+        raise ValueError("Candidate scientific or model identity differs from the approved runtime")
+    for name, expected in APPROVED_ASSET_SHA256.items():
+        if manifest["sha256"].get(name) != expected or sha256_file(asset_dir / name) != expected:
+            raise ValueError(f"Model asset differs from the approved bytes: {name}")
+
+    markdown = _render_markdown(report).encode("utf-8")
+    manifest["algorithm_version"] = report["algorithm_version"]
+    manifest["sizes_bytes"][report_path.name] = len(candidate)
+    manifest["scientific_validation"] = {
+        "passed": True,
+        "report_file": report_path.name,
+        "report_sha256": digest,
+    }
+    try:
+        _replace_file(report_path, candidate)
+        _replace_file(manifest_path, (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+        status = inspect_offline_source_model_assets(asset_dir)
+        if not status["available"]:
+            raise RuntimeError(f"Source-model gate rejected candidate: {status['code']}: {status['message']}")
+        _replace_file(openspec_path, markdown)
+    except Exception:
+        _replace_file(report_path, previous_report)
+        _replace_file(manifest_path, previous_manifest)
+        raise
+
+
+def _replace_file(path: Path, content: bytes) -> None:
+    with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(content)
+            stream.close()
+            temporary.replace(path)
+        finally:
+            stream.close()
+            temporary.unlink(missing_ok=True)
 
 
 def _append_condition_table(lines: list[str], title: str, mapping: dict[str, dict[str, Any]]) -> None:
@@ -62,7 +108,7 @@ def _render_markdown(report: dict[str, Any]) -> str:
     invariants = report["invariants"]
     provenance = report.get("validation_code_sha256", {})
     runtime = report.get("runtime_versions", {})
-    status_label = "PASSED (仿真矩阵通过；仍待代码固定摘要与许可审核)" if report["overall_passed"] else "INCOMPLETE / FAILED (不得开放门禁)"
+    status_label = "PASSED (仿真矩阵通过)" if report["overall_passed"] else "INCOMPLETE / FAILED (不得开放门禁)"
     lines = [
         "# 阶段 3 源定位独立仿真与几何门禁验证报告", "",
         f"- **总体结论**：`{status_label}`",
@@ -85,7 +131,7 @@ def _render_markdown(report: dict[str, Any]) -> str:
         "", "## 验证覆盖范围",
         f"- Profile：`{report['validation_profile']}`；随机种子数：`{report['seed_count']}`（`{report['seeds']}`）；独立源位置数：`{report['case_count']}`。",
         "- 解析球基准使用脑脊液、脑、颅骨和头皮四层；它与三层 BEM 是不同的独立正向模型。",
-        "- **注意**：即使仿真矩阵全部通过，生产门禁仍受 `source_model_approval.py` 代码固定摘要与第三方数据再分发审核控制。",
+        "- 本地科研运行校验代码固定的报告摘要。随安装包分发另需资产再分发审核。",
     ])
     if "covariance_comparison_snr5" in report:
         _append_condition_table(lines, "噪声协方差策略对照（SNR=5）", report["covariance_comparison_snr5"])

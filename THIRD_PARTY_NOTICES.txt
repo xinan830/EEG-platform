@@ -411,6 +411,18 @@ Modification & Packaging Record for BrainPlatform Derivative (`fsaverage_ico5_co
     68 Desikan-Killiany (`aparc`) regions via `tools/build_cortex_atlas_asset.py`.
     Not an official MGH/FreeSurfer distribution.
 
+Modification & Packaging Record for BrainPlatform Display Derivative (`fsaverage_ico6_cortex_v2`):
+  - `backend/app/assets/topomap_3d/fsaverage_ico6_cortex_v2.npz` (2,890,575 bytes;
+    SHA-256 `0e5bcb1f6d234fcebbb4b35445801e878027a8569a602fc62e65d16da145d743`)
+    is derived from the same local FreeSurfer `fsaverage` pial surfaces and atlas
+    annotations used by the ico-5 derivative, decimated to ico-6 for display only.
+  - It contains 81,924 surface vertices, 163,840 triangles, display atlases, and
+    a versioned barycentric map from ico-5 solver vertices. It does not alter or
+    increase the sLORETA solver grid resolution.
+  - MGH/FreeSurfer Part B applies to FreeSurfer-derived surface data. Third-party
+    redistribution rights for this derivative remain under review; its presence
+    in the working tree does not authorize release packaging.
+
 
 ================================================================================
 SECTION 4: YEO-7 FUNCTIONAL NETWORK ATLAS (CBIG) — MIT LICENSE

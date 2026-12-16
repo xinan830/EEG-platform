@@ -10,7 +10,7 @@ from __future__ import annotations
 # The upstream data license names a grant for MGH-owned rights and explicitly
 # leaves third-party permissions to the distributor. Keep this false until the
 # exact MNE-fsaverage-derived files have documented redistribution clearance.
-APPROVED_SOURCE_MODEL_LICENSE_REVIEWED = True
+APPROVED_SOURCE_MODEL_LICENSE_REVIEWED = False
 
 # Pinned to the verified 3-seed x 30-location + BEM skull-conductivity validation report.
-APPROVED_VALIDATION_REPORT_SHA256 = "905e0dc2ff3d07e7628247e6135a8fe383c3f70ed7301de2c5565de75a4db6fe"
+APPROVED_VALIDATION_REPORT_SHA256 = "ed0386056877e436e3e67c7ccf4fec99cfb1cb840cb577695574c43a8a2a238c"

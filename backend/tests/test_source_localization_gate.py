@@ -145,14 +145,43 @@ def test_only_exact_reviewed_report_can_authorize_and_mutation_invalidates_cache
     assert blocked["code"] == "SOURCE_MODEL_ASSET_HASH_MISMATCH"
 
 
-def test_unreviewed_data_license_keeps_solver_closed(tmp_path: Path, monkeypatch):
+def test_local_research_requires_scientific_approval_and_frozen_runtime_requires_redistribution_approval(
+    tmp_path: Path, monkeypatch,
+):
     _approved_fixture(tmp_path, monkeypatch)
     monkeypatch.setattr(gate, "APPROVED_SOURCE_MODEL_LICENSE_REVIEWED", False)
+    local = gate.inspect_offline_source_model_assets(tmp_path)
+    assert local["available"] is True
+    assert local["license_verified"] is False
+
+    with monkeypatch.context() as frozen_runtime:
+        frozen_runtime.setattr(gate.sys, "frozen", True, raising=False)
+        gate.invalidate_source_model_gate_cache()
+        packaged = gate.inspect_offline_source_model_assets(tmp_path)
+    assert packaged["assets_verified"] is True
+    assert packaged["license_verified"] is False
+    assert packaged["available"] is False
+    assert packaged["code"] == "SOURCE_MODEL_LICENSE_REVIEW_REQUIRED"
+
+    gate.invalidate_source_model_gate_cache()
+    monkeypatch.setattr(gate, "APPROVED_VALIDATION_REPORT_SHA256", "0" * 64)
     status = gate.inspect_offline_source_model_assets(tmp_path)
     assert status["assets_verified"] is True
     assert status["license_verified"] is False
     assert status["available"] is False
-    assert status["code"] == "SOURCE_MODEL_LICENSE_REVIEW_REQUIRED"
+    assert status["code"] == "SOURCE_MODEL_SCIENTIFIC_VALIDATION_REQUIRED"
+
+
+def test_runtime_and_manifest_versions_must_match_reviewed_version(tmp_path: Path, monkeypatch):
+    from app.scientific.primitives import source_forward_inverse
+
+    _approved_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(source_forward_inverse, "SOURCE_LOCALIZATION_ALGORITHM_VERSION", "source-test-new-version")
+    status = gate.inspect_offline_source_model_assets(tmp_path)
+    assert status["available"] is False
+    assert status["assets_verified"] is True
+    assert status["code"] == "SOURCE_MODEL_SCIENTIFIC_VALIDATION_REQUIRED"
+    assert "source-test-new-version" in status["message"]
 
 
 def test_incomplete_validation_report_cannot_authorize_even_with_matching_pin(tmp_path: Path, monkeypatch):

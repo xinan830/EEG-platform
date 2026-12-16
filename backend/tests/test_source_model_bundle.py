@@ -7,6 +7,67 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
+
+def test_validation_candidate_does_not_publish_until_pinned_and_updates_manifest_version(tmp_path, monkeypatch):
+    from scripts import source_localization_validation_report as writer
+
+    asset_dir = tmp_path / "active"
+    asset_dir.mkdir()
+    manifest_path = asset_dir / "manifest.json"
+    report_path = asset_dir / "validation_report.json"
+    open_spec_path = tmp_path / "validation-report.md"
+    old_report = b"old approved report"
+    report_path.write_bytes(old_report)
+    manifest = {
+        "model_id": writer.APPROVED_SOURCE_MODEL_ID,
+        "model_version": writer.APPROVED_SOURCE_MODEL_VERSION,
+        "mne_version": writer.APPROVED_MNE_VERSION,
+        "algorithm_version": "old-version",
+        "sizes_bytes": {report_path.name: len(old_report)},
+        "sha256": {},
+    }
+    old_manifest = json.dumps(manifest).encode()
+    manifest_path.write_bytes(old_manifest)
+    candidate = {
+        "model_id": manifest["model_id"],
+        "mne_version": manifest["mne_version"],
+        "algorithm_version": writer.SOURCE_LOCALIZATION_ALGORITHM_VERSION,
+        "overall_passed": True,
+    }
+    monkeypatch.setattr(writer, "_render_markdown", lambda _report: "test validation evidence")
+    monkeypatch.setattr(writer, "APPROVED_ASSET_SHA256", {})
+    candidate_path = writer.write_validation_reports(candidate, tmp_path / "candidate")
+    assert report_path.read_bytes() == old_report
+    assert manifest_path.read_bytes() == old_manifest
+
+    monkeypatch.setattr(writer, "APPROVED_VALIDATION_REPORT_SHA256", "0" * 64)
+    with pytest.raises(ValueError, match="reviewed SHA-256"):
+        writer.activate_validation_report(candidate_path, asset_dir, open_spec_path)
+    assert report_path.read_bytes() == old_report
+    assert manifest_path.read_bytes() == old_manifest
+
+    digest = hashlib.sha256(candidate_path.read_bytes()).hexdigest()
+    monkeypatch.setattr(writer, "APPROVED_VALIDATION_REPORT_SHA256", digest)
+    monkeypatch.setattr(writer, "inspect_offline_source_model_assets", lambda _path: {
+        "available": False, "code": "REJECTED", "message": "test rejection",
+    })
+    with pytest.raises(RuntimeError, match="test rejection"):
+        writer.activate_validation_report(candidate_path, asset_dir, open_spec_path)
+    assert report_path.read_bytes() == old_report
+    assert manifest_path.read_bytes() == old_manifest
+    assert not open_spec_path.exists()
+
+    monkeypatch.setattr(writer, "inspect_offline_source_model_assets", lambda _path: {"available": True})
+    writer.activate_validation_report(candidate_path, asset_dir, open_spec_path)
+    current_manifest = json.loads(manifest_path.read_bytes())
+    assert report_path.read_bytes() == candidate_path.read_bytes()
+    assert current_manifest["algorithm_version"] == candidate["algorithm_version"]
+    assert current_manifest["scientific_validation"]["report_sha256"] == digest
+    assert current_manifest["sizes_bytes"][report_path.name] == len(report_path.read_bytes())
+    assert open_spec_path.read_text() == "test validation evidence"
+
 
 def test_asset_builder_records_destination_names_and_pending_validation(tmp_path, monkeypatch):
     script = Path(__file__).resolve().parents[1] / "scripts/build_source_model_assets.py"

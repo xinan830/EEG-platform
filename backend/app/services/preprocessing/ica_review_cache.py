@@ -15,12 +15,10 @@ import uuid
 import mne
 
 from app.scientific.contracts.artifact_removal import FittedIcaModel
-from app.scientific.contracts.preprocessing import ArtifactRejectionSpec, ArtifactRemovalSpec, BadChannelSpec
-from app.scientific.contracts.preprocessing import ARTIFACT_DETECTION_VERSION
-from app.scientific.ica_classifier import (
+from app.services.preprocessing.ica_fit_identity import (
     ICA_DEFAULT_MAX_ITER,
-    compute_ica_fit_bandpass_hz,
-    get_iclabel_runtime_metadata,
+    compute_ica_fit_fingerprint,
+    compute_recording_ica_fit_fingerprint,
 )
 from app.services.preprocessing.ica_review_decision import (
     build_ica_decision_record,
@@ -28,118 +26,6 @@ from app.services.preprocessing.ica_review_decision import (
     write_decision_file,
     validate_ica_application_decision,
 )
-
-
-def compute_ica_fit_fingerprint(
-    *,
-    recording_id: str,
-    source_sha256: str,
-    signal_view_sha256: str | None,
-    channel_names: Sequence[str],
-    sampling_rate_hz: float,
-    sample_count: int,
-    low_hz: float,
-    high_hz: float,
-    notch_hz: float | None,
-    notch_q: float = 30.0,
-    bad_channel_spec: BadChannelSpec | None,
-    artifact_rejection_spec: ArtifactRejectionSpec | None,
-    removal_spec: ArtifactRemovalSpec,
-    fit_low_hz: float | None = None,
-    fit_high_hz: float | None = None,
-    classifier_version: str | None = None,
-    onnxruntime_version: str | None = None,
-    iclabel_model_sha256: str | None = None,
-    recommendation_rule_version: str | None = None,
-    ica_max_iter: int = ICA_DEFAULT_MAX_ITER,
-) -> str:
-    """Deterministic fingerprint of every input that affects fitted ICA unmixing weights.
-
-    Excludes `ica_exclude_components` and `ica_fit_fingerprint` so choosing different
-    components on the same reviewed ICA model reuses the exact same model without drift.
-    """
-    norm_bad = bad_channel_spec.normalized() if bad_channel_spec is not None else BadChannelSpec()
-    norm_art = artifact_rejection_spec.normalized() if artifact_rejection_spec is not None else ArtifactRejectionSpec()
-    norm_rem = removal_spec.normalized()
-    payload = json.dumps(
-        {
-            "version": "ica-fit-v6-notched-broadband-fit",
-            "ica_extended": True,
-            "ica_max_iter": int(ica_max_iter),
-            "artifact_detection_version": ARTIFACT_DETECTION_VERSION if norm_art.is_active else None,
-            "recording_id": str(recording_id),
-            "source_sha256": str(source_sha256),
-            "signal_view_sha256": str(signal_view_sha256 or ""),
-            "channels": [str(ch) for ch in channel_names],
-            "sampling_rate_hz": round(float(sampling_rate_hz), 6),
-            "sample_count": int(sample_count),
-            "low_hz": round(float(low_hz), 6),
-            "high_hz": round(float(high_hz), 6),
-            "fit_low_hz": None if fit_low_hz is None else round(float(fit_low_hz), 6),
-            "fit_high_hz": None if fit_high_hz is None else round(float(fit_high_hz), 6),
-            "classifier_version": classifier_version,
-            "onnxruntime_version": onnxruntime_version,
-            "iclabel_model_sha256": iclabel_model_sha256,
-            "recommendation_rule_version": recommendation_rule_version,
-            "notch_hz": None if notch_hz is None else round(float(notch_hz), 6),
-            "notch_q": round(float(notch_q), 6),
-            "bad_channels": norm_bad.fingerprint(),
-            "artifact_rejection": norm_art.fingerprint(),
-            "eog_channels": sorted(ch.casefold() for ch in norm_rem.eog_channels),
-            "eog_channel_source": norm_rem.eog_channel_source,
-            "ecg_channels": sorted(ch.casefold() for ch in norm_rem.ecg_channels),
-            "allow_frontal_eog_proxy": bool(norm_rem.allow_frontal_eog_proxy),
-            "ica_n_components": norm_rem.ica_n_components,
-            "ica_eog_threshold": round(float(norm_rem.ica_eog_threshold), 6),
-            "random_state": int(norm_rem.random_state),
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
-
-
-def compute_recording_ica_fit_fingerprint(
-    *,
-    identity: Any,
-    channel_names: Sequence[str],
-    sampling_rate_hz: float,
-    sample_count: int,
-    low_hz: float,
-    high_hz: float,
-    notch_hz: float | None,
-    notch_q: float = 30.0,
-    bad_channel_spec: BadChannelSpec | None,
-    artifact_rejection_spec: ArtifactRejectionSpec | None,
-    removal_spec: ArtifactRemovalSpec,
-) -> str:
-    """Single shared fingerprint builder for ICA review and continuous execution."""
-    fit_low_hz, fit_high_hz, _ = compute_ica_fit_bandpass_hz(
-        sampling_rate_hz, main_low_hz=low_hz, main_high_hz=high_hz,
-    )
-    meta = get_iclabel_runtime_metadata()
-    return compute_ica_fit_fingerprint(
-        recording_id=identity.recording_id,
-        source_sha256=identity.source_sha256,
-        signal_view_sha256=identity.signal_view_sha256,
-        channel_names=channel_names,
-        sampling_rate_hz=sampling_rate_hz,
-        sample_count=sample_count,
-        low_hz=low_hz,
-        high_hz=high_hz,
-        notch_hz=notch_hz,
-        notch_q=notch_q,
-        bad_channel_spec=bad_channel_spec,
-        artifact_rejection_spec=artifact_rejection_spec,
-        removal_spec=removal_spec,
-        fit_low_hz=fit_low_hz,
-        fit_high_hz=fit_high_hz,
-        classifier_version=meta["classifier_version"] or "unavailable",
-        onnxruntime_version=meta["onnxruntime_version"],
-        iclabel_model_sha256=meta["iclabel_model_sha256"],
-        recommendation_rule_version=meta["recommendation_rule_version"],
-        ica_max_iter=ICA_DEFAULT_MAX_ITER,
-    )
 
 
 def _safe_dir_segment(raw: str) -> str:

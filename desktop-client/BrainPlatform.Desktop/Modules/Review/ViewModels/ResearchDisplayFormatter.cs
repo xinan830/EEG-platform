@@ -10,6 +10,12 @@ internal static class ResearchDisplayFormatter
         var raw = rawValue?.Trim();
         if (string.IsNullOrEmpty(raw)) return "未指定参考";
 
+        if (raw.StartsWith("MEAN(", StringComparison.OrdinalIgnoreCase) && raw.EndsWith(')'))
+        {
+            var count = raw[5..^1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
+            return count > 0 ? $"平均参考 ({count}导)" : "平均参考";
+        }
+
         var key = raw.ToLowerInvariant();
         return key switch
         {

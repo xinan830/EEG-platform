@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import math
@@ -39,7 +40,7 @@ from app.scientific.primitives.source_model_approval import (
     APPROVED_REQUIRED_VALIDATION_CHECKS,
     APPROVED_VALIDATION_PROFILE,
 )
-from source_localization_validation_report import write_validation_reports
+from source_localization_validation_report import activate_validation_report, write_validation_reports
 from source_localization_validation_sim import (
     build_bem_skull_conductivity_gain,
     build_jittered_gain,
@@ -53,6 +54,7 @@ ASSET_DIR = BACKEND_ROOT / "app" / "assets" / "source_model"
 OPENSPEC_REPORT_PATH = (
     BACKEND_ROOT.parent / "openspec" / "changes" / "build-template-eeg-source-localization" / "validation-report.md"
 )
+CANDIDATE_DIR = BACKEND_ROOT / ".tmp" / "source-localization-validation"
 SEEDS = [20261215, 20261216, 20261217]
 
 
@@ -183,7 +185,8 @@ def _validation_provenance() -> dict[str, object]:
     }
 
 
-def main() -> None:
+def run_validation() -> None:
+    provenance = _validation_provenance()
     bundle = _build_template_forward_operator_unchecked(STANDARD_19_EEG_CHANNELS, asset_dir=ASSET_DIR)
     gain_surf = np.asarray(bundle["gain_surf"], dtype=np.float64)
     src_rr_head = np.asarray(bundle["src_rr_head"], dtype=np.float64)
@@ -324,7 +327,7 @@ def main() -> None:
         "algorithm_version": SOURCE_LOCALIZATION_ALGORITHM_VERSION,
         "model_id": SOURCE_MODEL_ID,
         "mne_version": mne.__version__,
-        **_validation_provenance(),
+        **provenance,
         "frozen_params": {
             "method": SOURCE_LOCALIZATION_METHOD,
             "loose": DEFAULT_LOOSE,
@@ -352,11 +355,19 @@ def main() -> None:
         "checks": checks,
         "overall_passed": overall_passed,
     }
-    report_path = write_validation_reports(report, ASSET_DIR, OPENSPEC_REPORT_PATH)
+    if _validation_provenance() != provenance:
+        raise RuntimeError("Validation code or runtime provenance changed during simulation; rerun validation")
+    report_path = write_validation_reports(report, CANDIDATE_DIR)
     print(f"Validation overall_passed={overall_passed} (seeds={len(SEEDS)}, cases={len(dipoles)}); report written to {report_path}")
     if not overall_passed:
         raise SystemExit(1)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--activate-report", type=Path, help="Install a candidate whose digest is already pinned in code.")
+    args = parser.parse_args()
+    if args.activate_report is None:
+        run_validation()
+    else:
+        activate_validation_report(args.activate_report, ASSET_DIR, OPENSPEC_REPORT_PATH)

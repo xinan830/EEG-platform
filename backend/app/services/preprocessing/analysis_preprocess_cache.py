@@ -28,6 +28,7 @@ class PreprocessedRecording:
     artifact_removal_evidence: dict[str, object] | None = None
     artifact_report: ArtifactSegmentReport | None = None
     source_identity: RecordingSourceIdentity | None = None
+    raw_valid_rows_sha256: str | None = None
 
 
 @dataclass(frozen=True)

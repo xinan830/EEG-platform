@@ -22,7 +22,7 @@ public static class SourceSurfaceCompatibility
     public const string RequiredDisplayCoordinateFrame = "gnm_native";
     public const string RequiredResultCoordinateFrame = "fsaverage_mri";
     public const string RequiredMethod = "sLORETA";
-    public const string RequiredAlgorithmVersion = "source-localization-v1";
+    public const string RequiredDisplayContract = "template-source-full-window-f32-v1";
     public const string RequiredModelId = "fsaverage-ico5-bem3-sloreta-v1";
     public const string RequiredUnit = "sLORETA (dimensionless standardized score)";
     public const string RequiredEffectiveSolverReference = "average_reference_projection";
@@ -54,8 +54,10 @@ public static class SourceSurfaceCompatibility
 
         if (provenance is null)
             return (false, "缺少源定位溯源元数据，无法核验表面兼容性。");
-        if (!string.Equals(provenance.AlgorithmVersion, RequiredAlgorithmVersion, StringComparison.Ordinal))
-            return (false, $"源定位算法版本不匹配：{provenance.AlgorithmVersion}。");
+        if (!string.Equals(provenance.DisplayContract, RequiredDisplayContract, StringComparison.Ordinal))
+            return (false, $"源定位显示契约不兼容（后端：{provenance.DisplayContract ?? "未声明"}）。");
+        if (string.IsNullOrWhiteSpace(provenance.AlgorithmVersion))
+            return (false, "源定位结果缺少算法版本溯源。");
         if (!string.Equals(provenance.ModelId, RequiredModelId, StringComparison.Ordinal))
             return (false, $"源定位模型 ID 不匹配：{provenance.ModelId}。");
         if (!string.Equals(provenance.Method, RequiredMethod, StringComparison.Ordinal))

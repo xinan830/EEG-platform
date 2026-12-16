@@ -1,21 +1,21 @@
 # 阶段 3 源定位独立仿真与几何门禁验证报告
 
-- **总体结论**：`PASSED (仿真矩阵通过；仍待代码固定摘要与许可审核)`
-- **算法 / 模型**：`source-localization-v1` / `fsaverage-ico5-bem3-sloreta-v1` (MNE `1.13.2`)
+- **总体结论**：`PASSED (仿真矩阵通过)`
+- **算法 / 模型**：`source-localization-v2-full-window-summary` / `fsaverage-ico5-bem3-sloreta-v1` (MNE `1.13.2`)
 - **冻结逆解**：`sLORETA` (`loose=0.2, depth=0.8, snr=3.0`)
-- **验证代码基线**：`e3016fab671bfbf70fcaea7365f7cf56615dc0e7`（工作树修改：`True`）
+- **验证代码基线**：`2fa098d9437b9bfd6c4d37bafeed62c6b4765662`（工作树修改：`True`）
 - **运行时**：Python `3.12.0` / NumPy `2.5.5` / MNE `1.13.2`
 - **验证代码 SHA-256**：
   - `backend/scripts/run_source_localization_validation.py`: `3aedaefc7e7e3bd26bfeac420cd15142ce47a80d23571af04dd6884e81561bfe`
   - `backend/scripts/source_localization_validation_sim.py`: `47aab3dfdc97daed24e96d7d2e9db3f49f8049b1bc6976019563c5ebbc5ddf70`
   - `backend/scripts/source_localization_validation_report.py`: `25ad8f1c6f982fcc94a64db238b1b44d841ce8d575a337e228345ab12429d0b5`
-  - `backend/app/scientific/primitives/source_forward_inverse.py`: `e59c2333351eb4b4be5daa4fbc5769210eb98ef3b6aaae7cc01b4997947f323a`
+  - `backend/app/scientific/primitives/source_forward_inverse.py`: `9a808517cecc03ec713fc7b675a95be5943ca7085a28a22ef13101ae44ebf4f1`
   - `backend/app/scientific/primitives/source_geometry.py`: `ffce3cca8bca20e5821c98c772b20ce7ee43b888005dcf1c7e3efa9e5c3dfdfd`
   - `backend/app/scientific/primitives/source_model_approval.py`: `9e91e2337e326bdd3c259194a928f09f9b2697de0ef8048f454adeebd4bf7f33`
 
 ## 数学不变量
 - 投影一致性误差：`1.137e-13`
-- 等价 REF/AVG 不变性误差：`1.364e-12`
+- 等价 REF/AVG 不变性误差：`1.478e-12`
 - 通道顺序置换不变性误差：`0.000e+00`
 
 ## dSPM vs sLORETA 标定对照（名义浅层 SNR=5）
@@ -31,7 +31,7 @@
 ## 验证覆盖范围
 - Profile：`source-localization-validation-v4`；随机种子数：`3`（`[20261215, 20261216, 20261217]`）；独立源位置数：`30`。
 - 解析球基准使用脑脊液、脑、颅骨和头皮四层；它与三层 BEM 是不同的独立正向模型。
-- **注意**：即使仿真矩阵全部通过，生产门禁仍受 `source_model_approval.py` 代码固定摘要与第三方数据再分发审核控制。
+- 本地科研运行校验代码固定的报告摘要。随安装包分发另需资产再分发审核。
 
 ## 噪声协方差策略对照（SNR=5）
 | 条件 | 试验数 | 半球准确率 | DLE 中位数 (mm) | DLE P90 (mm) | 空间扩散 SD 中位数 (mm) | 失败率 |

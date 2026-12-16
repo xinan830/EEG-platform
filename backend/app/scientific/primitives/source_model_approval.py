@@ -9,7 +9,7 @@ from __future__ import annotations
 
 APPROVED_SOURCE_MODEL_ID = "fsaverage-ico5-bem3-sloreta-v1"
 APPROVED_SOURCE_MODEL_VERSION = "v1"
-APPROVED_SOURCE_ALGORITHM_VERSION = "source-localization-v1"
+APPROVED_SOURCE_ALGORITHM_VERSION = "source-localization-v2-full-window-summary"
 APPROVED_MNE_VERSION = "1.13.2"
 APPROVED_VALIDATION_PROFILE = "source-localization-validation-v4"
 
