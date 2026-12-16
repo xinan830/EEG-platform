@@ -13,7 +13,7 @@ import numpy as np
 
 from app.scientific.contracts.analysis import FREQUENCY_BANDS_HZ
 
-CONNECTIVITY_ALGORITHM_VERSION = "functional-connectivity-v3"
+CONNECTIVITY_ALGORITHM_VERSION = "functional-connectivity-v4"
 
 METRIC_LABELS: dict[str, str] = {
     "wpli": "去偏平方 wPLI",
@@ -94,7 +94,7 @@ def compute_functional_connectivity(
     *,
     metric: str = "wpli",
     band: str = "alpha",
-    artifact_peak_uv: float | None = 300.0,
+    artifact_peak_uv: float | None = None,
 ) -> ConnectivityResult:
     """Compute undirected EEG functional connectivity matrix for a preprocessed window (Volts)."""
     if metric not in METRIC_LABELS:
@@ -142,7 +142,8 @@ def compute_functional_connectivity(
         )
     epochs = values[:, usable].reshape(total_epochs, ep_n, len(names))
 
-    # Demean per epoch & channel, then reject non-finite or high-amplitude artifact epochs.
+    # Demean per epoch & channel, then reject non-finite epochs. Amplitude rejection
+    # is opt-in and is normally supplied by the preprocessing artifact policy.
     finite_mask = np.isfinite(epochs).all(axis=(1, 2))
     epochs = epochs - np.where(finite_mask[:, None, None], np.mean(epochs, axis=1, keepdims=True), 0.0)
     if artifact_peak_uv is not None and artifact_peak_uv > 0:

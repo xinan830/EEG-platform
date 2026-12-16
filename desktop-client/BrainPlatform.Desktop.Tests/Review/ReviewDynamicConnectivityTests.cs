@@ -59,7 +59,7 @@ public sealed partial class RecordingReviewViewModelTests
             new(2, "State 2", 1, [0.0, 1.0], null),
         ];
         return new DynamicConnectivityStatesResponse(
-            recordingId, "dynamic-connectivity-states-v1", "impl-test",
+            recordingId, "dynamic-connectivity-states-v2", "impl-test",
             request.Metric, "去偏平方 wPLI", request.Band, "Alpha (8–13 Hz)", [8.0, 13.0],
             "dimensionless [0,1]", 200.0, request.StartSeconds, request.EndSeconds ?? 30.0,
             0.0, 30.0, request.WindowSeconds, request.StepSeconds, 10.0, 5.0, 2000, 1000,

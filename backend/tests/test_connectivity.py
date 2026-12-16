@@ -119,6 +119,67 @@ def test_connectivity_service_excludes_bipolar_formula_even_when_named_like_aver
     assert response.channels == ["Fz-AVG", "Fz-REF"]
     assert set(response.excluded_non_cortical_channels) == {"Cz-AVG", "O1", "O2"}
     assert response.provenance["channel_formula_status"] == "validated"
+    assert response.provenance["quality_control"]["primitive_peak_amplitude_limit_uv"] is None
+    assert response.provenance["preprocessing"]["artifact_rejection"]["policy"] == "none"
+    assert response.provenance["filter_phase"] == "zero_phase"
+
+
+def test_connectivity_service_rejects_preprocessed_artifact_intervals(monkeypatch):
+    sfreq = 200.0
+    channels = ("F3", "F4")
+    recording = SimpleNamespace(source_sha256="fixture-sha256")
+    segment = SimpleNamespace(start_sample=100, end_sample=300, channels=("F3",))
+
+    class FakeRecordings:
+        storage_dir = None
+
+        def require_recording(self, _recording_id):
+            return recording
+
+        def analysis_signal_provenance(self, _recording):
+            return {"formulas": [], "analysis_reference": "original"}
+
+    class FakePreprocessing:
+        def prepare_continuous(self, *_args, **_kwargs):
+            return SimpleNamespace(
+                sfreq=sfreq,
+                data=np.random.default_rng(3).normal(0.0, 10e-6, (10 * int(sfreq), len(channels))),
+                channel_names=channels,
+                artifact_intervals=(segment,),
+            )
+
+    monkeypatch.setattr(connectivity_service_module, "scientific_channel_names", lambda *_: channels)
+    request = ConnectivityWindowRequest(
+        start_s=0.0,
+        window_s=10.0,
+        band="alpha",
+        preprocessing={"artifact_rejection": {
+            "policy": "reject",
+            "peak_to_peak_uv": 300.0,
+            "muscle_zscore_threshold": None,
+            "manual_segments": [],
+        }},
+    )
+    with pytest.raises(ConnectivityUnavailableError) as exc:
+        ConnectivityService(FakeRecordings(), FakePreprocessing()).compute_window("rec-1", request)
+    assert exc.value.code == "REJECTED_ARTIFACT_INTERVAL"
+
+    annotation_request = ConnectivityWindowRequest(
+        start_s=0.0,
+        window_s=10.0,
+        band="alpha",
+        preprocessing={"artifact_rejection": {
+            "policy": "annotate",
+            "peak_to_peak_uv": 300.0,
+            "muscle_zscore_threshold": None,
+            "manual_segments": [],
+        }},
+    )
+    annotated = ConnectivityService(FakeRecordings(), FakePreprocessing()).compute_window(
+        "rec-1", annotation_request
+    )
+    assert annotated.provenance["quality_control"]["artifact_policy"] == "annotate"
+    assert annotated.provenance["quality_control"]["artifact_rejection_enabled"] is False
 
 
 def test_metrics_match_independent_epoch_reference():
@@ -224,6 +285,23 @@ def test_debiased_wpli_keeps_default_window_noise_near_zero():
     ]
     assert np.mean(weights) < 0.05
     assert np.count_nonzero(np.asarray(weights) >= 0.30) == 0
+
+
+def test_amplitude_rejection_is_opt_in_and_reports_clean_epoch_count():
+    sfreq = 200.0
+    rng = np.random.default_rng(81)
+    data = rng.normal(0.0, 10e-6, (int(10 * sfreq), 2))
+    t = np.arange(int(2 * sfreq), dtype=np.float64) / sfreq
+    data[: int(2 * sfreq), 0] += 500e-6 * np.sin(2.0 * np.pi * 10.0 * t)
+
+    no_hidden_gate = compute_functional_connectivity(data, sfreq, ("F3", "F4"), band="alpha")
+    assert no_hidden_gate.clean_epoch_count == 5
+
+    with pytest.raises(ConnectivityUnavailableError) as exc:
+        compute_functional_connectivity(
+            data, sfreq, ("F3", "F4"), band="alpha", artifact_peak_uv=300.0
+        )
+    assert exc.value.code == "INSUFFICIENT_CLEAN_EPOCHS"
 
 
 def test_delta_requires_five_nonoverlapping_five_second_epochs():

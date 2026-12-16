@@ -34,3 +34,5 @@
 - [x] 5.4 Remove decimal rounding from distinct-feature checks; verify small float64 patterns remain distinct and degenerate fits do not produce empty states.
 - [x] 5.5 Render all state matrices on a labeled absolute 0–1 color scale; verify two different absolute weights render different colors across states.
 - [x] 5.6 Verify nonzero interval offsets and reordered channels, run focused backend/desktop checks and scoped specification/size/diff gates, and record the remaining real-recording/manual acceptance boundary.
+- [x] 5.7 Remove the implicit connectivity amplitude threshold, honor explicit reject intervals in static results, record normalized static preprocessing and quality provenance, and version both connectivity endpoints; verify reject/none/annotate behavior with focused tests.
+- [x] 5.8 Declare and test arithmetic frequency-bin averaging for all metrics; update current algorithm docs and validate CSV/API contract compatibility.

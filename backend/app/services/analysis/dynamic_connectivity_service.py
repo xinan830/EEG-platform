@@ -287,7 +287,7 @@ class DynamicConnectivityService:
                             for ch in seg_chs & selected_set:
                                 channel_rejected_rel.setdefault(ch, []).append((s, e))
 
-            artifact_limit_uv = None if reject_active else 300.0
+            artifact_limit_uv = None
             interval_view = prepared.data[grid.start_sample:grid.end_sample]
 
             def _yield_batch() -> None:

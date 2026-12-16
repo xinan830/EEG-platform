@@ -11,11 +11,18 @@ from app.models.connectivity import (
     ConnectivityWindowResponse,
 )
 from app.scientific.primitives import (
+    BAND_RANGES_HZ,
     CONNECTIVITY_ALGORITHM_VERSION,
+    MIN_CLEAN_EPOCHS,
     NON_CORTICAL_CHANNEL_KEYS,
     ConnectivityUnavailableError,
     canonical_channel_key,
     compute_functional_connectivity,
+)
+from app.scientific.contracts.preprocessing import (
+    ArtifactRejectionSpec,
+    ArtifactRemovalSpec,
+    BadChannelSpec,
 )
 from app.services.analysis.montage_formula_validation import is_single_electrode_formula as _is_single_electrode_formula
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
@@ -112,7 +119,22 @@ class ConnectivityService:
             )
 
         window_v = np.ascontiguousarray(prepared.data[start_sample:end_sample, cortical_indices], dtype=np.float64)
-        artifact_limit_uv = None if (art_spec is not None and art_spec.policy == "reject") else 300.0
+        artifact_limit_uv = None
+        if art_spec is not None and art_spec.policy == "reject":
+            low_hz, _ = BAND_RANGES_HZ[request.band]
+            epoch_samples = int(np.ceil(max(2.0, 5.0 / low_hz) * sfreq))
+            analyzed_samples = ((end_sample - start_sample) // epoch_samples) * epoch_samples
+            analyzed_end_sample = start_sample + analyzed_samples
+            selected_channels = {channel.casefold() for channel in cortical_channels}
+            for segment in getattr(prepared, "artifact_intervals", ()) or ():
+                segment_channels = {str(channel).casefold() for channel in (getattr(segment, "channels", ()) or ())}
+                if segment_channels and not (segment_channels & selected_channels):
+                    continue
+                if int(segment.start_sample) < analyzed_end_sample and int(segment.end_sample) > start_sample:
+                    raise ConnectivityUnavailableError(
+                        "REJECTED_ARTIFACT_INTERVAL",
+                        "请求的功能连接时间窗与已拒收伪迹区间相交。",
+                    )
         result = compute_functional_connectivity(
             window_v,
             sfreq,
@@ -122,9 +144,9 @@ class ConnectivityService:
             artifact_peak_uv=artifact_limit_uv,
         )
 
-        preprocessing_active = any(
-            spec is not None and spec.is_active for spec in (bad_spec, art_spec, rem_spec)
-        )
+        effective_bad = bad_spec.normalized() if bad_spec is not None else BadChannelSpec()
+        effective_artifact = art_spec.normalized() if art_spec is not None else ArtifactRejectionSpec()
+        effective_removal = rem_spec.normalized() if rem_spec is not None else ArtifactRemovalSpec()
         return ConnectivityWindowResponse(
             recording_id=recording_id,
             metric=result.metric,
@@ -152,8 +174,26 @@ class ConnectivityService:
             provenance={
                 "filter_hz": [float(request.low_hz), float(request.high_hz)],
                 "notch_hz": None if request.notch_hz is None else float(request.notch_hz),
+                "filter_phase": "zero_phase",
+                "filter_scope": (
+                    "contiguous_clean_segments"
+                    if effective_removal.method == "ica_infomax"
+                    else "whole_recording_before_window_slice"
+                ),
                 "montage_id": request.montage_id,
-                "preprocessing_active": preprocessing_active,
+                "preprocessing": {
+                    "bad_channels": effective_bad.to_evidence(),
+                    "artifact_rejection": effective_artifact.to_evidence(),
+                    "artifact_removal": effective_removal.to_evidence(),
+                },
+                "quality_control": {
+                    "minimum_clean_epochs": MIN_CLEAN_EPOCHS,
+                    "finite_epoch_required": True,
+                    "primitive_peak_amplitude_limit_uv": artifact_limit_uv,
+                    "artifact_policy": effective_artifact.policy,
+                    "artifact_rejection_enabled": effective_artifact.policy == "reject",
+                    "frequency_reduction": "arithmetic_mean_of_frequency_bin_estimates",
+                },
                 "source_sha256": target_recording.source_sha256,
                 "analysis_reference": provenance_info.get("analysis_reference"),
                 "channel_formula_status": "validated" if formulas else "unavailable",

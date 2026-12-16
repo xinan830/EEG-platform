@@ -88,7 +88,7 @@ public sealed partial class RecordingReviewViewModelTests
             [[0.0, 0.72, 0.15], [0.72, 0.0, 0.20], [0.15, 0.20, 0.0]],
             [new("O1", "O2", 0.72), new("O2", "Fz", 0.20), new("O1", "Fz", 0.15)],
             [new("O2", 0.92, 0.46, "O1", 0.72), new("O1", 0.87, 0.435, "O2", 0.72), new("Fz", 0.0, 0.0, null, null)],
-            0.357, 0.72, 5, 5, 2.0, "functional-connectivity-v3", ["Cz"]);
+            0.357, 0.72, 5, 5, 2.0, "functional-connectivity-v4", ["Cz"]);
 
         vm.ApplyResponse(response);
         Assert.True(vm.HasData);

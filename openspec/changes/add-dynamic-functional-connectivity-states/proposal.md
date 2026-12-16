@@ -21,12 +21,12 @@ The platform can calculate a functional-connectivity matrix for one interval, bu
 
 ### Modified Capabilities
 
-- None.
+- `analysis/eeg-connectivity`: Align artifact rejection with the explicit preprocessing policy, expose complete static provenance, and version the clarified estimator semantics.
 
 ## Impact
 
 - Backend: new typed request/response, scientific orchestration, bounded result cache, and `POST /api/recordings/{recording_id}/connectivity/states`.
 - Desktop: a new Review panel and API client using existing recording, montage, and preprocessing snapshots.
 - Scientific contract: one metric and one existing frequency band are analyzed per request; matrices retain ordered cortical channels and existing dimensionless `[0,1]` weight semantics. No database migration or new numerical dependency is planned.
-- Compatibility: the existing single-window connectivity API and its response contract remain unchanged. The new endpoint has explicit validation errors for insufficient clean windows, inconsistent channels, and unsupported state counts.
+- Compatibility: the existing single-window API shape remains compatible with additive provenance fields; its algorithm version changes because implicit artifact screening is removed and explicit reject-policy intervals are now honored. The new endpoint has explicit validation errors for insufficient clean windows, inconsistent channels, and unsupported state counts.
 - Migration: no stored results are rewritten; results use a new algorithm version and are reproducible from source identity plus explicit request parameters.

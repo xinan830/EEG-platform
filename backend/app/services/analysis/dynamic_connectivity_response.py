@@ -150,7 +150,15 @@ def build_dynamic_connectivity_response(
                 "scope": "contiguous_clean_segments",
             },
             "preprocessing": request.preprocessing.model_dump(mode="json"),
-            "quality_policy": "reject_overlaps_and_non_finite_no_gap_bridging",
+            "quality_policy": {
+                "artifact_policy": request.preprocessing.artifact_rejection.policy,
+                "reject_policy_enabled": request.preprocessing.artifact_rejection.policy == "reject",
+                "rejected_intervals": "unavailable_window_no_gap_bridging",
+                "finite_samples": "required",
+                "minimum_clean_epochs": 5,
+                "primitive_peak_amplitude_limit_uv": None,
+            },
+            "frequency_reduction": "arithmetic_mean_of_frequency_bin_estimates",
             "clustering": {
                 "algorithm": "kmeans_euclidean",
                 "state_count": request.state_count,

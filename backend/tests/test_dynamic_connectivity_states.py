@@ -184,6 +184,8 @@ def test_dynamic_connectivity_http_api_cache_cancellation_and_static_intact(tmp_
     assert r1.status_code == 200, r1.text
     b1 = r1.json()
     assert b1["algorithm_version"] == DYNAMIC_CONNECTIVITY_ALGORITHM_VERSION
+    assert b1["provenance"]["quality_policy"]["primitive_peak_amplitude_limit_uv"] is None
+    assert b1["provenance"]["frequency_reduction"] == "arithmetic_mean_of_frequency_bin_estimates"
     assert b1["edge_weight_unit"] == "dimensionless [0,1]"
     assert b1["channels"] == ["F3", "F4", "O1", "O2"]
     assert "EOG1" in b1["excluded_non_cortical_channels"]
