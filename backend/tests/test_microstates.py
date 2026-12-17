@@ -122,6 +122,13 @@ def test_synthetic_data_driven_alignment_gev_and_transitions():
 
     assert [c.label for c in res.classes] == ["MS1", "MS2", "MS3", "MS4"]
     assert res.global_gev > 0.75
+    labeled = [seg for seg in res.segments if seg.state >= 0]
+    duration = sum(seg.end_ms - seg.start_ms for seg in labeled)
+    for cls in res.classes:
+        runs = [seg.end_ms - seg.start_ms for seg in labeled if seg.state == cls.index]
+        assert cls.coverage_ratio == pytest.approx(sum(runs) / duration)
+        assert cls.mean_duration_ms == pytest.approx(np.mean(runs))
+        assert cls.occurrence_hz == pytest.approx(len(runs) * 1000 / duration)
     assert sum(c.coverage_ratio for c in res.classes) == pytest.approx(1.0, abs=0.05)
 
     assert all(cls.title.startswith("数据驱动状态") for cls in res.classes)

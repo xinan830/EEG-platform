@@ -208,6 +208,13 @@ def test_pre_rereference_bad_channel_exclude_and_interpolate_prevent_car_contami
     recording = recordings.require_recording(recording_id)
     selected = recordings.select_analysis_montage(recording, "car-montage")
 
+    for policy in ("exclude", "interpolate"):
+        for invalid in ("C4-AVG", "F3-REF", "unknown"):
+            mixed = BadChannelSpec(policy=policy, channels=("C4", invalid))
+            with pytest.raises(ValueError, match="BAD_CHANNEL_NOT_FOUND"):
+                with recordings.open_access_session(selected, bad_channel_spec=mixed):
+                    pytest.fail("Invalid physical target accepted")
+
     # 2. Baseline (no bad-channel handling): C4's 4000 uV leaks ~667 uV into F3-AVG.
     with recordings.open_access_session(selected) as baseline_session:
         baseline_f3 = baseline_session.read_samples(0, 600, ("F3-AVG",)).values_v[:, 0]
@@ -296,6 +303,17 @@ def test_pre_rereference_bad_channel_exclude_and_interpolate_prevent_car_contami
     assert c4_entry["can_interpolate"] is True
 
 
+def test_ambiguous_physical_bad_channel_does_not_exclude_multiple_columns():
+    from types import SimpleNamespace
+    from app.services.recordings.bad_channel_reader import apply_bad_channels_to_raw_reader
+
+    with pytest.raises(ValueError, match="BAD_CHANNEL_AMBIGUOUS"):
+        apply_bad_channels_to_raw_reader(
+            SimpleNamespace(), BadChannelSpec(policy="exclude", channels=("F3",)),
+            channel_names=("F3", "f3", "O1"),
+        )
+
+
 def test_inspect_bad_channels_reads_raw_unprojected_channels_for_wpf_montage_recording(tmp_path: Path):
     from test_acquisition_analysis_signals import fixture_recording
     from test_recording_import import _client
@@ -312,6 +330,11 @@ def test_inspect_bad_channels_reads_raw_unprojected_channels_for_wpf_montage_rec
     assert response.status_code == 200, response.text
     inspected_channels = [item["channel"] for item in response.json()["channels"]]
     assert inspected_channels == ["F3", "F7", "Cz"]
+    for policy in ("exclude", "interpolate"):
+        bad = BadChannelSpec(policy=policy, channels=("F3-F7",))
+        with pytest.raises(ValueError, match="BAD_CHANNEL_NOT_FOUND"):
+            with recordings.open_access_session(registered, bad_channel_spec=bad):
+                pytest.fail("Bipolar name treated as a physical electrode")
     # Only 3 channels exist in fixture_recording -> marking any one bad leaves only 2 donors (< 3).
     assert all(
         item["can_interpolate"] is False

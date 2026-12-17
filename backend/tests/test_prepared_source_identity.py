@@ -38,6 +38,21 @@ def test_filter_and_build_changes_do_not_share_preparation(monkeypatch):
     assert key(recording) != original
 
 
+def test_only_bad_channel_cache_keys_require_physical_label_validation(monkeypatch):
+    from app.scientific.contracts.preprocessing import BadChannelSpec, OfflinePreprocessingSpec, ScientificFilterSpec
+    import app.services.preprocessing.prepared_source_identity as identity
+
+    recording = RecordingSummary("r", "r", "r", ".edf", "now", source_sha256="source")
+    monkeypatch.setattr(identity, "sha256_json", lambda payload: payload)
+    options = dict(low_hz=1, high_hz=40, notch_hz=50, notch_q=30)
+    bad = BadChannelSpec(policy="exclude", channels=("F3",))
+    spec = OfflinePreprocessingSpec(ScientificFilterSpec(1, 40, 50), bad)
+    for kwargs in (dict(bad_channel_spec=bad), dict(preprocessing_spec=spec)):
+        payload = prepared_source_identity(Source(), recording, **options, **kwargs)
+        assert payload["bad_channel_resolution"] == "unique-physical-label-v1"
+    assert "bad_channel_resolution" not in prepared_source_identity(Source(), recording, **options)
+
+
 @pytest.mark.parametrize("options", [
     {"low_hz": 0.5}, {"high_hz": 40}, {"notch": 50}, {"notch_q": 25},
     {"selected_channels": ("F7",)},

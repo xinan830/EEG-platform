@@ -1,4 +1,4 @@
-# 动态功能连接状态分析（`dynamic-connectivity-states-v2`）
+# 动态功能连接状态分析（`dynamic-connectivity-states-v3`）
 
 ## 接口与参数
 
@@ -19,11 +19,13 @@
 
 ## 质量控制、不可用窗口与无量纲单位
 
-- 矩阵边权保持无量纲 `[0, 1]`（`edge_weight_unit = "dimensionless [0,1]"`），每窗均复用既有 `compute_functional_connectivity`。算法版本为 `dynamic-connectivity-states-v2`，连接原语版本为 `functional-connectivity-v4`。
+- 矩阵边权保持无量纲 `[0, 1]`（`edge_weight_unit = "dimensionless [0,1]"`），每窗均复用既有 `compute_functional_connectivity`。算法版本为 `dynamic-connectivity-states-v3`，连接原语版本为 `functional-connectivity-v5`。
 - 当窗口与全局或选中通道的拒收坏段相交、含非有限值、被连接原语拒收或通道基不一致时，保留该网格索引并标记 `available = false` 与稳定 `unavailable_reason`。
 - 只有 `artifact_rejection.policy = "reject"` 才会依据已配置的峰峰值、肌电和手动区间产生拒收窗口；`none` 与 `annotate` 不额外触发隐藏的 300 µV 振幅门槛。连接原语默认只拒绝非有限分段，单独使用时可显式传入 `artifact_peak_uv`。
 - 频带内先按每个频点使用全部干净非重叠分段估计连接，再对半开频带 `[low, high)` 中的频点估计值作算术平均；不作功率加权或频带积分。
 - 状态序列与转移概率**绝不跨越不可用窗口桥接**；仅当相邻网格索引均有效时才计入转移次数（包含自转移）。
+
+静态和动态请求的通带必须覆盖目标频段，否则返回 409 FILTER_BAND_INCOMPATIBLE。两者都按连续清洁段滤波。边权在频带平均后截断到 [0,1]，动态聚类也使用该尺度。静态 provenance.unclipped_wpli_matrix 保留截断前的去偏平方估计（非 wPLI 为 null）。动态窗口起止为网格边界，center_s 为有效完整分段的中心，provenance.analyzed_samples_per_window 为每窗实际参与的样本数。尾部不足一段时给出警告。
 
 ## 聚类诊断与非临床边界
 

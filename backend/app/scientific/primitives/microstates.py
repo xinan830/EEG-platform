@@ -20,7 +20,7 @@ from app.scientific.primitives.microstates_templates import (
     order_data_driven_microstates,
 )
 
-MICROSTATES_ALGORITHM_VERSION = "pycrostates-modkmeans-v3"
+MICROSTATES_ALGORITHM_VERSION = "pycrostates-modkmeans-v4"
 MICROSTATES_LABEL_SEMANTICS = "data_driven_state_ids"
 MICROSTATES_SMOOTHING_FACTOR = 10
 MIN_CORTICAL_CHANNELS = 8
@@ -161,7 +161,8 @@ def compute_microstates(
 
     bp_lo, bp_hi = (1.0, 40.0) if bandpass == "1-40" else (2.0, 20.0)
     nyquist_guard = max(bp_lo + 1.0, rate / 2.0 - 1.0)
-    raw.filter(l_freq=bp_lo, h_freq=min(bp_hi, nyquist_guard), method="fir", phase="zero", verbose=False)
+    raw.filter(l_freq=bp_lo, h_freq=min(bp_hi, nyquist_guard), method="fir", phase="zero",
+               skip_by_annotation=("BAD_microstate",), verbose=False)
     check_cancelled()
 
     if rate > 250.0:
@@ -244,28 +245,41 @@ def compute_microstates(
 
     params = segmentation.compute_parameters(norm_gfp=True, return_dist=False)
     check_cancelled()
-    # ModKMeans stores unit-L2 spatial maps.  GFP is the RMS across channels,
-    # so restoring a map in µV requires sqrt(N) in addition to the mean GFP.
+    # Preserve reference offsets while matching spatial SD to peak GFP.
     mean_peak_gfp_uv = float(np.mean(np.std(peak_data, axis=0)) * 1e6)
-    map_amplitude_scale_uv = mean_peak_gfp_uv * math.sqrt(float(n_channels))
     aligned_centers = modk.cluster_centers_
 
+    # Exclude interpolated gaps from both numerator and denominator of GEV.
+    seg_labels = np.asarray(segmentation.labels, dtype=np.int32)
+    raw_eff_v = raw.get_data(picks="eeg")
+    centered = raw_eff_v - raw_eff_v.mean(axis=0)
+    valid = np.ones(seg_labels.size, dtype=bool)
+    for start, end in merged_bad:
+        valid[round(start * sfreq_eff / rate):round(end * sfreq_eff / rate)] = False
+    energy = float(np.sum(centered[:, valid] ** 2))
+    if energy <= 0:
+        raise MicrostatesUnavailableError("NO_SPATIAL_VARIANCE", "有效数据缺少空间变化。")
     classes: list[MicrostateClassResult] = []
     max_abs_uv = 0.0
     total_gev = 0.0
     for idx in range(n_clusters):
-        prefix = str(idx)
-        gev = float(params.get(f"{prefix}_gev", 0.0) or 0.0)
+        prefix = segmentation.cluster_names[idx]
         mean_dur_ms = float(params.get(f"{prefix}_meandurs", 0.0) or 0.0) * 1000.0
         occ_hz = float(params.get(f"{prefix}_occurrences", 0.0) or 0.0)
         cov = float(params.get(f"{prefix}_timecov", 0.0) or 0.0)
-        gev = gev if math.isfinite(gev) else 0.0
         mean_dur_ms = mean_dur_ms if math.isfinite(mean_dur_ms) else 0.0
         occ_hz = occ_hz if math.isfinite(occ_hz) else 0.0
         cov = cov if math.isfinite(cov) else 0.0
-        total_gev += gev
 
-        ch_uv = aligned_centers[idx] * map_amplitude_scale_uv
+        center = aligned_centers[idx]
+        spatial_std = float(np.std(center))
+        if spatial_std <= 1e-12:
+            raise MicrostatesUnavailableError("DEGENERATE_MAP", "微状态模板缺少空间变化。")
+        unit_map = (center - center.mean()) / (spatial_std * math.sqrt(n_channels))
+        projection = unit_map @ centered[:, valid & (seg_labels == idx)]
+        gev = float(projection @ projection) / energy
+        total_gev += gev
+        ch_uv = center * (mean_peak_gfp_uv / spatial_std)
         if ch_uv.size:
             max_abs_uv = max(max_abs_uv, float(np.max(np.abs(ch_uv))))
         classes.append(
@@ -299,7 +313,6 @@ def compute_microstates(
         nan=0.0,
     )
 
-    seg_labels = np.asarray(segmentation.labels, dtype=np.int32)
     segments = _build_rle_segments(seg_labels, sfreq_eff)
     valid_runs = [run for run in segments if run.state >= 0]
     global_mean_dur_ms = (
@@ -311,10 +324,13 @@ def compute_microstates(
         if prev_run.state >= 0 and next_run.state >= 0 and prev_run.state != next_run.state
     )
     transition_freq_hz = switch_count / clean_duration_s if clean_duration_s > 0 else 0.0
-    entropy_bits = compute_entropy_bits([c.coverage_ratio for c in classes], trans_no_self)
+    departures = np.bincount([
+        prev.state for prev, nxt in zip(segments[:-1], segments[1:], strict=True)
+        if prev.state >= 0 and nxt.state >= 0 and prev.state != nxt.state
+    ], minlength=n_clusters)
+    entropy_bits = compute_entropy_bits(departures, trans_no_self)
     dominant_seq = compute_dominant_sequence(trans_no_self, labels_str)
 
-    raw_eff_v = raw.get_data(picks="eeg")
     gfp_trace_uv = np.std(raw_eff_v, axis=0) * 1e6
     stride = max(1, int(math.ceil(gfp_trace_uv.size / MAX_GFP_TRACE_POINTS)))
     gfp_sampled = gfp_trace_uv[::stride]

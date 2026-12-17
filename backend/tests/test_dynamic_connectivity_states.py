@@ -205,6 +205,10 @@ def test_dynamic_connectivity_http_api_cache_cancellation_and_static_intact(tmp_
     assert cached_resp_2.states[0].mean_matrix[0][1] != 999.0
 
     # Delta band rejects 20s (< 25s minimum) and accepts 25s
+    for endpoint, extra in (("window", {}), ("states", {"end_s": 50})):
+        incompatible = client.post(f"/api/recordings/{summary.id}/connectivity/{endpoint}",
+            json={"band": "gamma", "high_hz": 20, **extra})
+        assert "FILTER_BAND_INCOMPATIBLE" in incompatible.text
     r_delta_short = client.post(f"/api/recordings/{summary.id}/connectivity/states", json={**req, "band": "delta", "window_s": 20.0, "step_s": 5.0})
     assert r_delta_short.status_code == 409
     assert r_delta_short.json()["code"] == "INSUFFICIENT_WINDOW_DURATION"

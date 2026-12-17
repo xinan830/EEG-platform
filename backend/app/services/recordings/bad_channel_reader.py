@@ -101,6 +101,19 @@ class BadChannelExcludingSampleReader:
         self.raw.close()
 
 
+def _validate_bad_targets(names: Sequence[str], spec: BadChannelSpec) -> None:
+    """Inspection returns physical labels. Never infer an electrode from a derived name."""
+    from collections import Counter
+
+    counts = Counter(name.casefold() for name in names)
+    for channel in spec.channels:
+        matches = counts[channel.casefold()]
+        if not matches:
+            raise ValueError(f"BAD_CHANNEL_NOT_FOUND: 原始通道中没有 {channel}，请使用坏导检测中的物理通道名")
+        if matches > 1:
+            raise ValueError(f"BAD_CHANNEL_AMBIGUOUS: 原始通道 {channel} 无法唯一识别")
+
+
 def apply_bad_channels_to_raw_reader(
     reader,
     bad_spec: BadChannelSpec | None,
@@ -117,6 +130,7 @@ def apply_bad_channels_to_raw_reader(
         return reader, tuple(channel_names), None
 
     names = tuple(channel_names)
+    _validate_bad_targets(names, norm)
     reader.names = names
     if norm.policy == "interpolate":
         wrapped, plan = wrap_reader_with_bad_channel_interpolation(
@@ -125,13 +139,7 @@ def apply_bad_channels_to_raw_reader(
         view_sha = _combined_view_sha256("raw", {**norm.to_evidence(), "interpolation": plan.to_evidence()})
         return wrapped, names, view_sha
 
-    lookup = {name.casefold(): idx for idx, name in enumerate(names)}
-    bad_folded: set[str] = set()
-    for ch in norm.channels:
-        folded = ch.casefold()
-        if folded not in lookup:
-            raise ValueError(f"BAD_CHANNEL_NOT_FOUND: 坏导通道 {ch} 不存在于原始通道中")
-        bad_folded.add(folded)
+    bad_folded = {ch.casefold() for ch in norm.channels}
     kept_indices = [idx for idx, name in enumerate(names) if name.casefold() not in bad_folded]
     if not kept_indices:
         raise ValueError("BAD_CHANNEL_ALL_OUTPUTS_EXCLUDED: 排除坏导后没有可用的通道")
@@ -154,6 +162,7 @@ def apply_bad_channels_to_montage_reader(
     norm = bad_spec.normalized()
     if not norm.is_active:
         return raw_reader, view
+    _validate_bad_targets(raw_reader.names, norm)
     wrapped_raw, plan = wrap_reader_with_bad_channel_interpolation(
         raw_reader, norm, channel_kinds=channel_kinds, electrode_geometry=electrode_geometry,
     )

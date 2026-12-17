@@ -92,6 +92,8 @@ class _CancellableMonitor(ConvergenceMonitor):
 
     def report(self, log_prob: float) -> None:
         self._check_cancelled()
+        if not math.isfinite(log_prob):
+            raise FloatingPointError("Non-finite HMM likelihood")
         super().report(log_prob)
 
 
@@ -105,7 +107,10 @@ def _fit_single_hmm(
                         tol=tol, min_covar=min_covar, random_state=seed)
     model.monitor_ = _CancellableMonitor(tol, n_iter, check_cancelled)
     try:
-        model.fit(x, lengths)
+        # An empty state can produce 0/0 in the M-step. Abandon only this
+        # restart immediately instead of running EM for hundreds of NaN steps.
+        with np.errstate(invalid="raise"):
+            model.fit(x, lengths)
         check_cancelled()
         ll = _validate_converged_hmm(model, x, lengths)
         check_cancelled()

@@ -56,14 +56,14 @@ class ConnectivityService:
         bad_spec, art_spec, rem_spec = (
             request.preprocessing.to_specs() if request.preprocessing is not None else (None, None, None)
         )
+        from .network_preparation import network_spec, validate_connectivity_band
+        validate_connectivity_band(request)
         prepared = self._offline_preprocessing.prepare_continuous(
             target_recording,
             low_hz=request.low_hz,
             high_hz=request.high_hz,
             notch_hz=request.notch_hz,
-            bad_channel_spec=bad_spec if (bad_spec and bad_spec.is_active) else None,
-            artifact_rejection_spec=art_spec if (art_spec and art_spec.is_active) else None,
-            artifact_removal_spec=rem_spec if (rem_spec and rem_spec.is_active) else None,
+            preprocessing_spec=network_spec(request),
         )
 
         sfreq = float(prepared.sfreq)
@@ -175,11 +175,9 @@ class ConnectivityService:
                 "filter_hz": [float(request.low_hz), float(request.high_hz)],
                 "notch_hz": None if request.notch_hz is None else float(request.notch_hz),
                 "filter_phase": "zero_phase",
-                "filter_scope": (
-                    "contiguous_clean_segments"
-                    if effective_removal.method == "ica_infomax"
-                    else "whole_recording_before_window_slice"
-                ),
+                "filter_scope": "contiguous_clean_segments",
+                "edge_transform": "clip_band_mean_to_unit_interval",
+                "unclipped_wpli_matrix": result.unclipped_wpli_matrix,
                 "montage_id": request.montage_id,
                 "preprocessing": {
                     "bad_channels": effective_bad.to_evidence(),

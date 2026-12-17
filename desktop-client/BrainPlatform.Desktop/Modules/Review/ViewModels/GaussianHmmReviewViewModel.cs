@@ -144,7 +144,7 @@ public sealed class GaussianHmmReviewViewModel : ObservableObject
         MetadataSummaryText =
             $"{response.ActualStartSeconds:F1}–{response.ActualEndSeconds:F1}s · 覆盖 {response.CoverageRatio * 100:F0}% · {response.Channels.Count} 导 · {effRef}";
         ConvergenceSummaryText =
-            $"已收敛 ({response.Convergence.ConvergedRestartCount}/{response.Convergence.RestartCount} 次重启, iter={response.Convergence.NIterUsed}, cov={response.CovarianceType}) · LL={response.Convergence.LogLikelihood:F1} · AIC={response.Convergence.Aic:F1} · BIC={response.Convergence.Bic:F1} · ARI均值={response.Stability.MeanAri:F3}";
+            $"已收敛 ({response.Convergence.ConvergedRestartCount}/{response.Convergence.RestartCount} 次重启, iter={response.Convergence.NIterUsed}, cov={response.CovarianceType}) · LL={response.Convergence.LogLikelihood:F1} · AIC={response.Convergence.Aic:F1} · BIC={response.Convergence.Bic:F1} · ARI均值={response.Stability.MeanAri?.ToString("F3") ?? "不可评估"}";
         StatusText = "已收敛";
 
         StateRows.Clear();
@@ -180,7 +180,7 @@ public sealed class GaussianHmmReviewViewModel : ObservableObject
         }
 
         DiagnosticRows.Clear();
-        DiagnosticRows.Add(new("收敛与稳定性", $"收敛 {response.Stability.ConvergedCount}/{response.Stability.RepeatCount} 次 · ARI 均值 {response.Stability.MeanAri:F4} · 最小 {response.Stability.MinAri:F4}"));
+        DiagnosticRows.Add(new("收敛与稳定性", $"收敛 {response.Stability.ConvergedCount}/{response.Stability.RepeatCount} 次 · ARI 均值 {response.Stability.MeanAri?.ToString("F4") ?? "不可评估"} · 最小 {response.Stability.MinAri?.ToString("F4") ?? "不可评估"}"));
         if (!response.TopomapAvailable && !string.IsNullOrEmpty(response.TopomapUnavailableReason))
             DiagnosticRows.Add(new("地形图门禁", response.TopomapUnavailableReason));
         if (response.CandidateKDiagnostics.Count > 0)
@@ -214,7 +214,7 @@ public sealed class GaussianHmmReviewViewModel : ObservableObject
         var sb = new StringBuilder();
         var inv = CultureInfo.InvariantCulture;
         var provJson = res.Provenance is null ? "{}" : JsonSerializer.Serialize(res.Provenance);
-        sb.AppendLine($"# recording_id={res.RecordingId},algorithm={res.AlgorithmVersion},model_family={res.ModelFamily},hmmlearn={res.HmmlearnVersion},implementation={res.ImplementationVersion},band={res.Band},unit={res.EnvelopeUnit},sfreq_hz={res.SfreqHz.ToString("G17", inv)},channels={string.Join("|", res.Channels)},excluded_non_cortical={string.Join("|", res.ExcludedNonCorticalChannels)},excluded_constant_channel_count={res.ExcludedConstantChannelCount},start_s={res.ActualStartSeconds.ToString("G17", inv)},end_s={res.ActualEndSeconds.ToString("G17", inv)},bin_ms={res.EnvelopeBinMs.ToString("G17", inv)},effective_bin_s={res.EffectiveBinSeconds.ToString("G17", inv)},edge_trim_s={res.EdgeTrimSeconds.ToString("G17", inv)},valid_run_count={res.ValidRunCount},valid_duration_s={res.ValidDurationSeconds.ToString("G17", inv)},coverage_ratio={res.CoverageRatio.ToString("G17", inv)},state_count={res.StateCount},covariance_type={res.CovarianceType},standardize_mode={res.StandardizeMode},converged={res.Convergence.Converged},n_iter_used={res.Convergence.NIterUsed},log_likelihood={res.Convergence.LogLikelihood.ToString("G17", inv)},aic={res.Convergence.Aic.ToString("G17", inv)},bic={res.Convergence.Bic.ToString("G17", inv)},best_seed={res.Convergence.BestSeed},mean_ari={res.Stability.MeanAri.ToString("G17", inv)},min_ari={res.Stability.MinAri.ToString("G17", inv)}");
+        sb.AppendLine($"# recording_id={res.RecordingId},algorithm={res.AlgorithmVersion},model_family={res.ModelFamily},hmmlearn={res.HmmlearnVersion},implementation={res.ImplementationVersion},band={res.Band},unit={res.EnvelopeUnit},sfreq_hz={res.SfreqHz.ToString("G17", inv)},channels={string.Join("|", res.Channels)},excluded_non_cortical={string.Join("|", res.ExcludedNonCorticalChannels)},excluded_constant_channel_count={res.ExcludedConstantChannelCount},start_s={res.ActualStartSeconds.ToString("G17", inv)},end_s={res.ActualEndSeconds.ToString("G17", inv)},bin_ms={res.EnvelopeBinMs.ToString("G17", inv)},effective_bin_s={res.EffectiveBinSeconds.ToString("G17", inv)},edge_trim_s={res.EdgeTrimSeconds.ToString("G17", inv)},valid_run_count={res.ValidRunCount},valid_duration_s={res.ValidDurationSeconds.ToString("G17", inv)},coverage_ratio={res.CoverageRatio.ToString("G17", inv)},state_count={res.StateCount},covariance_type={res.CovarianceType},standardize_mode={res.StandardizeMode},converged={res.Convergence.Converged},n_iter_used={res.Convergence.NIterUsed},log_likelihood={res.Convergence.LogLikelihood.ToString("G17", inv)},aic={res.Convergence.Aic.ToString("G17", inv)},bic={res.Convergence.Bic.ToString("G17", inv)},best_seed={res.Convergence.BestSeed},mean_ari={res.Stability.MeanAri?.ToString("G17", inv)},min_ari={res.Stability.MinAri?.ToString("G17", inv)}");
         sb.AppendLine($"# warnings={string.Join(" | ", res.Warnings)}");
         sb.AppendLine($"# provenance_json={provJson}");
         sb.AppendLine("[Bins]");

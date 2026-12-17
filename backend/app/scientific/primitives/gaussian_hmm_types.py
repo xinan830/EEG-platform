@@ -50,8 +50,8 @@ class GaussianHmmFitResult:
     best_seed: int
     stability_seeds: list[int]
     ari_values: list[float]
-    mean_ari: float
-    min_ari: float
+    mean_ari: float | None
+    min_ari: float | None
     excluded_constant_channel_count: int
     channel_scaling: dict[str, Any]
     valid_duration_s: float

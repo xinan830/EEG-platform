@@ -40,8 +40,9 @@ def prepared_source_identity(recordings, recording, *, low_hz, high_hz, notch_hz
         payload["virtual_oz_before_preprocessing"] = virtual_oz.evidence()
     if artifact_reference_channels:
         payload["artifact_reference_partition"] = sorted(name.casefold() for name in artifact_reference_channels)
+    active_bad = preprocessing_spec is not None and preprocessing_spec.bad_channels.normalized().is_active
     if preprocessing_spec is not None and (
-        preprocessing_spec.bad_channels.normalized().is_active
+        active_bad
         or preprocessing_spec.artifact_rejection.normalized().is_active
         or preprocessing_spec.artifact_removal.normalized().is_active
     ):
@@ -49,4 +50,7 @@ def prepared_source_identity(recordings, recording, *, low_hz, high_hz, notch_hz
         payload['artifact_detection_version'] = ARTIFACT_DETECTION_VERSION
     elif bad_channel_spec is not None and bad_channel_spec.normalized().is_active:
         payload["bad_channels"] = bad_channel_spec.normalized().to_evidence()
+        active_bad = True
+    if active_bad:
+        payload["bad_channel_resolution"] = "unique-physical-label-v1"
     return sha256_json(payload)

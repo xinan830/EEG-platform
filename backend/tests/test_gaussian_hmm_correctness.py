@@ -68,6 +68,18 @@ def test_actual_convergence_gate_distinguishes_final_iteration_plateau_from_budg
     assert (actual is not None) == accepted
 
 
+def test_nonfinite_em_step_aborts_only_that_restart(monkeypatch):
+    def invalid_fit(model, x, lengths):
+        model.monitor_.report(float("nan"))
+        pytest.fail("Non-finite restart continued")
+
+    monkeypatch.setattr(fitting.GaussianHMM, "fit", invalid_fit)
+    assert fitting._fit_single_hmm(
+        np.ones((100, 2)), [100], k=2, covariance_type="diag",
+        n_iter=500, tol=1e-4, min_covar=.001, seed=17,
+    ) is None
+
+
 def test_real_nonconverged_fit_is_rejected_and_em_cancellation_is_not_swallowed(monkeypatch):
     x = np.random.default_rng(0).normal(size=(500, 3)) + 5.
     kwargs = dict(k=3, covariance_type="diag", n_iter=50, tol=1e-10, min_covar=.001, seed=17)
@@ -95,6 +107,8 @@ def test_output_emissions_are_model_parameters_in_physical_and_z_units(monkeypat
     monkeypatch.setattr(hmm, "_fit_single_hmm", lambda *a, **kw: (model, -100.))
     result = hmm.fit_gaussian_hmm(_features(), state_count=2, standardize_mode=mode,
         covariance_type=covariance, restart_count=1, compute_candidate_k=False)
+    assert result.mean_ari is None and result.min_ari is None
+    assert result.ari_values == result.stability_seeds == []
     expected_mean = model.means_ * 2 + 3 if mode == "channel_zscore" else model.means_
     expected_var = np.diagonal(fitting.emission_covariances(model), axis1=1, axis2=2)
     if mode == "channel_zscore":

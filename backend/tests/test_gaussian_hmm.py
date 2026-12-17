@@ -49,6 +49,8 @@ def _write_edf(path: Path, data_v: np.ndarray, ch_names: tuple[str, ...], sfreq:
 
 
 def test_gaussian_hmm_request_validation_and_identifiability_gate():
+    assert GaussianHmmAnalyzeRequest().n_iter == 500
+    assert GaussianHmmAnalyzeRequest(n_iter=200).n_iter == 200
     with pytest.raises(ValidationError):
         GaussianHmmAnalyzeRequest(end_s=float("inf"))
     with pytest.raises(ValidationError):

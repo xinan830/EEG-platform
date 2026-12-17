@@ -146,14 +146,13 @@ class MicrostatesService:
         bad_spec, art_spec, rem_spec = (
             request.preprocessing.to_specs() if request.preprocessing is not None else (None, None, None)
         )
+        from .network_preparation import network_spec
         prepared = self._offline_preprocessing.prepare_continuous(
             target_recording,
             low_hz=request.low_hz,
             high_hz=request.high_hz,
             notch_hz=request.notch_hz,
-            bad_channel_spec=bad_spec if (bad_spec and bad_spec.is_active) else None,
-            artifact_rejection_spec=art_spec if (art_spec and art_spec.is_active) else None,
-            artifact_removal_spec=rem_spec if (rem_spec and rem_spec.is_active) else None,
+            preprocessing_spec=network_spec(request),
             raw_unprojected=False,
             execution_context=execution_context,
         )
@@ -161,7 +160,7 @@ class MicrostatesService:
 
         cache_key = self._build_cache_key(
             recording_id,
-            str(getattr(prepared, "source_identity", "") or ""),
+            str(getattr(getattr(prepared, "contract", None), "identity", None) or getattr(prepared, "source_identity", "")),
             request,
             reference_identity,
             effective_montage_id,
@@ -232,7 +231,12 @@ class MicrostatesService:
         window_v = np.ascontiguousarray(prepared.data[start_sample:end_sample, cortical_indices], dtype=np.float64)
 
         bad_intervals_rel: list[tuple[int, int]] = []
-        for seg in getattr(prepared, "artifact_intervals", ()) or ():
+        selected = {ch.casefold() for ch in cortical_channels}
+        rejected = art_spec is not None and art_spec.policy == "reject"
+        for seg in (getattr(prepared, "artifact_intervals", ()) or ()) if rejected else ():
+            affected = getattr(seg, "channels", ()) or ()
+            if affected and selected.isdisjoint(ch.casefold() for ch in affected):
+                continue
             s = int(getattr(seg, "start_sample", 0))
             e = int(getattr(seg, "end_sample", 0))
             if e > start_sample and s < end_sample:
@@ -340,7 +344,7 @@ class MicrostatesService:
                 "display_montage_unchanged": True,
                 "bandpass_hz": [1.0, 40.0] if request.bandpass == "1-40" else [2.0, 20.0],
                 "preprocessing_active": preprocessing_active,
-                "entropy_definition": "first_order_markov_transition_entropy_rate_bits",
+                "entropy_definition": "empirical_conditional_entropy_bits_per_switch",
                 "bad_interval_count": len(bad_intervals_rel),
                 "label_semantics": MICROSTATES_LABEL_SEMANTICS,
                 "label_order": "descending_cluster_gev_then_original_index",

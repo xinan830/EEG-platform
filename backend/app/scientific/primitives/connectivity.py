@@ -13,7 +13,7 @@ import numpy as np
 
 from app.scientific.contracts.analysis import FREQUENCY_BANDS_HZ
 
-CONNECTIVITY_ALGORITHM_VERSION = "functional-connectivity-v4"
+CONNECTIVITY_ALGORITHM_VERSION = "functional-connectivity-v5"
 
 METRIC_LABELS: dict[str, str] = {
     "wpli": "去偏平方 wPLI",
@@ -81,6 +81,7 @@ class ConnectivityResult:
     epoch_count: int
     clean_epoch_count: int
     epoch_s: float
+    unclipped_wpli_matrix: list[list[float]] | None = None
 
 
 MIN_CLEAN_EPOCHS = 5
@@ -217,8 +218,9 @@ def compute_functional_connectivity(
     matrix = np.mean(conn_f, axis=0)
     matrix = 0.5 * (matrix + matrix.T)
     # Keep negative estimates through frequency averaging. The display contract is nonnegative.
-    np.clip(matrix, 0.0, 1.0, out=matrix)
     np.fill_diagonal(matrix, 0.0)
+    raw_wpli = matrix.tolist() if metric == "wpli" else None
+    np.clip(matrix, 0.0, 1.0, out=matrix)
 
     edges: list[dict[str, object]] = []
     for i in range(n_ch):
@@ -257,4 +259,5 @@ def compute_functional_connectivity(
         epoch_count=total_epochs,
         clean_epoch_count=clean_count,
         epoch_s=ep_n / sfreq_hz,
+        unclipped_wpli_matrix=raw_wpli,
     )

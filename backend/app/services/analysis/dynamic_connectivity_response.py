@@ -40,6 +40,11 @@ def build_dynamic_connectivity_response(
     warnings: list[str],
 ) -> DynamicConnectivityStatesResponse:
     low_hz, high_hz = BAND_RANGES_HZ[request.band]
+    import math
+    epoch_n = math.ceil(max(2.0, 5.0 / low_hz) * sfreq)
+    support = grid.window_samples // epoch_n * epoch_n
+    if support != grid.window_samples:
+        warnings.append(f"每窗仅前 {support / sfreq:g} 秒参与连接计算，尾部不足一个完整分段。")
     window_dtos = [
         DynamicConnectivityWindowRowDto(
             grid_index=rec.grid_index,
@@ -47,7 +52,7 @@ def build_dynamic_connectivity_response(
             end_sample=rec.end_sample,
             start_s=float(rec.start_s),
             end_s=float(rec.end_s),
-            center_s=float(rec.center_s),
+            center_s=(rec.start_sample + support / 2) / sfreq,
             available=rec.available,
             unavailable_reason=rec.unavailable_reason,
             state_id=clustering.state_labels_per_grid[idx],
@@ -137,6 +142,8 @@ def build_dynamic_connectivity_response(
             "start_sample": grid.start_sample,
             "end_sample": grid.end_sample,
             "window_samples": grid.window_samples,
+            "analyzed_samples_per_window": support,
+            "edge_transform": "clip_band_mean_to_unit_interval",
             "step_samples": grid.step_samples,
             "channel_order": cortical_channels,
             "excluded_non_cortical_channels": excluded_non_cortical,

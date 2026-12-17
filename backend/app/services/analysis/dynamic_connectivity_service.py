@@ -128,6 +128,8 @@ class DynamicConnectivityService:
             else recording
         )
 
+        from .network_preparation import validate_connectivity_band
+        validate_connectivity_band(request)
         # Pre-validate band minimum window duration & grid bounds before full preprocessing.
         est_sfreq = getattr(target_recording, "sfreq", None)
         if est_sfreq is not None and float(est_sfreq) > 0.0:

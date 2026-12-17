@@ -16,7 +16,7 @@ from app.scientific.primitives.connectivity import (
     compute_functional_connectivity,
 )
 
-DYNAMIC_CONNECTIVITY_ALGORITHM_VERSION = "dynamic-connectivity-states-v2"
+DYNAMIC_CONNECTIVITY_ALGORITHM_VERSION = "dynamic-connectivity-states-v3"
 MAX_DYNAMIC_WINDOWS = 20_000
 
 

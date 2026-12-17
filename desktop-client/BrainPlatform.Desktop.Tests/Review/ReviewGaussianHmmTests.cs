@@ -86,6 +86,8 @@ public sealed partial class RecordingReviewViewModelTests
     {
         var req = new GaussianHmmAnalyzeRequest(StartSeconds: 5.0, EndSeconds: 65.0, Band: "beta", CovarianceType: "spherical", StateCount: 3);
         var json = JsonSerializer.Serialize(req);
+        Assert.Contains("\"n_iter\":500", json);
+        Assert.Contains("\"n_iter\":200", JsonSerializer.Serialize(req with { NIter = 200 }));
         Assert.Contains("\"covariance_type\":\"spherical\"", json);
         Assert.Contains("\"band\":\"beta\"", json);
 

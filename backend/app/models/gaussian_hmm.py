@@ -19,7 +19,7 @@ class GaussianHmmAnalyzeRequest(BaseModel):
     standardize_mode: Literal["channel_zscore", "raw_uv"] = "channel_zscore"
     state_count: int = Field(default=4, ge=2, le=8)
     covariance_type: Literal["diag", "spherical", "full"] = "diag"
-    n_iter: int = Field(default=200, ge=50, le=500)
+    n_iter: int = Field(default=500, ge=50, le=500)
     tol: float = Field(default=1e-4, gt=0.0, le=0.1, allow_inf_nan=False)
     min_covar: float = Field(default=1e-3, gt=0.0, le=1.0, allow_inf_nan=False)
     random_seed: int = Field(default=42, ge=0, le=2_147_483_647)
@@ -115,8 +115,8 @@ class GaussianHmmStabilityDto(BaseModel):
     converged_count: int
     seeds: list[int]
     ari_values: list[float]
-    mean_ari: float
-    min_ari: float
+    mean_ari: float | None
+    min_ari: float | None
 
 
 class GaussianHmmAnalyzeResponse(BaseModel):

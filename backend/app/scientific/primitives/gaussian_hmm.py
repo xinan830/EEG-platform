@@ -18,7 +18,7 @@ from .gaussian_hmm_fitting import (
 from .gaussian_hmm_states import build_hmm_states, order_hmm_states
 from .gaussian_hmm_types import GaussianHmmFitResult, HmmStateResult, HmmTransitionResult
 
-GAUSSIAN_HMM_ALGORITHM_VERSION = "eeg-gaussian-hmm-v1"
+GAUSSIAN_HMM_ALGORITHM_VERSION = "eeg-gaussian-hmm-v2"
 GAUSSIAN_HMM_MODEL_FAMILY = "observation_space_gaussian_hmm_not_tde_hmm"
 
 
@@ -28,7 +28,7 @@ def fit_gaussian_hmm(
     state_count: int = 4,
     standardize_mode: str = "channel_zscore",
     covariance_type: str = "diag",
-    n_iter: int = 200,
+    n_iter: int = 500,
     tol: float = 1e-4,
     min_covar: float = 1e-3,
     random_seed: int = 42,
@@ -187,7 +187,7 @@ def fit_gaussian_hmm(
 
     aic = float(-2.0 * best_ll + 2.0 * n_params)
     bic = float(-2.0 * best_ll + n_params * math.log(n_valid))
-    ari_values = [float(adjusted_rand_score(primary_labels, lbls)) for _, _, _, lbls in converged_fits]
+    ari_values = [float(adjusted_rand_score(primary_labels, lbls)) for seed, _, _, lbls in converged_fits if seed != best_seed]
 
     cand_diags: list[dict[str, float | int]] = []
     if compute_candidate_k:
@@ -199,7 +199,8 @@ def fit_gaussian_hmm(
             if cand_k == state_count:
                 cand_diags.append({"state_count": cand_k, "n_params": c_params, "log_likelihood": best_ll, "aic": aic, "bic": bic})
                 continue
-            cand_fit = fit(cand_k, random_seed + cand_k)
+            cand_fit = max((trial for seed in seeds if (trial := fit(cand_k, seed)) is not None),
+                           key=lambda trial: trial[1], default=None)
             if cand_fit is not None:
                 _, c_ll = cand_fit
                 cand_diags.append({
@@ -240,10 +241,10 @@ def fit_gaussian_hmm(
         n_iter_used=int(best_model.monitor_.iter),
         converged_restart_count=len(converged_fits),
         best_seed=best_seed,
-        stability_seeds=[s for s, _, _, _ in converged_fits],
+        stability_seeds=[s for s, _, _, _ in converged_fits if s != best_seed],
         ari_values=ari_values,
-        mean_ari=float(np.mean(ari_values)),
-        min_ari=float(np.min(ari_values)),
+        mean_ari=float(np.mean(ari_values)) if ari_values else None,
+        min_ari=float(np.min(ari_values)) if ari_values else None,
         excluded_constant_channel_count=excluded_const,
         channel_scaling=channel_scaling,
         valid_duration_s=valid_dur_s,

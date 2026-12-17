@@ -10,7 +10,7 @@ public sealed record GaussianHmmAnalyzeRequest(
     [property: JsonPropertyName("standardize_mode")] string StandardizeMode = "channel_zscore",
     [property: JsonPropertyName("state_count")] int StateCount = 4,
     [property: JsonPropertyName("covariance_type")] string CovarianceType = "diag",
-    [property: JsonPropertyName("n_iter")] int NIter = 200,
+    [property: JsonPropertyName("n_iter")] int NIter = 500,
     [property: JsonPropertyName("tol")] double Tol = 1e-4,
     [property: JsonPropertyName("min_covar")] double MinCovar = 1e-3,
     [property: JsonPropertyName("random_seed")] int RandomSeed = 42,
@@ -80,8 +80,8 @@ public sealed record GaussianHmmStabilityDto(
     [property: JsonPropertyName("converged_count")] int ConvergedCount,
     [property: JsonPropertyName("seeds")] IReadOnlyList<int> Seeds,
     [property: JsonPropertyName("ari_values")] IReadOnlyList<double> AriValues,
-    [property: JsonPropertyName("mean_ari")] double MeanAri,
-    [property: JsonPropertyName("min_ari")] double MinAri);
+    [property: JsonPropertyName("mean_ari")] double? MeanAri,
+    [property: JsonPropertyName("min_ari")] double? MinAri);
 
 public sealed record GaussianHmmAnalyzeResponse(
     [property: JsonPropertyName("recording_id")] string RecordingId,
