@@ -49,8 +49,15 @@ public sealed partial class RecordingReviewViewModel
         if (GetOpenSlot(SourceLocalizationPanelId) is not { } slot || slot.IsClosed) return;
         if (e.PropertyName is nameof(SourceLocalizationReviewViewModel.SelectedIntervalSeconds) or
             nameof(SourceLocalizationReviewViewModel.SelectedMaxTimePoints) or
-            nameof(SourceLocalizationReviewViewModel.SelectedSnr))
+            nameof(SourceLocalizationReviewViewModel.SelectedSnr) or
+            nameof(SourceLocalizationReviewViewModel.SelectedBandId))
         {
+            if (SourceLocalizationAnalysis.IsCustomBandSelected &&
+                !SourceLocalizationAnalysis.TryGetRequestedBand(out _, out _, out _, out var err))
+            {
+                SourceLocalizationAnalysis.MarkStale(err);
+                return;
+            }
             SourceLocalizationAnalysis.MarkStale("参数已变更，等待重新估计…");
             _ = RefreshSourceLocalizationSlotAsync(slot, debounce: true);
         }
@@ -159,6 +166,14 @@ public sealed partial class RecordingReviewViewModel
             var channelNames = montage.Outputs.Where(o => o.Available).Select(o => o.Label).Where(n => !string.IsNullOrWhiteSpace(n)).ToArray();
             var selectedRef = ResolveStructuredRecordingReference(montage);
 
+            if (!SourceLocalizationAnalysis.TryGetRequestedBand(out var bandId, out var lowHz, out var highHz, out var bandErr))
+            {
+                SourceLocalizationAnalysis.Clear(bandErr);
+                slot.AnalysisPreparationText = "频段参数无效";
+                RaiseActiveSlotPreparationIfSame(slot);
+                return;
+            }
+
             var request = new SourceLocalizationRequest(
                 StartSeconds: startSeconds,
                 EndSeconds: endSeconds,
@@ -169,9 +184,11 @@ public sealed partial class RecordingReviewViewModel
                 MaxTimePoints: SourceLocalizationAnalysis.SelectedMaxTimePoints,
                 Snr: SourceLocalizationAnalysis.SelectedSnr,
                 TargetSfreqHz: 250.0d,
-                LowHz: 1.0d,
-                HighHz: 40.0d,
+                FrequencyBand: bandId,
+                LowHz: lowHz,
+                HighHz: highHz,
                 NotchHz: 50.0d,
+                SummaryMode: "rms",
                 Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true));
 
             var reqKey = $"{recorded.Id}|{gate.ModelVersion}|{gate.ManifestSha256}|{JsonSerializer.Serialize(request)}";

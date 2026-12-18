@@ -110,8 +110,9 @@ public static class SourceSurfaceCompatibility
     public static bool HasValidFramePayload(SourceLocalizationResponse response)
     {
         return response.Frames is { Count: > 0 and <= 25 }
-            && response.Frames.Any(frame => frame.Available)
             && ValidScores(response.SummaryValuesF32B64)
+            && (response.SummaryRmsValuesF32B64 is null || ValidScores(response.SummaryRmsValuesF32B64))
+            && (response.SummaryMeanValuesF32B64 is null || ValidScores(response.SummaryMeanValuesF32B64))
             && response.Frames.All(frame => frame.Available
                 ? ValidScores(frame.ValuesF32B64)
                 : frame.ValuesF32B64 is null);

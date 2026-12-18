@@ -14,6 +14,15 @@ public partial class SourceLocalizationReviewPanel : UserControl
         InitializeComponent();
     }
 
+    private void OnExportMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button) return;
+        menu.PlacementTarget = button;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.DataContext = DataContext;
+        menu.IsOpen = true;
+    }
+
     private void OnExportCsvClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not ReviewAnalysisCardViewModel card) return;

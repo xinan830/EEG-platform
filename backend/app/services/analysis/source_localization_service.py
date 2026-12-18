@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from pathlib import Path
 from threading import Event, RLock
 from typing import Any, Callable
@@ -30,6 +28,15 @@ from app.scientific.primitives import (
 from app.services.analysis.envelope_execution import EnvelopeAnalysisExecutionControl
 from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 from app.services.analysis.montage_formula_validation import resolve_ordered_template_channels
+from app.services.analysis.source_localization_bands import (
+    build_padded_valid_mask,
+    build_source_localization_cache_key,
+    build_window_artifact_mask,
+    collect_source_warnings,
+    compute_band_quality_policy,
+    extract_artifact_removal_metadata,
+    resolve_frequency_band,
+)
 from app.services.analysis.source_localization_response import (
     SourceLocalizationEvidenceBundle,
     build_source_localization_response,
@@ -39,7 +46,10 @@ from app.services.analysis.source_localization_sampling import (
     resample_clean_runs_and_sample_slots,
     validate_and_slice_window,
 )
-from app.services.analysis.source_localization_solver_execution import execute_source_solve, run_with_source_gate
+from app.services.analysis.source_localization_solver_execution import (
+    run_with_source_gate,
+    solve_source_window,
+)
 MIN_CLEAN_SAMPLE_RATIO = 0.20
 
 
@@ -97,26 +107,21 @@ class SourceLocalizationService:
         gate_model_version: str,
         manifest_sha256: str,
     ) -> str:
-        payload = json.dumps(
-            {
-                "algo": SOURCE_LOCALIZATION_ALGORITHM_VERSION,
-                "model_id": SOURCE_MODEL_ID,
-                "model_version": gate_model_version,
-                "manifest_sha256": manifest_sha256,
-                "vertex_mapping_id": DISPLAY_VERTEX_MAPPING_ID,
-                "display_surface_sha256": APPROVED_DISPLAY_SURFACE_SHA256,
-                "rec": recording_id,
-                "src": source_identity,
-                "roles": roles_sig,
-                "channels": ordered_channels,
-                "verified_ref": verified_reference,
-                "montage_sha": montage_snapshot_sha256 or "",
-                "req": request.model_dump(mode="json"),
-            },
-            sort_keys=True,
-            separators=(",", ":"),
+        return build_source_localization_cache_key(
+            algorithm_version=SOURCE_LOCALIZATION_ALGORITHM_VERSION,
+            model_id=SOURCE_MODEL_ID,
+            model_version=gate_model_version,
+            manifest_sha256=manifest_sha256,
+            vertex_mapping_id=DISPLAY_VERTEX_MAPPING_ID,
+            display_surface_sha256=APPROVED_DISPLAY_SURFACE_SHA256,
+            recording_id=recording_id,
+            source_identity=source_identity,
+            roles_sig=roles_sig,
+            ordered_channels=ordered_channels,
+            verified_reference=verified_reference,
+            montage_snapshot_sha256=montage_snapshot_sha256,
+            request_payload=request.model_dump(mode="json"),
         )
-        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
 
     def _run_pipeline(
         self,
@@ -207,17 +212,10 @@ class SourceLocalizationService:
 
             sub_data = np.asarray(prepared.data[start_sample:end_sample, kept_indices], dtype=np.float64)
             finite_mask = np.all(np.isfinite(sub_data), axis=1)
-            annotated_mask = np.zeros(len(sub_data), dtype=bool)
-            kept_fold = {c.casefold() for c in kept_names}
-            for seg in getattr(prepared, "artifact_intervals", ()) or ():
-                seg_chs = {str(c).casefold() for c in (getattr(seg, "channels", ()) or ())}
-                if seg_chs and not (seg_chs & kept_fold):
-                    continue
-                rel_s = max(0, int(seg.start_sample) - start_sample)
-                rel_e = min(len(sub_data), int(seg.end_sample) - start_sample)
-                if rel_e > rel_s:
-                    annotated_mask[rel_s:rel_e] = True
-
+            artifact_intervals = getattr(prepared, "artifact_intervals", ()) or ()
+            annotated_mask = build_window_artifact_mask(
+                artifact_intervals, kept_names, start_sample, len(sub_data)
+            )
             annotated_ratio = float(np.mean(annotated_mask)) if len(annotated_mask) > 0 else 0.0
             valid_mask = finite_mask & (~annotated_mask if art_spec.policy == "reject" else True)
             clean_ratio = float(np.mean(valid_mask)) if len(valid_mask) > 0 else 0.0
@@ -227,30 +225,44 @@ class SourceLocalizationService:
                     f"有效清洁样本比例不足（{clean_ratio * 100:.1f}% < 20.0%），无法生成可信源定位估计。",
                 )
 
-            slots, valid_vectors = resample_clean_runs_and_sample_slots(
-                sub_data,
-                valid_mask,
-                start_sample=start_sample,
-                end_sample=end_sample,
-                orig_sfreq=orig_sfreq,
-                actual_start_s=actual_start_s,
-                actual_end_s=actual_end_s,
-                max_time_points=request.max_time_points,
-                up=up,
-                down=down,
-                resampling_applied=resampling_applied,
-                check_cancelled=check_cancelled,
+            band = resolve_frequency_band(request.frequency_band, request.low_hz, request.high_hz)
+            policy = compute_band_quality_policy(band, request.notch_hz)
+            padded_valid_mask, pad_start, _ = build_padded_valid_mask(
+                prepared.data, kept_indices, artifact_intervals, kept_names,
+                art_spec.policy == "reject", start_sample, end_sample, total_samples,
+                orig_sfreq=orig_sfreq, edge_trim_s=policy.edge_trim_s,
+                min_clean_run_s=policy.min_clean_run_s,
             )
-            if not valid_vectors:
+            sampled_window = resample_clean_runs_and_sample_slots(
+                sub_data, valid_mask, start_sample=start_sample, end_sample=end_sample,
+                orig_sfreq=orig_sfreq, actual_start_s=actual_start_s, actual_end_s=actual_end_s,
+                max_time_points=request.max_time_points, up=up, down=down,
+                resampling_applied=resampling_applied, edge_trim_s=policy.edge_trim_s,
+                min_clean_run_s=policy.min_clean_run_s, padded_valid_mask=padded_valid_mask,
+                pad_start=pad_start, total_samples=total_samples, check_cancelled=check_cancelled,
+            )
+            effective_clean_duration_s = float(sampled_window.effective_clean_samples_orig) / orig_sfreq
+            effective_sample_ratio = (
+                float(sampled_window.effective_clean_samples_orig) / float(len(sub_data))
+                if len(sub_data) > 0
+                else 0.0
+            )
+            if not sampled_window.clean_runs or effective_sample_ratio < MIN_CLEAN_SAMPLE_RATIO:
                 raise SourceLocalizationUnavailableError(
                     "SOURCE_LOCALIZATION_INSUFFICIENT_CLEAN_DATA",
-                    "所有采样时间帧均位于坏段或非有限样本间隙内，无法求解源定位。",
+                    f"{band.band_label} 边缘保护与碎片剔除后最终有效样本比例不足"
+                    f"（{effective_sample_ratio * 100:.1f}% < 20.0%，原始清洁比例 {clean_ratio * 100:.1f}%），无法生成可信源定位估计。",
                 )
-
-            check_cancelled()
-            frame_matrix_v = np.stack(valid_vectors, axis=0)
-            result = execute_source_solve(solver_fn,
-                frame_matrix_v,
+            if effective_clean_duration_s < policy.min_effective_clean_duration_s:
+                raise SourceLocalizationUnavailableError(
+                    "SOURCE_LOCALIZATION_INSUFFICIENT_CLEAN_DATA",
+                    f"{band.band_label} 有效干净时长不足（{effective_clean_duration_s:.1f} s < "
+                    f"{policy.min_effective_clean_duration_s:.1f} s），请增大时间窗或检查坏段设置。",
+                )
+            slots = sampled_window.slots
+            result, window_summary = solve_source_window(
+                solver_fn,
+                sampled_window,
                 effective_sfreq,
                 kept_names,
                 asset_dir=self._asset_dir,
@@ -259,78 +271,33 @@ class SourceLocalizationService:
             )
             check_cancelled()
 
-            # Display frames are sparse; summarize every valid resampled sample.
-            from scipy.signal import resample_poly
-            from app.services.analysis.source_localization_sampling import contiguous_true_runs
-            summary_sum = None
-            summary_count = 0
-            for run_start, run_end in contiguous_true_runs(valid_mask):
-                check_cancelled()
-                if resampling_applied and run_end - run_start < max(8, 2 * down):
-                    continue
-                run = sub_data[run_start:run_end]
-                if resampling_applied:
-                    run = resample_poly(run, up, down, axis=0, padtype="line")
-                for offset in range(0, len(run), 128):
-                    check_cancelled()
-                    chunk = run[offset:offset + 128]
-                    partial = execute_source_solve(solver_fn, chunk, effective_sfreq, kept_names, asset_dir=self._asset_dir,
-                                        snr=request.snr, check_cancelled=check_cancelled)
-                    values = np.sum(partial.scores, axis=1, dtype=np.float64)
-                    summary_sum = values if summary_sum is None else summary_sum + values
-                    summary_count += len(chunk)
-            if not summary_count:
-                raise SourceLocalizationUnavailableError("SOURCE_LOCALIZATION_INSUFFICIENT_CLEAN_DATA", "没有可用于汇总的有效样本。")
-            summary_vec = summary_sum / summary_count
-
-            rem_ev = getattr(prepared, "artifact_removal_evidence", None) or {}
-            rem_method = str(rem_ev.get("method") or (rem_spec.method if rem_spec.is_active else "none"))
-            rem_applied = bool(rem_ev.get("applied", False))
-            rem_status = rem_ev.get("status")
-            rem_reason = str(rem_status) if rem_status and not rem_applied else None
-            ica_applied = rem_applied and rem_method == "ica_infomax"
-            ica_model_fp = str(rem_ev["ica_fit_fingerprint"]) if rem_ev.get("ica_fit_fingerprint") else None
-            ica_decision_digest = str(rem_ev["decision_digest"]) if rem_ev.get("decision_digest") else None
-
-            warnings: list[str] = []
-            if excluded_channels:
-                warnings.append(f"已排除非皮层/非标准通道：{', '.join(excluded_channels)}")
-            if any(not s.available for s in slots):
-                warnings.append("部分采样时刻位于坏段或无效样本间隙，已保持不可用且未插值填充。")
+            rem = extract_artifact_removal_metadata(prepared, rem_spec)
+            warnings = collect_source_warnings(excluded_channels, policy, slots)
 
             evidence = SourceLocalizationEvidenceBundle(
-                verified_reference=verified_ref,
-                montage_snapshot_sha256=montage_sha,
-                channel_label_map=label_map,
-                excluded_channels=excluded_channels,
-                effective_start_s=actual_start_s,
-                effective_end_s=actual_end_s,
+                verified_reference=verified_ref, montage_snapshot_sha256=montage_sha,
+                channel_label_map=label_map, excluded_channels=excluded_channels,
+                effective_start_s=actual_start_s, effective_end_s=actual_end_s,
+                frequency_band_id=band.band_id, frequency_band_label=band.band_label,
+                effective_clean_duration_s=effective_clean_duration_s, edge_trim_s=policy.edge_trim_s,
                 bad_channel_policy=bad_spec.policy if bad_spec.is_active else "none",
                 artifact_rejection_policy=art_spec.policy if art_spec.is_active else "none",
-                artifact_removal_requested=rem_spec.method if rem_spec.is_active else "none",
-                artifact_removal_method=rem_method,
-                artifact_removal_applied=rem_applied,
-                artifact_removal_reason=rem_reason,
-                ica_applied=ica_applied,
-                ica_review_model_fingerprint=ica_model_fp,
-                ica_decision_digest=ica_decision_digest,
-                preprocessing_identity=source_id,
+                artifact_removal_requested=rem["requested"], artifact_removal_method=rem["method"],
+                artifact_removal_applied=rem["applied"], artifact_removal_reason=rem["reason"],
+                ica_applied=rem["ica_applied"], ica_review_model_fingerprint=rem["ica_model_fp"],
+                ica_decision_digest=rem["ica_decision_digest"], preprocessing_identity=source_id,
                 source_recording_sha256=getattr(target_recording, "source_sha256", None),
-                original_sfreq_hz=orig_sfreq,
-                effective_sfreq_hz=effective_sfreq,
-                resampling_applied=resampling_applied,
-                clean_sample_ratio=clean_ratio,
-                annotated_artifact_ratio=annotated_ratio,
-                model_version=model_version,
-                manifest_sha256=manifest_sha256,
-                warnings=warnings,
+                original_sfreq_hz=orig_sfreq, effective_sfreq_hz=effective_sfreq,
+                resampling_applied=resampling_applied, clean_sample_ratio=clean_ratio,
+                effective_sample_ratio=effective_sample_ratio, annotated_artifact_ratio=annotated_ratio, model_version=model_version,
+                manifest_sha256=manifest_sha256, warnings=warnings,
             )
             response = build_source_localization_response(
                 recording_id=recording_id,
                 request_id=request_id,
                 request=request,
                 result=result,
-                summary_vec=summary_vec,
+                window_summary=window_summary,
                 asset_dir=self._asset_dir,
                 slots=slots,
                 evidence=evidence,

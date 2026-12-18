@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
+using BrainPlatform.Desktop.Modules.Review.ViewModels;
 
 namespace BrainPlatform.Desktop.Modules.Review.Views.SourceLocalization;
 
@@ -167,27 +168,15 @@ public sealed class SourceCortexCanvasControl : FrameworkElement
             return;
         }
 
-        string? b64 = Response.SummaryValuesF32B64;
-        string? peakHemi = Response.PeakHemi;
-        int? peakVert = Response.PeakVertexIndex;
-        if (ActiveFrameIndex >= 0 && ActiveFrameIndex < Response.Frames.Count)
+        var sel = SourceLocalizationBandOptions.ResolveDisplaySelection(Response, ActiveFrameIndex);
+        if (!sel.IsAvailable || string.IsNullOrWhiteSpace(sel.ValuesF32B64))
         {
-            var frame = Response.Frames[ActiveFrameIndex];
-            if (!frame.Available || string.IsNullOrWhiteSpace(frame.ValuesF32B64))
-            {
-                DrawCenterNotice(dc, "该时刻位于坏段或非有限样本间隙，已保持不可用（无零值填充）。", Color.FromRgb(180, 83, 9));
-                return;
-            }
-            b64 = frame.ValuesF32B64;
-            peakHemi = frame.PeakHemi;
-            peakVert = frame.PeakVertexIndex;
-        }
-
-        if (string.IsNullOrWhiteSpace(b64))
-        {
-            DrawCenterNotice(dc, "暂无有效皮层估计数组。", Color.FromRgb(71, 85, 105));
+            DrawCenterNotice(dc, sel.UnavailableReason ?? "暂无有效皮层估计数组。", Color.FromRgb(71, 85, 105));
             return;
         }
+        var b64 = sel.ValuesF32B64;
+        var peakHemi = sel.PeakHemi;
+        var peakVert = sel.PeakVertexIndex;
 
         if (!TryDecodeScores(b64, SurfaceGeometry.VertexCount, out var scores, out var decodeError))
         {

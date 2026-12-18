@@ -3,19 +3,19 @@
 - **总体结论**：`PASSED (仿真矩阵通过)`
 - **算法 / 模型**：`source-localization-v2-full-window-summary` / `fsaverage-ico5-bem3-sloreta-v1` (MNE `1.13.2`)
 - **冻结逆解**：`sLORETA` (`loose=0.2, depth=0.8, snr=3.0`)
-- **验证代码基线**：`2fa098d9437b9bfd6c4d37bafeed62c6b4765662`（工作树修改：`True`）
+- **验证代码基线**：`a4c3ff29102cf4aa6d957b84effda362266935db`（工作树修改：`True`）
 - **运行时**：Python `3.12.0` / NumPy `2.5.5` / MNE `1.13.2`
 - **验证代码 SHA-256**：
-  - `backend/scripts/run_source_localization_validation.py`: `3aedaefc7e7e3bd26bfeac420cd15142ce47a80d23571af04dd6884e81561bfe`
+  - `backend/scripts/run_source_localization_validation.py`: `4ea9d998c15324716f7a95827da86a8d5e26820cf780f1913b48cdafe7e72816`
   - `backend/scripts/source_localization_validation_sim.py`: `47aab3dfdc97daed24e96d7d2e9db3f49f8049b1bc6976019563c5ebbc5ddf70`
-  - `backend/scripts/source_localization_validation_report.py`: `25ad8f1c6f982fcc94a64db238b1b44d841ce8d575a337e228345ab12429d0b5`
-  - `backend/app/scientific/primitives/source_forward_inverse.py`: `9a808517cecc03ec713fc7b675a95be5943ca7085a28a22ef13101ae44ebf4f1`
+  - `backend/scripts/source_localization_validation_report.py`: `93dca59414ddc0d2667d6faaadbb563b1966e9f5bd492df1d240a24fe6864f87`
+  - `backend/app/scientific/primitives/source_forward_inverse.py`: `9633730e3dd5b71d8b92d8a1718c8e9b273bbdd196cb45b16afeb3b359f08f3b`
   - `backend/app/scientific/primitives/source_geometry.py`: `ffce3cca8bca20e5821c98c772b20ce7ee43b888005dcf1c7e3efa9e5c3dfdfd`
-  - `backend/app/scientific/primitives/source_model_approval.py`: `9e91e2337e326bdd3c259194a928f09f9b2697de0ef8048f454adeebd4bf7f33`
+  - `backend/app/scientific/primitives/source_model_approval.py`: `2e72e7f185eeb8cda9e752fce94bf8fdaa56e0ad737e7a7483cdc622b78c3a05`
 
 ## 数学不变量
 - 投影一致性误差：`1.137e-13`
-- 等价 REF/AVG 不变性误差：`1.478e-12`
+- 等价 REF/AVG 不变性误差：`1.364e-12`
 - 通道顺序置换不变性误差：`0.000e+00`
 
 ## dSPM vs sLORETA 标定对照（名义浅层 SNR=5）

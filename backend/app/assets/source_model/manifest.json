@@ -33,7 +33,7 @@
     "fsaverage-src.fif": 17532127,
     "fsaverage-trans.fif": 212,
     "LICENSE_NOTICE.txt": 42131,
-    "validation_report.json": 405206
+    "validation_report.json": 390170
   },
   "sha256": {
     "fsaverage-bem-sol.fif": "ad6a6edd2a3793e7a0d916bafe149690ec9f95e0a591dbeaf86ff5ab2150360f",
@@ -44,7 +44,7 @@
   "scientific_validation": {
     "passed": true,
     "report_file": "validation_report.json",
-    "report_sha256": "ed0386056877e436e3e67c7ccf4fec99cfb1cb840cb577695574c43a8a2a238c"
+    "report_sha256": "45e81ca394b552e187810ce6fbf20c03456e6c5a8cc7912ddbd30bdb24e12ed9"
   },
   "algorithm_version": "source-localization-v2-full-window-summary",
   "license_review_status": "pending_third_party_redistribution_review"

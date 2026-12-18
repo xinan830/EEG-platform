@@ -39,7 +39,7 @@ _STANDARD_BY_UPPER: dict[str, str] = {ch.upper(): ch for ch in STANDARD_19_EEG_C
 _CACHE_LOCK = threading.Lock()
 _KEY_LOCKS = tuple(threading.Lock() for _ in range(32))
 _FORWARD_CACHE: OrderedDict[tuple[str, tuple[str, ...], float], dict[str, object]] = OrderedDict()
-_INVERSE_CACHE: OrderedDict[tuple[str, tuple[str, ...], float, float, float, str], object] = OrderedDict()
+_INVERSE_CACHE: OrderedDict[tuple[object, ...], object] = OrderedDict()
 
 
 def _get_key_lock(key: object) -> threading.Lock:
@@ -305,10 +305,12 @@ def _solve_template_sloreta_unchecked(
 
     # Explicitly apply the common average-reference projector to measured data.
     evoked = mne.EvokedArray(np.ascontiguousarray(x_in[:, sensor_order].T), info_proj, verbose="ERROR")
-    evoked.apply_proj()
+    evoked.apply_proj(verbose="ERROR")
+    lambda2 = 1.0 / float(snr * snr)
 
     if noise_cov is None:
-        inv_key = (manifest_sha, canonical, float(sfreq_hz), float(loose), float(depth), noise_cov_source)
+        inv_key = (manifest_sha, canonical, float(sfreq_hz), float(loose), float(depth),
+                   noise_cov_source, method, lambda2, evoked.nave)
         with _CACHE_LOCK:
             inv = _INVERSE_CACHE.get(inv_key)
             if inv is not None:
@@ -325,6 +327,12 @@ def _solve_template_sloreta_unchecked(
                     inv = mne.minimum_norm.make_inverse_operator(
                         info_proj, fwd_surf, cov, loose=float(loose), depth=float(depth), verbose="ERROR"
                     )
+                    # Prepare only a private, newly built operator before publishing it.
+                    check_cancelled()
+                    inv = mne.minimum_norm.prepare_inverse_operator(
+                        inv, evoked.nave, lambda2, method, copy=False, verbose="ERROR"
+                    )
+                    check_cancelled()
                     with _CACHE_LOCK:
                         _INVERSE_CACHE[inv_key] = inv
                         _INVERSE_CACHE.move_to_end(inv_key)
@@ -344,8 +352,9 @@ def _solve_template_sloreta_unchecked(
         )
 
     check_cancelled()
-    lambda2 = 1.0 / float(snr * snr)
-    stc = mne.minimum_norm.apply_inverse(evoked, inv, lambda2=lambda2, method=method, verbose="ERROR")
+    stc = mne.minimum_norm.apply_inverse(
+        evoked, inv, lambda2=lambda2, method=method, prepared=noise_cov is None, verbose="ERROR"
+    )
     check_cancelled()
     scores = np.abs(np.asarray(stc.data, dtype=np.float64))
     if not np.all(np.isfinite(scores)):
@@ -360,12 +369,8 @@ def _solve_template_sloreta_unchecked(
     peak_hemi_idx = peak_global if peak_global < lh_nuse else peak_global - lh_nuse
     peak_pos_mm = tuple(float(v * 1000.0) for v in src_rr_mri[peak_global])
     frame_peaks = tuple(
-        (
-            float(src_rr_mri[int(np.argmax(scores[:, col_idx])), 0] * 1000.0),
-            float(src_rr_mri[int(np.argmax(scores[:, col_idx])), 1] * 1000.0),
-            float(src_rr_mri[int(np.argmax(scores[:, col_idx])), 2] * 1000.0),
-        )
-        for col_idx in range(scores.shape[1])
+        (float(x), float(y), float(z))
+        for x, y, z in src_rr_mri[np.argmax(scores, axis=0)] * 1000.0
     )
     dists_mm = np.linalg.norm(src_rr_mri - src_rr_mri[peak_global], axis=1) * 1000.0
     weights_sq = mean_scores * mean_scores

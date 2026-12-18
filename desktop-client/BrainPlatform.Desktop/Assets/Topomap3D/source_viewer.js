@@ -15,6 +15,7 @@ const centerNotice = document.getElementById("center-notice");
 const tooltip = document.getElementById("vertex-tooltip");
 const colorbarCanvas = document.getElementById("colorbar-canvas");
 const colorbarCard = document.getElementById("colorbar-card");
+const colorbarTitleEl = document.getElementById("colorbar-title");
 const sourceTopBar = document.getElementById("source-top-bar");
 const bottomStack = document.querySelector(".bottom-left-stack");
 const hintPill = document.getElementById("hint-pill");
@@ -46,6 +47,7 @@ const state = {
   cortexMesh: null, cortexSolidMat: null, cortexXrayMat: null, cortexData: null,
   peakGroup: null, selectedGroup: null, scores: null, displayScores: null, maxScore: 1e-6,
   peakGlobal: -1, peakPositionMm: null, peakValue: null, frameLabel: "",
+  colorbarTitle: "sLORETA\n(无量纲)", valueLabel: "sLORETA",
   selectedGlobal: -1, pointerDownX: 0, pointerDownY: 0, hasValidValues: false,
 };
 
@@ -66,6 +68,7 @@ function redrawColorbar() {
     }
   }
   ctx.putImageData(img, 0, 0);
+  if (colorbarTitleEl) colorbarTitleEl.innerText = state.colorbarTitle || "sLORETA\n(无量纲)";
   const mx = state.hasValidValues ? state.maxScore : 1.0;
   document.getElementById("tick-max").textContent = mx.toFixed(2);
   document.getElementById("tick-mid").textContent = (mx * 0.5).toFixed(2);
@@ -82,12 +85,12 @@ function updateCamera() {
   camera.lookAt(camState.target);
 }
 
-function positionSphereMarker(key, idx, radius, coreColor, haloColor, renderOrder) {
+function positionSphereMarker(key, idx, radius, coreColor, rimColor, renderOrder) {
   if (!state[key]) {
     const grp = new THREE.Group();
     grp.add(
       new THREE.Mesh(new THREE.SphereGeometry(radius, 20, 16), new THREE.MeshBasicMaterial({ color: coreColor })),
-      new THREE.Mesh(new THREE.SphereGeometry(radius * 1.65, 20, 16), new THREE.MeshBasicMaterial({ color: haloColor, transparent: true, opacity: 0.45, depthWrite: false }))
+      new THREE.Mesh(new THREE.SphereGeometry(radius * 1.38, 20, 16), new THREE.MeshBasicMaterial({ color: rimColor, side: THREE.BackSide }))
     );
     grp.renderOrder = renderOrder;
     grp.visible = false;
@@ -124,7 +127,8 @@ function getActiveMriTarget() {
       isValidSourcePeak({ peakHemi: state.peakGlobal >= EXPECTED_HEMI_VERTICES ? "rh" : "lh", peakVertexIndex: state.peakGlobal % EXPECTED_HEMI_VERTICES, peakPositionMm: state.peakPositionMm })) {
     const d = describeVertex(state.peakGlobal);
     const pv = Number.isFinite(state.peakValue) ? state.peakValue.toFixed(3) : state.maxScore.toFixed(3);
-    return { mni305Mm: state.peakPositionMm, label: `sLORETA 峰值 ${d.hemiShort} #${d.hemiVert} (${d.regionLabel}, ${pv})${state.frameLabel ? " · " + state.frameLabel : ""}` };
+    const lbl = state.valueLabel || "sLORETA";
+    return { mni305Mm: state.peakPositionMm, label: `${lbl} 峰值 ${d.hemiShort} #${d.hemiVert} (${d.regionLabel}, ${pv})${state.frameLabel ? " · " + state.frameLabel : ""}` };
   }
   return null;
 }
@@ -178,9 +182,9 @@ function repaintCortex() {
 
   const peakDisplay = getDisplayIndexForSourceVertex(state.peakGlobal, state.cortexData.displayMapping);
   if (state.hasValidValues && peakDisplay >= 0 && peakDisplay < n)
-    positionSphereMarker("peakGroup", peakDisplay, 0.022, 0xdc2626, 0xfef08a, 6);
+    positionSphereMarker("peakGroup", peakDisplay, 0.0085, 0xffffff, 0x0f172a, 6);
   if (state.hasValidValues && state.selectedGlobal >= 0 && state.selectedGlobal < n)
-    positionSphereMarker("selectedGroup", state.selectedGlobal, 0.020, 0x0ea5e9, 0xbae6fd, 7);
+    positionSphereMarker("selectedGroup", state.selectedGlobal, 0.0080, 0x0ea5e9, 0xffffff, 7);
   redrawColorbar();
   applyMaterialAndShellVisibility();
 }
@@ -253,6 +257,8 @@ function applySourceValues(msg) {
   state.peakPositionMm = validPeak ? msg.peakPositionMm : null;
   state.peakValue = typeof msg.peakValue === "number" ? msg.peakValue : null;
   state.frameLabel = typeof msg.frameLabel === "string" ? msg.frameLabel : "";
+  state.colorbarTitle = typeof msg.colorbarTitle === "string" && msg.colorbarTitle ? msg.colorbarTitle : "sLORETA\n(无量纲)";
+  state.valueLabel = typeof msg.valueLabel === "string" && msg.valueLabel ? msg.valueLabel : "sLORETA";
   state.selectedGlobal = -1;
   state.hasValidValues = true;
   centerNotice.classList.add("hidden");
@@ -306,7 +312,8 @@ host.addEventListener("pointermove", (ev) => {
   const { rect, vIdx } = raycastCortexVertex(ev.clientX, ev.clientY);
   if (vIdx < 0) { tooltip.style.display = "none"; return; }
   const d = describeVertex(vIdx, true);
-  tooltip.innerHTML = `<div><strong>${d.hemiLabel} #${d.hemiVert}</strong></div><div class="sub">${d.regionLabel}</div><div class="val">sLORETA: ${state.displayScores[vIdx].toFixed(3)}</div>`;
+  const lbl = state.valueLabel || "sLORETA";
+  tooltip.innerHTML = `<div><strong>${d.hemiLabel} #${d.hemiVert}</strong></div><div class="sub">${d.regionLabel}</div><div class="val">${lbl}: ${state.displayScores[vIdx].toFixed(3)}</div>`;
   tooltip.style.left = `${Math.min(rect.width - 180, ev.clientX - rect.left + 12)}px`;
   tooltip.style.top = `${Math.max(8, ev.clientY - rect.top - 10)}px`;
   tooltip.style.display = "block";

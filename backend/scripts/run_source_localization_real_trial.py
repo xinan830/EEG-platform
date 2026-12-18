@@ -149,7 +149,8 @@ def _build_montage_snapshots(labels: list[str], channel_types: tuple[str, ...]) 
     }
 
 
-def _import_with_snapshots(recs: RecordingService, name: str, raw_bytes: bytes, labels: list[str]):
+def _import_with_snapshots(recs: RecordingService, name: str, raw_bytes: bytes, labels: list[str], *,
+                           verification_id: str | None = None):
     from app.models.recording import RecordingSummary
     from app.persistence import connect_database
     from app.persistence.repositories.recording import RecordingRepository
@@ -157,10 +158,12 @@ def _import_with_snapshots(recs: RecordingService, name: str, raw_bytes: bytes, 
     rec = recs.create_imported_recording(name, ".edf", raw_bytes)
     snaps = _build_montage_snapshots(labels, tuple(rec.channel_types))
     recs._catalog.delete(rec.id)
+    if verification_id is not None:
+        snaps["id"] = verification_id
     updated = RecordingSummary(**{**rec.__dict__, **snaps})
     with connect_database(recs._catalog._database_path) as conn:
         RecordingRepository.insert_with_metadata(conn, updated)
-    return recs.require_recording(rec.id)
+    return recs.require_recording(updated.id)
 
 
 def _decode_frame_scores(resp) -> list[np.ndarray]:

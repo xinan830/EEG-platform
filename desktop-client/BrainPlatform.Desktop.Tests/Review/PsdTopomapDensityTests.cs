@@ -6,6 +6,31 @@ namespace BrainPlatform.Desktop.Tests.Review;
 public sealed class PsdTopomapDensityTests
 {
     [Fact]
+    public void MontageSwitchKeepsElectrodeAndSeparatesSpectrumAndMapStatus()
+    {
+        var model = new PsdReviewAnalysisViewModel { SelectedTopomapBandId = "alpha" };
+        model.SetChannels(["Fp1-REF", "O2-REF"]);
+        model.SelectedChannel = "O2-REF";
+        model.SetChannels(["Fp1-AVG", "O2-AVG"]);
+        Assert.Equal("O2-AVG", model.SelectedChannel);
+        Assert.DoesNotContain("O2-REF", model.Channels);
+        var spectrumMessage = model.StatusText;
+        model.SelectedView = "脑电地形图";
+        model.SetTopomapStatus("地图加载失败");
+        Assert.Equal("地图加载失败", model.StatusText);
+        model.ApplyTopomap(Response(Field("psd.band-mean-density.alpha", "V^2/Hz")));
+        Assert.Empty(model.StatusText);
+        model.SelectedView = "频谱";
+        Assert.Equal(spectrumMessage, model.StatusText);
+        model.SetChannels(["Fp1-REF", "O2-REF"]);
+        Assert.Equal("O2-REF", model.SelectedChannel);
+        model.SetChannels(["Fp1", "O2"]);
+        Assert.Equal("O2", model.SelectedChannel);
+        model.SetChannels(["O2-REF", "O2-AVG"]);
+        Assert.Equal("O2", model.SelectedChannel);
+    }
+
+    [Fact]
     public void Presenter_keeps_backend_density_without_recomputing_or_converting_it()
     {
         var model = new PsdReviewAnalysisViewModel { SelectedTopomapBandId = "alpha", SelectedView = "脑电地形图" };

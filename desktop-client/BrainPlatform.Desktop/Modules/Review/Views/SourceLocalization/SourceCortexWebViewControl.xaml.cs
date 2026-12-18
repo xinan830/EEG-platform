@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BrainPlatform.Desktop.Infrastructure.Diagnostics;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
+using BrainPlatform.Desktop.Modules.Review.ViewModels;
 using BrainPlatform.Desktop.Shared.Controls.Topomap;
 using Microsoft.Web.WebView2.Core;
 
@@ -300,34 +301,13 @@ public partial class SourceCortexWebViewControl : UserControl
                 cortexSent = true;
             }
 
-            string? b64 = response.SummaryValuesF32B64;
-            string? peakHemi = response.PeakHemi;
-            int? peakVert = response.PeakVertexIndex;
-            IReadOnlyList<double>? peakPosMm = response.PeakPositionMm;
-            double? peakValue = response.PeakValue;
-            string frameLabel = "平均活动";
-            if (activeFrameIndex >= 0 && activeFrameIndex < response.Frames.Count)
+            var sel = SourceLocalizationBandOptions.ResolveDisplaySelection(response, activeFrameIndex);
+            if (!sel.IsAvailable || string.IsNullOrWhiteSpace(sel.ValuesF32B64))
             {
-                var f = response.Frames[activeFrameIndex];
-                if (!f.Available || string.IsNullOrWhiteSpace(f.ValuesF32B64))
-                {
-                    PostClearState("该时刻位于坏段或非有限样本间隙，已保持不可用（无零值填充）。", isError: false);
-                    return;
-                }
-                b64 = f.ValuesF32B64;
-                peakHemi = f.PeakHemi;
-                peakVert = f.PeakVertexIndex;
-                peakPosMm = f.PeakPositionMm;
-                peakValue = f.PeakValue;
-                frameLabel = $"第 {activeFrameIndex + 1} 帧 ({(f.ActualTimeSeconds ?? f.TimeSeconds):F2}s)";
-            }
-
-            if (string.IsNullOrWhiteSpace(b64))
-            {
-                PostClearState("暂无有效皮层估计数组。", isError: false);
+                PostClearState(sel.UnavailableReason ?? "暂无有效皮层估计数组。", isError: false);
                 return;
             }
-            if (!SourceCortexCanvasControl.TryDecodeScores(b64, surface.VertexCount, out _, out var decodeError))
+            if (!SourceCortexCanvasControl.TryDecodeScores(sel.ValuesF32B64, surface.VertexCount, out _, out var decodeError))
             {
                 PostClearState(decodeError, isError: true);
                 return;
@@ -336,12 +316,14 @@ public partial class SourceCortexWebViewControl : UserControl
             WebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
             {
                 type = "setSourceValues",
-                valuesF32B64 = b64,
-                peakHemi,
-                peakVertexIndex = peakVert,
-                peakPositionMm = peakPosMm,
-                peakValue,
-                frameLabel,
+                valuesF32B64 = sel.ValuesF32B64,
+                peakHemi = sel.PeakHemi,
+                peakVertexIndex = sel.PeakVertexIndex,
+                peakPositionMm = sel.PeakPositionMm,
+                peakValue = sel.PeakValue,
+                frameLabel = sel.FrameLabel,
+                colorbarTitle = sel.ColorbarTitle,
+                valueLabel = sel.ValueLabel,
             }));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

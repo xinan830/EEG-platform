@@ -252,8 +252,8 @@ public sealed partial class RecordingReviewViewModel
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
-            PsdAnalysis.SetStatus($"PSD 地形图读取失败：{exception.Message}");
             PsdAnalysis.ClearTopomap();
+            PsdAnalysis.SetTopomapStatus($"PSD 地形图读取失败：{exception.Message}");
         }
     }
 

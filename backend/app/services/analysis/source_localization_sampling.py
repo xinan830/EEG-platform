@@ -25,6 +25,17 @@ class SampledTimeSlot:
     reason: str | None = None
 
 
+@dataclass(frozen=True)
+class SampledSourceWindow:
+    """Sparse display vectors reference the same clean runs used for the full-window summary."""
+
+    slots: list[SampledTimeSlot]
+    frame_vectors: list[np.ndarray]
+    clean_runs: list[np.ndarray]
+    effective_clean_samples_orig: int = 0
+    clean_intervals: tuple[tuple[int, int], ...] = ()
+
+
 def contiguous_true_runs(mask: np.ndarray) -> list[tuple[int, int]]:
     """Return half-open [start, end) intervals where mask is True."""
     runs: list[tuple[int, int]] = []
@@ -103,26 +114,85 @@ def resample_clean_runs_and_sample_slots(
     up: int,
     down: int,
     resampling_applied: bool,
+    edge_trim_s: float = 0.0,
+    min_clean_run_s: float = 0.0,
+    left_boundary_is_gap: bool = True,
+    right_boundary_is_gap: bool = True,
+    padded_valid_mask: np.ndarray | None = None,
+    pad_start: int | None = None,
+    total_samples: int | None = None,
     check_cancelled: Callable[[], None] = lambda: None,
-) -> tuple[list[SampledTimeSlot], list[np.ndarray]]:
+) -> SampledSourceWindow:
     """Resample each contiguous clean run independently and sample exact time slots."""
     min_run_samples = max(8, 2 * down) if resampling_applied else 1
-    runs = contiguous_true_runs(valid_mask)
+    min_band_samples = int(math.ceil(min_clean_run_s * orig_sfreq)) if min_clean_run_s > 0.0 else 0
+    trim_n = int(math.ceil(edge_trim_s * orig_sfreq)) if edge_trim_s > 0.0 else 0
+    short_reason = (
+        "CLEAN_RUN_TOO_SHORT_FOR_RESAMPLING"
+        if edge_trim_s <= 0.0 and min_clean_run_s <= 0.0
+        else "CLEAN_RUN_TOO_SHORT_FOR_BAND_FILTER"
+    )
+    n_window_samples = end_sample - start_sample
     resampled_runs: list[tuple[int, int, np.ndarray]] = []
     short_runs: list[tuple[int, int]] = []
+    edge_guarded_ranges: list[tuple[int, int]] = []
+    effective_clean_samples_orig = 0
 
-    for rs, re in runs:
-        check_cancelled()
-        abs_rs = start_sample + rs
-        abs_re = start_sample + re
-        if resampling_applied and (re - rs) < min_run_samples:
-            short_runs.append((abs_rs, abs_re))
-            continue
-        chunk = sub_data[rs:re]
-        chunk_out = resample_poly(chunk, up, down, axis=0, padtype="line") if resampling_applied else chunk
-        resampled_runs.append((abs_rs, abs_re, chunk_out))
-
-    n_window_samples = end_sample - start_sample
+    if padded_valid_mask is not None and pad_start is not None and total_samples is not None:
+        pad_end = pad_start + len(padded_valid_mask)
+        for rel_rs, rel_re in contiguous_true_runs(padded_valid_mask):
+            check_cancelled()
+            abs_rs, abs_re = pad_start + rel_rs, pad_start + rel_re
+            ov_s, ov_e = max(start_sample, abs_rs), min(end_sample, abs_re)
+            if ov_e <= ov_s:
+                continue
+            true_left = (abs_rs > pad_start) or (pad_start == 0)
+            true_right = (abs_re < pad_end) or (pad_end == total_samples)
+            if min_band_samples > 0 and true_left and true_right and (abs_re - abs_rs) < min_band_samples:
+                short_runs.append((ov_s, ov_e))
+                continue
+            g_left = (abs_rs + trim_n) if true_left else abs_rs
+            g_right = (abs_re - trim_n) if true_right else abs_re
+            if g_right <= g_left:
+                edge_guarded_ranges.append((ov_s, ov_e))
+                continue
+            eff_s, eff_e = max(start_sample, g_left), min(end_sample, g_right)
+            if ov_s < min(ov_e, eff_s):
+                edge_guarded_ranges.append((ov_s, min(ov_e, eff_s)))
+            if max(ov_s, eff_e) < ov_e:
+                edge_guarded_ranges.append((max(ov_s, eff_e), ov_e))
+            if eff_e <= eff_s:
+                continue
+            if resampling_applied and (eff_e - eff_s) < min_run_samples:
+                short_runs.append((eff_s, eff_e))
+                continue
+            chunk = sub_data[eff_s - start_sample : eff_e - start_sample]
+            chunk_out = resample_poly(chunk, up, down, axis=0, padtype="line") if resampling_applied else chunk
+            resampled_runs.append((eff_s, eff_e, chunk_out))
+            effective_clean_samples_orig += eff_e - eff_s
+    else:
+        for rs, re in contiguous_true_runs(valid_mask):
+            check_cancelled()
+            abs_rs, abs_re = start_sample + rs, start_sample + re
+            touches_left = (rs > 0) or left_boundary_is_gap
+            touches_right = (re < n_window_samples) or right_boundary_is_gap
+            eff_rs = rs + (trim_n if touches_left else 0)
+            eff_re = re - (trim_n if touches_right else 0)
+            if (
+                (re - rs) < max(min_run_samples, min_band_samples)
+                or eff_re <= eff_rs
+                or (resampling_applied and (eff_re - eff_rs) < min_run_samples)
+            ):
+                short_runs.append((abs_rs, abs_re))
+                continue
+            if eff_rs > rs:
+                edge_guarded_ranges.append((abs_rs, start_sample + eff_rs))
+            if eff_re < re:
+                edge_guarded_ranges.append((start_sample + eff_re, abs_re))
+            chunk = sub_data[eff_rs:eff_re]
+            chunk_out = resample_poly(chunk, up, down, axis=0, padtype="line") if resampling_applied else chunk
+            resampled_runs.append((start_sample + eff_rs, start_sample + eff_re, chunk_out))
+            effective_clean_samples_orig += eff_re - eff_rs
     effective_max_frames = min(int(max_time_points), n_window_samples)
     if effective_max_frames <= 1:
         frame_times = np.array([0.5 * (actual_start_s + actual_end_s)], dtype=np.float64)
@@ -163,7 +233,19 @@ def resample_clean_runs_and_sample_slots(
                     actual_time_s=None,
                     sample_index=abs_idx,
                     available=False,
-                    reason="CLEAN_RUN_TOO_SHORT_FOR_RESAMPLING",
+                    reason=short_reason,
+                )
+            )
+            continue
+
+        if any(g_rs <= abs_idx < g_re for g_rs, g_re in edge_guarded_ranges):
+            slots.append(
+                SampledTimeSlot(
+                    time_s=float(t_s),
+                    actual_time_s=None,
+                    sample_index=abs_idx,
+                    available=False,
+                    reason="FILTER_EDGE_TRANSIENT_GUARD",
                 )
             )
             continue
@@ -174,15 +256,19 @@ def resample_clean_runs_and_sample_slots(
         for abs_rs, abs_re, chunk_out in resampled_runs:
             if abs_rs <= abs_idx < abs_re:
                 delta_orig = target_sample - abs_rs
-                abs_idx = min(abs_re - 1, max(abs_rs, round(target_sample)))
                 if not resampling_applied:
+                    abs_idx = min(abs_re - 1, max(abs_rs, round(target_sample)))
                     r_idx = abs_idx - abs_rs
                     actual_time_s = float(abs_idx) / float(orig_sfreq)
                 else:
                     end_on_grid = (actual_end_s * orig_sfreq - abs_rs) * up / down
                     last_index = min(len(chunk_out) - 1, max(0, math.ceil(end_on_grid - 1e-9) - 1))
                     r_idx = min(last_index, max(0, round(delta_orig * up / down)))
-                    actual_time_s = (float(abs_rs) + float(r_idx) * float(down) / float(up)) / float(orig_sfreq)
+                    # Each clean run restarts the polyphase grid. Use the chosen
+                    # output point for both the file timestamp and nearest input index.
+                    actual_sample = abs_rs + Fraction(r_idx * down, up)
+                    abs_idx = min(abs_re - 1, round(actual_sample))
+                    actual_time_s = float(actual_sample) / orig_sfreq
                 output_sample = (abs_rs, r_idx)
                 if output_sample in seen_output_samples:
                     duplicate_output = True
@@ -216,4 +302,7 @@ def resample_clean_runs_and_sample_slots(
                 )
             )
 
-    return slots, valid_vectors
+    return SampledSourceWindow(
+        slots, valid_vectors, [chunk for _, _, chunk in resampled_runs], effective_clean_samples_orig,
+        tuple((left, right) for left, right, _ in resampled_runs),
+    )

@@ -29,9 +29,11 @@ public sealed record SourceLocalizationRequest(
     [property: JsonPropertyName("max_time_points")] int MaxTimePoints = 12,
     [property: JsonPropertyName("snr")] double Snr = 3.0d,
     [property: JsonPropertyName("target_sfreq_hz")] double? TargetSfreqHz = 250.0d,
+    [property: JsonPropertyName("frequency_band")] string? FrequencyBand = null,
     [property: JsonPropertyName("low_hz")] double LowHz = 1.0d,
     [property: JsonPropertyName("high_hz")] double HighHz = 40.0d,
     [property: JsonPropertyName("notch_hz")] double? NotchHz = 50.0d,
+    [property: JsonPropertyName("summary_mode")] string SummaryMode = "rms",
     [property: JsonPropertyName("preprocessing")] OfflinePreprocessingConfigPayload? Preprocessing = null);
 
 public sealed record SourceLocalizationFrameDto(
@@ -103,7 +105,15 @@ public sealed record SourceLocalizationProvenanceDto(
     [property: JsonPropertyName("display_mapping_id")] string DisplayMappingId = "",
     [property: JsonPropertyName("display_mapping_asset_sha256")] string DisplayMappingAssetSha256 = "",
     [property: JsonPropertyName("source_recording_sha256")] string? SourceRecordingSha256 = null,
-    [property: JsonPropertyName("backend_implementation_version")] string BackendImplementationVersion = "");
+    [property: JsonPropertyName("backend_implementation_version")] string BackendImplementationVersion = "",
+    [property: JsonPropertyName("frequency_band_id")] string FrequencyBandId = "broadband",
+    [property: JsonPropertyName("frequency_band_label")] string FrequencyBandLabel = "宽带 (1–40 Hz)",
+    [property: JsonPropertyName("summary_mode")] string SummaryMode = "rms",
+    [property: JsonPropertyName("summary_unit")] string SummaryUnit = "sLORETA RMS (dimensionless standardized score)",
+    [property: JsonPropertyName("effective_clean_duration_s")] double EffectiveCleanDurationSeconds = 0.0,
+    [property: JsonPropertyName("summary_sample_count")] int SummarySampleCount = 0,
+    [property: JsonPropertyName("edge_trim_s")] double EdgeTrimSeconds = 0.0,
+    [property: JsonPropertyName("effective_sample_ratio")] double EffectiveSampleRatio = 0.0);
 
 public sealed record SourceLocalizationResponse(
     [property: JsonPropertyName("recording_id")] string RecordingId,
@@ -122,4 +132,35 @@ public sealed record SourceLocalizationResponse(
     [property: JsonPropertyName("peak_value")] double? PeakValue,
     [property: JsonPropertyName("spatial_dispersion_mm")] double? SpatialDispersionMm,
     [property: JsonPropertyName("warnings")] IReadOnlyList<string> Warnings,
-    [property: JsonPropertyName("provenance")] SourceLocalizationProvenanceDto? Provenance);
+    [property: JsonPropertyName("provenance")] SourceLocalizationProvenanceDto? Provenance,
+    [property: JsonPropertyName("summary_mode")] string SummaryMode = "rms",
+    [property: JsonPropertyName("summary_rms_values_f32_b64")] string? SummaryRmsValuesF32B64 = null,
+    [property: JsonPropertyName("summary_mean_values_f32_b64")] string? SummaryMeanValuesF32B64 = null,
+    [property: JsonPropertyName("rms_peak_hemi")] string? RmsPeakHemi = null,
+    [property: JsonPropertyName("rms_peak_vertex_index")] int? RmsPeakVertexIndex = null,
+    [property: JsonPropertyName("rms_peak_position_mm")] IReadOnlyList<double>? RmsPeakPositionMm = null,
+    [property: JsonPropertyName("rms_peak_value")] double? RmsPeakValue = null,
+    [property: JsonPropertyName("rms_spatial_dispersion_mm")] double? RmsSpatialDispersionMm = null,
+    [property: JsonPropertyName("mean_peak_hemi")] string? MeanPeakHemi = null,
+    [property: JsonPropertyName("mean_peak_vertex_index")] int? MeanPeakVertexIndex = null,
+    [property: JsonPropertyName("mean_peak_position_mm")] IReadOnlyList<double>? MeanPeakPositionMm = null,
+    [property: JsonPropertyName("mean_peak_value")] double? MeanPeakValue = null,
+    [property: JsonPropertyName("mean_spatial_dispersion_mm")] double? MeanSpatialDispersionMm = null,
+    [property: JsonPropertyName("dk_lobe_area_rms")] IReadOnlyList<SourceLobeRms>? DkLobeAreaRms = null);
+
+public sealed record SourceLobeRms(
+    [property: JsonPropertyName("lobe")] string Lobe,
+    [property: JsonPropertyName("left")] double Left,
+    [property: JsonPropertyName("right")] double Right,
+    [property: JsonPropertyName("li_percent")] double? LiPercent)
+{
+    [JsonIgnore]
+    public string Label => Lobe switch
+    {
+        "frontal" => "额叶", "parietal" => "顶叶",
+        "temporal" => "颞叶", "occipital" => "枕叶", _ => Lobe
+    };
+
+    [JsonIgnore]
+    public string LiText => LiPercent is double li ? $"{li:+0.00;-0.00;0.00}%" : "—";
+}

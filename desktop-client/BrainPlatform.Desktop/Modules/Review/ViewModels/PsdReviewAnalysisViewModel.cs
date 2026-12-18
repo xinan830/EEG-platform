@@ -14,7 +14,9 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
 
     private readonly PsdPreviewState preview = new();
     private readonly ResearchChannelSelection channelSelection = new();
+    private bool updatingChannels;
     private string statusText = "PSD 尚未准备。";
+    private string topomapStatus = string.Empty;
     private IReadOnlyList<string> channels = [];
     private string? selectedChannel;
     private string selectedTopomapBandId = "delta";
@@ -66,7 +68,18 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
             RaisePropertyChanged(nameof(TopomapField));
         }
     }
-    public string SelectedView { get => selectedView; set { if (SetProperty(ref selectedView, value)) { RaisePropertyChanged(nameof(IsTopomapSelected)); RaisePropertyChanged(nameof(IsSpectrumSelected)); RaisePropertyChanged(nameof(CurrentRangeText)); } } }
+    public string SelectedView
+    {
+        get => selectedView;
+        set
+        {
+            if (!SetProperty(ref selectedView, value)) return;
+            RaisePropertyChanged(nameof(IsTopomapSelected));
+            RaisePropertyChanged(nameof(IsSpectrumSelected));
+            RaisePropertyChanged(nameof(CurrentRangeText));
+            RaisePropertyChanged(nameof(StatusText));
+        }
+    }
     public IReadOnlyList<string> ViewOptions { get; } = ["频谱", "脑电地形图"];
     public IReadOnlyList<string> ScopeOptions { get; } = [ScopeSummary, ScopeWindow];
     public string SelectedScope
@@ -104,14 +117,23 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
 
     public void SetChannels(IEnumerable<string> value)
     {
+        var options = value.ToArray();
         var nextSelection = channelSelection.ReplaceOptions(
-            value,
-            SelectedChannel,
+            options,
+            ResearchChannelSelection.MatchDisplayElectrode(options, SelectedChannel),
             options => Channels = options);
         if (!string.Equals(SelectedChannel, nextSelection, StringComparison.Ordinal))
-            SelectedChannel = nextSelection;
+        {
+            updatingChannels = true;
+            try { SelectedChannel = nextSelection; }
+            finally { updatingChannels = false; }
+        }
     }
-    public string StatusText { get => statusText; private set => SetProperty(ref statusText, value); }
+    public string StatusText
+    {
+        get => IsTopomapSelected ? topomapStatus : statusText;
+        private set => SetProperty(ref statusText, value);
+    }
 
     public void ApplyFullRunSummary(PsdRunSummaryResponse summary)
     {
@@ -128,6 +150,8 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
 
     public void RefreshDisplayedSpectrum()
     {
+        // A result-driven selection change must not reproject the previous montage.
+        if (updatingChannels || channelSelection.IsRefreshing) return;
         if (IsSummaryScopeSelected)
         {
             ProjectFullRunSummary();
@@ -189,12 +213,7 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
 
         try
         {
-            if (summary.ChannelOrder.Count == 0) throw new InvalidOperationException("PSD 全段汇总缺少有序通道列表。");
-            if (!Channels.SequenceEqual(summary.ChannelOrder, StringComparer.OrdinalIgnoreCase))
-                SetChannels(summary.ChannelOrder);
-            var channelIndex = summary.ChannelOrder.ToList().FindIndex(item =>
-                string.Equals(item, SelectedChannel, StringComparison.OrdinalIgnoreCase));
-            if (channelIndex < 0) throw new InvalidOperationException("显示通道不属于当前 PSD 全段汇总结果。");
+            var channelIndex = ResolveDisplayIndex(summary.ChannelOrder);
             ProjectMatrix(
                 summary.Axes, summary.AxisUnits,
                 summary.Arrays, summary.ArrayUnits,
@@ -230,21 +249,11 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
         {
             if (response.DynamicResponse is { } dynamic)
             {
-                var resultChannels = ReadChannels(dynamic);
-                if (resultChannels.Count == 0) throw new InvalidOperationException("PSD 结果缺少有序通道列表。");
-                if (!Channels.SequenceEqual(resultChannels, StringComparer.OrdinalIgnoreCase)) SetChannels(resultChannels);
-                var channelIndex = resultChannels.ToList().FindIndex(item => string.Equals(item, SelectedChannel, StringComparison.OrdinalIgnoreCase));
-                if (channelIndex < 0) throw new InvalidOperationException("显示通道不属于当前 PSD 结果。");
-                PsdWindowPresenter.Apply(preview, dynamic, channelIndex);
+                PsdWindowPresenter.Apply(preview, dynamic, ResolveDisplayIndex(ReadChannels(dynamic)));
             }
             else
             {
-                var resultChannels = response.ChannelOrder ?? Channels;
-                if (resultChannels.Count == 0) throw new InvalidOperationException("PSD 窗口缺少有序通道列表。");
-                if (!Channels.SequenceEqual(resultChannels, StringComparer.OrdinalIgnoreCase)) SetChannels(resultChannels);
-                var channelIndex = resultChannels.ToList().FindIndex(item => string.Equals(item, SelectedChannel, StringComparison.OrdinalIgnoreCase));
-                if (channelIndex < 0) throw new InvalidOperationException("显示通道不属于当前 PSD 结果。");
-                ProjectSavedWindow(response, channelIndex);
+                ProjectSavedWindow(response, ResolveDisplayIndex(response.ChannelOrder ?? Channels));
             }
             StatusText = preview.HasPreview
                 ? string.Empty
@@ -256,6 +265,16 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
             StatusText = $"PSD 结果无法展示：{exception.Message}";
         }
         RaiseResultChanged();
+    }
+
+    private int ResolveDisplayIndex(IReadOnlyList<string> order)
+    {
+        if (order.Count == 0) throw new InvalidOperationException("PSD 结果缺少有序通道列表。");
+        if (SelectedChannel is null || !Channels.SequenceEqual(order, StringComparer.OrdinalIgnoreCase))
+            SetChannels(order);
+        for (var i = 0; i < order.Count; i++)
+            if (string.Equals(order[i], SelectedChannel, StringComparison.OrdinalIgnoreCase)) return i;
+        throw new InvalidOperationException("显示通道不属于当前 PSD 结果。");
     }
 
     private void ProjectSavedWindow(WindowPreviewResponse response, int channelIndex)
@@ -314,6 +333,7 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
             response.Fields.Any(field => field.Unit != "V^2/Hz"))
             throw new InvalidOperationException("PSD 地形图返回的字段必须与当前选择的频带及功率谱密度单位（V²/Hz）一致。");
         Topomap = response;
+        SetTopomapStatus(string.Empty);
         UpdateTopomapBands(response.Fields);
         topomapRangeText = FormatRange(response.WindowStartSeconds, response.WindowEndSeconds);
         RaisePropertyChanged(nameof(TopomapField));
@@ -322,6 +342,7 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
 
     public void ClearTopomap()
     {
+        SetTopomapStatus(string.Empty);
         TopomapColorScales.Reset();
         UpdateTopomapBands([]);
         Topomap = null;
@@ -341,7 +362,7 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
         while (TopomapBands.Count > fields.Count)
             TopomapBands.RemoveAt(TopomapBands.Count - 1);
     }
-    public void SetStatus(string value) => StatusText = value;
+    public void SetTopomapStatus(string value) => SetProperty(ref topomapStatus, value, nameof(StatusText));
 
     private static IReadOnlyList<string> ReadChannels(DynamicWindowResponse response)
     {

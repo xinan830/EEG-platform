@@ -130,6 +130,7 @@ from .source_geometry import (
     validate_display_surface_compatibility,
     validate_source_model_geometry,
 )
+from .source_lobes import source_lobe_rms
 from .source_forward_inverse import (
     DEFAULT_DEPTH,
     DEFAULT_LOOSE,
@@ -278,6 +279,7 @@ __all__ = [
     "canonicalize_template_sensor_name",
     "clear_source_operator_caches",
     "resolve_template_channels",
+    "source_lobe_rms",
     "solve_template_sloreta",
     "source_model_manifest_sha256",
 ]

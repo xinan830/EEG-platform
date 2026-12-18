@@ -71,10 +71,13 @@ public sealed partial class RecordingReviewViewModelTests
     private static SourceLocalizationResponse BuildSampleSourceLocalizationResponse(string recordingId, string selectedRef)
     {
         var n = SourceSurfaceCompatibility.ExpectedTotalVertices;
+        var scoresRms = new float[n];
+        scoresRms[100] = 5.5f;
         var scoresLh = new float[n];
         scoresLh[100] = 4.5f;
         var scoresRh = new float[n];
         scoresRh[SourceSurfaceCompatibility.ExpectedHemiVertices + 200] = 6.25f;
+        var b64Rms = EncodeScores(scoresRms);
         var b64Lh = EncodeScores(scoresLh);
         var b64Rh = EncodeScores(scoresRh);
 
@@ -93,7 +96,15 @@ public sealed partial class RecordingReviewViewModelTests
             DisplayMappingId: SourceSurfaceCompatibility.RequiredDisplayMappingId,
             DisplayMappingAssetSha256: SourceSurfaceCompatibility.RequiredDisplayMappingAssetSha256,
             SourceRecordingSha256: new string('a', 64),
-            BackendImplementationVersion: "brain-platform-backend@0.1.0");
+            BackendImplementationVersion: "brain-platform-backend@0.1.0",
+            FrequencyBandId: "alpha",
+            FrequencyBandLabel: "Alpha (8–13 Hz)",
+            SummaryMode: "rms",
+            SummaryUnit: "sLORETA RMS (dimensionless standardized score)",
+            EffectiveCleanDurationSeconds: 18.0,
+            SummarySampleCount: 4500,
+            EdgeTrimSeconds: 0.25,
+            EffectiveSampleRatio: 0.90);
 
         SourceLocalizationFrameDto[] frames =
         [
@@ -104,7 +115,21 @@ public sealed partial class RecordingReviewViewModelTests
 
         return new SourceLocalizationResponse(
             recordingId, "req-1", true, "SOURCE_LOCALIZATION_OK", "ok", "标准模板估计，非个体 MRI 定位",
-            0.0, 20.0, frames, b64Lh, "lh", 100, [-20.0, 10.0, 40.0], 4.5, 42.0, [], prov);
+            0.0, 20.0, frames, b64Rms, "lh", 100, [-20.0, 10.0, 40.0], 5.5, 38.0, [], prov,
+            SummaryMode: "rms",
+            SummaryRmsValuesF32B64: b64Rms,
+            SummaryMeanValuesF32B64: b64Lh,
+            RmsPeakHemi: "lh",
+            RmsPeakVertexIndex: 100,
+            RmsPeakPositionMm: [-20.0, 10.0, 40.0],
+            RmsPeakValue: 5.5,
+            RmsSpatialDispersionMm: 38.0,
+            MeanPeakHemi: "lh",
+            MeanPeakVertexIndex: 100,
+            MeanPeakPositionMm: [-20.0, 10.0, 40.0],
+            MeanPeakValue: 4.5,
+            MeanSpatialDispersionMm: 42.0,
+            DkLobeAreaRms: [new("occipital", 3, 1, 50)]);
     }
 
     private static string EncodeScores(float[] scores)
@@ -164,23 +189,45 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.True(vm.CanExportImage);
         Assert.Equal("标准模板估计，非个体 MRI 定位", vm.TemplateBoundaryNotice);
         Assert.Contains("平均参考投影", vm.EffectiveSolverReferenceDisplay);
-        Assert.Contains("dimensionless", vm.MethodUnitSummary);
-        Assert.Contains("距估计峰皮层扩散", vm.PeakSummaryText);
+        Assert.Contains("sLORETA RMS", vm.MethodUnitSummary);
+        Assert.Contains("最终有效 18.0 s", vm.CleanCoverageText);
+        Assert.Contains("扩散", vm.PeakSummaryText);
         Assert.NotNull(vm.SelectedFrameOption);
-        Assert.Equal(-1, vm.SelectedFrameOption!.Index);
+        Assert.Equal(SourceLocalizationBandOptions.RmsSummaryIndex, vm.SelectedFrameOption!.Index);
         Assert.Contains("LH #100", vm.CompactPeakText);
+        Assert.Contains("5.50", vm.CompactPeakText);
+        Assert.Contains("RMS", vm.CompactMethodText);
+
+        // Switching to Mean summary updates MethodUnitSummary, CompactMethodText, and export view mode (P2-02)
+        vm.SelectedFrameIndex = SourceLocalizationBandOptions.MeanSummaryIndex;
+        Assert.Contains("4.50", vm.CompactPeakText);
+        Assert.Contains("平均幅值", vm.CompactMethodText);
+        Assert.Contains("sLORETA mean amplitude", vm.MethodUnitSummary);
+        Assert.True(vm.TryCreateExportSnapshot(out var snapMean, requireNonGapFrame: true));
+        var meanCsv = vm.BuildCsvContent(snapMean!);
+        Assert.Contains("requested_summary_mode=rms,active_view_mode=mean,active_view_unit=sLORETA mean amplitude", meanCsv);
+        Assert.Contains("effective_sample_ratio=0.9", meanCsv);
 
         // Switching frame updates PeakSummaryText and blocks PNG export on gap frames
         vm.SelectedFrameIndex = 2;
         Assert.Equal(2, vm.SelectedFrameOption!.Index);
         Assert.Contains("RH #200", vm.PeakSummaryText);
+        Assert.Contains("instantaneous", vm.MethodUnitSummary);
         Assert.True(vm.CanExportImage);
 
         Assert.True(vm.TryCreateExportSnapshot(out var snapRh, requireNonGapFrame: true));
         var csv = vm.BuildCsvContent(snapRh!);
         var sidecar = vm.BuildPngSidecarText(snapRh!);
         Assert.Contains("# boundary_notice=标准模板估计，非个体 MRI 定位", csv);
+        Assert.Contains("frequency_band_id=alpha", csv);
+        Assert.Contains("requested_summary_mode=rms,active_view_mode=frame", csv);
+        Assert.Contains("effective_clean_duration_s=18", csv);
+        Assert.Contains("FrequencyBand: alpha", sidecar);
+        Assert.Contains("RequestedSummaryMode: rms", sidecar);
+        Assert.Contains("ActiveViewMode: frame", sidecar);
         Assert.Contains("recording_id=rec-sl,request_id=req-1", csv);
+        Assert.Contains("# occipital,3,1,50", csv);
+        Assert.Contains("# occipital,3,1,50", vm.BuildPngSidecarText(snapRh!));
         Assert.Contains("# provenance_json=", csv);
         Assert.Contains("display_mapping_id=fsaverage-ico5-to-ico6-pial-barycentric-v1", csv);
         Assert.Contains("source_recording_sha256=", csv);
@@ -197,6 +244,31 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.False(vm.CanExportImage);
         Assert.False(vm.TryCreateExportSnapshot(out _, requireNonGapFrame: true));
         Assert.Contains("间隙", vm.PeakSummaryText);
+
+        // Custom band validation
+        vm.SelectedBandId = "custom";
+        vm.CustomLowHzText = "0.2";
+        vm.CustomHighHzText = "4.0";
+        Assert.False(vm.TryGetRequestedBand(out _, out _, out _, out var errLow));
+        Assert.NotEmpty(errLow);
+
+        vm.CustomLowHzText = "10.0";
+        vm.CustomHighHzText = "14.0";
+        Assert.True(vm.TryGetRequestedBand(out var bId, out var bLo, out var bHi, out var errOk));
+        Assert.Equal("custom", bId);
+        Assert.Equal(10.0d, bLo);
+        Assert.Equal(14.0d, bHi);
+        Assert.Empty(errOk);
+
+        // P1-02: Response with 0 available sparse display frames but valid RMS/Mean summary is valid
+        var gapOnlyResp = resp with
+        {
+            Frames = [new(10.0, 2500, false, "REJECTED_OR_NON_FINITE_GAP", null, null, null, null, null, null)],
+        };
+        Assert.True(SourceSurfaceCompatibility.HasValidFramePayload(gapOnlyResp));
+        vm.ApplyResponse(gapOnlyResp, fsSurface, "rec-sl", "montage-19");
+        Assert.True(vm.HasData);
+        Assert.True(vm.CanExportImage);
 
         // Tampering any identity field must reject surface & disable export
         var badMapping = resp with { Provenance = resp.Provenance! with { VertexMappingId = "wrong-mapping" } };
@@ -321,5 +393,39 @@ public sealed partial class RecordingReviewViewModelTests
             var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
             bmp.Render(el);
         }
+    }
+
+    [Fact]
+    public async Task SourceLocalization_ViewModeSwitchZeroBackendCallsAndBandRefresh()
+    {
+        var fsSurface = BuildSampleFsaverageSurface();
+        var client = new FakeSourceLocalizationClient
+        {
+            GateToReturn = new(
+                "template-source-gate-v5", true, true, true, true, true,
+                "SOURCE_MODEL_READY", "ok", "标准模板估计，非个体 MRI 定位",
+                "fsaverage-ico5-bem3-sloreta-v1", "v1", "source_model", [], false, "manifest-sha"),
+        };
+        var vm = new SourceLocalizationReviewViewModel();
+        var resp = BuildSampleSourceLocalizationResponse("rec-sl", "REF");
+        vm.ApplyResponse(resp, fsSurface, "rec-sl", "montage-19");
+
+        // Switching RMS (-2) -> Mean (-1) -> Frame (2) -> RMS (-2) never invokes backend Analyze
+        var callsBefore = client.AnalyzeCalls;
+        vm.SelectedFrameIndex = SourceLocalizationBandOptions.MeanSummaryIndex;
+        vm.SelectedFrameIndex = 2;
+        vm.SelectedFrameIndex = SourceLocalizationBandOptions.RmsSummaryIndex;
+        await Task.Yield();
+        Assert.Equal(callsBefore, client.AnalyzeCalls);
+
+        // Band preset resolution matches PSD shared bounds
+        vm.SelectedBandId = "alpha";
+        Assert.True(vm.TryGetRequestedBand(out var bandId, out var lo, out var hi, out var err));
+        Assert.Equal(("alpha", 8.0d, 13.0d, string.Empty), (bandId, lo, hi, err));
+        vm.SelectedBandId = "custom";
+        vm.CustomLowHzText = "9";
+        vm.CustomHighHzText = "12";
+        Assert.True(vm.TryGetRequestedBand(out var cId, out var cLo, out var cHi, out var cErr));
+        Assert.Equal(("custom", 9.0d, 12.0d, string.Empty), (cId, cLo, cHi, cErr));
     }
 }

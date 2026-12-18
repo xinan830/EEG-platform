@@ -12,6 +12,7 @@ import numpy as np
 from app.core.provenance import implementation_version
 from app.models.source_localization import (
     SOLVER_EFFECTIVE_REFERENCE,
+    SourceLobeRms,
     SourceLocalizationFrameDto,
     SourceLocalizationProvenanceDto,
     SourceLocalizationRequest,
@@ -25,9 +26,11 @@ from app.scientific.primitives import (
     SOURCE_LOCALIZATION_UNIT,
     SOURCE_MODEL_ID,
     TEMPLATE_VALIDATED_NOTICE,
+    source_lobe_rms,
     SourceEstimateResult,
 )
 from app.services.analysis.source_localization_sampling import SampledTimeSlot
+from app.services.analysis.source_localization_solver_execution import SourceWindowSummary
 from app.services.analysis.results.topomap_3d_cortex import (
     FSAVERAGE_DISPLAY_MAPPING_ID,
     FSAVERAGE_DISPLAY_MODEL_ID,
@@ -46,6 +49,10 @@ class SourceLocalizationEvidenceBundle:
     excluded_channels: list[str]
     effective_start_s: float
     effective_end_s: float
+    frequency_band_id: str
+    frequency_band_label: str
+    effective_clean_duration_s: float
+    edge_trim_s: float
     bad_channel_policy: str
     artifact_rejection_policy: str
     artifact_removal_requested: str
@@ -61,6 +68,7 @@ class SourceLocalizationEvidenceBundle:
     effective_sfreq_hz: float
     resampling_applied: bool
     clean_sample_ratio: float
+    effective_sample_ratio: float
     annotated_artifact_ratio: float
     model_version: str
     manifest_sha256: str
@@ -90,20 +98,41 @@ def _preprocessing_strategy(request: SourceLocalizationRequest, evidence: Source
     return "+".join(steps)
 
 
+def _summarize_cortical_map(
+    vec: np.ndarray,
+    positions: np.ndarray,
+    lh_n: int,
+) -> tuple[str, str, int, list[float], float, float]:
+    peak = int(np.argmax(vec))
+    distances = np.linalg.norm(positions - positions[peak], axis=1)
+    weights = vec ** 2
+    dispersion = float(np.sqrt(np.sum(weights * distances ** 2) / max(float(weights.sum()), 1e-30)))
+    peak_hemi = "lh" if peak < lh_n else "rh"
+    peak_vert = peak if peak < lh_n else peak - lh_n
+    return (
+        _encode_f32_b64(vec),
+        peak_hemi,
+        peak_vert,
+        positions[peak].tolist(),
+        float(vec[peak]),
+        dispersion,
+    )
+
+
 def build_source_localization_response(
     *,
     recording_id: str,
     request_id: str | None,
     request: SourceLocalizationRequest,
     result: SourceEstimateResult,
-    summary_vec: np.ndarray,
+    window_summary: SourceWindowSummary,
     asset_dir: object,
     slots: list[SampledTimeSlot],
     evidence: SourceLocalizationEvidenceBundle,
     check_cancelled: Callable[[], None] = lambda: None,
 ) -> SourceLocalizationResponse:
     """Assemble versioned SourceLocalizationResponse with strict gap non-zero-filling."""
-    if not np.all(np.isfinite(result.scores)):
+    if result.scores.size > 0 and not np.all(np.isfinite(result.scores)):
         raise ValueError("Source estimate scores contain non-finite values.")
 
     lh_n = int(result.lh_vertex_count)
@@ -158,10 +187,21 @@ def build_source_localization_response(
     base = Path(asset_dir) if asset_dir is not None else Path(__file__).resolve().parents[2] / "assets" / "source_model"
     src = mne.read_source_spaces(str(base / "fsaverage-src.fif"), verbose="ERROR")
     positions = np.vstack([src[0]["rr"][src[0]["vertno"]], src[1]["rr"][src[1]["vertno"]]]) * 1000.0
-    peak = int(np.argmax(summary_vec))
-    distances = np.linalg.norm(positions - positions[peak], axis=1)
-    weights = summary_vec ** 2
-    dispersion = float(np.sqrt(np.sum(weights * distances ** 2) / max(float(weights.sum()), 1e-30)))
+    warnings = list(evidence.warnings)
+    try:
+        rows = source_lobe_rms(src, window_summary.rms_scores, result.display_surface_sha256)
+        lobes = [SourceLobeRms(lobe=name, left=l, right=r, li_percent=li) for name, l, r, li in rows]
+    except (ValueError, OSError, KeyError, IndexError, ZeroDivisionError):
+        lobes = None
+        warnings.append("DK 脑叶统计不可用：请检查模板图谱和求解网格。")
+    rms_stats = _summarize_cortical_map(window_summary.rms_scores, positions, lh_n)
+    mean_stats = _summarize_cortical_map(window_summary.mean_scores, positions, lh_n)
+    active_stats = rms_stats if request.summary_mode == "rms" else mean_stats
+    summary_unit = (
+        "sLORETA RMS (dimensionless standardized score)"
+        if request.summary_mode == "rms"
+        else "sLORETA mean amplitude (dimensionless standardized score)"
+    )
     provenance = SourceLocalizationProvenanceDto(
         algorithm_version=SOURCE_LOCALIZATION_ALGORITHM_VERSION,
         model_id=SOURCE_MODEL_ID,
@@ -192,9 +232,16 @@ def build_source_localization_response(
         requested_end_s=float(request.end_s),
         effective_start_s=float(evidence.effective_start_s),
         effective_end_s=float(evidence.effective_end_s),
+        frequency_band_id=evidence.frequency_band_id,  # type: ignore[arg-type]
+        frequency_band_label=evidence.frequency_band_label,
         low_hz=float(request.low_hz),
         high_hz=float(request.high_hz),
         notch_hz=float(request.notch_hz) if request.notch_hz is not None else None,
+        summary_mode=request.summary_mode,
+        summary_unit=summary_unit,
+        effective_clean_duration_s=round(float(evidence.effective_clean_duration_s), 4),
+        summary_sample_count=int(window_summary.sample_count),
+        edge_trim_s=float(evidence.edge_trim_s),
         bad_channel_policy=evidence.bad_channel_policy,
         artifact_rejection_policy=evidence.artifact_rejection_policy,
         preprocessing_strategy=_preprocessing_strategy(request, evidence),
@@ -212,6 +259,7 @@ def build_source_localization_response(
         effective_sfreq_hz=float(evidence.effective_sfreq_hz),
         resampling_applied=bool(evidence.resampling_applied),
         clean_sample_ratio=float(evidence.clean_sample_ratio),
+        effective_sample_ratio=float(evidence.effective_sample_ratio),
         annotated_artifact_ratio=float(evidence.annotated_artifact_ratio),
         noise_cov_source=result.noise_cov_source,
         snr=float(result.snr),
@@ -231,12 +279,26 @@ def build_source_localization_response(
         start_s=float(request.start_s),
         end_s=float(request.end_s),
         frames=frames,
-        summary_values_f32_b64=_encode_f32_b64(summary_vec),
-        peak_hemi="lh" if peak < lh_n else "rh",
-        peak_vertex_index=peak if peak < lh_n else peak - lh_n,
-        peak_position_mm=positions[peak].tolist(),
-        peak_value=float(summary_vec[peak]),
-        spatial_dispersion_mm=dispersion,
-        warnings=evidence.warnings,
+        summary_mode=request.summary_mode,
+        summary_values_f32_b64=active_stats[0],
+        peak_hemi=active_stats[1],  # type: ignore[arg-type]
+        peak_vertex_index=active_stats[2],
+        peak_position_mm=active_stats[3],
+        peak_value=active_stats[4],
+        spatial_dispersion_mm=active_stats[5],
+        summary_rms_values_f32_b64=rms_stats[0],
+        summary_mean_values_f32_b64=mean_stats[0],
+        rms_peak_hemi=rms_stats[1],  # type: ignore[arg-type]
+        rms_peak_vertex_index=rms_stats[2],
+        rms_peak_position_mm=rms_stats[3],
+        rms_peak_value=rms_stats[4],
+        rms_spatial_dispersion_mm=rms_stats[5],
+        mean_peak_hemi=mean_stats[1],  # type: ignore[arg-type]
+        mean_peak_vertex_index=mean_stats[2],
+        mean_peak_position_mm=mean_stats[3],
+        mean_peak_value=mean_stats[4],
+        mean_spatial_dispersion_mm=mean_stats[5],
+        warnings=warnings,
+        dk_lobe_area_rms=lobes,
         provenance=provenance,
     )

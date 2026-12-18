@@ -9,6 +9,24 @@ internal sealed class ResearchChannelSelection
 
     public bool IsRefreshing => isRefreshing;
 
+    // Opt in only for a display channel, never for channels requested for computation.
+    public static string? MatchDisplayElectrode(IReadOnlyList<string> options, string? previous)
+    {
+        if (string.IsNullOrWhiteSpace(previous)) return previous;
+        var exact = options.FirstOrDefault(x => string.Equals(x, previous, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null) return exact;
+
+        static string Electrode(string name) =>
+            name.Length > 4 && (name.EndsWith("-REF", StringComparison.OrdinalIgnoreCase) ||
+                               name.EndsWith("-AVG", StringComparison.OrdinalIgnoreCase))
+                ? name[..^4] : name;
+
+        var electrode = Electrode(previous);
+        var matches = options.Where(x => !string.IsNullOrWhiteSpace(x) &&
+            string.Equals(Electrode(x), electrode, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : previous;
+    }
+
     public bool ShouldIgnoreTransientClear(string? value) =>
         isRefreshing && string.IsNullOrWhiteSpace(value);
 

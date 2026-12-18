@@ -13,4 +13,4 @@ from __future__ import annotations
 APPROVED_SOURCE_MODEL_LICENSE_REVIEWED = False
 
 # Pinned to the verified 3-seed x 30-location + BEM skull-conductivity validation report.
-APPROVED_VALIDATION_REPORT_SHA256 = "ed0386056877e436e3e67c7ccf4fec99cfb1cb840cb577695574c43a8a2a238c"
+APPROVED_VALIDATION_REPORT_SHA256 = "45e81ca394b552e187810ce6fbf20c03456e6c5a8cc7912ddbd30bdb24e12ed9"

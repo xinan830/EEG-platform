@@ -23,7 +23,11 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
     private double selectedIntervalSeconds = 20.0d;
     private int selectedMaxTimePoints = 12;
     private double selectedSnr = 3.0d;
-    private int selectedFrameIndex = -1;
+    private string selectedBandId = "broadband";
+    private string customLowHzText = "8";
+    private string customHighHzText = "13";
+    private string customBandError = string.Empty;
+    private int selectedFrameIndex = SourceLocalizationBandOptions.RmsSummaryIndex;
     private bool isStale;
     private bool isDetailsExpanded;
     private long exportGeneration;
@@ -42,6 +46,7 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
     private string compactCoverageText = "--";
     private string compactMethodText = "sLORETA (无量纲)";
 
+    public IReadOnlyList<SourceLocBandOption> BandOptions => SourceLocalizationBandOptions.Presets;
     public IReadOnlyList<SourceLocValueOption> IntervalOptions { get; } =
     [
         new(10.0d, "10 秒区间"),
@@ -56,8 +61,33 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
         new(20, "20 帧"),
     ];
     public IReadOnlyList<SourceLocValueOption> SnrOptions { get; } = [new(3.0d, "SNR 3.0 (冻结)")];
-    public ObservableCollection<SourceLocFrameOption> FrameOptions { get; } = [new(-1, "平均活动 (全时段有效样本)", true)];
+    public ObservableCollection<SourceLocFrameOption> FrameOptions { get; } =
+        [new(SourceLocalizationBandOptions.RmsSummaryIndex, "RMS 源活动强度 (全时段有效样本 · 无量纲)", true)];
 
+    public string SelectedBandId
+    {
+        get => selectedBandId;
+        set
+        {
+            if (SetProperty(ref selectedBandId, value))
+            {
+                CustomBandError = string.Empty;
+                RaisePropertyChanged(nameof(IsCustomBandSelected));
+            }
+        }
+    }
+    public bool IsCustomBandSelected => string.Equals(selectedBandId, "custom", StringComparison.Ordinal);
+    public string CustomLowHzText
+    {
+        get => customLowHzText;
+        set { if (SetProperty(ref customLowHzText, value)) CustomBandError = string.Empty; }
+    }
+    public string CustomHighHzText
+    {
+        get => customHighHzText;
+        set { if (SetProperty(ref customHighHzText, value)) CustomBandError = string.Empty; }
+    }
+    public string CustomBandError { get => customBandError; private set => SetProperty(ref customBandError, value); }
     public double SelectedIntervalSeconds { get => selectedIntervalSeconds; set => SetProperty(ref selectedIntervalSeconds, value); }
     public int SelectedMaxTimePoints { get => selectedMaxTimePoints; set => SetProperty(ref selectedMaxTimePoints, value); }
     public double SelectedSnr { get => selectedSnr; set => SetProperty(ref selectedSnr, value); }
@@ -211,22 +241,24 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
                 var p = response.Provenance;
                 SelectedReferenceDisplay = ResearchDisplayFormatter.FormatReference(p.SelectedRecordingReference);
                 EffectiveSolverReferenceDisplay = "平均参考投影 (average_reference_projection)";
-                var remText = p.ArtifactRemovalApplied ? p.ArtifactRemovalMethod : "未应用去伪迹";
-                MethodUnitSummary = $"{p.Method} · {p.Unit} · 滤波 {p.LowHz:F1}–{p.HighHz:F1} Hz · 去伪迹：{remText}";
-                CleanCoverageText = $"{p.CleanSampleRatio * 100.0:F1}% ({response.Frames.Count(f => f.Available)}/{response.Frames.Count} 帧可用)";
+                var effCleanText = p.EffectiveCleanDurationSeconds > 0.0
+                    ? $" · 最终有效 {p.EffectiveCleanDurationSeconds:F1} s"
+                    : string.Empty;
+                var effRatio = p.EffectiveSampleRatio > 0.0 ? p.EffectiveSampleRatio : p.CleanSampleRatio;
+                CleanCoverageText = $"原始清洁 {p.CleanSampleRatio * 100.0:F1}% · 最终参与 {effRatio * 100.0:F1}% ({response.Frames.Count(f => f.Available)}/{response.Frames.Count} 帧可用{effCleanText})";
                 CompactReferenceText = $"{SelectedReferenceDisplay} → 平均参考 (CAR)";
-                CompactCoverageText = $"{p.CleanSampleRatio * 100.0:F0}% · {response.Frames.Count(f => f.Available)}/{response.Frames.Count} 帧";
-                CompactMethodText = $"sLORETA (无量纲) · {p.LowHz:F0}–{p.HighHz:F0} Hz";
+                CompactCoverageText = p.EffectiveCleanDurationSeconds > 0.0
+                    ? $"{effRatio * 100.0:F0}% · {p.EffectiveCleanDurationSeconds:F1} s"
+                    : $"{effRatio * 100.0:F0}% · {response.Frames.Count(f => f.Available)}/{response.Frames.Count} 帧";
                 MetadataSummaryText =
                     $"{p.EffectiveChannels.Count} 导 | {p.EffectiveStartSeconds:F1}–{p.EffectiveEndSeconds:F1}s | " +
-                    $"采样 {p.EffectiveSfreqHz:F0} Hz (目标 {p.OriginalSfreqHz:F0}→{p.EffectiveSfreqHz:F0}) | " +
-                    $"参考：{SelectedReferenceDisplay} → 平均参考投影";
+                    $"{p.FrequencyBandLabel} | 采样 {p.EffectiveSfreqHz:F0} Hz | 参考：{SelectedReferenceDisplay} → 平均参考投影";
                 ProvenanceSummaryText =
-                    $"模型 {p.ModelId} ({p.ModelVersion}) · 表面 {p.SurfaceId} · {p.VertexMappingId} · " +
+                    $"模型 {p.ModelId} ({p.ModelVersion}) · 后端请求汇总 {p.SummaryMode} · 表面 {p.SurfaceId} · {p.VertexMappingId} · " +
                     $"MNE {p.MneVersion} · 协方差 {p.NoiseCovSource} · {TemplateNoticeConstant}";
                 GateReasonText = string.Empty;
                 StatusText = "模板源定位就绪";
-                RebuildFrameOptions(response.Frames);
+                RebuildFrameOptions(response);
                 UpdateSelectedFrameMetrics();
             }
         }
@@ -262,46 +294,9 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
     public bool TryCreateExportSnapshot(out SourceLocalizationExportSnapshot? snapshot, bool requireNonGapFrame = false)
     {
         snapshot = null;
-        if (!CanExport || latestResponse is not { Provenance: { } p } resp) return false;
-        if (requireNonGapFrame && IsSelectedFrameGap) return false;
-
-        string frameLabel = "summary";
-        double? targetTime = null;
-        double? actualTime = null;
-        bool frameAvail = true;
-        string? b64 = resp.SummaryValuesF32B64;
-
-        if (selectedFrameIndex >= 0 && selectedFrameIndex < resp.Frames.Count)
-        {
-            var f = resp.Frames[selectedFrameIndex];
-            frameAvail = f.Available;
-            targetTime = f.TimeSeconds;
-            actualTime = f.ActualTimeSeconds ?? f.TimeSeconds;
-            frameLabel = f.Available ? $"frame_{selectedFrameIndex}_{actualTime:F3}s" : $"frame_{selectedFrameIndex}_gap";
-            b64 = f.ValuesF32B64;
-        }
-        if (requireNonGapFrame && (!frameAvail || string.IsNullOrWhiteSpace(b64))) return false;
-
-        var colorMax = SourceLocalizationExporter.ComputeScaleMax(b64);
-        var filterSummary = $"band={p.LowHz:F1}-{p.HighHz:F1}Hz,notch={p.NotchHz?.ToString("F1", CultureInfo.InvariantCulture) ?? "none"}Hz,orig_sfreq={p.OriginalSfreqHz:F2}Hz,eff_sfreq={p.EffectiveSfreqHz:F2}Hz";
-        snapshot = new SourceLocalizationExportSnapshot(
-            ExportGeneration,
-            resp.RecordingId,
-            resp.RequestId ?? string.Empty,
-            resp.StartSeconds,
-            resp.EndSeconds,
-            selectedFrameIndex,
-            frameLabel,
-            targetTime,
-            actualTime,
-            frameAvail,
-            colorMax,
-            p.SelectedRecordingReference,
-            p.EffectiveSolverReference,
-            filterSummary,
-            JsonSerializer.Serialize(p),
-            resp);
-        return true;
+        if (!CanExport || latestResponse is null || (requireNonGapFrame && IsSelectedFrameGap)) return false;
+        return SourceLocalizationExporter.TryCreateSnapshot(
+            latestResponse, ExportGeneration, selectedFrameIndex, requireNonGapFrame, out snapshot);
     }
 
     public string BuildCsvContent(SourceLocalizationExportSnapshot snapshot) =>
@@ -310,51 +305,60 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
     public string BuildPngSidecarText(SourceLocalizationExportSnapshot snapshot) =>
         SourceLocalizationExporter.BuildPngSidecarText(snapshot, TemplateNoticeConstant);
 
+    public bool TryGetRequestedBand(out string bandId, out double lowHz, out double highHz, out string error)
+    {
+        error = string.Empty;
+        if (string.Equals(selectedBandId, "custom", StringComparison.Ordinal))
+        {
+            bandId = "custom";
+            var ok = SourceLocalizationBandOptions.TryParseCustomBand(
+                customLowHzText, customHighHzText, out lowHz, out highHz, out error);
+            CustomBandError = error;
+            return ok;
+        }
+        var preset = SourceLocalizationBandOptions.Presets.FirstOrDefault(b => b.Id == selectedBandId)
+            ?? SourceLocalizationBandOptions.Presets[0];
+        bandId = preset.Id;
+        lowHz = preset.LowHz;
+        highHz = preset.HighHz;
+        CustomBandError = string.Empty;
+        return true;
+    }
+
     private void UpdateSelectedFrameMetrics()
     {
-        if (latestResponse is not { Available: true } resp)
+        if (latestResponse is not { Available: true, Provenance: { } p } resp)
         {
             PeakSummaryText = "--";
             CompactPeakText = "--";
             return;
         }
-        if (selectedFrameIndex >= 0 && selectedFrameIndex < resp.Frames.Count)
-        {
-            var f = resp.Frames[selectedFrameIndex];
-            if (!f.Available)
-            {
-                PeakSummaryText = $"当前时刻 {f.TimeSeconds:F2} s 位于坏段/非有限间隙（不可用，无有效峰值）";
-                CompactPeakText = "间隙帧 (不可用)";
-                return;
-            }
-            var tDisp = f.ActualTimeSeconds ?? f.TimeSeconds;
-            var posDisp = f.PeakPositionMm is { Count: 3 } pos
-                ? $" · MRI ({pos[0]:F1}, {pos[1]:F1}, {pos[2]:F1}) mm"
-                : string.Empty;
-            PeakSummaryText = $"单帧峰值 ({tDisp:F3} s)：{f.PeakHemi?.ToUpperInvariant()} #{f.PeakVertexIndex} · 分数 {f.PeakValue ?? 0:F3}{posDisp}";
-            CompactPeakText = $"{f.PeakHemi?.ToUpperInvariant()} #{f.PeakVertexIndex} · {f.PeakValue ?? 0:F2} ({tDisp:F2}s)";
-            return;
-        }
-        PeakSummaryText = resp.PeakHemi is not null && resp.PeakVertexIndex.HasValue && resp.PeakValue.HasValue
-            ? $"汇总峰值 (全时段有效样本均值)：{resp.PeakHemi.ToUpperInvariant()} #{resp.PeakVertexIndex} · 分数 {resp.PeakValue:F3} · 距估计峰皮层扩散 {resp.SpatialDispersionMm ?? 0:F1} mm"
-            : "--";
-        CompactPeakText = resp.PeakHemi is not null && resp.PeakVertexIndex.HasValue && resp.PeakValue.HasValue
-            ? $"{resp.PeakHemi.ToUpperInvariant()} #{resp.PeakVertexIndex} · {resp.PeakValue:F2}"
-            : "--";
+        var sel = SourceLocalizationBandOptions.ResolveDisplaySelection(resp, selectedFrameIndex);
+        var remText = p.ArtifactRemovalApplied ? p.ArtifactRemovalMethod : "未应用去伪迹";
+        MethodUnitSummary = $"{p.Method} · {p.FrequencyBandLabel} · {sel.SummaryUnit} · 去伪迹：{remText}";
+        CompactMethodText = $"{SourceLocalizationBandOptions.FormatBandShort(p)} · {sel.ShortModeLabel}";
+        (PeakSummaryText, CompactPeakText) = SourceLocalizationBandOptions.FormatPeakMetrics(resp, sel, selectedFrameIndex);
     }
 
-    private void RebuildFrameOptions(IReadOnlyList<SourceLocalizationFrameDto> frames)
+    private void RebuildFrameOptions(SourceLocalizationResponse response)
     {
+        var previousIndex = selectedFrameIndex;
         FrameOptions.Clear();
-        FrameOptions.Add(new(-1, "平均活动 (全时段有效样本)", true));
-        for (var i = 0; i < frames.Count; i++)
+        var hasRms = !string.IsNullOrWhiteSpace(response.SummaryRmsValuesF32B64) ||
+            string.Equals(response.SummaryMode, "rms", StringComparison.OrdinalIgnoreCase);
+        if (hasRms)
+            FrameOptions.Add(new(SourceLocalizationBandOptions.RmsSummaryIndex, "RMS 源活动强度 (全时段有效样本 · 无量纲)", true));
+        FrameOptions.Add(new(SourceLocalizationBandOptions.MeanSummaryIndex, "平均源活动幅值 (全时段有效样本 · 无量纲)", true));
+        for (var i = 0; i < response.Frames.Count; i++)
         {
-            var f = frames[i];
+            var f = response.Frames[i];
             var tVal = f.ActualTimeSeconds ?? f.TimeSeconds;
             var label = f.Available ? $"{tVal:F2} s" : $"{f.TimeSeconds:F2} s (间隙)";
             FrameOptions.Add(new(i, label, f.Available));
         }
-        SelectedFrameIndex = -1;
+        SelectedFrameIndex = FrameOptions.Any(o => o.Index == previousIndex)
+            ? previousIndex
+            : (hasRms ? SourceLocalizationBandOptions.RmsSummaryIndex : SourceLocalizationBandOptions.MeanSummaryIndex);
         RaisePropertyChanged(nameof(SelectedFrameOption));
     }
 
@@ -368,8 +372,8 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
         CompactCoverageText = "--";
         CompactMethodText = "sLORETA (无量纲)";
         FrameOptions.Clear();
-        FrameOptions.Add(new(-1, "平均活动 (全时段有效样本)", true));
-        SelectedFrameIndex = -1;
+        FrameOptions.Add(new(SourceLocalizationBandOptions.RmsSummaryIndex, "RMS 源活动强度 (全时段有效样本 · 无量纲)", true));
+        SelectedFrameIndex = SourceLocalizationBandOptions.RmsSummaryIndex;
         RaisePropertyChanged(nameof(SelectedFrameOption));
     }
 

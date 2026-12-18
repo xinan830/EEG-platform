@@ -131,3 +131,37 @@ def test_sensor_permutation_reuses_forward_basis_and_preserves_requested_order()
     )
     np.testing.assert_allclose(standard.scores, permuted.scores, rtol=0, atol=1e-10)
     assert permuted.canonical_channels == reordered
+
+
+def test_prepared_inverse_matches_mne_and_separates_regularization(monkeypatch):
+    import mne
+    from app.scientific.primitives import source_forward_inverse as solver
+
+    names = tuple(STANDARD_19_EEG_CHANNELS)
+    bundle = solver._build_template_forward_operator_unchecked(names, solver._default_asset_dir())
+    info = bundle["info_proj"]
+    reference = mne.minimum_norm.make_inverse_operator(
+        info, bundle["fwd_surf"], mne.make_ad_hoc_cov(info), loose=0.2, depth=0.8, verbose="ERROR"
+    )
+    rng = np.random.default_rng(813)
+    prepare = mne.minimum_norm.prepare_inverse_operator
+    preparations = []
+
+    def record_preparation(*args, **kwargs):
+        preparations.append(args[2:4])
+        return prepare(*args, **kwargs)
+
+    monkeypatch.setattr(mne.minimum_norm, "prepare_inverse_operator", record_preparation)
+    monkeypatch.setattr(solver, "_INVERSE_CACHE", solver._INVERSE_CACHE.__class__())
+    for n, snr, method in [(12, 3, "sLORETA"), (128, 3, "sLORETA"), (3, 5, "sLORETA"),
+                           (4, 3, "dSPM"), (1, 3, "sLORETA")]:
+        signal = rng.normal(0, 10e-6, size=(n, len(names)))
+        evoked = mne.EvokedArray(signal.T.copy(), info, verbose="ERROR").apply_proj(verbose="ERROR")
+        expected = mne.minimum_norm.apply_inverse(
+            evoked, reference, lambda2=1 / snr**2, method=method, verbose="ERROR"
+        )
+        result = solver._solve_template_sloreta_unchecked(
+            signal, 250.0, names, fwd_bundle=bundle, snr=snr, method=method
+        )
+        np.testing.assert_array_equal(result.scores, np.abs(expected.data))
+    assert preparations == [(1 / 9, "sLORETA"), (1 / 25, "sLORETA"), (1 / 9, "dSPM")]
