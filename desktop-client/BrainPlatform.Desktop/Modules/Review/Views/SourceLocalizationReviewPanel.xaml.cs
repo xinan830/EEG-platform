@@ -60,7 +60,12 @@ public partial class SourceLocalizationReviewPanel : UserControl
         if (card.SourceLocalizationAnalysis.ExportGeneration != snapshot.ExportGeneration) return;
 
         var pngBytes = await CortexViewer.CapturePngAsync();
-        if (pngBytes is null || card.SourceLocalizationAnalysis.ExportGeneration != snapshot.ExportGeneration) return;
+        if (card.SourceLocalizationAnalysis.ExportGeneration != snapshot.ExportGeneration) return;
+        if (pngBytes is null)
+        {
+            MessageBox.Show("未生成模板截图。请返回标准模板视图后重试。", "导出源定位图");
+            return;
+        }
 
         await File.WriteAllBytesAsync(dialog.FileName, pngBytes);
         var sidecar = card.SourceLocalizationAnalysis.BuildPngSidecarText(snapshot);

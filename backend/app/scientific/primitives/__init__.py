@@ -131,6 +131,9 @@ from .source_geometry import (
     validate_source_model_geometry,
 )
 from .source_lobes import source_lobe_rms
+from .individual_source import (
+    build_individual_operator, model_directory as individual_model_directory, verify_bundle as verify_individual_bundle,
+)
 from .source_forward_inverse import (
     DEFAULT_DEPTH,
     DEFAULT_LOOSE,
@@ -153,6 +156,7 @@ from .source_forward_inverse import (
 from .source_model_approval import APPROVED_DISPLAY_SURFACE_SHA256
 
 __all__ = [
+    "build_individual_operator", "individual_model_directory", "verify_individual_bundle",
     "PAC_ALGORITHM_VERSION", "DEFAULT_PHASE_FREQS_HZ", "DEFAULT_AMP_FREQS_HZ", "PAC_N_PHASE_BINS", "compute_pac_comodulogram",
     "idw_geometry",
     "build_exponent_topomap",

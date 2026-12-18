@@ -159,6 +159,7 @@
             <Border Grid.Row="1" Margin="8,6,8,6" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
                     CornerRadius="8" ClipToBounds="True" MinHeight="380">
                 <sl:SourceCortexWebViewControl x:Name="CortexViewer"
+                                               IsAnalysisStale="{Binding SourceLocalizationAnalysis.IsStale}"
                                                SurfaceGeometry="{Binding SourceLocalizationAnalysis.SurfaceGeometry}"
                                                RawCortexJson="{Binding SourceLocalizationAnalysis.RawCortexJson}"
                                                Response="{Binding SourceLocalizationAnalysis.LatestResponse}"

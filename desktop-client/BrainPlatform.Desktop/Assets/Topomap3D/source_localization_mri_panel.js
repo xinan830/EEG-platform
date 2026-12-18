@@ -5,6 +5,8 @@
  * Zero RAM/GPU cost until the user enters MRI localization mode.
  */
 
+import { loadLocalVolume } from "./source_mgh_geometry.js";
+import { registrationGrid } from "./source_registration_grid.js";
 const TEMPLATE_MRI_URL = "./mri/mni152_t1_1mm.nii.gz";
 const TEMPLATE_ATLAS_URL = "./mri/fsaverage_aparc_aseg.mgz";
 
@@ -31,6 +33,7 @@ export function createMriPanel({ container, canvas, statusEl, coordEl, onReadyCh
 
   let currentSourceLabel = "模板参考：MNI152 0.74mm 高清标准脑 MRI（非个体扫描）";
   let localVolume = null;
+  let templateGrid;
   let atlasVolume = null;
 
   function serializeVolumeMutation(operation) {
@@ -110,6 +113,9 @@ export function createMriPanel({ container, canvas, statusEl, coordEl, onReadyCh
         },
       ]);
       localVolume = nv.volumes[0] || null;
+      try {
+        if (localVolume?.hdr && localVolume.img) templateGrid = registrationGrid(localVolume);
+      } catch { templateGrid = null; }
       isTemplateVolume = !!localVolume;
 
       nv.setVolumeRenderIllumination(0.55);
@@ -242,7 +248,7 @@ export function createMriPanel({ container, canvas, statusEl, coordEl, onReadyCh
       await ensureInitialized();
       if (view !== viewGeneration) return false;
       setStatus(`正在读取本地 MRI：${file.name}...`);
-      const volume = await modLoadLocalVolume(file);
+      const volume = await loadLocalVolume(nv, file);
       if (view !== viewGeneration) {
         removeVolume(volume);
         setStatus("");
@@ -260,9 +266,9 @@ export function createMriPanel({ container, canvas, statusEl, coordEl, onReadyCh
       isTemplateVolume = false;
       if (!setVolumeOpacity(localVolume, 1.0)) throw new Error("导入的 MRI 体积未保留在 NiiVue 体积列表中");
       nv.setSliceType(SLICE_TYPE.MULTIPLANAR);
-      applyClipState();
-      currentSourceLabel = `本地 MRI：${file.name}（未与模板配准；源点定位不可用）`;
-      updateCoordText(null);
+      currentSourceLabel = "本地 MRI（未配准，仅浏览）";
+      clipEnabled = false;
+      resetView();
       setStatus("");
       return true;
     } catch (err) {
@@ -271,11 +277,6 @@ export function createMriPanel({ container, canvas, statusEl, coordEl, onReadyCh
     }
   }
 
-  async function modLoadLocalVolume(file) {
-    const count = nv.volumes.length;
-    await nv.loadFromFile(file);
-    return nv.volumes.length > count ? nv.volumes[nv.volumes.length - 1] : null;
-  }
 
   async function jumpToMni152(mni152Mm, label) {
     const generation = ++jumpGeneration;
@@ -305,6 +306,31 @@ export function createMriPanel({ container, canvas, statusEl, coordEl, onReadyCh
     return serializeVolumeMutation(() => restoreTemplateCore(view));
   }
 
+  function resetNative() {
+    if (!nv || isTemplateVolume) return;
+    currentSourceLabel = "本地 MRI（未配准，仅浏览）";
+    setStatus("");
+    resetView();
+  }
+
+  function jumpNative(mm, label) {
+    if (!nv || isTemplateVolume || nv.volumes[0] !== localVolume) return false;
+    const frac = Array.isArray(mm) && mm.length === 3 && mm.every(Number.isFinite)
+      ? nv.mm2frac([...mm], 0, true) : null;
+    if (!isFractionInsideVolume(frac)) {
+      resetNative();
+      setStatus("该点在个体 MRI 范围外，已复位，未定位。");
+      return false;
+    }
+    setStatus("");
+    currentSourceLabel = label.startsWith("配准展示") ? "模板配准展示 · 非个体求解" : "个体重算 · 研究";
+    nv.scene.crosshairPos = Array.from(frac).slice(0, 3);
+    nv.setCrosshairColor([1, 0.36, 0.22, 0.95]);
+    nv.drawScene();
+    if (coordEl) coordEl.textContent = label + " · RAS (" + mm.map(x => x.toFixed(1)).join(", ") + ") mm";
+    return true;
+  }
+
   async function restoreTemplateCore(view) {
     try {
       await ensureInitialized();
@@ -324,9 +350,9 @@ export function createMriPanel({ container, canvas, statusEl, coordEl, onReadyCh
       localVolume = template;
       isTemplateVolume = true;
       currentSourceLabel = "模板参考：MNI152 0.74mm 高清标准脑 MRI（非个体扫描）";
-      nv.scene.crosshairPos = [0.5, 0.5, 0.5];
       nv.setSliceType(SLICE_TYPE.MULTIPLANAR);
-      applyClipState();
+      clipEnabled = false;
+      resetView();
       nv.updateGLVolume();
       setStatus("");
       return true;
@@ -338,6 +364,8 @@ export function createMriPanel({ container, canvas, statusEl, coordEl, onReadyCh
 
   function resetView() {
     if (!nv) return;
+    nv.scene.pan2Dxyzmm = [0, 0, 0, 1];
+    nv.setScale?.(1);
     nv.scene.crosshairPos = [0.5, 0.5, 0.5];
     nv.setCrosshairColor([0.23, 0.57, 0.98, 0.85]);
     nv.setRenderAzimuthElevation(125, 18);
@@ -355,6 +383,11 @@ export function createMriPanel({ container, canvas, statusEl, coordEl, onReadyCh
     toggleAtlas,
     openLocalFile,
     jumpToMni152,
+    resetNative, jumpNative,
+    registrationInput(file) {
+      if (!templateGrid || isTemplateVolume) throw new Error("无法读取配准影像");
+      return { template:templateGrid, native:registrationGrid(localVolume,/\.mg[zh]$/i.test(file.name)) };
+    },
     restoreTemplate,
     resetView,
     isClipEnabled: () => clipEnabled,

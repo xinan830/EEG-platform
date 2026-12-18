@@ -41,12 +41,13 @@ function bridgeFixture() {
     addEventListener(type, fn) { listeners[type] = fn; },
   };
   const templateButton = button();
+  const coordEl = { textContent: "" };
   const bridge = createSourceMriBridge({
-    hostEl, canvasEl: {}, statusEl: {}, coordEl: { textContent: "" }, topBarEl,
+    hostEl, canvasEl: {}, statusEl: {}, coordEl, topBarEl,
     layoutSelectEl: null, backBtnEl: button(), clipBtnEl: button(), atlasBtnEl: button(),
     openBtnEl: button(), fileInputEl, resetBtnEl: button(), restoreBtnEl: templateButton, createPanel: () => panel,
   });
-  return { bridge, panel, fileInputEl, listeners, templateButton, hostEl, topBarEl };
+  return { bridge, panel, fileInputEl, listeners, templateButton, hostEl, topBarEl, coordEl };
 }
 
 function mriPanelFixture() {
@@ -54,7 +55,7 @@ function mriPanelFixture() {
   const nvState = { volumes: [], opacityChanges: [], failTemplate: false, initializationDelay: null, mm2fracCalls: 0 };
   const nvOptions = [];
   class FakeNiiVue {
-    constructor(options) { nvOptions.push(options); this.volumes = nvState.volumes; this.scene = { crosshairPos: [0.5, 0.5, 0.5] }; }
+    constructor(options) { nvOptions.push(options); this.volumes = nvState.volumes; this.scene = nvState.scene = { crosshairPos: [0.5, 0.5, 0.5] }; }
     async attachToCanvas() { nvState.onAttach?.(); await nvState.initializationDelay; }
     async loadVolumes(items) { this.volumes.splice(0, this.volumes.length, { name: items[0].url, opacity: 1 }); }
     async addVolumeFromUrl(item) {
@@ -295,6 +296,25 @@ test("local MRI replacement, atlas opacity, and template restore keep volume ind
   assert.equal(await panel.restoreTemplate(), true);
   assert.deepEqual(nvState.volumes.map((volume) => volume.name), ["./mri/mni152_t1_1mm.nii.gz"]);
   assert.equal(await panel.jumpToMni152([1, 2, 3], "template"), true);
+});
+
+test("native MRI resets peripheral cursor and zoom; frame changes never label it with template peaks", async () => {
+  const { panel, nvState } = mriPanelFixture();
+  await panel.show();
+  nvState.scene.crosshairPos = [0.2, 0.4, 0.98];
+  nvState.scene.pan2Dxyzmm = [15, -5, 1, 3];
+  panel.toggleClip();
+  assert.equal(await panel.openLocalFile({ name: "local.nii" }), true);
+  assert.deepEqual(nvState.scene.crosshairPos, [0.5, 0.5, 0.5]);
+  assert.deepEqual(nvState.scene.pan2Dxyzmm, [0, 0, 0, 1]);
+  assert.equal(panel.isClipEnabled(), false);
+  const { bridge, listeners, fileInputEl, coordEl } = bridgeFixture();
+  await bridge.openAndLocate({ mni305Mm: [5, 6, 7], label: "template peak A" });
+  await listeners.change({ target: fileInputEl });
+  await bridge.syncIfVisible({ mni305Mm: [1, 2, 3], label: "template peak B" });
+  assert.doesNotMatch(coordEl.textContent, /template peak/);
+  assert.match(coordEl.textContent, /未.*配准/);
+  assert.equal(bridge.captureCanvasDataUrl(), null);
 });
 
 test("failed template restore leaves the current local MRI intact", async () => {

@@ -121,14 +121,14 @@ function getActiveMriTarget() {
     if (!mni305Mm) return null;
     const d = describeVertex(state.selectedGlobal, true);
     const sc = state.displayScores ? state.displayScores[state.selectedGlobal].toFixed(3) : "--";
-    return { mni305Mm, label: `皮层选点 ${d.hemiShort} #${d.hemiVert} (${d.regionLabel}, ${sc})${state.frameLabel ? " · " + state.frameLabel : ""}` };
+    return { ...state.input, mni305Mm, label: `皮层选点 ${d.hemiShort} #${d.hemiVert} (${d.regionLabel}, ${sc})${state.frameLabel ? " · " + state.frameLabel : ""}` };
   }
   if (state.peakGlobal >= 0 && state.peakGlobal < EXPECTED_TOTAL_VERTICES &&
       isValidSourcePeak({ peakHemi: state.peakGlobal >= EXPECTED_HEMI_VERTICES ? "rh" : "lh", peakVertexIndex: state.peakGlobal % EXPECTED_HEMI_VERTICES, peakPositionMm: state.peakPositionMm })) {
     const d = describeVertex(state.peakGlobal);
     const pv = Number.isFinite(state.peakValue) ? state.peakValue.toFixed(3) : state.maxScore.toFixed(3);
     const lbl = state.valueLabel || "sLORETA";
-    return { mni305Mm: state.peakPositionMm, label: `${lbl} 峰值 ${d.hemiShort} #${d.hemiVert} (${d.regionLabel}, ${pv})${state.frameLabel ? " · " + state.frameLabel : ""}` };
+    return { ...state.input, mni305Mm: state.peakPositionMm, label: `${lbl} 峰值 ${d.hemiShort} #${d.hemiVert} (${d.regionLabel}, ${pv})${state.frameLabel ? " · " + state.frameLabel : ""}` };
   }
   return null;
 }
@@ -257,6 +257,7 @@ function applySourceValues(msg) {
   state.peakPositionMm = validPeak ? msg.peakPositionMm : null;
   state.peakValue = typeof msg.peakValue === "number" ? msg.peakValue : null;
   state.frameLabel = typeof msg.frameLabel === "string" ? msg.frameLabel : "";
+  state.input = { snapshot: msg.snapshot, index: msg.index };
   state.colorbarTitle = typeof msg.colorbarTitle === "string" && msg.colorbarTitle ? msg.colorbarTitle : "sLORETA\n(无量纲)";
   state.valueLabel = typeof msg.valueLabel === "string" && msg.valueLabel ? msg.valueLabel : "sLORETA";
   state.selectedGlobal = -1;
@@ -371,10 +372,11 @@ window.chrome?.webview?.addEventListener("message", (ev) => {
   if (msg.type === "setScalpModel") loadScalp(msg.model);
   else if (msg.type === "setCortexModel") loadCortex(msg.model);
   else if (msg.type === "setSourceValues") applySourceValues(msg);
+  else if (msg.type === "individualResult") mriBridge.receive(msg);
   else if (msg.type === "clearState") showNotice(msg.message, !!msg.isError);
   else if (msg.type === "capturePng") {
     let dataUrl = mriBridge.isVisible() ? mriBridge.captureCanvasDataUrl() : null;
-    if (!dataUrl) { updateCamera(); renderer.render(scene, camera); dataUrl = renderer.domElement.toDataURL("image/png"); }
+    if (!mriBridge.isVisible()) { updateCamera(); renderer.render(scene, camera); dataUrl = renderer.domElement.toDataURL("image/png"); }
     window.chrome?.webview?.postMessage({ type: "capturedPng", requestId: msg.requestId, dataUrl });
   }
 });

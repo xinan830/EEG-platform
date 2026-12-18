@@ -32,6 +32,16 @@ public partial class SourceCortexWebViewControl : UserControl
         nameof(Response), typeof(SourceLocalizationResponse), typeof(SourceCortexWebViewControl),
         new PropertyMetadata(null, OnInputChanged));
 
+    public static readonly DependencyProperty IsAnalysisStaleProperty = DependencyProperty.Register(
+        nameof(IsAnalysisStale), typeof(bool), typeof(SourceCortexWebViewControl),
+        new PropertyMetadata(false, OnInputChanged));
+
+    public bool IsAnalysisStale
+    {
+        get => (bool)GetValue(IsAnalysisStaleProperty);
+        set => SetValue(IsAnalysisStaleProperty, value);
+    }
+
     public static readonly DependencyProperty ActiveFrameIndexProperty = DependencyProperty.Register(
         nameof(ActiveFrameIndex), typeof(int), typeof(SourceCortexWebViewControl),
         new PropertyMetadata(-1, OnInputChanged));
@@ -141,6 +151,7 @@ public partial class SourceCortexWebViewControl : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        CancelIndividual();
         syncCts?.Cancel();
         syncCts?.Dispose();
         syncCts = null;
@@ -192,11 +203,17 @@ public partial class SourceCortexWebViewControl : UserControl
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        if (e.Source != ViewerUrl) return;
         try
         {
             using var doc = JsonDocument.Parse(e.WebMessageAsJson);
             if (!doc.RootElement.TryGetProperty("type", out var typeEl)) return;
             var msgType = typeEl.GetString();
+            if (msgType is "solveIndividual" or "cancelIndividual" or "registerMri")
+            {
+                HandleIndividual(msgType, doc.RootElement);
+                return;
+            }
             if (string.Equals(msgType, "ready", StringComparison.Ordinal))
             {
                 viewerReady = true;
@@ -245,12 +262,18 @@ public partial class SourceCortexWebViewControl : UserControl
 
     private void ScheduleSync()
     {
+        if (IsAnalysisStale || Response is null) CancelIndividual();
         if (usingFallback) { SyncFallback(); return; }
         if (!IsLoaded || !viewerReady || WebView.CoreWebView2 is null) return;
         syncCts?.Cancel();
         syncCts?.Dispose();
         var cts = new CancellationTokenSource();
         syncCts = cts;
+        if (IsAnalysisStale)
+        {
+            PostClearState("输入已变化，等待重新估计。", false);
+            return;
+        }
         _ = SyncSceneAsync(SurfaceGeometry, RawCortexJson, Response, ActiveFrameIndex, GateStatusMessage, CompatibilityError, cts, cts.Token);
     }
 
@@ -316,6 +339,8 @@ public partial class SourceCortexWebViewControl : UserControl
             WebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
             {
                 type = "setSourceValues",
+                snapshot = IndividualSession?.Snapshot,
+                index = activeFrameIndex,
                 valuesF32B64 = sel.ValuesF32B64,
                 peakHemi = sel.PeakHemi,
                 peakVertexIndex = sel.PeakVertexIndex,

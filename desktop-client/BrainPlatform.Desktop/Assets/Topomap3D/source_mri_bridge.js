@@ -3,6 +3,7 @@
  * via the standard FreeSurfer MNI305 -> MNI152 affine (no fabricated volumetric blobs).
  */
 import { createMriPanel } from "./source_localization_mri_panel.js";
+import { createNativeMri } from "./source_native_mri.js";
 import { gnmToFsaverageRas, fsaverageMni305ToMni152 } from "./source_localization_coordinates.js";
 
 export { gnmToFsaverageRas, fsaverageMni305ToMni152 } from "./source_localization_coordinates.js";
@@ -28,6 +29,7 @@ export function createSourceMriBridge({
   fileInputEl,
   resetBtnEl,
   restoreBtnEl,
+  mode, linkInput, host, quality,
   onVisibilityChange,
   createPanel = createMriPanel,
 }) {
@@ -36,6 +38,9 @@ export function createSourceMriBridge({
   let usingLocalMri = false;
   let lastTarget = null;
   let navigationGeneration = 0;
+  const native = createNativeMri({
+    mode, linkInput, host, quality, caption: coordEl, panel: () => mri, current: () => lastTarget,
+  });
   if (restoreBtnEl) {
     restoreBtnEl.disabled = true;
     restoreBtnEl.classList.add("hidden");
@@ -59,7 +64,7 @@ export function createSourceMriBridge({
   function applyCaption(target, mni152Mm) {
     if (!coordEl || !target) return;
     if (usingLocalMri) {
-      coordEl.textContent = `本地 MRI（未与模板配准，已停用源点定位）· ${target.label}`;
+      coordEl.textContent = "本地 MRI（未配准，仅浏览）";
     } else if (mni152Mm) {
       coordEl.textContent = `标准模板 MNI152 0.74mm（非个体 MRI · FreeSurfer MNI305→MNI152 仿射）· ${target.label} · MNI305 (${fmtMm(target.mni305Mm)}) → MNI152 (${fmtMm(mni152Mm)}) mm`;
     }
@@ -71,7 +76,7 @@ export function createSourceMriBridge({
     const mni152Mm = fsaverageMni305ToMni152(mni305Mm);
     if (!mni152Mm) return false;
 
-    lastTarget = { mni305Mm: [...mni305Mm], label: target.label || "sLORETA 源点" };
+    lastTarget = { ...target, mni152Mm, mni305Mm: [...mni305Mm], label: target.label || "sLORETA 源点" };
     visible = true;
     hostEl.classList.remove("hidden");
     topBarEl.classList.remove("hidden");
@@ -79,8 +84,8 @@ export function createSourceMriBridge({
 
     const panel = ensureMri();
     if (usingLocalMri) {
-      applyCaption(lastTarget, null);
-      return false;
+      panel.resize();
+      return native.sync();
     }
     const located = await panel.jumpToMni152(mni152Mm, lastTarget.label);
     if (generation !== navigationGeneration || !visible) return false;
@@ -97,8 +102,8 @@ export function createSourceMriBridge({
     }
     if (usingLocalMri) {
       // Retain the newest frame for restore without navigating the unregistered volume.
-      lastTarget = { mni305Mm: [...target.mni305Mm], label: target.label };
-      applyCaption(lastTarget, null);
+      lastTarget = { ...target, mni152Mm: fsaverageMni305ToMni152(target.mni305Mm) };
+      native.sync();
       return;
     }
     await openAndLocate(target);
@@ -108,6 +113,7 @@ export function createSourceMriBridge({
     navigationGeneration++;
     if (!visible && hostEl.classList.contains("hidden")) return;
     visible = false;
+    native.close();
     lastTarget = null;
     hostEl.classList.add("hidden");
     topBarEl.classList.add("hidden");
@@ -116,11 +122,15 @@ export function createSourceMriBridge({
   }
 
   function resize() {
-    if (visible && mri) mri.resize();
+    if (visible && mri) {
+      if (hostEl?.style && topBarEl?.offsetHeight)
+        hostEl.style.paddingTop = Math.max(48, topBarEl.offsetHeight + 14) + "px";
+      mri.resize();
+    }
   }
 
   function captureCanvasDataUrl() {
-    if (!visible || !mri || !canvasEl) return null;
+    if (!visible || !mri || !canvasEl || usingLocalMri) return null;
     mri.resize();
     return canvasEl.toDataURL("image/png");
   }
@@ -152,6 +162,14 @@ export function createSourceMriBridge({
     }
   });
 
+  function syncVolumeControls() {
+    if (layoutSelectEl) layoutSelectEl.value = "multiplanar";
+    if (clipBtnEl) {
+      clipBtnEl.classList.remove("active");
+      clipBtnEl.textContent = "3D 剖切：关";
+    }
+  }
+
   fileInputEl?.addEventListener("change", async (ev) => {
     const file = ev.target.files?.[0];
     if (!file) return;
@@ -159,6 +177,8 @@ export function createSourceMriBridge({
     const loaded = await panel.openLocalFile(file);
     if (!loaded) return;
     usingLocalMri = true;
+    navigationGeneration++;
+    syncVolumeControls();
     if (restoreBtnEl) {
       restoreBtnEl.disabled = false;
       restoreBtnEl.classList.remove("hidden");
@@ -169,6 +189,7 @@ export function createSourceMriBridge({
       atlasBtnEl.textContent = "核团叠加：关";
     }
     applyCaption(lastTarget || { label: "源点定位已停用" }, null);
+    native.replace(file);
   });
 
   resetBtnEl?.addEventListener("click", () => {
@@ -184,6 +205,8 @@ export function createSourceMriBridge({
       const restored = await mri.restoreTemplate();
       if (!restored) return;
       usingLocalMri = false;
+      native.replace(null);
+      syncVolumeControls();
       if (atlasBtnEl) {
         atlasBtnEl.disabled = false;
         atlasBtnEl.classList.remove("active");
@@ -199,6 +222,7 @@ export function createSourceMriBridge({
 
   return {
     isVisible: () => visible,
+    receive: native.receive,
     openAndLocate,
     syncIfVisible,
     close,
@@ -209,8 +233,12 @@ export function createSourceMriBridge({
 
 export function mountSourceMriBridge(onVisibilityChange) {
   const byId = (id) => document.getElementById(id);
-  return createSourceMriBridge({
+  const bridge = createSourceMriBridge({
     hostEl: byId("mri-host"),
+    host: window.chrome?.webview,
+    mode: byId("mri-native-mode"),
+    quality: byId("mri-quality"),
+    linkInput: byId("mri-registration"),
     canvasEl: byId("mri-canvas"),
     statusEl: byId("mri-status"),
     coordEl: byId("mri-coord-pill"),
@@ -225,4 +253,6 @@ export function mountSourceMriBridge(onVisibilityChange) {
     restoreBtnEl: byId("mri-template-btn"),
     onVisibilityChange,
   });
+  new ResizeObserver(() => bridge.resize()).observe(byId("mri-top-bar"));
+  return bridge;
 }

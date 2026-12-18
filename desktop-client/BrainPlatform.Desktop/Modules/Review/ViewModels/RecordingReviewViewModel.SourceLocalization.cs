@@ -227,6 +227,7 @@ public sealed partial class RecordingReviewViewModel
                 return;
             }
             lastSourceLocRequestKey = reqKey;
+            SourceLocalizationAnalysis.Individual.Bind(analysisAlgorithmClient as IIndividualSourceClient, request, response);
             SourceLocalizationAnalysis.ApplyResponse(response, surface, recorded.Id, montage.Id, lastFsaverageCortexJson);
             slot.AnalysisPreparationText = SourceLocalizationAnalysis.HasData
                 ? "模板源定位就绪"

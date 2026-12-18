@@ -7,6 +7,8 @@ from threading import Event, RLock
 from typing import Any, Callable
 
 import numpy as np
+from app.models.individual_source import IndividualSourceRequest, IndividualSourceResponse
+from .individual_source_service import solve_individual
 
 from app.models.source_localization import (
     SourceLocalizationGateResponse,
@@ -136,7 +138,8 @@ class SourceLocalizationService:
         check_cancelled: Callable[[], None],
         use_cache: bool = True,
         verify_assets: Callable[[], None] = lambda: None,
-    ) -> SourceLocalizationResponse:
+        individual: IndividualSourceRequest | None = None,
+    ) -> SourceLocalizationResponse | IndividualSourceResponse:
         """Shared preprocessing, exact sampling, solve, and response pipeline."""
         bad_spec, art_spec, rem_spec = request.preprocessing.to_specs()
         filters = ScientificFilterSpec(
@@ -191,7 +194,7 @@ class SourceLocalizationService:
                 model_version,
                 manifest_sha256,
             )
-            if use_cache:
+            if use_cache and individual is None:
                 with self._request_lock:
                     check_cancelled()
                     generation = self._cache.snapshot_generation()
@@ -260,6 +263,14 @@ class SourceLocalizationService:
                     f"{policy.min_effective_clean_duration_s:.1f} s），请增大时间窗或检查坏段设置。",
                 )
             slots = sampled_window.slots
+            if individual is not None:
+                response = solve_individual(
+                    individual, recording_id, request_id, sampled_window, effective_sfreq,
+                    [label_map[name] for name in kept_names], source_id, montage_sha, check_cancelled,
+                )
+                verify_assets()
+                check_cancelled()
+                return response
             result, window_summary = solve_source_window(
                 solver_fn,
                 sampled_window,
@@ -313,11 +324,11 @@ class SourceLocalizationService:
     def analyze(
         self,
         recording_id: str,
-        request: SourceLocalizationRequest,
+        request: SourceLocalizationRequest | IndividualSourceRequest,
         *,
         request_id: str | None = None,
         check_cancelled: Callable[[], None] = lambda: None,
-    ) -> SourceLocalizationResponse:
+    ) -> SourceLocalizationResponse | IndividualSourceResponse:
         invalidated = Event()
         with self._request_lock:
             self._active_requests.setdefault(recording_id, set()).add(invalidated)
@@ -339,16 +350,17 @@ class SourceLocalizationService:
                     del self._active_requests[recording_id]
 
     def _analyze_current(
-        self, recording_id: str, request: SourceLocalizationRequest,
+        self, recording_id: str, request: SourceLocalizationRequest | IndividualSourceRequest,
         request_id: str | None, check_cancelled: Callable[[], None],
-    ) -> SourceLocalizationResponse:
+    ) -> SourceLocalizationResponse | IndividualSourceResponse:
         check_cancelled()
-
-        gate = inspect_offline_source_model_assets(self._asset_dir)
-        if not bool(gate.get("available")):
-            raise SourceLocalizationUnavailableError(str(gate["code"]), str(gate["message"]))
-        model_version = str(gate.get("model_version") or "v1")
-        manifest_sha = str(gate.get("manifest_sha256") or source_model_manifest_sha256(self._asset_dir))
+        individual = request if isinstance(request, IndividualSourceRequest) else None
+        if individual is not None:
+            request = individual.analysis
+        else:
+            gate = inspect_offline_source_model_assets(self._asset_dir)
+            if not bool(gate.get("available")):
+                raise SourceLocalizationUnavailableError(str(gate["code"]), str(gate["message"]))
 
         try:
             recording = self._recordings.require_recording(recording_id)
@@ -363,6 +375,24 @@ class SourceLocalizationService:
                 f"无法解析指定的分析导联方案：{request.montage_id}",
             ) from exc
 
+        if individual is not None:
+            # Subject-specific anatomy is independently gated by its reviewed bundle;
+            # the unrelated fsaverage approval gate must not block this solver.
+            return self._run_pipeline(
+                recording_id=recording_id,
+                target_recording=target_recording,
+                request=request,
+                request_id=request_id,
+                model_version="individual-sloreta-v1",
+                manifest_sha256="",
+                solver_fn=solve_template_sloreta,
+                check_cancelled=check_cancelled,
+                individual=individual,
+            )
+
+        model_version = str(gate.get("model_version") or "v1")
+        manifest_sha = str(gate.get("manifest_sha256") or source_model_manifest_sha256(self._asset_dir))
+
         response = run_with_source_gate(gate, lambda verify: self._run_pipeline(
             recording_id=recording_id, target_recording=target_recording, request=request,
             request_id=request_id,
@@ -371,6 +401,7 @@ class SourceLocalizationService:
             solver_fn=solve_template_sloreta,
             check_cancelled=check_cancelled,
             verify_assets=verify,
+            individual=individual,
         ), inspect_offline_source_model_assets, self._asset_dir)
         check_cancelled()
         return response

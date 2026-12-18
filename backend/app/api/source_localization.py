@@ -10,6 +10,8 @@ from threading import Event
 from fastapi import APIRouter, Request
 
 from app.core.api_contract import error_response
+from app.api.mri_registration import router as registration_router
+from app.models.individual_source import IndividualSourceRequest, IndividualSourceResponse
 from app.models.source_localization import (
     SourceLocalizationGateResponse,
     SourceLocalizationRequest,
@@ -20,6 +22,7 @@ from app.scientific.primitives import SourceLocalizationUnavailableError
 from app.services.analysis.source_localization_service import SourceLocalizationRecordingNotFoundError
 
 router = APIRouter(tags=["source-localization"])
+router.include_router(registration_router)
 
 
 class _SourceLocalizationCancelled(RuntimeError):
@@ -42,13 +45,23 @@ async def analyze_source_localization(
     request: Request,
 ):
     """Execute gated standard-template sLORETA estimation on a recording interval."""
+    return await _execute(recording_id, payload, request)
+
+
+@router.post("/api/recordings/{recording_id}/source-localization/individual", response_model=IndividualSourceResponse)
+async def analyze_individual_source(recording_id: str, payload: IndividualSourceRequest, request: Request):
+    """Return native peak coordinates only, never a template mesh."""
+    return await _execute(recording_id, payload, request)
+
+
+async def _execute(recording_id: str, payload: SourceLocalizationRequest | IndividualSourceRequest, request: Request):
     cancel_event = Event()
 
     def check_cancelled() -> None:
         if cancel_event.is_set():
             raise CancelledError("SOURCE_LOCALIZATION_CANCELLED")
 
-    def compute() -> SourceLocalizationResponse:
+    def compute() -> SourceLocalizationResponse | IndividualSourceResponse:
         try:
             return request.app.state.source_localization_service.analyze(
                 recording_id,

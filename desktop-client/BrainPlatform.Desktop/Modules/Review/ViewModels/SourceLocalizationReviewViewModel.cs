@@ -120,6 +120,7 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
     public bool HasData => latestResponse is { Available: true, Provenance: not null } && string.IsNullOrEmpty(compatibilityError);
     public bool IsGateBlocked => gateStatus is { Available: false } || !string.IsNullOrEmpty(compatibilityError);
     public bool IsStale => isStale;
+    internal IndividualSourceSession Individual { get; } = new();
     public bool IsSelectedFrameGap =>
         latestResponse is { Available: true } &&
         selectedFrameIndex >= 0 &&
@@ -151,6 +152,7 @@ public sealed class SourceLocalizationReviewViewModel : ObservableObject
 
     public void MarkStale(string message)
     {
+        Individual.Cancel();
         isStale = true;
         Interlocked.Increment(ref exportGeneration);
         StatusText = message;
