@@ -115,18 +115,15 @@ public sealed partial class RecordingReviewViewModel
 
             var montage = ResolveRequiredAnalysisMontage(recorded);
 
-            var windowSeconds = Math.Min(ConnectivityAnalysis.SelectedWindowSeconds, Math.Max(2d, DurationSeconds));
-            if (ConnectivityAnalysis.SelectedBand == "delta" && (windowSeconds < 25d || DurationSeconds < 25d))
+            var (startSeconds, _, windowSeconds) = ResolveCenteredOrLockedWindow(
+                ConnectivityPanelId, ConnectivityAnalysis.SelectedWindowSeconds, 2d);
+            if (ConnectivityAnalysis.SelectedBand == "delta" && (windowSeconds < 25d || (!HasLockedWindow(ConnectivityPanelId) && DurationSeconds < 25d)))
             {
                 ConnectivityAnalysis.Clear("Delta 至少需要 25 秒窗口和 25 秒有效录音。");
                 slot.AnalysisPreparationText = "Delta 至少需要 25 秒窗口和 25 秒有效录音。";
                 RaiseActiveSlotPreparationIfSame(slot);
                 return;
             }
-            var startSeconds = Math.Clamp(
-                PositionSeconds - windowSeconds * 0.5d,
-                0d,
-                Math.Max(0d, DurationSeconds - windowSeconds));
 
             var prepPayload = Preprocessing.BuildPayload(allowArtifactRemoval: true);
             var request = new ConnectivityWindowRequest(
@@ -159,6 +156,7 @@ public sealed partial class RecordingReviewViewModel
             lastConnectivityCursorSeconds = PositionSeconds;
             ConnectivityAnalysis.ApplyResponse(response, TimeDisplay);
             slot.IsStale = false;
+            RememberLinkResult(ConnectivityPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
             slot.AnalysisPreparationText = string.Empty;
             RaiseActiveSlotPreparationIfSame(slot);
         }

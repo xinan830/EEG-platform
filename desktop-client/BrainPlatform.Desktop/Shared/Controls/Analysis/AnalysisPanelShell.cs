@@ -33,6 +33,26 @@ public sealed class AnalysisPanelShell : ContentControl
         nameof(IsMaximizeVisible), typeof(bool), typeof(AnalysisPanelShell), new PropertyMetadata(false));
     public static readonly DependencyProperty IsMaximizedProperty = DependencyProperty.Register(
         nameof(IsMaximized), typeof(bool), typeof(AnalysisPanelShell), new PropertyMetadata(false));
+    public static readonly DependencyProperty LinkCommandProperty = DependencyProperty.Register(
+        nameof(LinkCommand), typeof(ICommand), typeof(AnalysisPanelShell));
+    public static readonly DependencyProperty HasLinkBannerProperty = DependencyProperty.Register(
+        nameof(HasLinkBanner), typeof(bool), typeof(AnalysisPanelShell), new PropertyMetadata(false));
+    public static readonly DependencyProperty LinkBannerTextProperty = DependencyProperty.Register(
+        nameof(LinkBannerText), typeof(string), typeof(AnalysisPanelShell), new PropertyMetadata(string.Empty));
+    public static readonly DependencyProperty CanUnlinkTimeProperty = DependencyProperty.Register(
+        nameof(CanUnlinkTime), typeof(bool), typeof(AnalysisPanelShell), new PropertyMetadata(false));
+    public static readonly DependencyProperty CanUnlinkBandProperty = DependencyProperty.Register(
+        nameof(CanUnlinkBand), typeof(bool), typeof(AnalysisPanelShell), new PropertyMetadata(false));
+    public static readonly DependencyProperty CanUnlinkChannelProperty = DependencyProperty.Register(
+        nameof(CanUnlinkChannel), typeof(bool), typeof(AnalysisPanelShell), new PropertyMetadata(false));
+    public static readonly DependencyProperty UnlinkTimeCommandProperty = DependencyProperty.Register(
+        nameof(UnlinkTimeCommand), typeof(ICommand), typeof(AnalysisPanelShell));
+    public static readonly DependencyProperty UnlinkBandCommandProperty = DependencyProperty.Register(
+        nameof(UnlinkBandCommand), typeof(ICommand), typeof(AnalysisPanelShell));
+    public static readonly DependencyProperty UnlinkChannelCommandProperty = DependencyProperty.Register(
+        nameof(UnlinkChannelCommand), typeof(ICommand), typeof(AnalysisPanelShell));
+    public static readonly DependencyProperty UnlinkAllCommandProperty = DependencyProperty.Register(
+        nameof(UnlinkAllCommand), typeof(ICommand), typeof(AnalysisPanelShell));
     public static readonly DependencyProperty IsDockDragEnabledProperty = DependencyProperty.RegisterAttached(
         "IsDockDragEnabled", typeof(bool), typeof(AnalysisPanelShell),
         new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
@@ -59,6 +79,16 @@ public sealed class AnalysisPanelShell : ContentControl
     public string MaximizeToolTip { get => (string)GetValue(MaximizeToolTipProperty); set => SetValue(MaximizeToolTipProperty, value); }
     public bool IsMaximizeVisible { get => (bool)GetValue(IsMaximizeVisibleProperty); set => SetValue(IsMaximizeVisibleProperty, value); }
     public bool IsMaximized { get => (bool)GetValue(IsMaximizedProperty); set => SetValue(IsMaximizedProperty, value); }
+    public ICommand? LinkCommand { get => (ICommand?)GetValue(LinkCommandProperty); set => SetValue(LinkCommandProperty, value); }
+    public bool HasLinkBanner { get => (bool)GetValue(HasLinkBannerProperty); set => SetValue(HasLinkBannerProperty, value); }
+    public string LinkBannerText { get => (string)GetValue(LinkBannerTextProperty); set => SetValue(LinkBannerTextProperty, value); }
+    public bool CanUnlinkTime { get => (bool)GetValue(CanUnlinkTimeProperty); set => SetValue(CanUnlinkTimeProperty, value); }
+    public bool CanUnlinkBand { get => (bool)GetValue(CanUnlinkBandProperty); set => SetValue(CanUnlinkBandProperty, value); }
+    public bool CanUnlinkChannel { get => (bool)GetValue(CanUnlinkChannelProperty); set => SetValue(CanUnlinkChannelProperty, value); }
+    public ICommand? UnlinkTimeCommand { get => (ICommand?)GetValue(UnlinkTimeCommandProperty); set => SetValue(UnlinkTimeCommandProperty, value); }
+    public ICommand? UnlinkBandCommand { get => (ICommand?)GetValue(UnlinkBandCommandProperty); set => SetValue(UnlinkBandCommandProperty, value); }
+    public ICommand? UnlinkChannelCommand { get => (ICommand?)GetValue(UnlinkChannelCommandProperty); set => SetValue(UnlinkChannelCommandProperty, value); }
+    public ICommand? UnlinkAllCommand { get => (ICommand?)GetValue(UnlinkAllCommandProperty); set => SetValue(UnlinkAllCommandProperty, value); }
     public bool IsDockDragEnabled { get => GetIsDockDragEnabled(this); set => SetIsDockDragEnabled(this, value); }
 
     public static bool GetIsDockDragEnabled(DependencyObject obj) => (bool)obj.GetValue(IsDockDragEnabledProperty);

@@ -137,8 +137,7 @@ public sealed partial class RecordingReviewViewModel
 
             var montage = ResolveRequiredAnalysisMontage(recorded);
 
-            var windowSeconds = Math.Min(SpecparamAnalysis.SelectedWindowSeconds, Math.Max(4d, DurationSeconds));
-            if (DurationSeconds < 4d)
+            if (DurationSeconds < 4d && !HasLockedWindow(SpecparamPanelId))
             {
                 SpecparamAnalysis.Clear("FOOOF 谱分解至少需要 4 秒有效录音。");
                 slot.AnalysisPreparationText = "有效录音不足 4 秒。";
@@ -146,10 +145,8 @@ public sealed partial class RecordingReviewViewModel
                 return;
             }
 
-            var startSeconds = Math.Clamp(
-                PositionSeconds - windowSeconds * 0.5d,
-                0d,
-                Math.Max(0d, DurationSeconds - windowSeconds));
+            var (startSeconds, _, windowSeconds) = ResolveCenteredOrLockedWindow(
+                SpecparamPanelId, SpecparamAnalysis.SelectedWindowSeconds, 4d);
             var (fMin, fMax) = SpecparamAnalysis.ResolveSelectedFreqBounds();
 
             var request = new SpecparamAnalyzeRequest(
@@ -185,6 +182,7 @@ public sealed partial class RecordingReviewViewModel
             lastSpecparamCursorSeconds = PositionSeconds;
             SpecparamAnalysis.ApplyResponse(response);
             slot.IsStale = false;
+            RememberLinkResult(SpecparamPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
             slot.AnalysisPreparationText = string.Empty;
             RaiseActiveSlotPreparationIfSame(slot);
         }

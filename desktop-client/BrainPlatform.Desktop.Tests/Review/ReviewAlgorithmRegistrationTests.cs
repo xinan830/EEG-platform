@@ -232,7 +232,7 @@ public sealed partial class RecordingReviewViewModelTests
             "OpenSpectralValuesCommand", "OpenCustomFrequencyInspectionCommand",
         };
         var factoryPath = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            AppContext.BaseDirectory, "..", "..", "..", "..",
             "BrainPlatform.Desktop", "Modules", "Review", "Views", "ReviewSessionToolbarFactory.cs"));
         var factorySource = File.ReadAllText(factoryPath);
         foreach (var command in commandNames)

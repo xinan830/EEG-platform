@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.models.run import AnalysisRun
+from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.algorithm_runtime.registry import AlgorithmRegistry
 from app.algorithm_runtime.offline_execution import OFFLINE_EXECUTION_CONTRACT_VERSION
 from app.algorithm_runtime.availability import (
@@ -127,6 +128,29 @@ def build_analysis_provenance(
             "implementation_identity": summary.get("implementation_identity", run.config.get("implementation_identity")),
             "implementation_build": run.implementation_version,
         }
+    req_range = _range(run.requested_range) or {"start_s": 0.0, "end_s": 0.0}
+    eff_range = actual_range or req_range
+    freq_info = module_fields.get("frequency") or _frequency(evidence) or {}
+    eff_channels = [str(channel)] if channel is not None else list((run.channel_mapping or {}).keys())
+    effective_ev = build_effective_evidence_v1(
+        recording_id=str(run.recording_id),
+        source_sha256=None,
+        algorithm_id=str(run.config.get("algorithm_id") or run.analysis_type),
+        algorithm_version=str(run.scientific_version or ""),
+        requested_start_s=float(req_range["start_s"]),
+        requested_end_s=float(req_range["end_s"]),
+        effective_start_s=float(eff_range["start_s"]),
+        effective_end_s=float(eff_range["end_s"]),
+        original_sfreq_hz=float(evidence.get("sfreq_hz") or 0.0),
+        effective_sfreq_hz=float(evidence.get("sfreq_hz") or 0.0),
+        effective_channels=eff_channels,
+        selected_reference=str(evidence.get("analysis_reference", run.reference) or ""),
+        effective_reference=str(evidence.get("analysis_reference", run.reference) or ""),
+        preprocessing_identity=str(run.cache_key or run.config_sha256 or ""),
+        low_hz=float(freq_info["low_hz"]) if "low_hz" in freq_info else None,
+        high_hz=float(freq_info["high_hz"]) if "high_hz" in freq_info else None,
+        quality_status=str(run.status.value),
+    )
     return {
         "contract_version": CONTRACT_VERSION,
         "status": run.status.value,
@@ -155,6 +179,8 @@ def build_analysis_provenance(
         "frequency": module_fields.get("frequency") or _frequency(evidence),
         "quality_label_zh": module_fields.get("quality_label_zh"),
         "quality": quality_payload,
+        "effective_evidence": effective_ev,
+        "input_digest": effective_ev["input_digest"],
         "extensions": [*_extensions(metric, point, evidence), *projection.get("extensions", [])],
     }
 

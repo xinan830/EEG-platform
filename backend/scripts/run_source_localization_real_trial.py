@@ -28,6 +28,7 @@ from app.scientific.primitives.source_forward_inverse import (
     DEFAULT_SNR,
     SOURCE_LOCALIZATION_ALGORITHM_VERSION,
     SOURCE_MODEL_ID,
+    canonicalize_template_sensor_name,
     _build_template_forward_operator_unchecked,
     _solve_template_sloreta_unchecked,
 )
@@ -119,7 +120,9 @@ def _build_montage_snapshots(labels: list[str], channel_types: tuple[str, ...]) 
     }
     ch_cfg = json.dumps(ch_cfg_obj)
     col_map = json.dumps([{"source_column": i, "native_channel_index": i} for i, _ in eeg_items])
-    cortical_labels = [ch for ch in labels if ch.upper() in {c.upper() for c in STANDARD_19_EEG_CHANNELS}]
+    cortical_labels = [ch for _, ch in eeg_items if canonicalize_template_sensor_name(ch)]
+    if len({canonicalize_template_sensor_name(ch) for ch in cortical_labels}) != len(cortical_labels):
+        raise ValueError("平均参考存在重复的标准电极或新旧命名别名")
     ref_prof = {
         "Id": "trial-ref", "Name": "硬件参考 (REF)", "Revision": 1,
         "DeviceSignature": "template-layout",

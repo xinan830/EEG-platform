@@ -76,11 +76,26 @@ def _reference_signature(
     )
 
 
+def index_montage_formulas(provenance):
+    by_name = {}
+    duplicates = set()
+    for formula in provenance.get("formulas") or ():
+        if not isinstance(formula, dict) or not formula.get("name"):
+            continue
+        key = str(formula["name"]).strip().casefold()
+        if key in by_name:
+            duplicates.add(key)
+        by_name[key] = formula
+    return by_name, duplicates
+
+
 def validate_common_reference_group(
     kept_names: Sequence[str],
     formula_by_fold: Mapping[str, Mapping[str, object]],
     duplicate_formulas: set[str],
     requested_selected_reference: str,
+    *,
+    reference_pool: set[str] | None = None,
 ) -> str:
     """Verify all kept channels share one common reference and match the requested reference."""
     if not formula_by_fold:
@@ -113,11 +128,13 @@ def validate_common_reference_group(
         )
 
     kind, single_neg, negatives, weights = next(iter(signatures))
+    # A display subset does not redefine the montage's average reference.
+    average_pool = seen_positives if reference_pool is None else reference_pool
     if kind == "originalhardwarereference":
         verified_ref = "REF"
     elif kind == "channel":
         verified_ref = f"REF({single_neg})"
-    elif set(negatives) == seen_positives and len(set(weights)) == 1:
+    elif set(negatives) == average_pool and len(set(weights)) == 1:
         verified_ref = "AVG"
     else:
         verified_ref = f"MEAN({','.join(negatives)})"
@@ -131,7 +148,7 @@ def validate_common_reference_group(
     if req_norm.startswith("MEAN(") and req_norm.endswith(")"):
         labels = sorted(canonical_channel_key(label.strip()) for label in req_norm[5:-1].split(","))
         req_norm = f"MEAN({','.join(labels)})"
-        if verified_ref == "AVG" and set(labels) == seen_positives and len(labels) == len(seen_positives):
+        if verified_ref == "AVG" and set(labels) == average_pool and len(labels) == len(average_pool):
             req_norm = "AVG"
     if req_norm != verified_ref:
         raise SourceLocalizationUnavailableError(
@@ -152,17 +169,8 @@ def resolve_ordered_template_channels(
     prepared_by_fold = {name.strip().casefold(): (idx, name) for idx, name in enumerate(prepared_channel_names)}
     scientific = {name.casefold() for name in scientific_channel_names(recordings, target_recording)}
     provenance_info = recordings.analysis_signal_provenance(target_recording)
-    formulas = provenance_info.get("formulas") or []
     montage_sha = provenance_info.get("snapshot_sha256")
-    formula_by_fold: dict[str, Mapping[str, object]] = {}
-    duplicate_formulas: set[str] = set()
-    for formula in formulas:
-        if not isinstance(formula, dict) or not formula.get("name"):
-            continue
-        key = str(formula["name"]).strip().casefold()
-        if key in formula_by_fold:
-            duplicate_formulas.add(key)
-        formula_by_fold[key] = formula
+    formula_by_fold, duplicate_formulas = index_montage_formulas(provenance_info)
 
     storage_dir = getattr(recordings, "storage_dir", None)
     roles = (

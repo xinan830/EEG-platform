@@ -58,6 +58,7 @@ from app.api.sleep_staging import router as sleep_staging_router
 from app.api.specparam import router as specparam_router
 from app.api.entropy import router as entropy_router
 from app.api.pac import router as pac_router
+from app.api.comparisons import router as comparisons_router
 from app.api.source_localization import router as source_localization_router
 from app.services.viewer.live_filter import LiveFilterService
 from app.services.live_analysis.live_recording_access import LiveRecordingAccessService
@@ -93,6 +94,7 @@ from app.services.analysis.specparam_service import SpecparamService
 from app.services.analysis.entropy_service import EntropyService
 from app.services.analysis.pac_service import PacService
 from app.services.analysis.source_localization_service import SourceLocalizationService
+from app.services.analysis.comparison_service import ComparisonService
 from app.services.analysis.sleep_microstructure_service import SleepMicrostructureService
 from app.services.workspace.algorithm_presets import AlgorithmPresetService
 from app.core.config import DATABASE_PATH, STORAGE_DIR, on_demand_algorithm_enabled
@@ -288,6 +290,13 @@ app.state.source_localization_service = SourceLocalizationService(
     app.state.offline_scientific_preprocessing_service,
     compute_coordinator=app.state.scientific_compute_coordinator,
 )
+app.state.comparison_service = ComparisonService(
+    app.state.recording_service,
+    app.state.offline_scientific_preprocessing_service,
+    app.state.specparam_service,
+    app.state.connectivity_service,
+    app.state.source_localization_service,
+)
 app.state.sleep_staging_service = SleepStagingService(
     app.state.recording_service,
     compute_coordinator=app.state.scientific_compute_coordinator,
@@ -340,6 +349,7 @@ app.include_router(specparam_router)
 app.include_router(entropy_router)
 app.include_router(pac_router)
 app.include_router(source_localization_router)
+app.include_router(comparisons_router)
 
 
 @app.get("/api/health")

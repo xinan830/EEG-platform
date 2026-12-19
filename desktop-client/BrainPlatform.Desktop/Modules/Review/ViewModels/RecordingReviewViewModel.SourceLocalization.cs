@@ -46,6 +46,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnSourceLocalizationPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (LinkCoordinator.IsProgrammaticSyncActive) return;
         if (GetOpenSlot(SourceLocalizationPanelId) is not { } slot || slot.IsClosed) return;
         if (e.PropertyName is nameof(SourceLocalizationReviewViewModel.SelectedIntervalSeconds) or
             nameof(SourceLocalizationReviewViewModel.SelectedMaxTimePoints) or
@@ -158,11 +159,11 @@ public sealed partial class RecordingReviewViewModel
                 return;
             }
 
-            var span = Math.Clamp(SourceLocalizationAnalysis.SelectedIntervalSeconds, 4.0d, 60.0d);
-            var startSeconds = DurationSeconds > span
-                ? Math.Clamp(PositionSeconds - span * 0.5d, 0d, Math.Max(0d, DurationSeconds - span))
-                : 0.0d;
-            var endSeconds = DurationSeconds > 0 ? Math.Min(DurationSeconds, startSeconds + span) : startSeconds + span;
+            var (startSeconds, endSeconds, _) = ResolveCenteredOrLockedWindow(
+                SourceLocalizationPanelId,
+                Math.Clamp(SourceLocalizationAnalysis.SelectedIntervalSeconds, 4.0d, 60.0d),
+                4.0d,
+                60.0d);
             var channelNames = montage.Outputs.Where(o => o.Available).Select(o => o.Label).Where(n => !string.IsNullOrWhiteSpace(n)).ToArray();
             var selectedRef = ResolveStructuredRecordingReference(montage);
 
@@ -229,6 +230,7 @@ public sealed partial class RecordingReviewViewModel
             lastSourceLocRequestKey = reqKey;
             SourceLocalizationAnalysis.Individual.Bind(analysisAlgorithmClient as IIndividualSourceClient, request, response);
             SourceLocalizationAnalysis.ApplyResponse(response, surface, recorded.Id, montage.Id, lastFsaverageCortexJson);
+            RememberLinkResult(SourceLocalizationPanelId, slot, response.StartSeconds, response.EndSeconds);
             slot.AnalysisPreparationText = SourceLocalizationAnalysis.HasData
                 ? "模板源定位就绪"
                 : $"不可用（{(string.IsNullOrWhiteSpace(SourceLocalizationAnalysis.CompatibilityError) ? response.Code : "SURFACE_INCOMPATIBLE")}）";

@@ -134,6 +134,9 @@ public sealed partial class RecordingReviewViewModel
         if (slot.AlgorithmId == SpectralValuesPanelId) ClearSpectralValuesSlot(slot);
         if (slot.AlgorithmId == CustomFrequencyInspectionPanelId) ClearCustomFrequencySlot(slot);
         TryClearStandaloneSlot(slot);
+        LinkCoordinator.OnSourcePanelClosed(slot.SourceAlgorithmId);
+        LinkCoordinator.OnTargetPanelClosed(slot.SourceAlgorithmId);
+        RefreshAllSlotLinkBanners();
         slot.ApplyPresentation(null);
     }
 
@@ -340,13 +343,13 @@ public sealed partial class RecordingReviewViewModel
             if (slot.AlgorithmId == CustomFrequencyInspectionPanelId) InvalidateSpectralSlot(slot);
             TryCancelStandaloneRequest(slot);
             var blocked = slot.IsSleepStaging ? SleepStagingIdentityBlockReason : scientificBlock;
+            slot.Binding?.DetachRun();
             slot.AnalysisPreparationText = blocked ?? "参数已改变，等待自动分析。";
             if (slot.IsSleepStaging)
             {
                 CancelSleepStagingRequest();
                 SleepStagingAnalysis.Clear(slot.AnalysisPreparationText);
             }
-            slot.Binding?.DetachRun();
             slot.ConfigurationRevision++;
             slot.IsStale = true;
             slot.ApplyPresentation(null);

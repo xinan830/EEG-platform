@@ -224,8 +224,26 @@
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
                             </controls:EegParameterField>
-                            <Button Content="在线导联" Click="OnOnlineMontageClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,8,0"
+                            <Button Content="在线导联" Click="OnOnlineMontageClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0"
                                     VerticalAlignment="Bottom" ToolTip="打开完整导联设置；保存后切换整套临时波形配置，不参与算法" />
+                            <Button Content="联动到…" Click="OnOpenAnalysisLinkClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0"
+                                    VerticalAlignment="Bottom"
+                                    IsEnabled="{Binding IsAnalysisPanelOpen}"
+                                    Visibility="{Binding IsCrossPanelLinkingEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                    ToolTip="显式预览并将当前已选时间窗、频段与焦点通道联动到其他分析面板" />
+                            <Button x:Name="ComparisonMenuButton" Content="对比 A/B ▾" Click="OnComparisonMenuClick"
+                                    Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,8,0" VerticalAlignment="Bottom"
+                                    Visibility="{Binding IsComparisonWorkbenchEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                    ToolTip="将当前分析窗固定为基线 A 或对照 B，并打开前后测对比工作台">
+                                <Button.ContextMenu>
+                                    <ContextMenu Style="{StaticResource AppDropdownContextMenuStyle}" MinWidth="176">
+                                        <MenuItem Header="固定当前窗为 A（基线）" Click="OnFreezeSideAClick" Style="{StaticResource AppDropdownMenuItemStyle}" />
+                                        <MenuItem Header="固定当前窗为 B（对照）" Click="OnFreezeSideBClick" Style="{StaticResource AppDropdownMenuItemStyle}" />
+                                        <Separator Style="{StaticResource AppDropdownSeparatorStyle}" />
+                                        <MenuItem Header="打开 A/B 对比工作台…" Click="OnOpenComparisonWorkbenchClick" Style="{StaticResource AppDropdownMenuItemStyle}" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
 
                             <TextBlock Text="无兼容导联" FontSize="11" Foreground="#94A3B8"
                                        VerticalAlignment="Center" Margin="2,0,8,0" ToolTip="{Binding MontageSelectionHint}">

@@ -138,8 +138,8 @@ public sealed partial class RecordingReviewViewModel
                 return;
             }
 
-            var windowSeconds = Math.Min(EntropyAnalysis.SelectedWindowSeconds, Math.Max(20d, DurationSeconds));
-            var startSeconds = Math.Clamp(PositionSeconds - windowSeconds * 0.5d, 0d, Math.Max(0d, DurationSeconds - windowSeconds));
+            var (startSeconds, _, windowSeconds) = ResolveCenteredOrLockedWindow(
+                EntropyPanelId, EntropyAnalysis.SelectedWindowSeconds, 20d);
 
             var request = new EntropyAnalyzeRequest(
                 StartSeconds: startSeconds,
@@ -164,6 +164,7 @@ public sealed partial class RecordingReviewViewModel
             lastEntropyRequestKey = reqKey;
             lastEntropyCursorSeconds = PositionSeconds;
             EntropyAnalysis.ApplyResponse(response);
+            RememberLinkResult(EntropyPanelId, slot, response.StartSeconds, response.EndSeconds);
             slot.AnalysisPreparationText = $"PE / SE 已就绪 ({response.StartSeconds:F1}–{response.EndSeconds:F1}s)";
             RaiseActiveSlotPreparationIfSame(slot);
         }

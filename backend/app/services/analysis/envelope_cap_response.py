@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.scientific.contracts.preprocessing import STANDARD_MONTAGE_NAME
 from app.models.envelope_cap import (
     EnvelopeCapAnalyzeRequest,
@@ -89,6 +90,32 @@ def build_envelope_cap_response(
         )
         for s in clustering.states
     ]
+    effective_ev = build_effective_evidence_v1(
+        analysis_request=request,
+        recording_id=recording_id,
+        source_sha256=source_identity,
+        algorithm_id="envelope_cap",
+        algorithm_version=ENVELOPE_CAP_ALGORITHM_VERSION,
+        requested_start_s=float(request.start_s),
+        requested_end_s=float(request.end_s) if request.end_s is not None else None,
+        effective_start_s=float(grid.start_sample / sfreq),
+        effective_end_s=float(grid.end_sample / sfreq),
+        original_sfreq_hz=float(sfreq),
+        effective_sfreq_hz=float(sfreq),
+        effective_channels=cortical_channels,
+        excluded_channels=excluded_non_cortical,
+        selected_reference=str(effective_ref),
+        effective_reference=str(effective_ref),
+        preprocessing_identity=str(source_identity),
+        band_id=str(request.band),
+        low_hz=float(low_hz),
+        high_hz=float(high_hz),
+        unit="z_envelope",
+        quality_status="valid" if valid_cnt > 0 else "invalid",
+        sample_start=int(grid.start_sample),
+        sample_end=int(grid.end_sample),
+        request_id=request_id,
+    )
     return EnvelopeCapAnalyzeResponse(
         recording_id=recording_id,
         algorithm_version=ENVELOPE_CAP_ALGORITHM_VERSION,
@@ -161,6 +188,8 @@ def build_envelope_cap_response(
             "montage_id": request.montage_id,
             "montage_name": montage_name,
             "effective_reference": effective_ref,
+            "effective_evidence": effective_ev,
+            "input_digest": effective_ev["input_digest"],
             "electrode_geometry": electrode_geometry,
             "topomap_coordinate_source": "recording_geometry" if electrode_geometry else "standard_montage",
             "topomap_standard_montage": None if electrode_geometry else STANDARD_MONTAGE_NAME,

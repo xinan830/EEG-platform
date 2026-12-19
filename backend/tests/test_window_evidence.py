@@ -90,3 +90,22 @@ def test_rbp_psd_compaction_does_not_depend_on_quality_projection_shape():
     assert decode_window_evidence(
         encoded["window_evidence_json"], encoded["__window_evidence_psd"],
     )[0] == evidence
+
+
+def test_effective_digest_binds_preprocessing_and_montage_even_when_signal_is_cached():
+    from app.models.entropy import EntropyAnalyzeRequest
+    from app.services.analysis.effective_evidence import build_effective_evidence_v1
+
+    def digest(montage, policy, trace):
+        request = EntropyAnalyzeRequest(montage_id=montage, preprocessing={
+            "artifact_rejection": {"policy": policy, "peak_to_peak_uv": 120}})
+        return build_effective_evidence_v1(
+            recording_id="test", source_sha256="a", algorithm_id="entropy", algorithm_version="1",
+            requested_start_s=0, requested_end_s=60, effective_start_s=0, effective_end_s=60,
+            original_sfreq_hz=250, effective_sfreq_hz=250, effective_channels=["O1"],
+            selected_reference="snapshot", effective_reference="snapshot", preprocessing_identity="same",
+            request_id=trace, analysis_request=request)["input_digest"]
+
+    baseline = digest("ref", "none", "1")
+    assert baseline == digest("ref", "none", "2")
+    assert len({baseline, digest("ref", "reject", "1"), digest("avg", "none", "1")}) == 3

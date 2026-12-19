@@ -204,6 +204,8 @@ public sealed partial class RecordingReviewViewModel
     private void OnRbpTopomapPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (GetOpenSlot("rbp") is not { } rbpSlot) return;
+        if (e.PropertyName == nameof(RbpReviewAnalysisViewModel.SelectedTopomapBandId))
+            _ = NotifyLinkSourceChangedAsync("rbp");
         if (e.PropertyName is nameof(RbpReviewAnalysisViewModel.SelectedChart) or
                 nameof(RbpReviewAnalysisViewModel.SelectedTopomapPowerType) or
                 nameof(RbpReviewAnalysisViewModel.SelectedTopomapBandId))

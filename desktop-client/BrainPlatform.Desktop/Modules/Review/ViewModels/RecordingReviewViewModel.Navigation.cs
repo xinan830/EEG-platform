@@ -234,6 +234,7 @@ public sealed partial class RecordingReviewViewModel
         var generation = playback.Snapshot.Generation;
         foreach (var slot in OpenAnalysisSlots)
         {
+            if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
             if (slot.IsConnectivity) _ = RefreshConnectivitySlotAsync(slot);
             else if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) _ = RefreshSpecparamSlotAsync(slot);
             else if (slot.IsEntropy && EntropyAnalysis.FollowCursor) _ = RefreshEntropySlotAsync(slot);
@@ -254,6 +255,7 @@ public sealed partial class RecordingReviewViewModel
         var generation = playback.Snapshot.Generation;
         foreach (var slot in OpenAnalysisSlots)
         {
+            if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
             if (slot.IsConnectivity) _ = RefreshConnectivitySlotAsync(slot, playbackAdvance: true);
             else if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) _ = RefreshSpecparamSlotAsync(slot, playbackAdvance: true);
             else if (slot.IsEntropy && EntropyAnalysis.FollowCursor) _ = RefreshEntropySlotAsync(slot, playbackAdvance: true);
@@ -274,6 +276,7 @@ public sealed partial class RecordingReviewViewModel
         var generation = playback.Snapshot.Generation;
         foreach (var slot in OpenAnalysisSlots)
         {
+            if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
             if (slot.IsConnectivity) _ = RefreshConnectivitySlotAsync(slot);
             else if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) _ = RefreshSpecparamSlotAsync(slot);
             else if (slot.IsEntropy && EntropyAnalysis.FollowCursor) _ = RefreshEntropySlotAsync(slot);

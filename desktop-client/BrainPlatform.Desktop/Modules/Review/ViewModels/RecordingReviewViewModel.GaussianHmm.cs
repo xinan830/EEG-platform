@@ -133,14 +133,8 @@ public sealed partial class RecordingReviewViewModel
 
             var montage = ResolveRequiredAnalysisMontage(recorded);
 
-            double startSeconds = 0.0d;
-            double? endSeconds = null;
-            if (GaussianHmmAnalysis.SelectedIntervalSeconds > 0 && DurationSeconds > GaussianHmmAnalysis.SelectedIntervalSeconds)
-            {
-                var span = GaussianHmmAnalysis.SelectedIntervalSeconds;
-                startSeconds = Math.Clamp(PositionSeconds - span * 0.5d, 0d, Math.Max(0d, DurationSeconds - span));
-                endSeconds = startSeconds + span;
-            }
+            var (startSeconds, endSeconds) = ResolveIntervalOrLockedWindow(
+                GaussianHmmPanelId, GaussianHmmAnalysis.SelectedIntervalSeconds);
 
             var request = new GaussianHmmAnalyzeRequest(
                 StartSeconds: startSeconds,
@@ -175,6 +169,7 @@ public sealed partial class RecordingReviewViewModel
             lastHmmRequestKey = reqKey;
             GaussianHmmAnalysis.CursorSeconds = PositionSeconds;
             GaussianHmmAnalysis.ApplyResponse(response);
+            RememberLinkResult(GaussianHmmPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
             slot.AnalysisPreparationText = $"K={response.StateCount} · BIC={response.Convergence.Bic:F0}";
             RaiseActiveSlotPreparationIfSame(slot);
         }

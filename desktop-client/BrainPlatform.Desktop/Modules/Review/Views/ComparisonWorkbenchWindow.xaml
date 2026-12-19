@@ -1,0 +1,110 @@
+<Window x:Class="BrainPlatform.Desktop.Modules.Review.Views.ComparisonWorkbenchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="A / B 前后测对比工作台 (B − A)" Width="1060" Height="720"
+        WindowStartupLocation="CenterOwner" Background="#F8FAFC" FontFamily="Microsoft YaHei UI">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Row 0: Frozen A / B Cards + Actions -->
+        <Grid Grid.Row="0" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Padding="12,9">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="清空" Click="OnClearAClick" Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="24" Padding="8,0" FontSize="11" />
+                    <StackPanel>
+                        <TextBlock Text="{Binding SideARecordingLabel, StringFormat='A 侧（基线）· {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#1D4ED8" />
+                        <TextBlock Text="{Binding SideADisplay}" FontSize="12" Foreground="#0F172A" Margin="0,3,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <StackPanel Grid.Column="1" Orientation="Vertical" VerticalAlignment="Center" Margin="10,0">
+                <Button Content="⇄ 交换 A/B" Click="OnSwapClick" IsEnabled="{Binding HasBothSides}"
+                        Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="10,0" FontSize="11" Margin="0,0,0,5" />
+                <Button Content="预检可比性" Click="OnPreviewClick" IsEnabled="{Binding CanCompute}"
+                        Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="10,0" FontSize="11" Margin="0,0,0,5" />
+                <Button Content="计算 B − A" Click="OnComputeClick" IsEnabled="{Binding CanCompute}"
+                        Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="26" Padding="10,0" FontSize="11" />
+            </StackPanel>
+
+            <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="8" Padding="12,9">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="清空" Click="OnClearBClick" Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="24" Padding="8,0" FontSize="11" />
+                    <StackPanel>
+                        <TextBlock Text="{Binding SideBRecordingLabel, StringFormat='B 侧（对照）· {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#047857" />
+                        <TextBlock Text="{Binding SideBDisplay}" FontSize="12" Foreground="#0F172A" Margin="0,3,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- Row 1: Options & Export -->
+        <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,8">
+            <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Right" Content="导出 CSV + JSON 侧车" Click="OnExportClick" IsEnabled="{Binding CanExport}"
+                        Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="12,0" FontSize="11.5" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <CheckBox Content="允许共同通道子集" IsChecked="{Binding AllowCommonChannelSubset}" Margin="0,0,14,0" FontSize="11.5" />
+                    <TextBlock Text="当前仅开放同录音对比" Foreground="#64748B" Margin="0,0,14,0" />
+                    <TextBlock Text="{Binding StatusText}" FontSize="11.5" Foreground="#475569" VerticalAlignment="Center" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Row 2: Comparability Banner + Metric Tabs -->
+        <Border Grid.Row="2" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,8">
+            <StackPanel>
+                <TextBlock Text="{Binding ComparabilityBanner}" FontSize="11.5" FontWeight="SemiBold" Foreground="#1E40AF" TextWrapping="Wrap" />
+                <ItemsControl ItemsSource="{Binding MetricSummaryLines}" Margin="0,4,0,0">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" FontSize="11" Foreground="#334155" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <RadioButton Content="PSD" GroupName="CmpTab" IsChecked="True" Tag="psd" Checked="OnMetricTabChecked" Margin="0,0,12,0" />
+                    <RadioButton Content="RBP (pp)" GroupName="CmpTab" Tag="rbp" Checked="OnMetricTabChecked" Margin="0,0,12,0" />
+                    <RadioButton Content="Specparam" GroupName="CmpTab" Tag="specparam" Checked="OnMetricTabChecked" Margin="0,0,12,0" />
+                    <RadioButton Content="功能连接" GroupName="CmpTab" Tag="connectivity" Checked="OnMetricTabChecked" Margin="0,0,12,0" />
+                    <RadioButton Content="3D 源定位 (RMS &amp; LI)" GroupName="CmpTab" Tag="source_localization" Checked="OnMetricTabChecked" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Row 3: A / B / B-A Three-Column Structured Results -->
+        <ContentControl x:Name="Plot" Grid.Row="3" HorizontalContentAlignment="Stretch" />
+        <DataGrid Grid.Row="4" ItemsSource="{Binding MetricRows}" AutoGenerateColumns="False" IsReadOnly="True"
+                  Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" RowHeight="28" HeadersVisibility="Column">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="频段 / 指标" Binding="{Binding BandOrParam}" Width="120" />
+                <DataGridTextColumn Header="通道 / 边 / 脑叶" Binding="{Binding RegionOrChannel}" Width="130" />
+                <DataGridTextColumn Header="A 侧" Binding="{Binding ValueA}" Width="110" />
+                <DataGridTextColumn Header="B 侧" Binding="{Binding ValueB}" Width="110" />
+                <DataGridTextColumn Header="差值 (B − A)" Binding="{Binding Delta}" Width="120" FontWeight="SemiBold" />
+                <DataGridTextColumn Header="单位" Binding="{Binding Unit}" Width="90" />
+                <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="90" />
+                <DataGridTextColumn Header="说明 / 原因" Binding="{Binding Reason}" Width="*" />
+            </DataGrid.Columns>
+        </DataGrid>
+    </Grid>
+</Window>

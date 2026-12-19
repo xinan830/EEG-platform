@@ -7,6 +7,7 @@ import hashlib
 from contextlib import nullcontext
 
 from app.core.provenance import execution_environment, implementation_version
+from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.scientific.contracts.preprocessing import OfflinePreprocessingSpec, ScientificFilterSpec
 from app.services.analysis.pac_execution import PacExecutionControl
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
@@ -261,6 +262,21 @@ class PacService:
         ]
 
         sig_count = sum(sum(1 for row in c.significant_matrix for s in row if s) for c in res.channels)
+        effective_ev = build_effective_evidence_v1(
+            analysis_request=request,
+            recording_id=recording_id, source_sha256=getattr(target_recording, "source_sha256", None),
+            algorithm_id="pac", algorithm_version=res.algorithm_version,
+            requested_start_s=float(request.start_s), requested_end_s=float(request.start_s + request.window_s),
+            effective_start_s=start_sample / sfreq, effective_end_s=end_sample / sfreq,
+            original_sfreq_hz=sfreq, effective_sfreq_hz=sfreq,
+            effective_channels=selected_channels, excluded_channels=excluded_non_cortical,
+            selected_reference=str(provenance_info.get("montage_name") or provenance_info.get("analysis_reference") or ""),
+            effective_reference=str(provenance_info.get("montage_name") or provenance_info.get("analysis_reference") or ""),
+            preprocessing_identity=str(getattr(prepared, "source_identity", "") or ""),
+            band_id="pac_comodulogram", low_hz=float(request.low_hz), high_hz=float(request.high_hz),
+            unit="tort_mi", quality_status="valid", sample_start=start_sample, sample_end=end_sample,
+            request_id=request_id,
+        )
         response = PacAnalyzeResponse(
             recording_id=recording_id,
             algorithm_version=res.algorithm_version,
@@ -307,6 +323,8 @@ class PacService:
                 "excluded_non_cortical_channels": excluded_non_cortical,
                 "effective_reference": provenance_info.get("montage_name") or provenance_info.get("analysis_reference"),
                 "montage_id": request.montage_id,
+                "effective_evidence": effective_ev,
+                "input_digest": effective_ev["input_digest"],
                 "filter": {"low_hz": request.low_hz, "high_hz": request.high_hz, "notch_hz": request.notch_hz},
                 "preprocessing": request.preprocessing.model_dump(mode="json"),
                 "algorithm_version": res.algorithm_version,

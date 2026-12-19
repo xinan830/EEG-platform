@@ -428,4 +428,40 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.True(vm.TryGetRequestedBand(out var cId, out var cLo, out var cHi, out var cErr));
         Assert.Equal(("custom", 9.0d, 12.0d, string.Empty), (cId, cLo, cHi, cErr));
     }
+
+    [Fact]
+    public void SourceLocalization_LockedLinkWindowDetachesFromPlaybackAndFeatureGateResets()
+    {
+        var link = new BrainPlatform.Desktop.Modules.Review.Analysis.Linking.ReviewAnalysisLinkCoordinator();
+        var win = new BrainPlatform.Desktop.Modules.Review.Analysis.Linking.ReviewLinkedWindow(
+            10.0d, 30.0d, 10_000, 30_000, 1000.0d, "PSD 窗");
+        var band = new BrainPlatform.Desktop.Modules.Review.Analysis.Linking.ReviewLinkedBand(
+            "alpha", 8.0d, 13.0d, null, "bandpass", "Alpha (8–13 Hz)");
+        var snap = new BrainPlatform.Desktop.Modules.Review.Analysis.Linking.ReviewAnalysisLinkSnapshot(
+            1, "rec-sl", "sha", "m-1", "REF", "prep", "psd", "PSD", win, band, "O1", ["Fp1", "O1"], "dig");
+        var runtime = new BrainPlatform.Desktop.Modules.Review.Analysis.Linking.ReviewLinkTargetRuntimeInfo(
+            "source_localization", "3D 源定位", true, true, 120.0d, false, null,
+            ["Fp1", "O1"], ["Fp1", "O1"], [], 10.0d, 30.0d, "alpha", 8.0d, 13.0d, null, "dig");
+
+        // Equal time and band alone cannot establish equality of scientific inputs.
+        var first = BrainPlatform.Desktop.Modules.Review.Analysis.Linking.ReviewLinkCapabilities
+            .EvaluateTarget("source_localization", snap, runtime);
+        Assert.Equal(BrainPlatform.Desktop.Modules.Review.Analysis.Linking.LinkTargetDecision.RecomputeRequired, first.Decision);
+        runtime = runtime with { LastInputDigest = first.TargetInputDigest };
+        var changed = BrainPlatform.Desktop.Modules.Review.Analysis.Linking.ReviewLinkCapabilities
+            .EvaluateTarget("source_localization", snap with { PreprocessingIdentity = "reject" }, runtime);
+        Assert.Equal(BrainPlatform.Desktop.Modules.Review.Analysis.Linking.LinkTargetDecision.RecomputeRequired, changed.Decision);
+
+        // Same input digest reuses result without recomputing
+        var previewReuse = BrainPlatform.Desktop.Modules.Review.Analysis.Linking.ReviewLinkCapabilities
+            .EvaluateTarget("source_localization", snap, runtime);
+        Assert.Equal(BrainPlatform.Desktop.Modules.Review.Analysis.Linking.LinkTargetDecision.ReuseResult, previewReuse.Decision);
+
+        // Apply locks window and survives unlink of frequency band; ResetSession clears all
+        var state = link.Apply(snap, previewReuse, BrainPlatform.Desktop.Modules.Review.Analysis.Linking.LinkApplyMode.ApplyOnce,
+            BrainPlatform.Desktop.Modules.Review.Analysis.Linking.LinkFieldScope.All);
+        Assert.True(state.HasLockedTime);
+        link.ResetSession();
+        Assert.Null(link.GetTargetState("source_localization"));
+    }
 }

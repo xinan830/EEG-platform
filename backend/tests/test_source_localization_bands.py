@@ -508,3 +508,30 @@ def test_four_way_ref_avg_preprocessing_matrix_with_alpha_ica(tmp_path: Path, mo
     stale = client.post(r_ref_on.request.url.path, json=ref_request)
     assert stale.status_code == 409
     assert stale.json()["code"] == "ICA_REVIEW_DECISION_MISMATCH"
+
+    # Phase 1 effective_evidence v1 contract: present and canonical input_digest is request_id-invariant
+    ev_ref = r_ref_off.json()["provenance"]["effective_evidence"]
+    assert ev_ref["schema_version"] == "effective-evidence-v1"
+    assert ev_ref["effective_start_s"] >= 2.0 and ev_ref["effective_end_s"] <= 14.0
+    assert ev_ref["selected_reference"] == "REF"
+    assert ev_ref["effective_reference"] == "average_reference_projection"
+    assert ev_ref["input_digest"] == r_ref_off.json()["provenance"]["input_digest"]
+    assert len(ev_ref["effective_channels"]) == 19
+    assert len(ev_ref["input_digest"]) == 64
+
+    from app.services.analysis.effective_evidence import build_effective_evidence_v1
+    ev_a = build_effective_evidence_v1(
+        recording_id="r1", source_sha256="sha1", algorithm_id="psd", algorithm_version="v1",
+        requested_start_s=10.0, requested_end_s=30.0, effective_start_s=10.0, effective_end_s=30.0,
+        original_sfreq_hz=1000.0, effective_sfreq_hz=1000.0, effective_channels=["O1", "O2"],
+        selected_reference="REF", effective_reference="REF", preprocessing_identity="p1",
+        band_id="alpha", low_hz=8.0, high_hz=13.0, request_id="req-A",
+    )
+    ev_b = build_effective_evidence_v1(
+        recording_id="r1", source_sha256="sha1", algorithm_id="psd", algorithm_version="v1",
+        requested_start_s=10.0, requested_end_s=30.0, effective_start_s=10.0, effective_end_s=30.0,
+        original_sfreq_hz=1000.0, effective_sfreq_hz=1000.0, effective_channels=["O1", "O2"],
+        selected_reference="REF", effective_reference="REF", preprocessing_identity="p1",
+        band_id="alpha", low_hz=8.0, high_hz=13.0, request_id="req-B",
+    )
+    assert ev_a["input_digest"] == ev_b["input_digest"]

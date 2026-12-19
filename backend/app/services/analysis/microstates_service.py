@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.models.microstates import (
     MicrostateClassSummary,
     MicrostatesAnalyzeRequest,
@@ -292,6 +293,22 @@ class MicrostatesService:
                 )
             )
 
+        bp = [1.0, 40.0] if request.bandpass == "1-40" else [2.0, 20.0]
+        effective_ev = build_effective_evidence_v1(
+            analysis_request=request,
+            recording_id=recording_id, source_sha256=getattr(target_recording, "source_sha256", None),
+            algorithm_id="microstates", algorithm_version=MICROSTATES_ALGORITHM_VERSION,
+            requested_start_s=float(request.start_s), requested_end_s=float(request.start_s + request.window_s),
+            effective_start_s=float(start_sample / sfreq), effective_end_s=float(end_sample / sfreq),
+            original_sfreq_hz=sfreq, effective_sfreq_hz=result.sfreq_effective_hz,
+            effective_channels=cortical_channels, excluded_channels=excluded_non_cortical,
+            selected_reference=reference_source,
+            effective_reference="algorithm_average_reference_cortical" if apply_algorithm_average_reference else "selected_montage_reference",
+            preprocessing_identity=str(getattr(prepared, "source_identity", "") or ""),
+            band_id=request.bandpass, low_hz=bp[0], high_hz=bp[1], unit="gev_uV",
+            quality_status="valid" if result.used_gfp_peak_count > 0 else "invalid",
+            sample_start=start_sample, sample_end=end_sample, effective_clean_duration_s=result.clean_duration_s,
+        )
         response = MicrostatesAnalyzeResponse(
             recording_id=recording_id,
             requested_start_s=float(request.start_s),
@@ -343,6 +360,8 @@ class MicrostatesService:
                 "display_montage_id": getattr(target_recording, "selected_montage_id", None),
                 "display_montage_unchanged": True,
                 "bandpass_hz": [1.0, 40.0] if request.bandpass == "1-40" else [2.0, 20.0],
+                "effective_evidence": effective_ev,
+                "input_digest": effective_ev["input_digest"],
                 "preprocessing_active": preprocessing_active,
                 "entropy_definition": "empirical_conditional_entropy_bits_per_switch",
                 "bad_interval_count": len(bad_intervals_rel),

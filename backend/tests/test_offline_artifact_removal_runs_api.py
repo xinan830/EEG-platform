@@ -14,7 +14,9 @@ def test_formal_api_runs_official_rbp_spectrum_full_bad_segment_evidence_and_ica
     from test_recording_import import _client
 
     sfreq = 250.0
-    mixed, _clean, _blink = _synthesize_eeg_with_blinks(sfreq=sfreq, duration_s=16.0, seed=404)
+    # Keep the fixed six blink events but provide enough clean epochs for the
+    # production 75% quality gate in the full-window success path below.
+    mixed, _clean, _blink = _synthesize_eeg_with_blinks(sfreq=sfreq, duration_s=30.0, seed=404)
     mixed[1375:1500, 4] += 650e-6 * np.sin(2.0 * np.pi * 5.0 * np.arange(125) / sfreq)
 
     client, recordings, _ = _client(tmp_path)
@@ -133,6 +135,19 @@ def test_formal_api_runs_official_rbp_spectrum_full_bad_segment_evidence_and_ica
         },
     )
     assert spec_run.status_code == 202, spec_run.text
+    # Rejected bursts can leave too few clean Welch segments in a short window.
+    # Verify that quality gate, then exercise success on the full 30 s fixture.
+    assert spec_run.json()["status"] == "gate_failed"
+    error = spec_run.json()["error"]
+    assert error["code"] == "QUALITY_GATE_FAILED"
+    assert error["details"]["quality"]["gate_failed"] == "low_quality"
+    spec_run = client.post("/api/runs", json={
+        "recording_id": rec_id, "analysis_type": "spectrum",
+        "config": {"mode": "static", "channels": ["F3", "O1"],
+                   "time": {"start_s": 0.0, "end_s": 30.0}, "preprocessing": preproc_cfg},
+    })
+    assert spec_run.status_code == 202
+    assert spec_run.json()["status"] == "completed", spec_run.json().get("error")
     spec_result = spec_run.json()["result_summary"]
     art_ev = spec_result["filter_contract"]["preprocessing"]["artifact_rejection"]
     assert art_ev["detected_interval_count"] >= 1

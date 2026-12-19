@@ -111,7 +111,7 @@ public sealed partial class RecordingReviewViewModelTests
     {
         var viewText = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "RecordingReviewView.xaml"));
         var factoryPath = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            AppContext.BaseDirectory, "..", "..", "..", "..",
             "BrainPlatform.Desktop", "Modules", "Review", "Views", "ReviewSessionToolbarFactory.cs"));
         var factorySource = File.ReadAllText(factoryPath);
         Assert.Contains("CustomizableSessionToolbar", viewText, StringComparison.Ordinal);

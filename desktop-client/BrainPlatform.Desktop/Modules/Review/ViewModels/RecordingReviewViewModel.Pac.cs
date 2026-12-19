@@ -139,8 +139,8 @@ public sealed partial class RecordingReviewViewModel
             }
 
             PacAnalysis.PrepareForMontage(montage?.Id);
-            var windowSeconds = Math.Min(PacAnalysis.SelectedWindowSeconds, Math.Max(10d, DurationSeconds));
-            var startSeconds = Math.Clamp(PositionSeconds - windowSeconds * 0.5d, 0d, Math.Max(0d, DurationSeconds - windowSeconds));
+            var (startSeconds, _, windowSeconds) = ResolveCenteredOrLockedWindow(
+                PacPanelId, PacAnalysis.SelectedWindowSeconds, 10d);
             IReadOnlyList<string>? targetChannels = string.IsNullOrWhiteSpace(PacAnalysis.SelectedChannel)
                 ? null
                 : [PacAnalysis.SelectedChannel];
@@ -170,6 +170,7 @@ public sealed partial class RecordingReviewViewModel
             lastPacRequestKey = reqKey;
             lastPacCursorSeconds = PositionSeconds;
             PacAnalysis.ApplyResponse(response);
+            RememberLinkResult(PacPanelId, slot, response.StartSeconds, response.EndSeconds);
             slot.AnalysisPreparationText = $"PAC 就绪 ({response.StartSeconds:F1}–{response.EndSeconds:F1}s)";
             RaiseActiveSlotPreparationIfSame(slot);
         }

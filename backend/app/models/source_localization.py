@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -201,6 +201,8 @@ class SourceLocalizationProvenanceDto(BaseModel):
     depth: float
     boundary_notice: str
     asset_manifest_sha256: str
+    input_digest: str | None = None
+    effective_evidence: dict[str, Any] | None = None
 
 
 class SourceLobeRms(BaseModel):

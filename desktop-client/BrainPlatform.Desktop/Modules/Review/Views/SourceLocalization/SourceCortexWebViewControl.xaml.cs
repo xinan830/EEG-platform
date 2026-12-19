@@ -260,6 +260,21 @@ public partial class SourceCortexWebViewControl : UserControl
         fallbackCanvas.CompatibilityError = CompatibilityError;
     }
 
+    private string? comparisonJson;
+    internal void ShowComparison(JsonElement payload, string key, string label)
+    {
+        if (payload.GetProperty("surface_id").GetString() != SourceSurfaceCompatibility.RequiredSurfaceId ||
+            payload.GetProperty("vertex_mapping_id").GetString() != SourceSurfaceCompatibility.RequiredVertexMappingId)
+            throw new InvalidOperationException("对比结果与当前皮层网格不匹配");
+        comparisonJson = JsonSerializer.Serialize(new {
+            type = "setSourceValues", comparison = true,
+            valuesF32B64 = payload.GetProperty(key + "_values_f32_b64").GetString(),
+            isDiverging = key == "delta", maxAbs = payload.GetProperty(key == "delta" ? "max_abs_delta" : "max_rms"),
+            colorbarTitle = label + " RMS", frameLabel = label
+        });
+        ScheduleSync();
+    }
+
     private void ScheduleSync()
     {
         if (IsAnalysisStale || Response is null) CancelIndividual();
@@ -294,16 +309,19 @@ public partial class SourceCortexWebViewControl : UserControl
                 PostClearState(compatError, isError: true);
                 return;
             }
-            if (response is null || !response.Available)
+            if (comparisonJson is null)
             {
-                PostClearState(gateMessage, isError: false);
-                return;
-            }
-            var (ok, reason) = SourceSurfaceCompatibility.ValidateResponse(surface, response);
-            if (!ok || surface is null)
-            {
-                PostClearState(reason, isError: true);
-                return;
+                if (response is null || !response.Available)
+                {
+                    PostClearState(gateMessage, isError: false);
+                    return;
+                }
+                var (ok, reason) = SourceSurfaceCompatibility.ValidateResponse(surface, response);
+                if (!ok || surface is null)
+                {
+                    PostClearState(reason, isError: true);
+                    return;
+                }
             }
 
             if (string.IsNullOrEmpty(sentScalpIdentity))
@@ -324,6 +342,12 @@ public partial class SourceCortexWebViewControl : UserControl
                 cortexSent = true;
             }
 
+            if (comparisonJson is not null)
+            {
+                WebView.CoreWebView2.PostWebMessageAsJson(comparisonJson);
+                return;
+            }
+            if (surface is null || response is null) return;
             var sel = SourceLocalizationBandOptions.ResolveDisplaySelection(response, activeFrameIndex);
             if (!sel.IsAvailable || string.IsNullOrWhiteSpace(sel.ValuesF32B64))
             {

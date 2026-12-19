@@ -26,6 +26,7 @@ from app.scientific.primitives import (
     compute_specparam_decomposition,
 )
 from app.services.analysis.connectivity_service import _is_single_electrode_formula
+from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
 from app.services.recordings.electrode_locations import recording_map_coordinates, resolve_montage_2d_coordinates
@@ -313,6 +314,15 @@ class SpecparamService:
         identity_source = role_sources[0] if len(role_sources) == 1 else (",".join(role_sources) or "unknown")
         valid_subwindows = max((ch.valid_subwindow_count for ch in result.channels), default=0)
 
+        effective_ev = build_effective_evidence_v1(
+            analysis_request=request,
+            recording_id=recording_id, source_sha256=getattr(target_recording, "source_sha256", None), algorithm_id="specparam", algorithm_version=SPECPARAM_PANEL_ALGORITHM_VERSION,
+            requested_start_s=float(request.start_s), requested_end_s=float(request.start_s + request.window_s), effective_start_s=float(start_sample / sfreq), effective_end_s=float(end_sample / sfreq),
+            original_sfreq_hz=sfreq, effective_sfreq_hz=sfreq, effective_channels=selected_channels, excluded_channels=excluded_non_cortical,
+            selected_reference=str(provenance_info.get("analysis_reference") or ""), effective_reference=str(provenance_info.get("analysis_reference") or ""),
+            preprocessing_identity=str(getattr(prepared, "source_identity", "") or ""), band_id=f"{request.aperiodic_mode}_{result.effective_freq_min_hz:g}_{result.effective_freq_max_hz:g}",
+            low_hz=float(result.effective_freq_min_hz), high_hz=float(result.effective_freq_max_hz), unit="uV^2/Hz", quality_status="valid",
+            sample_start=start_sample, sample_end=end_sample, effective_clean_duration_s=float(result.effective_duration_s), request_id=request_id)
         response = SpecparamAnalyzeResponse(
             recording_id=recording_id,
             requested_start_s=float(request.start_s),
@@ -369,6 +379,8 @@ class SpecparamService:
                 "valid_subwindow_count": valid_subwindows,
                 "spatial_coverage_ratio": topomap.spatial_coverage_ratio,
                 "algorithm_version": SPECPARAM_PANEL_ALGORITHM_VERSION,
+                "effective_evidence": effective_ev,
+                "input_digest": effective_ev["input_digest"],
                 "specparam_library_version": _installed_specparam_version(),
                 "preprocessing_active": preprocessing_active,
                 "artifact_policy": artifact_policy,

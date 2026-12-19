@@ -20,6 +20,16 @@
                                MaximizeToolTip="{Binding MaximizeToolTip, FallbackValue=放大 / 还原}"
                                IsMaximizeVisible="{Binding CanMaximize, FallbackValue=False}"
                                IsMaximized="{Binding IsMaximized, FallbackValue=False}"
+                               LinkCommand="{Binding LinkCommand, FallbackValue={x:Null}}"
+                               HasLinkBanner="{Binding HasLinkBanner, FallbackValue=False}"
+                               LinkBannerText="{Binding LinkBannerText, FallbackValue=''}"
+                               CanUnlinkTime="{Binding CanUnlinkTime, FallbackValue=False}"
+                               CanUnlinkBand="{Binding CanUnlinkBand, FallbackValue=False}"
+                               CanUnlinkChannel="{Binding CanUnlinkChannel, FallbackValue=False}"
+                               UnlinkTimeCommand="{Binding UnlinkTimeCommand, FallbackValue={x:Null}}"
+                               UnlinkBandCommand="{Binding UnlinkBandCommand, FallbackValue={x:Null}}"
+                               UnlinkChannelCommand="{Binding UnlinkChannelCommand, FallbackValue={x:Null}}"
+                               UnlinkAllCommand="{Binding UnlinkAllCommand, FallbackValue={x:Null}}"
                                StatusText="{Binding AnalysisPreparationText}">
         <shared:AnalysisPanelShell.HeaderContent>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

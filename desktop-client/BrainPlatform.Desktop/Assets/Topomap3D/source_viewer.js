@@ -1,6 +1,6 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { srgbToLinear } from "./colormaps.js";
-import { evalSourceColor01 } from "./source_color_scale.js";
+import { evalDivergingColor, evalSourceColor01, evalSourceVertexColor } from "./source_color_scale.js";
 import { getDisplayIndexForSourceVertex, interpolateIco5ValuesToIco6 } from "./source_display_mapping.js";
 import { buildCortexMesh, buildScalpMeshes, decodeB64, disposeCortexMesh, nearestTriangleVertexIndex } from "./scalp_cortex_meshes.js";
 import { mountSourceMriBridge, gnmToFsaverageRas, isValidSourcePeak } from "./source_mri_bridge.js";
@@ -45,7 +45,7 @@ const state = {
   colormap: "turbo", showShell: true, xrayCortex: true,
   scalpData: null, scalpDepth: null, scalpFrosted: null,
   cortexMesh: null, cortexSolidMat: null, cortexXrayMat: null, cortexData: null,
-  peakGroup: null, selectedGroup: null, scores: null, displayScores: null, maxScore: 1e-6,
+  peakGroup: null, selectedGroup: null, scores: null, displayScores: null, maxScore: 1e-6, isDiverging: false,
   peakGlobal: -1, peakPositionMm: null, peakValue: null, frameLabel: "",
   colorbarTitle: "sLORETA\n(无量纲)", valueLabel: "sLORETA",
   selectedGlobal: -1, pointerDownX: 0, pointerDownY: 0, hasValidValues: false,
@@ -60,7 +60,7 @@ function redrawColorbar() {
   const img = ctx.createImageData(w, h);
   for (let row = 0; row < h; row++) {
     const norm = 1.0 - row / Math.max(1, h - 1);
-    const [r, g, b] = evalSourceColor01(norm, 1.0, state.colormap);
+    const [r, g, b] = state.isDiverging ? evalDivergingColor(norm * 2.0 - 1.0, 1.0) : evalSourceColor01(norm, 1.0, state.colormap);
     const rr = Math.round(r * 255), gg = Math.round(g * 255), bb = Math.round(b * 255);
     for (let col = 0; col < w; col++) {
       const off = (row * w + col) * 4;
@@ -70,9 +70,9 @@ function redrawColorbar() {
   ctx.putImageData(img, 0, 0);
   if (colorbarTitleEl) colorbarTitleEl.innerText = state.colorbarTitle || "sLORETA\n(无量纲)";
   const mx = state.hasValidValues ? state.maxScore : 1.0;
-  document.getElementById("tick-max").textContent = mx.toFixed(2);
-  document.getElementById("tick-mid").textContent = (mx * 0.5).toFixed(2);
-  document.getElementById("tick-min").textContent = "0.00";
+  document.getElementById("tick-max").textContent = (state.isDiverging ? "+" : "") + mx.toFixed(2);
+  document.getElementById("tick-mid").textContent = state.isDiverging ? "0.00" : (mx * 0.5).toFixed(2);
+  document.getElementById("tick-min").textContent = state.isDiverging ? `-${mx.toFixed(2)}` : "0.00";
 }
 
 function updateCamera() {
@@ -115,7 +115,7 @@ function describeVertex(vIdx, display = false) {
 }
 
 function getActiveMriTarget() {
-  if (!state.hasValidValues || !state.cortexData) return null;
+  if (state.comparison || !state.hasValidValues || !state.cortexData) return null;
   if (state.selectedGlobal >= 0) {
     const mni305Mm = gnmToFsaverageRas(state.cortexData.rawVerts, state.selectedGlobal);
     if (!mni305Mm) return null;
@@ -174,8 +174,8 @@ function repaintCortex() {
   const n = state.cortexData.vCount;
   for (let i = 0; i < n; i++) {
     const ao = 0.84 + 0.16 * Math.max(-1, Math.min(1, sulc[i] || 0));
-    const norm = state.hasValidValues && state.displayScores ? Math.max(0, Math.min(1, state.displayScores[i] / state.maxScore)) : 0;
-    const [r, g, b] = evalSourceColor01(norm, ao, state.colormap);
+    const val = state.hasValidValues && state.displayScores ? state.displayScores[i] : 0;
+    const [r, g, b] = evalSourceVertexColor(val, state.maxScore, ao, state.colormap, state.isDiverging);
     arr[i * 3] = srgbToLinear(r); arr[i * 3 + 1] = srgbToLinear(g); arr[i * 3 + 2] = srgbToLinear(b);
   }
   colAttr.needsUpdate = true;
@@ -245,13 +245,17 @@ function applySourceValues(msg) {
   let maxVal = 1e-6;
   for (let i = 0; i < arr.length; i++) {
     if (!Number.isFinite(arr[i])) { showNotice("皮层估计数组包含非有限数值，拒绝绘制。", true); return; }
-    if (arr[i] > maxVal) maxVal = arr[i];
+    const mag = msg.isDiverging ? Math.abs(arr[i]) : arr[i];
+    if (mag > maxVal) maxVal = mag;
   }
   const displayScores = interpolateIco5ValuesToIco6(arr, state.cortexData.displayMapping);
   if (!displayScores) { showNotice("ico-5→ico-6 显示插值失败，拒绝着色。", true); return; }
+  state.comparison = msg.comparison === true;
+  document.body.classList.toggle("comparison", state.comparison);
+  state.isDiverging = !!msg.isDiverging;
   state.scores = arr;
   state.displayScores = displayScores;
-  state.maxScore = maxVal;
+  state.maxScore = msg.maxAbs > 0 ? msg.maxAbs : maxVal;
   const validPeak = isValidSourcePeak(msg);
   state.peakGlobal = validPeak ? (msg.peakHemi === "rh" ? EXPECTED_HEMI_VERTICES + msg.peakVertexIndex : msg.peakVertexIndex) : -1;
   state.peakPositionMm = validPeak ? msg.peakPositionMm : null;

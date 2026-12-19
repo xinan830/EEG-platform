@@ -97,6 +97,7 @@ public partial class RecordingReviewView : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         AttachPreprocessingDialogTrigger(ViewModel);
+        AttachLinkDialogTrigger(ViewModel);
         AttachToolbar(ViewModel);
         CompositionTarget.Rendering += OnPlaybackRendering;
         if (ReviewPerformanceDiagnostics.Enabled && resourceMonitor is null)
@@ -127,6 +128,7 @@ public partial class RecordingReviewView : UserControl
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         AttachPreprocessingDialogTrigger(null);
+        AttachLinkDialogTrigger(null);
         AttachToolbar(null);
         ClosePreprocessingDialog();
         resourceMonitor?.Dispose();
@@ -140,6 +142,7 @@ public partial class RecordingReviewView : UserControl
         if (IsLoaded)
         {
             AttachPreprocessingDialogTrigger(ViewModel);
+            AttachLinkDialogTrigger(ViewModel);
             AttachToolbar(ViewModel);
         }
     }

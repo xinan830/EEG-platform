@@ -23,3 +23,29 @@ export function evalSourceColor01(norm, ao, cmap) {
   }
   return [r, g, b];
 }
+
+export function evalDivergingColor(signedNorm, ao = 1.0) {
+  const s = Math.max(-1, Math.min(1, Number.isFinite(signedNorm) ? signedNorm : 0));
+  const neutral = 212 / 255;
+  const shade = (0.90 + 0.10 * ao) * ao;
+  if (Math.abs(s) < 1e-6) return [neutral * ao, neutral * ao, neutral * ao];
+  const t = Math.pow(Math.abs(s), 0.72);
+  if (s > 0) {
+    // 0 -> neutral gray-white, +1 -> deep red (#dc2626)
+    const r = neutral + (220 / 255 - neutral) * t;
+    const g = neutral + (38 / 255 - neutral) * t;
+    const b = neutral + (38 / 255 - neutral) * t;
+    return [r * shade, g * shade, b * shade];
+  }
+  // 0 -> neutral gray-white, -1 -> deep blue (#2563eb)
+  const r = neutral + (37 / 255 - neutral) * t;
+  const g = neutral + (99 / 255 - neutral) * t;
+  const b = neutral + (235 / 255 - neutral) * t;
+  return [r * shade, g * shade, b * shade];
+}
+
+export function evalSourceVertexColor(val, maxScore, ao, cmap, isDiverging) {
+  if (isDiverging) return evalDivergingColor(val / Math.max(1e-6, maxScore), ao);
+  const norm = Math.max(0, Math.min(1, val / Math.max(1e-6, maxScore)));
+  return evalSourceColor01(norm, ao, cmap);
+}

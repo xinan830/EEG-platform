@@ -1,0 +1,194 @@
+using System.Globalization;
+
+namespace BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
+
+public sealed class ReviewAnalysisLinkCoordinator
+{
+    private readonly Dictionary<string, ReviewTargetLinkState> targetStates = new(StringComparer.Ordinal);
+    private long revisionCounter;
+    private int programmaticSyncDepth;
+
+    public string? ActiveSourcePanelId { get; private set; }
+    public ReviewAnalysisLinkSnapshot? LastSnapshot { get; private set; }
+    public long CurrentRevision => Volatile.Read(ref revisionCounter);
+    public bool IsProgrammaticSyncActive => Volatile.Read(ref programmaticSyncDepth) > 0;
+
+    public long NextRevision() => Interlocked.Increment(ref revisionCounter);
+
+    public IDisposable BeginProgrammaticSync()
+    {
+        Interlocked.Increment(ref programmaticSyncDepth);
+        return new SyncScope(this);
+    }
+
+    public ReviewTargetLinkState? GetTargetState(string targetPanelId) =>
+        targetStates.TryGetValue(targetPanelId, out var state) ? state : null;
+
+    public IReadOnlyDictionary<string, ReviewTargetLinkState> SnapshotAllStates() =>
+        new Dictionary<string, ReviewTargetLinkState>(targetStates, StringComparer.Ordinal);
+
+    public IReadOnlyList<ReviewLinkTargetPreview> Preview(
+        ReviewAnalysisLinkSnapshot snapshot,
+        IEnumerable<string> targetPanelIds,
+        Func<string, ReviewLinkTargetRuntimeInfo> runtimeProvider,
+        LinkFieldScope requestedScope = LinkFieldScope.All)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(targetPanelIds);
+        ArgumentNullException.ThrowIfNull(runtimeProvider);
+
+        var results = new List<ReviewLinkTargetPreview>();
+        foreach (var targetId in targetPanelIds)
+        {
+            if (string.Equals(targetId, snapshot.SourcePanelId, StringComparison.Ordinal)) continue;
+            var runtime = runtimeProvider(targetId);
+            results.Add(ReviewLinkCapabilities.EvaluateTarget(targetId, snapshot, runtime, requestedScope));
+        }
+        return results;
+    }
+
+    public ReviewTargetLinkState Apply(
+        ReviewAnalysisLinkSnapshot snapshot,
+        ReviewLinkTargetPreview preview,
+        LinkApplyMode mode,
+        LinkFieldScope followScope)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(preview);
+        if (!preview.CanApply)
+            throw new InvalidOperationException(preview.BlockingReason ?? "当前预览不可应用。");
+
+        var rev = NextRevision();
+        ActiveSourcePanelId = snapshot.SourcePanelId;
+        LastSnapshot = snapshot;
+
+        var effectiveFollow = mode == LinkApplyMode.FollowSource ? followScope : LinkFieldScope.None;
+        var summary = BuildSummaryText(snapshot.SourcePanelTitle, mode, preview.EffectiveWindow, preview.EffectiveBand, preview.EffectiveFocusChannel, frozen: false);
+        var state = new ReviewTargetLinkState(
+            TargetPanelId: preview.TargetPanelId,
+            IsLinked: true,
+            SourcePanelId: snapshot.SourcePanelId,
+            SourcePanelTitle: snapshot.SourcePanelTitle,
+            ApplyMode: mode,
+            FollowScope: effectiveFollow,
+            AppliedRevision: rev,
+            FrozenBySourceClose: false,
+            LockedWindow: preview.EffectiveWindow,
+            LockedBand: preview.EffectiveBand,
+            FocusChannel: preview.EffectiveFocusChannel,
+            LastInputDigest: preview.TargetInputDigest,
+            SummaryText: summary,
+            Outcomes: preview.Outcomes);
+        targetStates[preview.TargetPanelId] = state;
+        return state;
+    }
+
+    public ReviewTargetLinkState? UnlinkField(string targetPanelId, LinkFieldScope field)
+    {
+        if (!targetStates.TryGetValue(targetPanelId, out var current)) return null;
+
+        var nextFollow = current.FollowScope & ~field;
+        var nextWindow = field.HasFlag(LinkFieldScope.TimeWindow) ? null : current.LockedWindow;
+        var nextBand = field.HasFlag(LinkFieldScope.FrequencyBand) ? null : current.LockedBand;
+        var nextChannel = field.HasFlag(LinkFieldScope.FocusChannel) ? null : current.FocusChannel;
+
+        if (nextWindow is null && nextBand is null && string.IsNullOrWhiteSpace(nextChannel) && nextFollow == LinkFieldScope.None)
+        {
+            targetStates.Remove(targetPanelId);
+            return null;
+        }
+
+        var next = current with
+        {
+            FollowScope = nextFollow,
+            LockedWindow = nextWindow,
+            LockedBand = nextBand,
+            FocusChannel = nextChannel,
+            AppliedRevision = NextRevision(),
+            SummaryText = BuildSummaryText(current.SourcePanelTitle, current.ApplyMode, nextWindow, nextBand, nextChannel, current.FrozenBySourceClose),
+        };
+        targetStates[targetPanelId] = next;
+        return next;
+    }
+
+    public void UnlinkTarget(string targetPanelId)
+    {
+        if (targetStates.Remove(targetPanelId))
+            NextRevision();
+    }
+
+    public IReadOnlyList<ReviewTargetLinkState> OnSourcePanelClosed(string sourcePanelId)
+    {
+        var updated = new List<ReviewTargetLinkState>();
+        foreach (var (targetId, state) in targetStates.ToArray())
+        {
+            if (!string.Equals(state.SourcePanelId, sourcePanelId, StringComparison.Ordinal)) continue;
+            var frozen = state with
+            {
+                FollowScope = LinkFieldScope.None,
+                FrozenBySourceClose = true,
+                AppliedRevision = NextRevision(),
+                SummaryText = BuildSummaryText(state.SourcePanelTitle, state.ApplyMode, state.LockedWindow, state.LockedBand, state.FocusChannel, frozen: true),
+            };
+            targetStates[targetId] = frozen;
+            updated.Add(frozen);
+        }
+        if (string.Equals(ActiveSourcePanelId, sourcePanelId, StringComparison.Ordinal))
+        {
+            ActiveSourcePanelId = null;
+            LastSnapshot = null;
+        }
+        return updated;
+    }
+
+    public void OnTargetPanelClosed(string targetPanelId) => UnlinkTarget(targetPanelId);
+
+    public void ResetSession()
+    {
+        targetStates.Clear();
+        ActiveSourcePanelId = null;
+        LastSnapshot = null;
+        NextRevision();
+    }
+
+    public static bool TryBuildPeakBoundedBand(
+        double peakCenterHz, double lowHz, double highHz, out ReviewLinkedBand? band, out string error)
+    {
+        band = null;
+        if (!double.IsFinite(lowHz) || !double.IsFinite(highHz) || lowHz <= 0.0d || highHz <= lowHz)
+        {
+            error = "频段上下界必须满足 0 < 低频 < 高频。";
+            return false;
+        }
+        if (peakCenterHz < lowHz || peakCenterHz > highHz)
+        {
+            error = string.Create(CultureInfo.InvariantCulture, $"边界 [{lowHz:0.##}, {highHz:0.##}] Hz 必须包含候选峰 {peakCenterHz:0.##} Hz。");
+            return false;
+        }
+        error = string.Empty;
+        var label = string.Create(CultureInfo.InvariantCulture, $"峰值 {peakCenterHz:0.##} Hz ({lowHz:0.##}–{highHz:0.##} Hz)");
+        band = new ReviewLinkedBand(null, lowHz, highHz, peakCenterHz, "bandpass", label);
+        return true;
+    }
+
+    private static string BuildSummaryText(
+        string sourceTitle, LinkApplyMode mode, ReviewLinkedWindow? win, ReviewLinkedBand? band, string? channel, bool frozen)
+    {
+        var parts = new List<string>();
+        if (win is not null) parts.Add(win.RangeLabel);
+        if (band is not null) parts.Add(band.Label);
+        if (!string.IsNullOrWhiteSpace(channel)) parts.Add($"焦点 {channel}");
+        var suffix = frozen ? "来源已关闭(冻结)" : mode == LinkApplyMode.FollowSource ? "跟随中" : "已锁定";
+        return $"{sourceTitle} → {string.Join(" · ", parts)}（{suffix}）";
+    }
+
+    private sealed class SyncScope(ReviewAnalysisLinkCoordinator owner) : IDisposable
+    {
+        private int disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) == 0)
+                Interlocked.Decrement(ref owner.programmaticSyncDepth);
+        }
+    }
+}

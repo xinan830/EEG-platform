@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.models.entropy import (
     EntropyAnalyzeRequest,
     EntropyAnalyzeResponse,
@@ -254,6 +255,32 @@ class EntropyService:
         pe_valid_chs = sum(1 for c in result.channels if c.permutation_entropy.available)
         se_valid_chs = sum(1 for c in result.channels if c.spectral_entropy.available)
 
+        effective_ev = build_effective_evidence_v1(
+            analysis_request=request,
+            recording_id=recording_id,
+            source_sha256=getattr(target_recording, "source_sha256", None),
+            algorithm_id="entropy",
+            algorithm_version=result.algorithm_version,
+            requested_start_s=float(request.start_s),
+            requested_end_s=float(request.start_s + request.window_s),
+            effective_start_s=round(start_sample / sfreq, 4),
+            effective_end_s=round(end_sample / sfreq, 4),
+            original_sfreq_hz=sfreq,
+            effective_sfreq_hz=sfreq,
+            effective_channels=selected_channels,
+            excluded_channels=excluded_non_cortical,
+            selected_reference=str(provenance_info.get("montage_name") or provenance_info.get("analysis_reference") or ""),
+            effective_reference=str(provenance_info.get("montage_name") or provenance_info.get("analysis_reference") or ""),
+            preprocessing_identity=str(getattr(prepared, "source_identity", "") or ""),
+            band_id="spectral_1_40",
+            low_hz=float(result.spectral_low_hz),
+            high_hz=float(result.spectral_high_hz),
+            unit="normalized_entropy",
+            quality_status="valid" if (pe_valid_chs > 0 or se_valid_chs > 0) else "invalid",
+            sample_start=start_sample,
+            sample_end=end_sample,
+            request_id=request_id,
+        )
         response = EntropyAnalyzeResponse(
             recording_id=recording_id,
             algorithm_version=result.algorithm_version,
@@ -283,6 +310,8 @@ class EntropyService:
                 "excluded_non_cortical_channels": excluded_non_cortical,
                 "effective_reference": provenance_info.get("montage_name") or provenance_info.get("analysis_reference"),
                 "montage_id": request.montage_id,
+                "effective_evidence": effective_ev,
+                "input_digest": effective_ev["input_digest"],
                 "filter": {"low_hz": request.low_hz, "high_hz": request.high_hz, "notch_hz": request.notch_hz},
                 "preprocessing": request.preprocessing.model_dump(mode="json"),
                 "algorithm_version": result.algorithm_version,

@@ -113,7 +113,9 @@ public sealed record SourceLocalizationProvenanceDto(
     [property: JsonPropertyName("effective_clean_duration_s")] double EffectiveCleanDurationSeconds = 0.0,
     [property: JsonPropertyName("summary_sample_count")] int SummarySampleCount = 0,
     [property: JsonPropertyName("edge_trim_s")] double EdgeTrimSeconds = 0.0,
-    [property: JsonPropertyName("effective_sample_ratio")] double EffectiveSampleRatio = 0.0);
+    [property: JsonPropertyName("effective_sample_ratio")] double EffectiveSampleRatio = 0.0,
+    [property: JsonPropertyName("input_digest")] string? InputDigest = null,
+    [property: JsonPropertyName("effective_evidence")] System.Text.Json.JsonElement? EffectiveEvidence = null);
 
 public sealed record SourceLocalizationResponse(
     [property: JsonPropertyName("recording_id")] string RecordingId,

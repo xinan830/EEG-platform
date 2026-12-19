@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.models.dynamic_connectivity import (
     DynamicConnectivitySilhouetteCandidateDto,
     DynamicConnectivityStabilityDto,
@@ -65,6 +66,32 @@ def build_dynamic_connectivity_response(
         for idx, rec in enumerate(records)
     ]
     valid_cnt = sum(1 for r in records if r.available)
+    effective_ev = build_effective_evidence_v1(
+        analysis_request=request,
+        recording_id=recording_id,
+        source_sha256=source_identity,
+        algorithm_id="dynamic_connectivity",
+        algorithm_version=DYNAMIC_CONNECTIVITY_ALGORITHM_VERSION,
+        requested_start_s=float(request.start_s),
+        requested_end_s=float(request.end_s) if request.end_s is not None else None,
+        effective_start_s=float(grid.start_sample / sfreq),
+        effective_end_s=float(grid.end_sample / sfreq),
+        original_sfreq_hz=float(sfreq),
+        effective_sfreq_hz=float(sfreq),
+        effective_channels=cortical_channels,
+        excluded_channels=excluded_non_cortical,
+        selected_reference=str(effective_ref),
+        effective_reference=str(effective_ref),
+        preprocessing_identity=str(source_identity),
+        band_id=str(request.band),
+        low_hz=float(BAND_RANGES_HZ[request.band][0]),
+        high_hz=float(BAND_RANGES_HZ[request.band][1]),
+        unit=str(request.metric),
+        quality_status="valid" if valid_cnt > 0 else "invalid",
+        sample_start=int(grid.start_sample),
+        sample_end=int(grid.end_sample),
+        request_id=request_id,
+    )
     return DynamicConnectivityStatesResponse(
         recording_id=recording_id,
         algorithm_version=DYNAMIC_CONNECTIVITY_ALGORITHM_VERSION,
@@ -150,6 +177,8 @@ def build_dynamic_connectivity_response(
             "montage_id": request.montage_id,
             "montage_name": montage_name,
             "effective_reference": effective_ref,
+            "effective_evidence": effective_ev,
+            "input_digest": effective_ev["input_digest"],
             "filter": {
                 "low_hz": request.low_hz,
                 "high_hz": request.high_hz,

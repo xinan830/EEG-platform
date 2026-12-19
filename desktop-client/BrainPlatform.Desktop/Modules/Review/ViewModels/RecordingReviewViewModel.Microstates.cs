@@ -113,8 +113,7 @@ public sealed partial class RecordingReviewViewModel
 
             var montage = ResolveRequiredAnalysisMontage(recorded);
 
-            var windowSeconds = Math.Min(MicrostatesAnalysis.SelectedWindowSeconds, Math.Max(10d, DurationSeconds));
-            if (DurationSeconds < 10d)
+            if (DurationSeconds < 10d && !HasLockedWindow(MicrostatesPanelId))
             {
                 MicrostatesAnalysis.Clear("微状态分析至少需要 10 秒有效录音。");
                 slot.AnalysisPreparationText = "有效录音不足 10 秒。";
@@ -122,10 +121,8 @@ public sealed partial class RecordingReviewViewModel
                 return;
             }
 
-            var startSeconds = Math.Clamp(
-                PositionSeconds - windowSeconds * 0.5d,
-                0d,
-                Math.Max(0d, DurationSeconds - windowSeconds));
+            var (startSeconds, _, windowSeconds) = ResolveCenteredOrLockedWindow(
+                MicrostatesPanelId, MicrostatesAnalysis.SelectedWindowSeconds, 10d);
 
             var request = new MicrostatesAnalyzeRequest(
                 StartSeconds: startSeconds,
@@ -146,6 +143,7 @@ public sealed partial class RecordingReviewViewModel
 
             MicrostatesAnalysis.ApplyResponse(response, PositionSeconds);
             slot.IsStale = false;
+            RememberLinkResult(MicrostatesPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
             slot.AnalysisPreparationText = string.Empty;
             RaiseActiveSlotPreparationIfSame(slot);
         }

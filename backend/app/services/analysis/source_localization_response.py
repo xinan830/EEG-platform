@@ -10,6 +10,7 @@ import mne
 import numpy as np
 
 from app.core.provenance import implementation_version
+from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.models.source_localization import (
     SOLVER_EFFECTIVE_REFERENCE,
     SourceLobeRms,
@@ -202,6 +203,33 @@ def build_source_localization_response(
         if request.summary_mode == "rms"
         else "sLORETA mean amplitude (dimensionless standardized score)"
     )
+    effective_ev = build_effective_evidence_v1(
+        analysis_request=request,
+        recording_id=recording_id,
+        source_sha256=evidence.source_recording_sha256,
+        algorithm_id="source_localization",
+        algorithm_version=SOURCE_LOCALIZATION_ALGORITHM_VERSION,
+        requested_start_s=float(request.start_s),
+        requested_end_s=float(request.end_s),
+        effective_start_s=float(evidence.effective_start_s),
+        effective_end_s=float(evidence.effective_end_s),
+        original_sfreq_hz=float(evidence.original_sfreq_hz),
+        effective_sfreq_hz=float(evidence.effective_sfreq_hz),
+        effective_channels=list(result.canonical_channels),
+        excluded_channels=evidence.excluded_channels,
+        selected_reference=evidence.verified_reference,
+        effective_reference="average_reference_projection",
+        preprocessing_identity=evidence.preprocessing_identity,
+        band_id=evidence.frequency_band_id,
+        low_hz=float(request.low_hz),
+        high_hz=float(request.high_hz),
+        unit=summary_unit,
+        quality_status="valid",
+        effective_clean_duration_s=float(evidence.effective_clean_duration_s),
+        effective_sample_count=int(window_summary.sample_count),
+        request_id=request_id,
+        extra={"snr": float(result.snr), "model_version": evidence.model_version, "manifest_sha256": evidence.manifest_sha256},
+    )
     provenance = SourceLocalizationProvenanceDto(
         algorithm_version=SOURCE_LOCALIZATION_ALGORITHM_VERSION,
         model_id=SOURCE_MODEL_ID,
@@ -267,6 +295,8 @@ def build_source_localization_response(
         depth=float(result.depth),
         boundary_notice=TEMPLATE_VALIDATED_NOTICE,
         asset_manifest_sha256=evidence.manifest_sha256,
+        input_digest=effective_ev["input_digest"],
+        effective_evidence=effective_ev,
     )
 
     return SourceLocalizationResponse(

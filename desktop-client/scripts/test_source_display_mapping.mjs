@@ -9,6 +9,7 @@ import {
   DISPLAY_MAPPING_ID,
   DISPLAY_MESH_SHA256,
 } from "../BrainPlatform.Desktop/Assets/Topomap3D/source_display_mapping.js";
+import { evalDivergingColor } from "../BrainPlatform.Desktop/Assets/Topomap3D/source_color_scale.js";
 
 function fixture() {
   return {
@@ -71,4 +72,12 @@ test("full 81,924-vertex map validates and interpolates within the render budget
   assert.ok(mapping && displayScores?.length === displayCount);
   assert.ok(performance.now() - t0 < 5000, "display mapping validation and interpolation exceeded 5 s");
   assert.equal(displayScores[displayHemiCount + sourceHemiCount - 1], scores[sourceCount - 1]);
+});
+
+test("diverging color scale is neutral at zero and symmetric for positive/negative magnitudes", () => {
+  const zero = evalDivergingColor(0, 1.0);
+  assert.ok(Math.abs(zero[0] - zero[1]) < 1e-6 && Math.abs(zero[1] - zero[2]) < 1e-6);
+  const pos = evalDivergingColor(0.8, 1.0);
+  const neg = evalDivergingColor(-0.8, 1.0);
+  assert.ok(pos[0] > pos[2] && neg[2] > neg[0]);
 });

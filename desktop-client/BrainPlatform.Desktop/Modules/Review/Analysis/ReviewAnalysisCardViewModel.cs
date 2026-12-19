@@ -1,5 +1,6 @@
 using System.Windows.Input;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
+using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 using BrainPlatform.Desktop.Modules.Review.ViewModels;
 using BrainPlatform.Desktop.Shared.Controls.Analysis;
 
@@ -16,6 +17,7 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     private bool isFloating;
     private bool isMaximized;
     private bool isFocused;
+    private ReviewTargetLinkState? linkState;
 
     internal ReviewAnalysisCardViewModel(
         RecordingReviewViewModel owner,
@@ -37,6 +39,11 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
         DockCommand = new RelayCommand(() => owner.ToggleFloatingSlot(AlgorithmId));
         MaximizeCommand = new RelayCommand(() => owner.ToggleMaximizeSlot(AlgorithmId));
         FocusCommand = new RelayCommand(() => owner.FocusAnalysisSlot(AlgorithmId));
+        LinkCommand = new RelayCommand(() => owner.RequestOpenLinkDialog(SourceAlgorithmId), () => owner.IsCrossPanelLinkingEnabled);
+        UnlinkTimeCommand = new AsyncRelayCommand(() => owner.UnlinkTargetFieldAsync(SourceAlgorithmId, LinkFieldScope.TimeWindow), owner.ReportAnalysisCommandError);
+        UnlinkBandCommand = new AsyncRelayCommand(() => owner.UnlinkTargetFieldAsync(SourceAlgorithmId, LinkFieldScope.FrequencyBand), owner.ReportAnalysisCommandError);
+        UnlinkChannelCommand = new AsyncRelayCommand(() => owner.UnlinkTargetFieldAsync(SourceAlgorithmId, LinkFieldScope.FocusChannel), owner.ReportAnalysisCommandError);
+        UnlinkAllCommand = new RelayCommand(() => owner.UnlinkTarget(SourceAlgorithmId));
     }
 
     public string AlgorithmId { get; }
@@ -109,7 +116,28 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public ICommand DockCommand { get; }
     public ICommand MaximizeCommand { get; }
     public ICommand FocusCommand { get; }
+    public ICommand LinkCommand { get; }
+    public ICommand UnlinkTimeCommand { get; }
+    public ICommand UnlinkBandCommand { get; }
+    public ICommand UnlinkChannelCommand { get; }
+    public ICommand UnlinkAllCommand { get; }
     public ICommand RunSourceLocalizationCommand => owner.RunSourceLocalizationAnalysisCommand;
+
+    public bool HasLinkBanner => owner.IsCrossPanelLinkingEnabled && linkState is { IsLinked: true };
+    public string LinkBannerText => linkState?.SummaryText ?? string.Empty;
+    public bool CanUnlinkTime => linkState?.HasLockedTime == true;
+    public bool CanUnlinkBand => linkState?.HasLockedBand == true;
+    public bool CanUnlinkChannel => linkState?.HasLockedChannel == true;
+
+    internal void RefreshLinkState(ReviewTargetLinkState? state)
+    {
+        linkState = state;
+        RaisePropertyChanged(nameof(HasLinkBanner));
+        RaisePropertyChanged(nameof(LinkBannerText));
+        RaisePropertyChanged(nameof(CanUnlinkTime));
+        RaisePropertyChanged(nameof(CanUnlinkBand));
+        RaisePropertyChanged(nameof(CanUnlinkChannel));
+    }
 
     public bool CanMaximize => !IsBottomPreferred && !IsFloating;
 

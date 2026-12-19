@@ -40,5 +40,8 @@ public sealed partial class RecordingReviewViewModel
             }
             else CancelTopomapRequest(psdSlot);
         }
+        if (e.PropertyName is nameof(PsdReviewAnalysisViewModel.SelectedChannel) or
+            nameof(PsdReviewAnalysisViewModel.SelectedTopomapBandId))
+            _ = NotifyLinkSourceChangedAsync("psd");
     }
 }

@@ -427,6 +427,7 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
         if (isDisposing) return;
         isDisposing = true;
         CancelEventPlacement();
+        ResetAllAnalysisLinks();
         playback.Pause();
         analysisLifetime.Cancel();
         foreach (var openSlot in OpenAnalysisSlots.ToArray()) openSlot.PreparationCancellation?.Cancel();

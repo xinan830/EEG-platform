@@ -24,6 +24,7 @@ from app.scientific.contracts.preprocessing import (
     ArtifactRemovalSpec,
     BadChannelSpec,
 )
+from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.services.analysis.montage_formula_validation import is_single_electrode_formula as _is_single_electrode_formula
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
 from app.services.recordings.recording_channel_roles import resolve_recording_roles, scientific_channel_names
@@ -147,6 +148,31 @@ class ConnectivityService:
         effective_bad = bad_spec.normalized() if bad_spec is not None else BadChannelSpec()
         effective_artifact = art_spec.normalized() if art_spec is not None else ArtifactRejectionSpec()
         effective_removal = rem_spec.normalized() if rem_spec is not None else ArtifactRemovalSpec()
+        effective_ev = build_effective_evidence_v1(
+            analysis_request=request,
+            recording_id=recording_id,
+            source_sha256=target_recording.source_sha256,
+            algorithm_id="connectivity",
+            algorithm_version=CONNECTIVITY_ALGORITHM_VERSION,
+            requested_start_s=float(request.start_s),
+            requested_end_s=float(request.start_s + request.window_s),
+            effective_start_s=float(start_sample / sfreq),
+            effective_end_s=float(start_sample / sfreq + result.epoch_count * result.epoch_s),
+            original_sfreq_hz=sfreq,
+            effective_sfreq_hz=sfreq,
+            effective_channels=list(result.channels),
+            excluded_channels=excluded_non_cortical,
+            selected_reference=str(provenance_info.get("analysis_reference") or ""),
+            effective_reference=str(provenance_info.get("analysis_reference") or ""),
+            preprocessing_identity=str(getattr(prepared, "source_identity", "") or ""),
+            band_id=str(request.band),
+            low_hz=float(result.band_range_hz[0]),
+            high_hz=float(result.band_range_hz[1]),
+            unit=str(request.metric),
+            quality_status="valid" if result.clean_epoch_count >= MIN_CLEAN_EPOCHS else "invalid",
+            sample_start=start_sample,
+            sample_end=end_sample,
+        )
         return ConnectivityWindowResponse(
             recording_id=recording_id,
             metric=result.metric,
@@ -195,5 +221,7 @@ class ConnectivityService:
                 "source_sha256": target_recording.source_sha256,
                 "analysis_reference": provenance_info.get("analysis_reference"),
                 "channel_formula_status": "validated" if formulas else "unavailable",
+                "effective_evidence": effective_ev,
+                "input_digest": effective_ev["input_digest"],
             },
         )

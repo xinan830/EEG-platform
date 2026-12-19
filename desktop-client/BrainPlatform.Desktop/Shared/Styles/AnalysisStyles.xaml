@@ -274,22 +274,28 @@
                                 <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" /><RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            <Border x:Name="PART_HeaderBar" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,6">
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock x:Name="PART_DragGrip" Text="⋮⋮" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8"
-                                                   VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed"
-                                                   ToolTip="按住标题栏空白处或拖拽图标可拆分、合并标签页或弹出为独立窗口" />
-                                        <TextBlock x:Name="PART_TitleText" Text="{TemplateBinding Title}" FontSize="13.5" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource AnalysisHeadingBrush}" VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis" Margin="0,0,6,0" />
-                                    </StackPanel>
-                                    <ContentPresenter x:Name="PART_HeaderContent" Grid.Column="1"
-                                                      Content="{TemplateBinding HeaderContent}"
-                                                      VerticalAlignment="Center" Margin="0,0,6,0" />
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button x:Name="PART_MaximizeButton" Style="{StaticResource AnalysisHeaderIconButtonStyle}"
+                            <StackPanel>
+                                <Border x:Name="PART_HeaderBar" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,6">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock x:Name="PART_DragGrip" Text="⋮⋮" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8"
+                                                       VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed"
+                                                       ToolTip="按住标题栏空白处或拖拽图标可拆分、合并标签页或弹出为独立窗口" />
+                                            <TextBlock x:Name="PART_TitleText" Text="{TemplateBinding Title}" FontSize="13.5" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource AnalysisHeadingBrush}" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" Margin="0,0,6,0" />
+                                        </StackPanel>
+                                        <ContentPresenter x:Name="PART_HeaderContent" Grid.Column="1"
+                                                          Content="{TemplateBinding HeaderContent}"
+                                                          VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button x:Name="PART_LinkButton" Style="{StaticResource AnalysisHeaderIconButtonStyle}"
+                                                    Command="{TemplateBinding LinkCommand}" ToolTip="将当前面板参数联动到其他分析面板"
+                                                    AutomationProperties.Name="参数联动" Margin="0,0,2,0">
+                                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE71B;" FontSize="10.5" />
+                                            </Button>
+                                            <Button x:Name="PART_MaximizeButton" Style="{StaticResource AnalysisHeaderIconButtonStyle}"
                                                 Command="{TemplateBinding MaximizeCommand}"
                                                 ToolTip="{TemplateBinding MaximizeToolTip}" AutomationProperties.Name="放大或还原"
                                                 Visibility="Collapsed" Margin="0,0,2,0">
@@ -303,7 +309,19 @@
                                                 ToolTip="关闭分析面板" AutomationProperties.Name="关闭分析面板" />
                                     </StackPanel>
                                 </Grid>
-                            </Border>
+                                </Border>
+                                <Border x:Name="PART_LinkBanner" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,0,0,6" Visibility="Collapsed">
+                                    <DockPanel LastChildFill="True">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <Button x:Name="PART_UnlinkTimeBtn" Content="×时间" Command="{TemplateBinding UnlinkTimeCommand}" Visibility="Collapsed" Margin="0,0,4,0" Padding="5,1" FontSize="10" Cursor="Hand" Background="#FFFFFF" BorderBrush="#BFDBFE" Foreground="#1D4ED8" />
+                                            <Button x:Name="PART_UnlinkBandBtn" Content="×频段" Command="{TemplateBinding UnlinkBandCommand}" Visibility="Collapsed" Margin="0,0,4,0" Padding="5,1" FontSize="10" Cursor="Hand" Background="#FFFFFF" BorderBrush="#BFDBFE" Foreground="#1D4ED8" />
+                                            <Button x:Name="PART_UnlinkChanBtn" Content="×通道" Command="{TemplateBinding UnlinkChannelCommand}" Visibility="Collapsed" Margin="0,0,4,0" Padding="5,1" FontSize="10" Cursor="Hand" Background="#FFFFFF" BorderBrush="#BFDBFE" Foreground="#1D4ED8" />
+                                            <Button Content="解除" Command="{TemplateBinding UnlinkAllCommand}" Padding="6,1" FontSize="10" Cursor="Hand" Background="#FFFFFF" BorderBrush="#93C5FD" Foreground="#1E40AF" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                        <TextBlock Text="{TemplateBinding LinkBannerText}" FontSize="10.5" Foreground="#1E40AF" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{TemplateBinding LinkBannerText}" />
+                                    </DockPanel>
+                                </Border>
+                            </StackPanel>
                             <ContentPresenter x:Name="PART_Parameters" Grid.Row="1" Content="{TemplateBinding Parameters}"
                                               Margin="{DynamicResource AnalysisSectionSpacing}" />
                             <Grid x:Name="PART_StatusRow" Grid.Row="2" Margin="0,0,0,6">
@@ -339,6 +357,21 @@
                         </Trigger>
                         <Trigger Property="IsMaximized" Value="True">
                             <Setter TargetName="PART_MaximizeGlyph" Property="Text" Value="&#xE73F;" />
+                        </Trigger>
+                        <Trigger Property="HasLinkBanner" Value="True">
+                            <Setter TargetName="PART_LinkBanner" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="CanUnlinkTime" Value="True">
+                            <Setter TargetName="PART_UnlinkTimeBtn" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="CanUnlinkBand" Value="True">
+                            <Setter TargetName="PART_UnlinkBandBtn" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="CanUnlinkChannel" Value="True">
+                            <Setter TargetName="PART_UnlinkChanBtn" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="LinkCommand" Value="{x:Null}">
+                            <Setter TargetName="PART_LinkButton" Property="Visibility" Value="Collapsed" />
                         </Trigger>
                         <Trigger Property="Parameters" Value="{x:Null}">
                             <Setter TargetName="PART_Parameters" Property="Visibility" Value="Collapsed" />

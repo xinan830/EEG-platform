@@ -133,14 +133,8 @@ public sealed partial class RecordingReviewViewModel
 
             var montage = ResolveRequiredAnalysisMontage(recorded);
 
-            double startSeconds = 0.0d;
-            double? endSeconds = null;
-            if (EnvelopeCapAnalysis.SelectedIntervalSeconds > 0 && DurationSeconds > EnvelopeCapAnalysis.SelectedIntervalSeconds)
-            {
-                var span = EnvelopeCapAnalysis.SelectedIntervalSeconds;
-                startSeconds = Math.Clamp(PositionSeconds - span * 0.5d, 0d, Math.Max(0d, DurationSeconds - span));
-                endSeconds = startSeconds + span;
-            }
+            var (startSeconds, endSeconds) = ResolveIntervalOrLockedWindow(
+                EnvelopeCapPanelId, EnvelopeCapAnalysis.SelectedIntervalSeconds);
 
             var request = new EnvelopeCapAnalyzeRequest(
                 StartSeconds: startSeconds,
@@ -176,6 +170,7 @@ public sealed partial class RecordingReviewViewModel
             lastEnvCapRequestKey = reqKey;
             EnvelopeCapAnalysis.CursorSeconds = PositionSeconds;
             EnvelopeCapAnalysis.ApplyResponse(response);
+            RememberLinkResult(EnvelopeCapPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
             slot.AnalysisPreparationText = $"K={response.StateCount} · ARI={response.Stability.MeanAri:F2}";
             RaiseActiveSlotPreparationIfSame(slot);
         }
