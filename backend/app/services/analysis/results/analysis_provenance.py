@@ -116,6 +116,8 @@ def build_analysis_provenance(
     quality_payload = _as_dict(quality) or None
     sample_coordinate = _as_dict(official.get("sample_coordinate")) or None
     channel = point.get("channel") or metric.get("channel") or run.config.get("channel")
+    signal_source = _as_dict((run.channel_mapping or {}).get("signal_source"))
+    source_sha256 = str(signal_source.get("source_sha256") or "") or None
 
     module_fields = _as_dict(projection.get("fields"))
     official_identity = None
@@ -142,7 +144,7 @@ def build_analysis_provenance(
             eff_channels = [str(c) for c in structured_ch] if isinstance(structured_ch, (list, tuple)) else []
     effective_ev = build_effective_evidence_v1(
         recording_id=str(run.recording_id),
-        source_sha256=None,
+        source_sha256=source_sha256,
         algorithm_id=str(run.config.get("algorithm_id") or run.analysis_type),
         algorithm_version=str(run.scientific_version or ""),
         requested_start_s=float(req_range["start_s"]),

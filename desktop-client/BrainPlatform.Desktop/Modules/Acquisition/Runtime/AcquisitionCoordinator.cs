@@ -33,7 +33,7 @@ public sealed class AcquisitionCoordinator : IAsyncDisposable
     private AcquisitionStreamMetadata? recordingMetadata;
     private long sessionFirstSampleCounter = -1;
     private long recordingFirstSampleCounter = -1;
-    private long recordingLastPersistedSampleCounter = -1;
+    private long recordingLastAcceptedSampleCounter = -1;
     private AcquisitionFault? lastFault;
     private readonly object pauseGate = new();
     private readonly List<AcquisitionGap> pendingPausedGaps = [];
@@ -87,13 +87,14 @@ public sealed class AcquisitionCoordinator : IAsyncDisposable
 
     public DateTimeOffset? RecordingStartUtc => Volatile.Read(ref recordingMetadata)?.RecordingStartUtc;
 
-    public long? RecordingFirstSampleCounter
+    public long? RecordingFirstSampleCounter => ReadSampleCounter(ref recordingFirstSampleCounter);
+
+    public long? RecordingLastAcceptedSampleCounter => ReadSampleCounter(ref recordingLastAcceptedSampleCounter);
+
+    private static long? ReadSampleCounter(ref long counter)
     {
-        get
-        {
-            var value = Volatile.Read(ref recordingFirstSampleCounter);
-            return value < 0 ? null : value;
-        }
+        var value = Volatile.Read(ref counter);
+        return value < 0 ? null : value;
     }
 
     public IReadOnlyList<AcquisitionBatch> GetDisplaySnapshot() => Volatile.Read(ref ringBuffer)?.Snapshot() ?? [];
@@ -392,11 +393,10 @@ public sealed class AcquisitionCoordinator : IAsyncDisposable
         {
             EnsureState(AcquisitionState.Recording);
             Volatile.Write(ref pauseRequested, 1);
-            var persistedSample = Volatile.Read(ref recordingLastPersistedSampleCounter);
-            if (rawWriter is { } writer && persistedSample >= 0)
+            if (rawWriter is { } writer && RecordingLastAcceptedSampleCounter is { } acceptedSample)
             {
                 await AppendLifecycleBoundaryAsync(writer, new RecordingLifecycleBoundary(
-                    RecordingLifecycleBoundaryKind.Paused, persistedSample, DateTimeOffset.UtcNow), cancellationToken);
+                    RecordingLifecycleBoundaryKind.Paused, acceptedSample, DateTimeOffset.UtcNow), cancellationToken);
             }
             SetState(AcquisitionState.Paused, "EEG recording paused; device stream remains drained.", sessionId);
         }
@@ -544,9 +544,10 @@ public sealed class AcquisitionCoordinator : IAsyncDisposable
 
                 // The queued writer returns after the batch is accepted. The
                 // completion path drains the queue before closing the file.
-                _ = activeWriter.AppendBatchAsync(batch, cancellationToken);
+                await activeWriter.AppendBatchAsync(batch, cancellationToken);
+                // Publish the origin only once the first accepted tail is visible.
+                Volatile.Write(ref recordingLastAcceptedSampleCounter, batch.LastSampleCounter);
                 Interlocked.CompareExchange(ref recordingFirstSampleCounter, batch.FirstSampleCounter, -1);
-                Volatile.Write(ref recordingLastPersistedSampleCounter, batch.LastSampleCounter);
                 if (!lifecycleStartedWritten)
                 {
                     lifecycleStartedWritten = true;
@@ -616,8 +617,7 @@ public sealed class AcquisitionCoordinator : IAsyncDisposable
                     await rawWriter.AppendGapAsync(pausedGap, cancellationToken);
                 }
 
-                var lastSample = Volatile.Read(ref recordingLastPersistedSampleCounter);
-                if (lastSample >= 0)
+                if (RecordingLastAcceptedSampleCounter is { } lastSample)
                 {
                     await AppendLifecycleBoundaryAsync(rawWriter, new RecordingLifecycleBoundary(
                         RecordingLifecycleBoundaryKind.Stopped, lastSample, DateTimeOffset.UtcNow), cancellationToken);
@@ -745,7 +745,7 @@ public sealed class AcquisitionCoordinator : IAsyncDisposable
         activeRequest = null;
         Volatile.Write(ref recordingFirstSampleCounter, -1);
         Volatile.Write(ref sessionFirstSampleCounter, -1);
-        Volatile.Write(ref recordingLastPersistedSampleCounter, -1);
+        Volatile.Write(ref recordingLastAcceptedSampleCounter, -1);
         Volatile.Write(ref streamMetadata, null);
         Volatile.Write(ref recordingMetadata, null);
         lifecycleStartedWritten = false;

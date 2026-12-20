@@ -50,19 +50,23 @@ class ContinuousPreprocessingService:
         from app.services.preprocessing.prepared_source_identity import prepared_source_identity
 
         started = time.perf_counter()
-        # Confirmation is an authorization boundary: reject an unreviewed or
-        # expired ICA selection before resolving references or consulting any
-        # prepared-source cache.
+        from app.services.recordings.recording_channel_roles import attach_recording_identities, resolve_removal_references, identity_signature
+        storage_dir = getattr(self.recordings, "storage_dir", None)
+        role_signature = identity_signature(storage_dir, recording)
+        recording = attach_recording_identities(storage_dir, recording)
+        # Minimal unit-test doubles and legacy callers may provide only the
+        # recording id. They cannot resolve channel roles, but an ICA gate can
+        # still reject an expired model deterministically before any cache use.
+        if preprocessing_spec.artifact_removal.is_active and hasattr(recording, "extension"):
+            preprocessing_spec = replace(preprocessing_spec, artifact_removal=resolve_removal_references(
+                self.recordings, recording, preprocessing_spec.artifact_removal))
+        # Confirmation is an authorization boundary. Resolve declared
+        # physiological references first so invalid ambiguous configurations
+        # produce their actionable input error before the review gate.
         if preprocessing_spec.artifact_removal.method == "ica_infomax":
             self.recordings.ica_review_cache.require_reviewed_model(
                 recording.id, preprocessing_spec.artifact_removal,
             )
-        from app.services.recordings.recording_channel_roles import attach_recording_identities, resolve_removal_references, identity_signature
-        role_signature = identity_signature(self.recordings.storage_dir, recording)
-        recording = attach_recording_identities(self.recordings.storage_dir, recording)
-        if preprocessing_spec.artifact_removal.is_active:
-            preprocessing_spec = replace(preprocessing_spec, artifact_removal=resolve_removal_references(
-                self.recordings, recording, preprocessing_spec.artifact_removal))
         filters = preprocessing_spec.filter_spec
         low_hz, high_hz, notch_hz = filters.low_hz, filters.high_hz, filters.notch_hz
         norm_bad, norm_art, norm_rem = (preprocessing_spec.bad_channels,
@@ -73,7 +77,7 @@ class ContinuousPreprocessingService:
         scientific_names = scientific_channel_names(self.recordings, recording)
         if virtual_oz is not None:
             scientific_names = (*scientific_names, virtual_oz.name)
-        reference_channels = dedicated_reference_sources(self.recordings.storage_dir, recording,
+        reference_channels = dedicated_reference_sources(storage_dir, recording,
             (*norm_rem.eog_channels, *norm_rem.ecg_channels))
         selected_channels = None
         if channels and (requested_channels_only or getattr(execution_context, "select_requested_channels", False)):
@@ -179,7 +183,7 @@ class ContinuousPreprocessingService:
             recording.id, identity, create_preprocessed, expected_contract=expected_contract,
             check_cancelled=(execution_context.check_cancelled if execution_context is not None else lambda: None),
         )
-        if identity_signature(self.recordings.storage_dir, recording) != role_signature:
+        if identity_signature(storage_dir, recording) != role_signature:
             self.invalidate_recording(recording.id)
             raise ValueError("CHANNEL_IDENTITY_CHANGED: 准备期间通道身份已变化，请重新开始分析")
         completed = getattr(execution_context, "source_preparation_completed", None)

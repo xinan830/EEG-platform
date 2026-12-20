@@ -67,11 +67,23 @@ public sealed class OperationNotificationCenter : ObservableObject
 
     public void PublishSuccess(string message) => Publish(OperationNotificationKind.Success, message);
 
+    public Task PublishSuccessAsync(string message) =>
+        PublishAsync(OperationNotificationKind.Success, message);
+
     public void PublishInformation(string message) => Publish(OperationNotificationKind.Information, message);
+
+    public Task PublishInformationAsync(string message) =>
+        PublishAsync(OperationNotificationKind.Information, message);
 
     public void PublishWarning(string message) => Publish(OperationNotificationKind.Warning, message);
 
+    public Task PublishWarningAsync(string message) =>
+        PublishAsync(OperationNotificationKind.Warning, message);
+
     public void PublishError(string message) => Publish(OperationNotificationKind.Error, message);
+
+    public Task PublishErrorAsync(string message) =>
+        PublishAsync(OperationNotificationKind.Error, message);
 
     public void Dismiss()
     {
@@ -92,6 +104,25 @@ public sealed class OperationNotificationCenter : ObservableObject
             _ = dispatcher.BeginInvoke(() => Publish(notificationKind, value));
             return;
         }
+
+        PublishOnDispatcher(notificationKind, value);
+    }
+
+    private Task PublishAsync(OperationNotificationKind notificationKind, string value)
+    {
+        if (dispatcher.CheckAccess())
+        {
+            PublishOnDispatcher(notificationKind, value);
+            return Task.CompletedTask;
+        }
+
+        return dispatcher.InvokeAsync(
+            () => PublishOnDispatcher(notificationKind, value),
+            DispatcherPriority.Normal).Task;
+    }
+
+    private void PublishOnDispatcher(OperationNotificationKind notificationKind, string value)
+    {
 
         var nextRevision = Interlocked.Increment(ref revision);
         autoDismissTimer.Stop();

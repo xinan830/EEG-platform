@@ -5,7 +5,8 @@ from typing import Any
 from app.algorithm_runtime.on_demand import DynamicSessionIdentity, DynamicWindowPlan
 from app.core.provenance import sha256_json
 from app.algorithm_runtime.offline_execution import (
-    OFFLINE_EXECUTION_CONTRACT_VERSION, scientific_cache_key, scientific_configuration_json,
+    OFFLINE_EXECUTION_CONTRACT_VERSION, scientific_cache_key, scientific_cache_configuration_sha256,
+    scientific_configuration_json,
 )
 from app.persistence.repositories.dynamic_window import DynamicWindowRecord
 
@@ -13,10 +14,12 @@ from app.persistence.repositories.dynamic_window import DynamicWindowRecord
 def session_cache_key(session: Any) -> str:
     configuration = dict(session.configuration)
     time_range = configuration.get("time") or {}
+    context = configuration.get("_scientific_context") or {}
+    configuration.pop("_scientific_context", None)
     return scientific_cache_key(
         source_sha256=session.source_sha256,
         definition_sha256=session.definition_sha256,
-        config_sha256=session.configuration_sha256,
+        config_sha256=scientific_cache_configuration_sha256(configuration, context),
         implementation_build=session.implementation_build,
         actual_range={"start_s": float(time_range["start_s"]), "end_s": float(time_range["end_s"])},
     )

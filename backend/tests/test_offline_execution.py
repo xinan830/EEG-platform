@@ -1,6 +1,7 @@
 from app.algorithm_runtime.offline_execution import (
     scientific_cache_key,
     scientific_configuration_json,
+    scientific_cache_configuration_sha256,
     scientific_configuration_sha256,
     scientific_context_snapshot,
 )
@@ -43,6 +44,26 @@ def test_display_montage_label_does_not_change_scientific_context_identity():
     normalized = _context(signal_mapping=signal_mapping)
 
     assert normalized["signal_mapping"]["signal_source"] == {"signal_mode": "acquisition_montage"}
+
+
+def test_cache_identity_uses_fingerprint_across_montage_allocations():
+    config = {"algorithm_id": "psd", "analysis_montage_id": "allocated-a",
+              "analysis_montage_fingerprint": "stable-fingerprint"}
+    context_a = _context(signal_mapping={
+        "channels": ["F3-REF"],
+        "signal_source": {"signal_mode": "acquisition_montage", "montage_id": "allocated-a",
+                          "montage_fingerprint": "stable-fingerprint"},
+    })
+    context_b = _context(signal_mapping={
+        "channels": ["F3-REF"],
+        "signal_source": {"signal_mode": "acquisition_montage", "montage_id": "allocated-b",
+                          "montage_fingerprint": "stable-fingerprint"},
+    })
+
+    assert scientific_configuration_sha256(config, context_a) != scientific_configuration_sha256(config, context_b)
+    assert scientific_cache_configuration_sha256(config, context_a) == scientific_cache_configuration_sha256(
+        config, context_b,
+    )
 
 
 def test_scientific_configuration_json_is_the_exact_hashed_input():

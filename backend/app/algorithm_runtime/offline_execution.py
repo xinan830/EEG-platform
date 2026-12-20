@@ -13,6 +13,31 @@ OFFLINE_EXECUTION_CONTRACT_VERSION = "offline-analysis-v1"
 SCIENTIFIC_CACHE_CONTRACT_VERSION = "scientific-analysis-cache-v1"
 
 
+def _normalize_allocation_identities(value: Any, parent_key: str = "") -> Any:
+    """Remove storage allocation ids when a stable montage fingerprint exists."""
+    if isinstance(value, dict):
+        normalized: dict[str, Any] = {}
+        for key, item in value.items():
+            if key == "analysis_montage_id" and _has_stable_fingerprint(value.get("analysis_montage_fingerprint")):
+                continue
+            if key == "montage_id" and _has_stable_fingerprint(value.get("montage_fingerprint")):
+                continue
+            if (parent_key == "analysis_montage" and key in {"id", "source_profile_id"}
+                    and _has_stable_fingerprint(value.get("fingerprint"))):
+                continue
+            normalized[key] = _normalize_allocation_identities(item, key)
+        return normalized
+    if isinstance(value, list):
+        return [_normalize_allocation_identities(item, parent_key) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_normalize_allocation_identities(item, parent_key) for item in value)
+    return value
+
+
+def _has_stable_fingerprint(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 def scientific_context_snapshot(
     *,
     sampling_rate_hz: float,
@@ -49,11 +74,12 @@ def scientific_context_snapshot(
     }
     if type(reset_origin_sample) is not int or reset_origin_sample < 0:
         raise ValueError("reset origin must be a non-negative integer sample")
+    normalized_context = _normalize_allocation_identities(context)
     context["replay_context"] = {
         "reset_origin_sample": reset_origin_sample,
         "context_identity": sha256_json({
             "reset_origin_sample": reset_origin_sample,
-            "scientific_context": context,
+            "scientific_context": normalized_context,
             "window_policy_version": str(window_policy_version),
         }),
     }
@@ -63,9 +89,22 @@ def scientific_context_snapshot(
 def scientific_configuration_sha256(
     config: dict[str, Any], context: dict[str, Any],
 ) -> str:
-    """Hash normalized algorithm parameters together with their value context."""
+    """Hash the auditable execution configuration exposed to callers."""
 
     return sha256_bytes(scientific_configuration_json(config, context).encode("utf-8"))
+
+
+def scientific_cache_configuration_sha256(
+    config: dict[str, Any], context: dict[str, Any],
+) -> str:
+    """Hash scientific inputs after removing only storage allocation identities.
+
+    The public configuration snapshot keeps database ids for auditability. Cache
+    identity uses the corresponding immutable fingerprints so the same source
+    imported into another disposable database reuses the same scientific key.
+    """
+
+    return sha256_bytes(_scientific_configuration_json(config, context, normalize_allocations=True).encode("utf-8"))
 
 
 def scientific_configuration_json(
@@ -73,15 +112,27 @@ def scientific_configuration_json(
 ) -> str:
     """Return the canonical, auditable input whose bytes define the digest."""
 
+    return _scientific_configuration_json(config, context, normalize_allocations=False)
+
+
+def _scientific_configuration_json(
+    config: dict[str, Any], context: dict[str, Any], *, normalize_allocations: bool,
+) -> str:
+
     # Implementation identity is persisted as an audit snapshot, while the
     # resolved Definition digest already binds it into the scientific cache key.
     # Exclude that duplicate metadata so full and on-demand callers with the
     # same scientific parameters share one configuration identity.
-    normalized_config = {key: value for key, value in config.items() if key != "implementation_identity"}
+    normalized_config = _normalize_allocation_identities({
+        key: value for key, value in config.items() if key != "implementation_identity"
+    }) if normalize_allocations else {
+        key: value for key, value in config.items() if key != "implementation_identity"
+    }
+    normalized_context = _normalize_allocation_identities(context) if normalize_allocations else dict(context)
     return canonical_json({
         "scientific_configuration_contract": "scientific-config-v1",
         "config": normalized_config,
-        "context": dict(context),
+        "context": normalized_context,
     })
 
 
@@ -155,16 +206,19 @@ def official_definition_sha256(
     algorithm_id: str,
     scientific_version: str,
     implementation_identity: str,
+    result_contract_version: str = DYNAMIC_ANALYSIS_RESULT_CONTRACT_VERSION,
 ) -> str:
     """Build the same resolved official Definition digest in both APIs."""
 
+    # The database definition id is an allocation address. The immutable
+    # definition digest, version, algorithm and implementation bind the
+    # scientific contract across disposable stores.
     return sha256_json({
         "kind": "official_algorithm",
-        "definition_id": definition_id,
         "definition_version": definition_version,
         "definition_digest": definition_digest,
         "algorithm_id": algorithm_id,
         "scientific_version": scientific_version,
         "implementation_identity": implementation_identity,
-        "result_contract_version": DYNAMIC_ANALYSIS_RESULT_CONTRACT_VERSION,
+        "result_contract_version": result_contract_version,
     })

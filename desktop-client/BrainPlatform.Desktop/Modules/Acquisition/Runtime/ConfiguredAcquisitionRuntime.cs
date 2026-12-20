@@ -54,6 +54,8 @@ public sealed partial class ConfiguredAcquisitionRuntime : IAsyncDisposable
 
     public long? RecordingFirstSampleCounter => coordinator?.RecordingFirstSampleCounter;
 
+    public long? RecordingLastAcceptedSampleCounter => coordinator?.RecordingLastAcceptedSampleCounter;
+
     public Guid? RecordingSessionId => coordinator?.RecordingSessionId;
 
     public string? RecordingDirectory => coordinator?.RecordingDirectory;

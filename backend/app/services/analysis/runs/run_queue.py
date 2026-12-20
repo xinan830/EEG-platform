@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from app.core.config import ARTIFACTS_DIR, DATABASE_PATH
 from app.core.provenance import execution_environment, implementation_version, sha256_json
-from app.algorithm_runtime.offline_execution import scientific_cache_key, scientific_configuration_sha256
+from app.algorithm_runtime.offline_execution import scientific_cache_key, scientific_cache_configuration_sha256
 from app.scientific.quality import SpectralQualityGateError
 from app.algorithm_runtime.registry import AlgorithmRegistry
 from app.models.run import AnalysisRun, RunCreateRequest, RunStatus, StructuredRunError
@@ -83,7 +83,7 @@ class PersistentRunQueue:
         recording = self.base._recording_for_request(request, recording)
         resolved = self.base._resolve_request(request, recording)
         config_sha256 = sha256_json(resolved["config"])
-        scientific_config_sha256 = scientific_configuration_sha256(
+        scientific_config_sha256 = scientific_cache_configuration_sha256(
             resolved["config"], resolved["scientific_context"],
         )
         build = implementation_version()

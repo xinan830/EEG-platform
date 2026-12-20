@@ -78,6 +78,11 @@ def test_ambiguous_ecg_http_review_and_preview_return_actionable_error(tmp_path)
             "ica_n_components": 3, "ecg_channels": "AUX_Heart", "low_hz": 1, "high_hz": 50})
         assert chosen.status_code == 200, chosen.text
         assert chosen.json()["ecg_channels_used"] == ["AUX_Heart"]
+        decision = client.post(route + "/ica-review-decision", json={
+            "ica_fit_fingerprint": chosen.json()["ica_fit_fingerprint"],
+            "user_excluded_components": [],
+        })
+        assert decision.status_code == 200, decision.text
         applied = client.post(route + "/preview-window", json={
             "start_s": 0, "window_s": 3, "preprocessing": {
                 "artifact_removal": {"method": "ica_infomax", "ica_n_components": 3,
@@ -127,6 +132,9 @@ def test_auto_and_explicit_eeg_proxies_have_identical_ica_inputs_scores_and_outp
     offline_prep = OfflineScientificPreprocessingService.for_recordings(service)
     outputs = []
     for spec, report in ((automatic, auto_report), (explicit, manual_report)):
+        offline_prep.ica_review_cache.save_review_decision(
+            recording.id, report["ica_fit_fingerprint"], [0],
+        )
         outputs.append(offline_prep.prepare_continuous(recording, **filters,
             artifact_removal_spec=replace(spec, ica_fit_fingerprint=report["ica_fit_fingerprint"], ica_exclude_components=(0,))))
     np.testing.assert_array_equal(outputs[0].data, outputs[1].data)

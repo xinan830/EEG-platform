@@ -38,12 +38,13 @@ public sealed partial class RecordingReviewViewModel
                     : client.DownloadRegisteredRecordingSignalExportAsync(registeredId!, format, stream, token),
                 cancellation.Token);
             SignalExportStatus = "整段录音已导出。";
-            notifications?.PublishSuccess(SignalExportStatus);
+            if (notifications is not null) await notifications.PublishSuccessAsync(SignalExportStatus);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
             SignalExportStatus = "导出已取消。";
-            if (!analysisLifetime.IsCancellationRequested) notifications?.PublishInformation(SignalExportStatus);
+            if (!analysisLifetime.IsCancellationRequested && notifications is not null)
+                await notifications.PublishInformationAsync(SignalExportStatus);
         }
         catch
         {

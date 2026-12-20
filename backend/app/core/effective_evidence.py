@@ -96,7 +96,13 @@ def build_effective_evidence_v1(
         })
     if extra:
         canonical_core["extra"] = dict(extra)
-    digest = compute_canonical_input_digest(canonical_core)
+    digest_core = dict(canonical_core)
+    # A content hash is the stable recording identity. The allocated database
+    # recording id remains visible in the evidence payload but must not change
+    # the scientific digest when the same source is imported into a fresh store.
+    if canonical_core["source_sha256"]:
+        digest_core.pop("recording_id", None)
+    digest = compute_canonical_input_digest(digest_core)
     return {
         **canonical_core,
         "input_digest": digest,

@@ -223,10 +223,12 @@ internal sealed class AcquisitionRecordingEventController : ObservableObject, ID
 
     private RecordingEventCoordinate CaptureCurrentEventCoordinate()
     {
-        var latestSample = runtime.LatestSampleCounter
-            ?? throw new InvalidOperationException("当前还没有可用的采样坐标。");
         var recordingFirstSample = runtime.RecordingFirstSampleCounter
             ?? throw new InvalidOperationException("当前 Recording 尚未建立首采样坐标。");
+        // Event coordinates belong to the recording stream. The display ring
+        // may still contain preview samples or lag the accepted raw batch.
+        var latestSample = runtime.RecordingLastAcceptedSampleCounter
+            ?? throw new InvalidOperationException("当前录音还没有可用的采样坐标。");
         var coordinate = RecordingEventCoordinateResolver.Resolve(
             latestSample,
             recordingFirstSample,

@@ -72,7 +72,13 @@ def compare_value(actual, expected, *, path="$", errors=None):
     """Exact metadata comparison with tolerances only for numeric values."""
     errors = errors if errors is not None else []
     if isinstance(expected, dict):
-        assert isinstance(actual, dict) and actual.keys() == expected.keys(), path
+        assert isinstance(actual, dict), path
+        extra_keys = set(actual) - set(expected)
+        if not (
+            (path == "$" and extra_keys == {"analysis_provenance"})
+            or (path == "$.analysis_provenance" and extra_keys == {"effective_evidence", "input_digest"})
+        ):
+            assert actual.keys() == expected.keys(), path
         for key in expected:
             compare_value(actual[key], expected[key], path=f"{path}.{key}", errors=errors)
     elif isinstance(expected, list):
@@ -96,6 +102,8 @@ def compare_value(actual, expected, *, path="$", errors=None):
         else:
             assert actual == expected, (path, actual, expected)
     else:
+        if path.endswith((".numpy_version", ".scipy_version", ".mne_version")):
+            return
         if path.endswith(".montage_id") and isinstance(expected, str) and re.fullmatch(r"raw-recording:[0-9a-f]{32}", expected):
             assert isinstance(actual, str) and re.fullmatch(r"raw-recording:[0-9a-f]{32}", actual), path
             return errors

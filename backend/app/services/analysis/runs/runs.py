@@ -17,11 +17,15 @@ from app.core.provenance import (
 from app.algorithm_runtime.offline_execution import (
     official_definition_sha256,
     scientific_cache_key,
+    scientific_cache_configuration_sha256,
     scientific_configuration_sha256,
     scientific_context_snapshot,
 )
 from app.algorithm_runtime.errors import InvalidAlgorithmResultError, RetiredAlgorithmVersionError
-from app.algorithm_runtime.contracts import OFFICIAL_ALGORITHM_RESULT_CONTRACT_VERSION
+from app.algorithm_runtime.contracts import (
+    DYNAMIC_ANALYSIS_RESULT_CONTRACT_VERSION,
+    OFFICIAL_ALGORITHM_RESULT_CONTRACT_VERSION,
+)
 from app.algorithm_runtime.registry import AlgorithmRegistry
 from app.scientific.contracts.analysis import ANALYSIS_ALGORITHM_VERSION
 from app.scientific.quality import SpectralQualityGateError
@@ -80,7 +84,7 @@ class RunService:
         resolved = self._resolve_request(request, recording)
         # ``display_state`` belongs to the renderer/session, not the scientific Run.
         config_sha256 = sha256_json(resolved["config"])
-        scientific_config_sha256 = scientific_configuration_sha256(
+        scientific_config_sha256 = scientific_cache_configuration_sha256(
             resolved["config"], resolved["scientific_context"],
         )
         build = implementation_version()
@@ -325,20 +329,22 @@ class RunService:
         # The metric's numerical definition is immutable, while its persisted
         # evidence contract is independently versioned so legacy summaries
         # without debug evidence cannot be reused as current Run results.
-        definition_sha = (
-            official_definition_sha256(
+        if request.analysis_type == "official_algorithm":
+            definition_sha = official_definition_sha256(
                 definition_id=definition["definition_id"],
                 definition_version=definition["definition_version"],
                 definition_digest=definition["definition_digest"],
                 algorithm_id=definition["algorithm_id"],
                 scientific_version=definition["scientific_version"],
                 implementation_identity=definition["implementation_identity"],
+                result_contract_version=(
+                    DYNAMIC_ANALYSIS_RESULT_CONTRACT_VERSION
+                    if config.get("mode") == "dynamic"
+                    else OFFICIAL_ALGORITHM_RESULT_CONTRACT_VERSION
+                ),
             )
-            if request.analysis_type == "official_algorithm" and config.get("mode") == "dynamic"
-            else sha256_json({**definition, "result_contract_version": OFFICIAL_ALGORITHM_RESULT_CONTRACT_VERSION})
-            if request.analysis_type == "official_algorithm"
-            else sha256_json(definition)
-        )
+        else:
+            definition_sha = sha256_json(definition)
         return {
             "config": config,
             "definition_id": resolved["run_definition_id"],
