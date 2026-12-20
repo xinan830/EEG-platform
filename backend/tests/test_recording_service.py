@@ -140,3 +140,15 @@ def test_create_imported_recording_rolls_back_file_and_row_when_metadata_read_fa
 
     assert list(storage.iterdir()) == []
     assert service.list_recordings() == []
+
+
+def test_complete_catalogue_is_read_only_on_restart_and_partial_size_is_repaired(tmp_path):
+    store, db = tmp_path / "recordings", tmp_path / "catalog.db"
+    item = RecordingService(store, db).create_recording("legacy.edf", ".edf", b"raw")
+    with connect_database(db) as connection:
+        connection.execute("UPDATE recordings SET file_size_bytes=NULL")
+    assert RecordingService(store, db).require_recording(item.id).file_size_bytes == 3
+    with connect_database(db) as connection:
+        connection.execute("""CREATE TRIGGER forbid_rewrite BEFORE UPDATE ON recordings
+                              BEGIN SELECT RAISE(ABORT, 'unexpected rewrite'); END""")
+    assert RecordingService(store, db).require_recording(item.id).source_sha256 == item.source_sha256

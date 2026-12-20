@@ -417,6 +417,14 @@ def test_service_uses_selected_ref_montage_for_preprocessing_and_microstates(mon
     assert np.array_equal(captured["data"], prepared.data)
 
 
+    # These requests round to the same four decimals but straddle sample 1 at 200 Hz.
+    for start_s, first_row in ((0.00499, 0), (0.00501, 1)):
+        service.analyze("recording", MicrostatesAnalyzeRequest(
+            start_s=start_s, window_s=23, montage_id="display-ref",
+        ))
+        np.testing.assert_array_equal(captured["data"][0], prepared.data[first_row])
+
+
 def test_service_uses_selected_average_montage_without_second_car(monkeypatch):
     projected_names = tuple(f"{name}-AVG" for name in CHANNELS_19)
     average_profile = {

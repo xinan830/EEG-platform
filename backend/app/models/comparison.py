@@ -105,6 +105,7 @@ class ComparisonSideSummaryDto(BaseModel):
     channel_count: int
     effective_channels: list[str]
     preprocessing_identity: str
+    interpolated_channels: list[str] = Field(default_factory=list)
     input_evidence: dict[str, Any] = Field(default_factory=dict)
     project_key: str | None = None
     subject_key: str | None = None

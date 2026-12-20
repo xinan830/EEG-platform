@@ -297,3 +297,35 @@ def test_custom_raw_and_montage_readers_apply_geometry_before_car(tmp_path, geom
         files={"file": ("contradictory.edf", source)})
     assert rejected.status_code == 422
     assert len(recordings.list_recordings()) == 1
+
+
+@pytest.mark.parametrize("kind", ["entropy", "specparam"])
+def test_spatial_metadata_change_invalidates_panel_cache(monkeypatch, kind, geometry):
+    from app.services.analysis import entropy_service as entropy, specparam_service as spec
+
+    module, service_type, request_type = (
+        (entropy, entropy.EntropyService, entropy.EntropyAnalyzeRequest) if kind == "entropy"
+        else (spec, spec.SpecparamService, spec.SpecparamAnalyzeRequest)
+    )
+    sites = geometry
+    names = tuple(row["label"] for row in sites["electrodes"])
+    recording = SimpleNamespace(id="probe")
+    provenance = {"analysis_reference": "REF", "electrode_geometry": sites}
+    recordings = SimpleNamespace(require_recording=lambda _: recording,
+                                 analysis_signal_provenance=lambda _: provenance)
+    prepared = SimpleNamespace(channel_names=names, source_identity="same", sfreq=200.,
+                               data=np.random.default_rng(27).normal(0, 1e-5, (6000, len(names))),
+                               artifact_intervals=())
+    monkeypatch.setattr(module, "scientific_channel_names", lambda *_: names)
+    service = service_type(recordings, SimpleNamespace(prepare_continuous=lambda *a, **kw: prepared))
+    request = request_type(window_s=30)
+    service.analyze(recording.id, request)
+    calls = []
+    project = module.recording_map_coordinates
+    monkeypatch.setattr(module, "recording_map_coordinates",
+                        lambda g, labels: calls.append(g) or project(g, labels))
+    service.analyze(recording.id, request)
+    assert not calls
+    sites["electrodes"][0]["position_m"][0] -= .005
+    service.analyze(recording.id, request)
+    assert calls == [sites]

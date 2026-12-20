@@ -82,6 +82,29 @@ def _evaluate_segments_batch(
     )
 
 
+# Limit raw segment staging per call; FFT scratch space is additional.
+_SEGMENT_INPUT_BYTES = 4 * 1024 * 1024
+
+
+def _evaluate_offsets(values, offsets, segment_samples, rate, low, high, peak, flatline):
+    """Keep Welch order and reduce only after all segment measurements are assembled."""
+    per_segment = segment_samples * values.shape[1] * values.itemsize
+    limit = max(1, _SEGMENT_INPUT_BYTES // per_segment)
+    for start in range(0, len(offsets), limit):
+        batch = offsets[start:start + limit]
+        segments = np.stack([values[s:s + segment_samples] for s in batch])
+        result = _evaluate_segments_batch(segments, rate, low, high, peak, flatline)
+        if start == 0:
+            if len(batch) == len(offsets):
+                return result
+            freqs = result[0]
+            outputs = tuple(np.empty((len(offsets), *v.shape[1:]), dtype=v.dtype) for v in result[1:])
+        for out, part in zip(outputs, result[1:]):
+            out[start:start + len(batch)] = part
+        del segments, result
+    return (freqs, *outputs)
+
+
 def estimate_annotated_channel_psd(
     data: np.ndarray,
     sfreq: float,
@@ -116,14 +139,11 @@ def estimate_annotated_channel_psd(
         entries: list[CachedAnnotatedSegment | None] = [segment_cache.get(key) for key in keys]
         missing_positions = [pos for pos, item in enumerate(entries) if item is None]
         if missing_positions:
-            missing_segs = np.stack(
-                [values[starts_list[pos]:starts_list[pos] + segment_samples] for pos in missing_positions],
-                axis=0,
-            )
             (
                 freqs, m_psd, m_finite, m_peak, m_amp, m_flat, m_clip, m_clean, m_min, m_max,
-            ) = _evaluate_segments_batch(
-                missing_segs, sfreq, low_hz, high_hz, artifact_peak_uv, flatline_ptp_uv,
+            ) = _evaluate_offsets(
+                values, [starts_list[pos] for pos in missing_positions], segment_samples,
+                sfreq, low_hz, high_hz, artifact_peak_uv, flatline_ptp_uv,
             )
             segment_cache.set_freqs(sfreq_f, low_f, high_f, segment_samples, freqs)
             for idx, pos in enumerate(missing_positions):
@@ -150,12 +170,11 @@ def estimate_annotated_channel_psd(
         seg_min = np.stack([item.min_vals for item in cached], axis=0)
         seg_max = np.stack([item.max_vals for item in cached], axis=0)
     else:
-        segments = np.stack([values[start:start + segment_samples] for start in starts_list], axis=0)
         (
             freqs, band_psd, seg_all_finite, seg_peak_uv, seg_amp_bad,
             seg_flatline, seg_clipping, seg_clean, seg_min, seg_max,
-        ) = _evaluate_segments_batch(
-            segments, sfreq, low_hz, high_hz, artifact_peak_uv, flatline_ptp_uv,
+        ) = _evaluate_offsets(
+            values, starts_list, segment_samples, sfreq, low_hz, high_hz, artifact_peak_uv, flatline_ptp_uv,
         )
 
     # Whole-window quality: derive from segment stats when segments tile [0, n_samples) and all are finite.
@@ -172,10 +191,10 @@ def estimate_annotated_channel_psd(
         full_finite = np.isfinite(values)
         full_all_finite = full_finite.all(axis=0)
         full_non_finite_counts = np.count_nonzero(~full_finite, axis=0)
-        safe_full = np.where(full_finite, values, 0.0)
-        full_peak_uv = np.max(np.abs(safe_full), axis=0) * 1e6
-        full_min = np.min(np.where(full_finite, values, np.inf), axis=0)
-        full_max = np.max(np.where(full_finite, values, -np.inf), axis=0)
+        full_min = np.min(values, axis=0, where=full_finite, initial=np.inf)
+        full_max = np.max(values, axis=0, where=full_finite, initial=-np.inf)
+        full_peak_uv = np.maximum(np.abs(full_min), np.abs(full_max)) * 1e6
+        full_peak_uv[full_non_finite_counts == n_samples] = 0.0
         full_amp_bad = full_all_finite & (full_peak_uv > artifact_peak_uv)
         full_flatline = full_all_finite & ((full_max - full_min) * 1e6 < flatline_ptp_uv)
         full_clipping = _clipping_mask(values, full_all_finite, full_min, full_max)

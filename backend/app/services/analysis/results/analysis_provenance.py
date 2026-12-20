@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.models.run import AnalysisRun
-from app.services.analysis.effective_evidence import build_effective_evidence_v1
+from app.core.effective_evidence import build_effective_evidence_v1
 from app.algorithm_runtime.registry import AlgorithmRegistry
 from app.algorithm_runtime.offline_execution import OFFLINE_EXECUTION_CONTRACT_VERSION
 from app.algorithm_runtime.availability import (
@@ -131,7 +131,15 @@ def build_analysis_provenance(
     req_range = _range(run.requested_range) or {"start_s": 0.0, "end_s": 0.0}
     eff_range = actual_range or req_range
     freq_info = module_fields.get("frequency") or _frequency(evidence) or {}
-    eff_channels = [str(channel)] if channel is not None else list((run.channel_mapping or {}).keys())
+    if channel is not None:
+        eff_channels = [str(channel)]
+    else:
+        mapped_ch = (run.channel_mapping or {}).get("channels")
+        if isinstance(mapped_ch, (list, tuple)):
+            eff_channels = [str(c) for c in mapped_ch]
+        else:
+            structured_ch = _as_dict(summary.get("structured")).get("channel_order") or summary.get("channel_order")
+            eff_channels = [str(c) for c in structured_ch] if isinstance(structured_ch, (list, tuple)) else []
     effective_ev = build_effective_evidence_v1(
         recording_id=str(run.recording_id),
         source_sha256=None,

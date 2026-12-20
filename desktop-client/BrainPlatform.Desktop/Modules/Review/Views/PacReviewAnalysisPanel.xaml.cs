@@ -22,7 +22,9 @@ public partial class PacReviewAnalysisPanel : UserControl
     private void OnExportCsvClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not ReviewAnalysisCardViewModel card) return;
-        var csv = card.PacAnalysis.BuildCsvContent();
+        var analysis = card.PacAnalysis;
+        if (!analysis.CanExport) return;
+        var csv = analysis.BuildCsvContent();
         if (string.IsNullOrEmpty(csv)) return;
 
         var dialog = new SaveFileDialog
@@ -32,6 +34,9 @@ public partial class PacReviewAnalysisPanel : UserControl
             FileName = $"pac_tort_mi_{DateTime.Now:yyyyMMdd_HHmmss}.csv",
         };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true)
+        {
+            if (!analysis.CanExport || analysis.BuildCsvContent() != csv) return;
             File.WriteAllText(dialog.FileName, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        }
     }
 }

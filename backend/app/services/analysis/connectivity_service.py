@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 
+from app.services.analysis.cortical_inputs import select_cortical_channels
 from app.models.connectivity import (
     ConnectivityEdge,
     ConnectivityHub,
@@ -14,9 +17,7 @@ from app.scientific.primitives import (
     BAND_RANGES_HZ,
     CONNECTIVITY_ALGORITHM_VERSION,
     MIN_CLEAN_EPOCHS,
-    NON_CORTICAL_CHANNEL_KEYS,
     ConnectivityUnavailableError,
-    canonical_channel_key,
     compute_functional_connectivity,
 )
 from app.scientific.contracts.preprocessing import (
@@ -46,7 +47,10 @@ class ConnectivityService:
         self,
         recording_id: str,
         request: ConnectivityWindowRequest,
+        *, execution_context: Any = None,
     ) -> ConnectivityWindowResponse:
+        check = execution_context.check_cancelled if execution_context is not None else lambda: None
+        check()
         recording = self._recordings.require_recording(recording_id)
         target_recording = (
             self._recordings.select_analysis_montage(recording, request.montage_id)
@@ -54,19 +58,19 @@ class ConnectivityService:
             else recording
         )
 
-        bad_spec, art_spec, rem_spec = (
-            request.preprocessing.to_specs() if request.preprocessing is not None else (None, None, None)
-        )
         from .network_preparation import network_spec, validate_connectivity_band
+        prep_spec = network_spec(request)
+        bad_spec, art_spec, rem_spec = prep_spec.bad_channels, prep_spec.artifact_rejection, prep_spec.artifact_removal
         validate_connectivity_band(request)
         prepared = self._offline_preprocessing.prepare_continuous(
             target_recording,
             low_hz=request.low_hz,
             high_hz=request.high_hz,
             notch_hz=request.notch_hz,
-            preprocessing_spec=network_spec(request),
+            preprocessing_spec=prep_spec, execution_context=execution_context,
         )
 
+        check()
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
         start_sample = int(np.floor(request.start_s * sfreq))
@@ -79,39 +83,15 @@ class ConnectivityService:
 
         scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
         provenance_info = self._recordings.analysis_signal_provenance(target_recording)
-        formulas = provenance_info.get("formulas") or []
-        formula_by_name: dict[str, dict] = {}
-        duplicate_formulas: set[str] = set()
-        for formula in formulas:
-            if not isinstance(formula, dict) or not formula.get("name"):
-                continue
-            key = str(formula["name"]).strip().casefold()
-            if key in formula_by_name:
-                duplicate_formulas.add(key)
-            formula_by_name[key] = formula
-        cortical_indices: list[int] = []
-        cortical_channels: list[str] = []
         storage_dir = getattr(self._recordings, "storage_dir", None)
         roles = resolve_recording_roles(storage_dir, target_recording) if (storage_dir is not None and hasattr(target_recording, "extension")) else ()
-        excluded_non_cortical: list[str] = [r.name for r in roles if not r.identity.is_eeg_primary]
-        seen_excluded = {c.casefold() for c in excluded_non_cortical}
-        for idx, ch_name in enumerate(prepared.channel_names):
-            if ch_name.casefold() not in scientific:
-                if ch_name.casefold() not in seen_excluded:
-                    excluded_non_cortical.append(ch_name)
-                continue
-            if canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
-                if ch_name.casefold() not in seen_excluded:
-                    excluded_non_cortical.append(ch_name)
-                continue
-            if formulas:
-                formula = formula_by_name.get(ch_name.casefold())
-                valid_formula = ch_name.casefold() not in duplicate_formulas and formula is not None and _is_single_electrode_formula(ch_name, formula)
-                if not valid_formula:
-                    excluded_non_cortical.append(ch_name)
-                    continue
-            cortical_indices.append(idx)
-            cortical_channels.append(ch_name)
+        selection = select_cortical_channels(
+            prepared.channel_names, scientific, provenance_info,
+            (r.name for r in roles if not r.identity.is_eeg_primary),
+            require_single=True, check_cancelled=check,
+        )
+        cortical_indices, cortical_channels = selection.indices, selection.channels
+        excluded_non_cortical = selection.excluded
 
         if len(cortical_channels) < 2:
             raise ConnectivityUnavailableError(
@@ -136,6 +116,7 @@ class ConnectivityService:
                         "REJECTED_ARTIFACT_INTERVAL",
                         "请求的功能连接时间窗与已拒收伪迹区间相交。",
                     )
+        check()
         result = compute_functional_connectivity(
             window_v,
             sfreq,
@@ -220,7 +201,7 @@ class ConnectivityService:
                 },
                 "source_sha256": target_recording.source_sha256,
                 "analysis_reference": provenance_info.get("analysis_reference"),
-                "channel_formula_status": "validated" if formulas else "unavailable",
+                "channel_formula_status": "validated" if provenance_info.get("formulas") else "unavailable",
                 "effective_evidence": effective_ev,
                 "input_digest": effective_ev["input_digest"],
             },

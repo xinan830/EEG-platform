@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
+from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 from concurrent.futures import Future
 from pathlib import Path
 from threading import RLock
@@ -72,21 +72,16 @@ class SleepStagingService:
         self._recordings = recordings
         self._compute_coordinator = compute_coordinator
         self._engine_runner = engine_runner
-        self._cache_capacity = max(1, int(cache_capacity))
         self._lock = RLock()
-        self._cache: OrderedDict[tuple[Any, ...], SleepStagingResponse] = OrderedDict()
+        self._cache = GenerationBoundedResponseCache[SleepStagingResponse](cache_capacity)
         self._inflight: dict[tuple[int, tuple[Any, ...]], Future[SleepStagingResponse]] = {}
-        self._generation = 0
 
     def invalidate_recording(self, recording_id: str) -> None:
         with self._lock:
-            self._generation += 1
-            for key in [k for k in self._cache if k[0] == recording_id]:
-                self._cache.pop(key, None)
+            self._cache.invalidate_recording(recording_id)
 
     def clear_caches(self) -> None:
         with self._lock:
-            self._generation += 1
             self._cache.clear()
 
     def get_options(self, recording_id: str, montage_id: str | None = None) -> SleepStagingOptionsResponse:
@@ -142,7 +137,7 @@ class SleepStagingService:
 
     def compute_sleep_staging(self, recording_id: str, request: SleepStagingRequest) -> SleepStagingResponse:
         with self._lock:
-            generation_at_start = self._generation
+            generation_at_start = self._cache.snapshot_generation()
         recording = self._recordings.require_recording(recording_id)
         target = self._select_montage(recording, request.montage_id)
         roles = resolve_recording_roles(self._recordings.storage_dir, target)
@@ -173,9 +168,8 @@ class SleepStagingService:
 
         flight_key = (generation_at_start, cache_key)
         with self._lock:
-            cached = self._cache.get(cache_key) if self._generation == generation_at_start else None
+            cached = self._cache.get(cache_key, generation_at_start)
             if cached is not None:
-                self._cache.move_to_end(cache_key)
                 return cached
             future = self._inflight.get(flight_key)
             owner = future is None
@@ -183,7 +177,7 @@ class SleepStagingService:
                 future = Future()
                 self._inflight[flight_key] = future
         if not owner:
-            return future.result()
+            return future.result().model_copy(deep=True)
 
         try:
             response = self._execute_staging(
@@ -193,13 +187,10 @@ class SleepStagingService:
             )
             with self._lock:
                 current_role_fp = role_fingerprint(self._recordings.storage_dir, self._recordings.require_recording(recording_id))
-                if self._generation == generation_at_start and current_role_fp == role_fp:
-                    self._cache[cache_key] = response
-                    self._cache.move_to_end(cache_key)
-                    while len(self._cache) > self._cache_capacity:
-                        self._cache.popitem(last=False)
+                if current_role_fp == role_fp:
+                    self._cache.put_snapshot_if_current(cache_key, recording_id, generation_at_start, response)
             future.set_result(response)
-            return response
+            return response.model_copy(deep=True)
         except BaseException as exc:
             future.set_exception(exc)
             future.exception()

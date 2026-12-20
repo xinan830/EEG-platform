@@ -16,7 +16,7 @@ from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
 from app.scientific.contracts.types import TransformPaddingEvidence
 from app.scientific.primitives import BatchAnnotatedSpectra, band_power, default_scientific_workers, estimate_annotated_spectra_batch
 from app.services.analysis.analysis_input_validation import validate_recording_analysis_input
-from app.services.analysis.spectral_analysis import FREQUENCY_BANDS, POWERLINE_NOTCH_Q
+from app.services.analysis.spectrum_contract import FREQUENCY_BANDS, POWERLINE_NOTCH_Q, validate_spectrum_request
 
 _TRANSFORM_PADDING_DICT = TransformPaddingEvidence().as_dict()
 _WELCH_CONTRACT = {
@@ -233,7 +233,7 @@ def iter_batch_annotated_spectra(
     spectral_service = context._spectral_analysis
     recording = context._recording
     sfreq = float(context.sfreq_hz)
-    f_low, f_high, out_low, out_high, _, _ = spectral_service._validate_spectrum_request(
+    f_low, f_high, out_low, out_high, _, _ = validate_spectrum_request(
         recording,
         start_s=0.0,
         window_s=max(float(ANALYSIS_CONTRACT["welch_segment_s"]), 4.0),

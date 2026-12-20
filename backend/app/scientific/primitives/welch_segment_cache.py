@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from itertools import count
+import weakref
 import threading
 from typing import Any
 
@@ -24,22 +26,31 @@ class CachedAnnotatedSegment:
 
 
 class WelchSegmentCache:
-    """Bounded per-Run cache keyed by pinned source array and sample offset."""
+    """Bounded per-Run cache keyed by non-recycled source token and sample offset."""
 
     def __init__(self, max_bytes: int = 64 * 1024 * 1024) -> None:
         self._max_bytes = max(1, int(max_bytes))
         self._lock = threading.RLock()
         self._entries: OrderedDict[tuple[Any, ...], tuple[CachedAnnotatedSegment, int]] = OrderedDict()
         self._bytes = 0
-        self._freqs: dict[tuple[float, float, float, int], np.ndarray] = {}
-        self._source_refs: dict[int, np.ndarray] = {}
+        self._freqs = OrderedDict()
+        self._source_refs = OrderedDict()
+        self._tokens = count()
 
     def pin_source(self, array: np.ndarray) -> int:
-        source_id = id(array)
+        """A recycled array address must never hit an earlier recording's segments."""
+        address = id(array)
         with self._lock:
-            if source_id not in self._source_refs:
-                self._source_refs[source_id] = array
-        return source_id
+            known = self._source_refs.get(address)
+            if known is not None and known[0]() is array:
+                self._source_refs.move_to_end(address)
+                return known[1]
+            token = next(self._tokens)
+            self._source_refs[address] = (weakref.ref(array), token)
+            self._source_refs.move_to_end(address)
+            if len(self._source_refs) > 32:
+                self._source_refs.popitem(last=False)
+            return token
 
     def get_freqs(self, sfreq: float, low_hz: float, high_hz: float, segment_samples: int) -> np.ndarray | None:
         with self._lock:
@@ -47,7 +58,11 @@ class WelchSegmentCache:
 
     def set_freqs(self, sfreq: float, low_hz: float, high_hz: float, segment_samples: int, freqs: np.ndarray) -> None:
         with self._lock:
-            self._freqs[(sfreq, low_hz, high_hz, segment_samples)] = freqs
+            key = (sfreq, low_hz, high_hz, segment_samples)
+            self._freqs[key] = freqs
+            self._freqs.move_to_end(key)
+            if len(self._freqs) > 16:
+                self._freqs.popitem(last=False)
 
     def get(self, key: tuple[Any, ...]) -> CachedAnnotatedSegment | None:
         with self._lock:
@@ -58,19 +73,12 @@ class WelchSegmentCache:
             return item[0]
 
     def put(self, key: tuple[Any, ...], segment: CachedAnnotatedSegment) -> None:
-        size = (
-            segment.psd_band.nbytes
-            + segment.all_finite.nbytes
-            + segment.peak_uv.nbytes
-            + segment.amp_bad.nbytes
-            + segment.flatline.nbytes
-            + segment.clipping.nbytes
-            + segment.clean.nbytes
-            + segment.min_vals.nbytes
-            + segment.max_vals.nbytes
-        )
+        arrays = [getattr(segment, field.name) for field in fields(segment)]
+        size = sum(array.nbytes for array in arrays)
         if size > self._max_bytes:
             return
+        # A row view would otherwise retain an entire evicted FFT batch.
+        segment = CachedAnnotatedSegment(*(array.copy() for array in arrays))
         with self._lock:
             existing = self._entries.pop(key, None)
             if existing is not None:

@@ -11,6 +11,8 @@ public partial class RecordingReviewView
     private void AttachLinkDialogTrigger(RecordingReviewViewModel? viewModel)
     {
         if (ReferenceEquals(subscribedLinkViewModel, viewModel)) return;
+        openQualityWindow?.Close();
+        openComparisonWindow?.Close();
         if (subscribedLinkViewModel is not null)
             subscribedLinkViewModel.LinkDialogRequested -= OnLinkDialogRequested;
         subscribedLinkViewModel = viewModel;
@@ -20,13 +22,21 @@ public partial class RecordingReviewView
 
     private void OnLinkDialogRequested(string sourcePanelId) => OpenAnalysisLinkDialog(sourcePanelId);
 
+    private ComparisonWorkbenchWindow? openComparisonWindow;
+    private SignalQualityCenterWindow? openQualityWindow;
+
     private void OnOpenAnalysisLinkClick(object sender, RoutedEventArgs e)
     {
         if (ViewModel is null || !ViewModel.IsCrossPanelLinkingEnabled) return;
         var sourceId = ViewModel.OpenAnalysisSlots.FirstOrDefault(s => s.IsFocused)?.SourceAlgorithmId
             ?? ViewModel.OpenAnalysisSlots.FirstOrDefault()?.SourceAlgorithmId;
-        if (sourceId is not null)
-            OpenAnalysisLinkDialog(sourceId);
+        if (sourceId is null) return;
+        if (!BrainPlatform.Desktop.Modules.Review.Analysis.Linking.ReviewLinkCapabilities.IsLinkablePanel(sourceId))
+        {
+            MessageBox.Show($"当前面板（{sourceId}）为固定参数/整段专用分析，不支持跨面板联动。", "无法联动");
+            return;
+        }
+        OpenAnalysisLinkDialog(sourceId);
     }
 
     private void OpenAnalysisLinkDialog(string sourcePanelId)
@@ -63,7 +73,78 @@ public partial class RecordingReviewView
     private void OnOpenComparisonWorkbenchClick(object sender, RoutedEventArgs e)
     {
         if (ViewModel is null || !ViewModel.IsComparisonWorkbenchEnabled) return;
-        var win = new ComparisonWorkbenchWindow(ViewModel.ComparisonWorkbench) { Owner = Window.GetWindow(this) };
-        win.Show();
+        if (openComparisonWindow is { IsLoaded: true })
+        {
+            openComparisonWindow.Activate();
+            return;
+        }
+        openComparisonWindow = new ComparisonWorkbenchWindow(ViewModel.ComparisonWorkbench) { Owner = Window.GetWindow(this) };
+        openComparisonWindow.Closed += (_, _) => openComparisonWindow = null;
+        openComparisonWindow.Show();
     }
+
+    private async void OnOpenSignalQualityCenterClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { IsSignalQualityCenterEnabled: true } owner) return;
+        if (openQualityWindow is { IsLoaded: true })
+        {
+            openQualityWindow.Activate();
+            return;
+        }
+        SignalQualityCenterViewModel vm;
+        try { vm = await owner.CreateSignalQualityCenterViewModelAsync(); }
+        catch (OperationCanceledException) { return; }
+        catch (Exception ex)
+        {
+            if (ReferenceEquals(owner, ViewModel)) MessageBox.Show(ex.Message, "信号质量中心");
+            return;
+        }
+        if (!IsLoaded || !ReferenceEquals(owner, ViewModel) || openQualityWindow is not null)
+        {
+            vm.Dispose();
+            return;
+        }
+        void Check(object? _, EventArgs args) => vm.CheckInputs();
+        void MontageChanged(object? _, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(owner.CurrentViewingMontage)) vm.CheckInputs();
+        }
+        vm.SeekRequested += seconds => { if (ReferenceEquals(owner, ViewModel)) _ = owner.SeekAsync(seconds); };
+        openQualityWindow = new SignalQualityCenterWindow(vm) { Owner = Window.GetWindow(this) };
+        owner.Preprocessing.ConfigurationChanged += Check;
+        owner.PropertyChanged += MontageChanged;
+        openQualityWindow.Closed += (_, _) =>
+        {
+            owner.Preprocessing.ConfigurationChanged -= Check;
+            owner.PropertyChanged -= MontageChanged;
+            vm.Dispose();
+            openQualityWindow = null;
+        };
+        openQualityWindow.Show();
+    }
+
+    private async void OnApplyDefaultSyncWorkbenchClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } vm) return;
+        await vm.ApplyDefaultSyncWorkbenchAsync();
+        if (vm.SyncLayoutWarning is { } message) MessageBox.Show(message, "同步工作台");
+    }
+
+    private void OnSaveSyncWorkbenchLayoutClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is null) return;
+        var (saved, error) = ViewModel.SaveCurrentSyncLayout("已保存四联同步布局");
+        MessageBox.Show(saved ? "已保存同步工作台布局（不含路径、身份、ICA 决策或结果）。" : $"保存失败：{error}", "同步工作台");
+    }
+
+    private async void OnRestoreSyncWorkbenchLayoutClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is null) return;
+        var res = await ViewModel.RestoreSavedSyncLayoutAsync();
+        if (res.FallbackToIndependentPanels && !string.IsNullOrWhiteSpace(res.WarningMessage))
+            MessageBox.Show(res.WarningMessage, "同步工作台");
+        else if (ViewModel.SyncLayoutWarning is { } message) MessageBox.Show(message, "同步工作台");
+    }
+
+    private void OnResetSyncWorkbenchClick(object sender, RoutedEventArgs e) => ViewModel?.ResetToIndependentPanels();
 }

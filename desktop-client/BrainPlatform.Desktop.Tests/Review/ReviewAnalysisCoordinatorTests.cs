@@ -149,6 +149,43 @@ public sealed class ReviewAnalysisCoordinatorTests
         Assert.False(link.IsProgrammaticSyncActive);
     }
 
+    [Fact]
+    public void Sync_workbench_layout_persists_safely_and_falls_back_on_version_mismatch_or_forbidden_payload()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"eeg_sync_layout_{Guid.NewGuid():N}.json");
+        try
+        {
+            var store = new SyncWorkbenchLayoutStore(tmp);
+            var preset = SyncWorkbenchLayout.CreateDefaultFourPanelPreset();
+            var (saved, err) = store.Save(preset);
+            Assert.True(saved, err);
+
+            var loaded = store.Load();
+            Assert.False(loaded.FallbackToIndependentPanels);
+            Assert.NotNull(loaded.Layout);
+            Assert.Equal(4, loaded.Layout!.Panels.Count);
+
+            // Corrupt / incompatible schema version falls back safely to independent panels
+            File.WriteAllText(tmp, "{\"schema_version\":\"legacy-v0\",\"layout_id\":\"x\",\"name\":\"x\",\"time_source_panel_id\":\"psd\",\"panels\":[]}");
+            var badVer = store.Load();
+            Assert.True(badVer.FallbackToIndependentPanels);
+            Assert.Null(badVer.Layout);
+
+            // Forbidden raw path / ICA token rejected
+            File.WriteAllText(tmp, "{\"schema_version\":\"sync-workbench-layout-v1\",\"layout_id\":\"x\",\"name\":\"D:\\\\secret.edf\",\"time_source_panel_id\":\"psd\",\"panels\":[]}");
+            var forbidden = store.Load();
+            Assert.True(forbidden.FallbackToIndependentPanels);
+            Assert.Null(forbidden.Layout);
+
+            // Feature gate isolated toggle for Signal Quality Center
+            Assert.True(BrainPlatform.Desktop.Modules.Review.Quality.SignalQualityFeatureGate.IsSignalQualityCenterEnabled);
+        }
+        finally
+        {
+            if (File.Exists(tmp)) File.Delete(tmp);
+        }
+    }
+
     private static WindowPreviewResponse Response(long sample) => new(
         "run", "recording", sample, sample / 100d, "available", [],
         new WindowPreviewWindow("window", 0, 0, 100, "Complete", "valid", []),

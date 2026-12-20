@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import app.scientific.primitives.envelope_cap_clustering as clustering
-import app.services.analysis.envelope_cap_service as service_module
+import app.services.analysis.envelope_preparation as service_module
 from app.models.envelope_cap import EnvelopeCapAnalyzeRequest, EnvelopeCapAnalyzeResponse
 from app.models.recording import RecordingSummary
 from app.services.analysis.envelope_cap_service import EnvelopeCapService
@@ -73,6 +73,12 @@ def test_recorded_coordinates_override_standard_lookup_without_filling_missing_s
         expected = recording_map_coordinates(provenance["electrode_geometry"], list(recording.channels))
         for point in response.states[0].topomap.points:
             assert (point.x, point.y) == expected[point.channel.casefold()]
+        provenance["electrode_geometry"]["electrodes"][0]["position_m"][0] -= .005
+        refreshed = service.analyze(recording.id, EnvelopeCapAnalyzeRequest(state_count=2))
+        updated = recording_map_coordinates(provenance["electrode_geometry"], list(recording.channels))
+        assert updated["f3"] != expected["f3"]
+        point = next(p for p in refreshed.states[0].topomap.points if p.channel == "F3")
+        assert (point.x, point.y) == updated["f3"]
     snapshot = coordinator.snapshot()
     assert snapshot["active"] == 0
     # Preparation, filtering, Hilbert, and clustering have distinct admissions.

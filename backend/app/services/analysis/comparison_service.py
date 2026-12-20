@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hashlib
 import json
 from typing import Any, Callable
@@ -23,9 +24,10 @@ from app.models.comparison import (
 from app.core.provenance import implementation_version
 from app.scientific.contracts.artifact_removal import IcaReviewError
 from app.scientific.primitives import SourceLocalizationUnavailableError
-from .comparison_inputs import metric_request, metric_reasons, resolve_comparison_channels, selected_network, welch
+from .envelope_execution import EnvelopeAnalysisExecutionControl
+from .comparison_inputs import metric_request, metric_reasons, resolve_comparison_channels, selected_network, spectral_side, welch
 from app.persistence import connect_database
-from app.scientific.primitives.comparison_math import (
+from app.scientific.primitives import (
     align_canonical_channels,
     compare_connectivity_matrices,
     compare_psd_arrays,
@@ -50,12 +52,20 @@ class ComparisonService:
         specparam_service: Any,
         connectivity_service: Any,
         source_localization_service: Any,
+        *, compute_coordinator: Any = None,
     ) -> None:
         self._recordings = recordings
         self._prep = offline_preprocessing
         self._specparam = specparam_service
         self._connectivity = connectivity_service
         self._source_loc = source_localization_service
+        self._coordinator = compute_coordinator
+
+    def metric_lease(self, metric, check, *, lane="interactive"):
+        # Source localization already yields its own slot between solver chunks.
+        if metric == "source_localization" or self._coordinator is None:
+            return nullcontext()
+        return self._coordinator.acquire(lane, check)
 
     def preview(self, request: ComparisonPreviewRequest, *, request_id: str | None = None) -> ComparisonPreviewResponse:
         return self._evaluate(request, execute=False, request_id=request_id)  # type: ignore[return-value]
@@ -126,7 +136,8 @@ class ComparisonService:
                 metrics_out.append(ComparisonMetricResultDto(metric=metric, status=status, reasons=reasons, unit=request.side_a.connectivity_metric if metric == "connectivity" else self._default_unit(metric)))
                 continue
 
-            result = self._compute_metric(metric, resolved, aligned, spectra, check_cancelled)
+            with self.metric_lease(metric, check_cancelled):
+                result = self._compute_metric(metric, resolved, aligned, spectra, check_cancelled)
             check_cancelled()
             if result.rows and not any(row.get("delta") is not None for row in result.rows) and not result.payload:
                 result.status = "blocked"
@@ -161,12 +172,11 @@ class ComparisonService:
         try:
             if metric in ("psd", "rbp"):
                 def spectrum(label, side):
-                    if metric == "rbp":
-                        side = side.model_copy(update={"low_hz":1.0,"high_hz":50.0,"notch_hz":50.0})
+                    side = spectral_side(side, metric)
                     key = (label,side.low_hz,side.high_hz,side.notch_hz)
                     if key not in spectra:
                         check()
-                        spectra[key] = welch(self._recordings, self._prep, side)
+                        spectra[key] = welch(self._recordings, self._prep, side, check=check)
                     return spectra[key]
                 fa, pa, names_a, ea = spectrum("a",a)
                 fb, pb, names_b, eb = spectrum("b",b)
@@ -183,9 +193,12 @@ class ComparisonService:
                 check()
                 req = metric_request(metric, side)
                 if metric == "specparam":
-                    return self._specparam.analyze(side.recording_id, req)
+                    return self._specparam.analyze(
+                        side.recording_id, req,
+                        execution_context=EnvelopeAnalysisExecutionControl(check, None, None),
+                    )
                 if metric == "connectivity":
-                    return self._connectivity.compute_window(side.recording_id, req)
+                    return self._connectivity.compute_window(side.recording_id, req, execution_context=EnvelopeAnalysisExecutionControl(check))
                 return self._source_loc.analyze(side.recording_id, req, check_cancelled=check)
 
             left, right = run(a), run(b)
@@ -217,7 +230,7 @@ class ComparisonService:
                 else:
                     st, rs, rows, stats = compare_specparam_results(left, right, aligned)
                     for key, result in (("a",left),("b",right)):
-                        summary[key].update(filter_hz=[1,50],notch_hz=50,effective_duration_s=result.effective_duration_s,
+                        summary[key].update(filter_hz=[1,50],notch_hz=a.notch_hz,effective_duration_s=result.effective_duration_s,
                             quality={c.channel:c.quality_status for c in result.channels},
                             fit_range_hz=[result.effective_freq_min_hz,result.effective_freq_max_hz])
                     summary.update(stats)
@@ -248,6 +261,16 @@ class ComparisonService:
             channels, eff_ref = resolve_comparison_channels(self._recordings, rec, side, prov)
         except (SourceLocalizationUnavailableError, ValueError) as exc:
             raise HTTPException(422, f"{side.condition_label}：{exc}") from exc
+        bad_spec = side.preprocessing.bad_channels.to_spec().normalized()
+        interpolated_channels: list[str] = []
+        if bad_spec.is_active and bad_spec.policy == "interpolate":
+            bad_fold = {ch.casefold() for ch in bad_spec.channels}
+            formulas = {str(f["name"]).casefold(): f for f in (prov.get("formulas") or ()) if isinstance(f, dict) and f.get("name")}
+            for ch in channels:
+                f = formulas.get(ch.casefold())
+                inputs = [f["positive"], *f.get("negative_labels", ())] if f else [ch]
+                if any(str(lbl).casefold() in bad_fold for lbl in inputs):
+                    interpolated_channels.append(ch)
         prep_id = json.dumps(side.preprocessing.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
         proj_id, subj_id = self._lookup_project_subject(rec.id)
         summary = ComparisonSideSummaryDto(
@@ -259,9 +282,11 @@ class ComparisonService:
             duration_s=side.end_s - side.start_s, sfreq_hz=sfreq,
             channel_count=len(channels), effective_channels=channels,
             preprocessing_identity=prep_id,
+            interpolated_channels=interpolated_channels,
             input_evidence=dict(request=side.model_dump(mode="json"), montage_sha256=prov.get("snapshot_sha256"),
                                 role_sha256=prov.get("channel_identity_sha256"),
                                 excluded_channels=[n for n in side.channel_names if n not in channels],
+                                interpolated_channels=interpolated_channels,
                                 implementation=implementation_version()),
             project_key=_anon_key(proj_id, "proj"), subject_key=_anon_key(subj_id, "subj"),
         )
@@ -321,6 +346,8 @@ class ComparisonService:
             reasons.append("坏道或坏段剔除策略不一致")
         if req_a.preprocessing.artifact_removal.method != req_b.preprocessing.artifact_removal.method:
             reasons.append("去伪迹开关状态不一致（ICA 开启与关闭不可混比）")
+        elif req_a.recording_id == req_b.recording_id and req_a.preprocessing.artifact_removal != req_b.preprocessing.artifact_removal:
+            reasons.append("同录音 ICA 审核快照不一致")
         return reasons
 
     @staticmethod

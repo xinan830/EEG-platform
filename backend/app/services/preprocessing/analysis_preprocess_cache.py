@@ -56,6 +56,18 @@ class AnalysisPreprocessCache:
         self._entries: OrderedDict[tuple[str, str], PreprocessedRecording] = OrderedDict()
         self._inflight: dict[tuple[str, str], Future[PreprocessedRecording]] = {}
         self._lock = RLock()
+        self._derived: dict[tuple[str, str], dict[type, Any]] = {}
+
+    def derived_cache(self, source: np.ndarray, cache_type: type) -> Any:
+        """Only resident, immutable sources can own derived work. Never pin an evicted array."""
+        with self._lock:
+            for key, entry in self._entries.items():
+                if entry.data is source and not source.flags.writeable:
+                    caches = self._derived.setdefault(key, {})
+                    if cache_type not in caches:
+                        caches[cache_type] = cache_type()
+                    return caches[cache_type]
+        return None
 
     def get(self, recording_id: str, algorithm_version: str,
             expected_contract: PreparedSourceContract | None = None) -> PreprocessedRecording | None:
@@ -81,12 +93,18 @@ class AnalysisPreprocessCache:
         key = (recording_id, algorithm_version)
         value.data.flags.writeable = False
         with self._lock:
+            self._derived.pop(key, None)
+            if not isinstance(value.data, np.memmap) and value.data.nbytes > self.max_resident_bytes:
+                # A non-admissible source must not evict unrelated reusable recordings.
+                self._entries.pop(key, None)
+                return
             self._entries[key] = value
             self._entries.move_to_end(key)
             while len(self._entries) > self.max_entries or sum(
                 item.data.nbytes for item in self._entries.values() if not isinstance(item.data, np.memmap)
             ) > self.max_resident_bytes:
-                self._entries.popitem(last=False)
+                evicted, _ = self._entries.popitem(last=False)
+                self._derived.pop(evicted, None)
 
     def get_or_create(
         self,
@@ -149,6 +167,7 @@ class AnalysisPreprocessCache:
     ) -> PreprocessedRecording:
         try:
             value = factory()
+            check_cancelled()
             value.data.flags.writeable = False
             with self._lock:
                 if self._inflight.get(key) is pending:
@@ -181,6 +200,7 @@ class AnalysisPreprocessCache:
     def clear(self) -> None:
         with self._lock:
             self._entries.clear()
+            self._derived.clear()
             # Detach old work so it cannot repopulate the cleared cache.
             self._inflight.clear()
 
@@ -188,6 +208,7 @@ class AnalysisPreprocessCache:
         with self._lock:
             for key in [key for key in self._entries if key[0] == recording_id]:
                 self._entries.pop(key, None)
+                self._derived.pop(key, None)
             # Existing consumers can finish, but new requests must not join old work.
             for key in [key for key in self._inflight if key[0] == recording_id]:
                 self._inflight.pop(key, None)

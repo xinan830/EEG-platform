@@ -194,6 +194,7 @@ public sealed record ReviewTargetLinkState(
     string SummaryText,
     IReadOnlyList<LinkFieldOutcome> Outcomes)
 {
+    public string? SourceInputDigest { get; init; }
     public bool HasLockedTime => LockedWindow is not null;
     public bool HasLockedBand => LockedBand is not null;
     public bool HasLockedChannel => !string.IsNullOrWhiteSpace(FocusChannel);

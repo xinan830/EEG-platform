@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import logging
+from threading import RLock
 from time import perf_counter
 from typing import Any
 
@@ -20,6 +21,7 @@ from app.services.analysis.results.result_scalar_inputs import (
 
 logger = logging.getLogger("brain_platform.topomap")
 
+_IDW_GEOMETRY_LOCK = RLock()
 _IDW_GEOMETRY_CACHE: dict[
     tuple[int, float, tuple[tuple[float, float], ...]],
     tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
@@ -302,7 +304,7 @@ class TopomapService:
             formula = formulas.get(channel)
             if formula is None:
                 labels.append(channel)
-            elif str(formula.get("negative_kind", "")) in {"originalhardwarereference", "mean"}:
+            elif str(formula.get("negative_kind", "")).casefold() in {"originalhardwarereference", "mean"}:
                 labels.append(str(formula.get("positive", channel)))
             else:
                 labels.append("")
@@ -353,12 +355,13 @@ class TopomapService:
     def _interpolate(self, points: list[tuple[str, float, float, float]]) -> TopomapGrid:
         coords_key = tuple((x, y) for _, x, y, _ in points)
         cache_key = (self.GRID_SIZE, self.HEAD_RADIUS, coords_key)
-        cached = _IDW_GEOMETRY_CACHE.get(cache_key)
-        if cached is None:
-            if len(_IDW_GEOMETRY_CACHE) >= 32:
-                _IDW_GEOMETRY_CACHE.clear()
-            cached = self._cached_idw_geometry(self.GRID_SIZE, self.HEAD_RADIUS, coords_key)
-            _IDW_GEOMETRY_CACHE[cache_key] = cached
+        with _IDW_GEOMETRY_LOCK:
+            cached = _IDW_GEOMETRY_CACHE.get(cache_key)
+            if cached is None:
+                if len(_IDW_GEOMETRY_CACHE) >= 32:
+                    _IDW_GEOMETRY_CACHE.clear()
+                cached = self._cached_idw_geometry(self.GRID_SIZE, self.HEAD_RADIUS, coords_key)
+                _IDW_GEOMETRY_CACHE[cache_key] = cached
         weights_norm, exact_any, exact_index, inside = cached
         samples = np.asarray([value for _, _, _, value in points], dtype=float)
         interpolated = weights_norm @ samples

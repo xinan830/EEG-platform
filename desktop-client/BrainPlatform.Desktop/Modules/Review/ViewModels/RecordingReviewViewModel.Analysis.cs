@@ -273,7 +273,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnAnalysisConfigurationChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (loadingAnalysisParameters || OpenAnalysisSlots.Count == 0) return;
+        if (loadingAnalysisParameters || LinkCoordinator.IsProgrammaticSyncActive || OpenAnalysisSlots.Count == 0) return;
         if (e.PropertyName is not (nameof(ReviewRbpParameters.Channel) or nameof(ReviewRbpParameters.Channels) or
             nameof(ReviewScalarParameters.Channel) or nameof(ReviewScalarParameters.SecondaryChannel) or
             nameof(ReviewScalarParameters.FrequencyMode) or

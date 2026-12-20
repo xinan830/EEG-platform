@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from app.services.analysis.spectrum_contract import validate_spectrum_request
 from app.scientific.electrodes.roles import (
     PosteriorRoiPlan,
     formula_role_matcher,
@@ -70,7 +71,7 @@ def load_posterior_roi_spectrum(
     spectral_service = context._spectral_analysis
     recording = context._recording
     filter_low, filter_high, out_low, out_high, requested_start, requested_end = (
-        spectral_service._validate_spectrum_request(
+        validate_spectrum_request(
             recording,
             start_s=start_s,
             window_s=window_s,

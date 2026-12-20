@@ -17,6 +17,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Row 0: Frozen A / B Cards + Actions -->
@@ -64,7 +65,7 @@
                         Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="12,0" FontSize="11.5" />
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <CheckBox Content="允许共同通道子集" IsChecked="{Binding AllowCommonChannelSubset}" Margin="0,0,14,0" FontSize="11.5" />
-                    <TextBlock Text="当前仅开放同录音对比" Foreground="#64748B" Margin="0,0,14,0" />
+                    <TextBlock Text="{Binding CrossRecordingGateNotice}" FontSize="11" Foreground="#B45309" Margin="0,0,14,0" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding StatusText}" FontSize="11.5" Foreground="#475569" VerticalAlignment="Center" />
                 </StackPanel>
             </DockPanel>
@@ -106,5 +107,30 @@
                 <DataGridTextColumn Header="说明 / 原因" Binding="{Binding Reason}" Width="*" />
             </DataGrid.Columns>
         </DataGrid>
+
+        <!-- Row 5: Multi-Window Equal-Weight Summary (G3) -->
+        <Border Grid.Row="5" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,8,0,0">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Content="+ A 多窗" Click="OnAddAToMultiClick" Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="24" Padding="8,0" Margin="0,0,5,0" FontSize="11" />
+                        <Button Content="+ B 多窗" Click="OnAddBToMultiClick" Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="24" Padding="8,0" Margin="0,0,5,0" FontSize="11" />
+                        <Button Content="清空多窗" Click="OnClearMultiClick" Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="24" Padding="8,0" Margin="0,0,5,0" FontSize="11" />
+                        <Button Content="计算多窗统计" Click="OnComputeMultiClick" IsEnabled="{Binding CanRunMultiWindow}" Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="24" Padding="10,0" FontSize="11" />
+                    </StackPanel>
+                    <TextBlock Text="多窗等权统计（均值 / 中位数 / 样本标准差）" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" />
+                </DockPanel>
+                <DataGrid ItemsSource="{Binding MultiWindowRows}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="110"
+                          Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" RowHeight="24" HeadersVisibility="Column">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="指标" Binding="{Binding Metric}" Width="110" />
+                        <DataGridTextColumn Header="条件 A" Binding="{Binding ConditionAStats}" Width="*" />
+                        <DataGridTextColumn Header="条件 B" Binding="{Binding ConditionBStats}" Width="*" />
+                        <DataGridTextColumn Header="均值差 (B−A)" Binding="{Binding DeltaStats}" Width="120" FontWeight="SemiBold" />
+                        <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="80" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>

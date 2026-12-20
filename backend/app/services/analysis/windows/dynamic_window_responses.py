@@ -3,7 +3,10 @@
 from typing import Any
 
 from app.algorithm_runtime.on_demand import DynamicSessionIdentity, DynamicWindowPlan
-from app.algorithm_runtime.offline_execution import scientific_cache_key, scientific_configuration_json
+from app.core.provenance import sha256_json
+from app.algorithm_runtime.offline_execution import (
+    OFFLINE_EXECUTION_CONTRACT_VERSION, scientific_cache_key, scientific_configuration_json,
+)
 from app.persistence.repositories.dynamic_window import DynamicWindowRecord
 
 
@@ -66,3 +69,23 @@ def response(session_id: str, window: DynamicWindowRecord, plan: DynamicWindowPl
             "plan": plan.model_dump(mode="json"), "range": {"start_sample": window.start_sample, "end_sample": window.end_sample,
             "start_s": window.start_s, "end_s": window.end_s}, "quality": window.quality,
             "failure": window.failure, "result": result}
+
+
+def window_provenance(session: Any, window_id: str, current: dict) -> dict:
+    cache_key = session_cache_key(session)
+    provenance_id = sha256_json({
+        "scientific_cache_key": cache_key,
+        "window_id": window_id,
+        "producer_mode": "on_demand",
+        "result_scope": "window",
+    })
+    return {
+        **current,
+        "execution_contract_version": OFFLINE_EXECUTION_CONTRACT_VERSION,
+        "execution_mode": "on_demand",
+        "scientific_cache_key": cache_key,
+        "producer_mode": "on_demand",
+        "result_scope": "window",
+        "served_from": "on_demand_computation",
+        "provenance_id": provenance_id,
+    }

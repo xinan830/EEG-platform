@@ -7,32 +7,24 @@ from importlib.metadata import PackageNotFoundError, version
 import json
 from typing import Any, Callable
 
+from app.services.analysis.cortical_inputs import select_cortical_channels
 from app.models.dynamic_connectivity import (
     DynamicConnectivityStatesRequest,
     DynamicConnectivityStatesResponse,
 )
 from app.services.analysis.dynamic_connectivity_response import build_dynamic_connectivity_response
 from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
-from app.scientific.contracts.preprocessing import (
-    ArtifactRejectionSpec,
-    ArtifactRemovalSpec,
-    BadChannelSpec,
-    OfflinePreprocessingSpec,
-    ScientificFilterSpec,
-)
+from app.services.analysis.network_preparation import network_spec, validate_connectivity_band
 from app.scientific.primitives import (
     BAND_LABELS,
     ConnectivityUnavailableError,
     DYNAMIC_CONNECTIVITY_ALGORITHM_VERSION,
     MIN_CLEAN_EPOCHS,
-    NON_CORTICAL_CHANNEL_KEYS,
-    canonical_channel_key,
     cluster_connectivity_states,
     extract_windowed_connectivity,
     generate_sample_grid,
     min_window_duration_for_band,
 )
-from app.services.analysis.connectivity_service import _is_single_electrode_formula
 from app.services.recordings.recording_channel_roles import (
     resolve_recording_roles,
     role_fingerprint,
@@ -128,7 +120,6 @@ class DynamicConnectivityService:
             else recording
         )
 
-        from .network_preparation import validate_connectivity_band
         validate_connectivity_band(request)
         # Pre-validate band minimum window duration & grid bounds before full preprocessing.
         est_sfreq = getattr(target_recording, "sfreq", None)
@@ -153,21 +144,8 @@ class DynamicConnectivityService:
                     step_s=request.step_s,
                 )
 
-        bad_spec, art_spec, rem_spec = (
-            request.preprocessing.to_specs() if request.preprocessing is not None else (None, None, None)
-        )
-        filters = ScientificFilterSpec(
-            request.low_hz,
-            request.high_hz,
-            request.notch_hz,
-            scope="contiguous_clean_segments",
-        )
-        prep_spec = OfflinePreprocessingSpec(
-            filter_spec=filters,
-            bad_channels=bad_spec if bad_spec is not None else BadChannelSpec(),
-            artifact_rejection=art_spec if art_spec is not None else ArtifactRejectionSpec(),
-            artifact_removal=rem_spec if rem_spec is not None else ArtifactRemovalSpec(),
-        )
+        prep_spec = network_spec(request)
+        bad_spec, art_spec, rem_spec = prep_spec.bad_channels, prep_spec.artifact_rejection, prep_spec.artifact_removal
         control = DynamicConnectivityExecutionControl(check_cancelled, request_id=request_id)
         lease = self._coordinator.acquire("batch", check_cancelled) if self._coordinator is not None else None
         try:
@@ -186,17 +164,6 @@ class DynamicConnectivityService:
 
             scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
             provenance_info = self._recordings.analysis_signal_provenance(target_recording)
-            formulas = provenance_info.get("formulas") or []
-            formula_by_name: dict[str, dict] = {}
-            duplicate_formulas: set[str] = set()
-            for formula in formulas:
-                if not isinstance(formula, dict) or not formula.get("name"):
-                    continue
-                key = str(formula["name"]).strip().casefold()
-                if key in formula_by_name:
-                    duplicate_formulas.add(key)
-                formula_by_name[key] = formula
-
             storage_dir = getattr(self._recordings, "storage_dir", None)
             roles = (
                 resolve_recording_roles(storage_dir, target_recording)
@@ -204,28 +171,13 @@ class DynamicConnectivityService:
                 else ()
             )
             roles_sig = str(role_fingerprint(storage_dir, target_recording) or "") if roles else ""
-            excluded_non_cortical: list[str] = [r.name for r in roles if not r.identity.is_eeg_primary]
-            seen_excluded = {c.casefold() for c in excluded_non_cortical}
-
-            cortical_indices: list[int] = []
-            cortical_channels: list[str] = []
-            for idx, ch_name in enumerate(prepared.channel_names):
-                ch_fold = ch_name.casefold()
-                if ch_fold not in scientific or canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
-                    if ch_fold not in seen_excluded:
-                        excluded_non_cortical.append(ch_name)
-                        seen_excluded.add(ch_fold)
-                    continue
-                if formulas:
-                    formula = formula_by_name.get(ch_fold)
-                    valid_formula = ch_fold not in duplicate_formulas and formula is not None and _is_single_electrode_formula(ch_name, formula)
-                    if not valid_formula:
-                        if ch_fold not in seen_excluded:
-                            excluded_non_cortical.append(ch_name)
-                            seen_excluded.add(ch_fold)
-                        continue
-                cortical_indices.append(idx)
-                cortical_channels.append(ch_name)
+            selection = select_cortical_channels(
+                prepared.channel_names, scientific, provenance_info,
+                (r.name for r in roles if not r.identity.is_eeg_primary),
+                require_single=True, check_cancelled=check_cancelled,
+            )
+            cortical_indices, cortical_channels = selection.indices, selection.channels
+            excluded_non_cortical = selection.excluded
 
             if len(cortical_channels) < 2:
                 raise ConnectivityUnavailableError(
@@ -252,6 +204,8 @@ class DynamicConnectivityService:
             hit = self._cache.get(cache_key, gen)
             if hit is not None:
                 hit.provenance["request_id"] = request_id
+                if isinstance(hit.provenance.get("effective_evidence"), dict):
+                    hit.provenance["effective_evidence"]["request_id"] = request_id
                 return hit
 
             sfreq = float(prepared.sfreq)
@@ -343,6 +297,7 @@ class DynamicConnectivityService:
             request_id=request_id,
             implementation_version=IMPLEMENTATION_IDENTITY,
             source_identity=source_id or target_recording.source_sha256,
+            source_sha256=getattr(target_recording, "source_sha256", None),
             montage_name=montage_name,
             effective_ref=effective_ref,
             sfreq=sfreq,

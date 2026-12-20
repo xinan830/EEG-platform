@@ -210,15 +210,21 @@ def test_full_window_mean_weights_short_final_batches_and_excludes_gaps():
     )
     assert [len(run) for run in window.clean_runs] == [130, 45]
     assert not window.slots[6].available
+    from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
+    gate = ScientificComputeCoordinator()
     batches = []
 
     def solve(chunk, *_args, **_kwargs):
+        assert gate.snapshot()["active"] == 1
+        assert gate.snapshot()["metrics"]["completed"]["batch"] == len(batches)
         batches.append(len(chunk))
         return SimpleNamespace(scores=chunk.T ** 2)
 
     frames, summary = solve_source_window(
         solve, window, 250.0, ["Fp1"], asset_dir=None, snr=3, check_cancelled=lambda: None,
+        chunk_lease=lambda: gate.acquire("batch"),
     )
+    assert gate.snapshot()["active"] == 0
     expected = np.r_[0:520:4, 620:800:4]
     np.testing.assert_allclose(summary.mean_scores, [np.mean(expected ** 2)])
     np.testing.assert_allclose(summary.rms_scores, [np.sqrt(np.mean((expected ** 2) ** 2))])

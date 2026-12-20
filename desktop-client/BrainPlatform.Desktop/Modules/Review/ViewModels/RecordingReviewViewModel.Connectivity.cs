@@ -30,7 +30,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnConnectivityAnalysisPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (GetOpenSlot(ConnectivityPanelId) is not { } slot || slot.IsClosed) return;
+        if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(ConnectivityPanelId) is not { } slot || slot.IsClosed) return;
         if (e.PropertyName is nameof(ConnectivityReviewAnalysisViewModel.SelectedMetric) or
             nameof(ConnectivityReviewAnalysisViewModel.SelectedBand) or
             nameof(ConnectivityReviewAnalysisViewModel.SelectedWindowSeconds))

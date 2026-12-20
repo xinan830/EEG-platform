@@ -40,17 +40,25 @@ public sealed partial class HttpAlgorithmClient : ISourceLocalizationClient, IIn
             cancellationToken);
     }
 
-    public Task<SourceLocalizationResponse> AnalyzeSourceLocalizationAsync(
+    public async Task<SourceLocalizationResponse> AnalyzeSourceLocalizationAsync(
         string recordingId,
         SourceLocalizationRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return SendAsync<SourceLocalizationResponse>(
+        var result = await SendAsync<SourceLocalizationResponse>(
             HttpMethod.Post,
-            $"api/recordings/{Uri.EscapeDataString(RequireId(recordingId))}/source-localization/analyze",
+            $"api/recordings/{Uri.EscapeDataString(RequireId(recordingId))}/source-localization/analyze?compact_summary=true",
             request,
             cancellationToken,
-            TimeSpan.FromMinutes(3));
+            TimeSpan.FromMinutes(3)).ConfigureAwait(false);
+        if (!result.Available || result.SummaryValuesF32B64 is not null) return result;
+        var active = result.SummaryMode switch
+        {
+            "rms" => result.SummaryRmsValuesF32B64,
+            "mean" => result.SummaryMeanValuesF32B64,
+            _ => null
+        };
+        return result with { SummaryValuesF32B64 = active };
     }
 }

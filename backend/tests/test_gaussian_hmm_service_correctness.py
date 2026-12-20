@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import app.scientific.primitives.gaussian_hmm as engine
-import app.services.analysis.gaussian_hmm_service as service_module
+import app.services.analysis.envelope_preparation as service_module
 from app.models.gaussian_hmm import GaussianHmmAnalyzeRequest, GaussianHmmAnalyzeResponse
 from app.models.recording import RecordingSummary
 from app.services.analysis.gaussian_hmm_service import GaussianHmmService

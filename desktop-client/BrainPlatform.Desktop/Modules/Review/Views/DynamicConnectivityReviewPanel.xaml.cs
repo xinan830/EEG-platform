@@ -30,16 +30,21 @@ public partial class DynamicConnectivityReviewPanel : UserControl
     private void OnExportCsvClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not ReviewAnalysisCardViewModel card) return;
-        var csv = card.DynamicConnectivityAnalysis.BuildCsvContent();
+        var analysis = card.DynamicConnectivityAnalysis;
+        if (!analysis.CanExport) return;
+        var csv = analysis.BuildCsvContent();
         if (string.IsNullOrEmpty(csv)) return;
 
         var dialog = new SaveFileDialog
         {
             Title = "导出动态功能连接状态 CSV",
             Filter = "CSV 数据文件 (*.csv)|*.csv",
-            FileName = $"dynamic_connectivity_{card.DynamicConnectivityAnalysis.SelectedMetric}_{DateTime.Now:yyyyMMdd_HHmmss}.csv",
+            FileName = $"dynamic_connectivity_{analysis.SelectedMetric}_{DateTime.Now:yyyyMMdd_HHmmss}.csv",
         };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true)
+        {
+            if (!analysis.CanExport || analysis.BuildCsvContent() != csv) return;
             File.WriteAllText(dialog.FileName, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        }
     }
 }

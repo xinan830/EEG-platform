@@ -349,6 +349,11 @@ def _migration_013_run_request_keys(connection: sqlite3.Connection) -> None:
     connection.execute("INSERT OR IGNORE INTO run_request_keys SELECT idempotency_key, run_id FROM analysis_runs WHERE idempotency_key IS NOT NULL")
 
 
+def _migration_029_recording_indexes(connection: sqlite3.Connection) -> None:
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_recordings_source_version ON recordings(source_sha256, import_version)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_recordings_created ON recordings(created_at DESC)")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "legacy-tables", _migration_001_legacy_tables),
     Migration(2, "recording-identity", _migration_002_recording_identity),
@@ -379,6 +384,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(27, "analysis-cache-invalidations", migration_027_analysis_cache_invalidations),
     Migration(28, "recording-physical-range-overrides", lambda connection: _add_column(
         connection, "recordings", "import_physical_range_overrides_json TEXT")),
+    Migration(29, "recording-lookup-indexes", _migration_029_recording_indexes),
 )
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1].version
 
@@ -387,13 +393,9 @@ def _connect(database_path: Path) -> sqlite3.Connection:
     return connect_database(database_path, foreign_keys=True, autocommit=True)
 
 
-def _ensure_metadata(connection: sqlite3.Connection) -> None:
-    connection.execute(
-        "CREATE TABLE IF NOT EXISTS schema_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
-    )
-    connection.execute(
-        "INSERT OR IGNORE INTO schema_metadata (key, value) VALUES ('schema_version', '0')"
-    )
+def _schema_version(connection: sqlite3.Connection) -> int:
+    row = connection.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()
+    return int(row[0]) if row else 0
 
 
 def get_schema_version(database_path: Path) -> int:
@@ -401,12 +403,9 @@ def get_schema_version(database_path: Path) -> int:
     if not path.exists():
         return 0
     with _connect(path) as connection:
-        row = connection.execute(
-            "SELECT value FROM schema_metadata WHERE key = 'schema_version'"
-        ).fetchone() if "schema_metadata" in {
-            item[0] for item in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
-        } else None
-    return int(row[0]) if row else 0
+        if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_metadata'").fetchone():
+            return 0
+        return _schema_version(connection)
 
 
 def migrate_database(
@@ -415,18 +414,22 @@ def migrate_database(
 ) -> int:
     """Apply pending migrations one transaction at a time and return the version."""
     path = Path(database_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
     connection = _connect(path)
     try:
-        _ensure_metadata(connection)
-        current = int(connection.execute(
-            "SELECT value FROM schema_metadata WHERE key = 'schema_version'"
-        ).fetchone()[0])
+        connection.execute("CREATE TABLE IF NOT EXISTS schema_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        current = _schema_version(connection)
+        if not current:
+            connection.execute("INSERT OR IGNORE INTO schema_metadata (key, value) VALUES ('schema_version', '0')")
         for migration in sorted(migrations, key=lambda item: item.version):
             if migration.version <= current:
                 continue
             connection.execute("BEGIN IMMEDIATE")
             try:
+                # A concurrent startup may have migrated this file while we waited.
+                current = _schema_version(connection)
+                if migration.version <= current:
+                    connection.execute("COMMIT")
+                    continue
                 migration.apply(connection)
                 connection.execute(
                     "UPDATE schema_metadata SET value = ? WHERE key = 'schema_version'",

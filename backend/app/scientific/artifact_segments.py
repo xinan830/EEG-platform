@@ -155,9 +155,13 @@ def _detect_muscle_segments_mne(
     if not spans:
         return []
 
+    # Zero-phase 110-140 Hz filtering + Hilbert envelope in MNE creates transient edge spikes
+    # at span boundaries (including artificial NaN cuts from single-channel manual segments).
+    edge_guard = int(round(0.25 * sfreq_hz))
     info = mne.create_info(list(channel_names), sfreq=sfreq_hz, ch_types="eeg")
     results: list[ArtifactSegment] = []
     for span_start, span_end in spans:
+        span_len = span_end - span_start
         segment_data = np.ascontiguousarray(data_v[span_start:span_end].T, dtype=np.float64)
         raw = mne.io.RawArray(segment_data, info, verbose=False)
         with warnings.catch_warnings():
@@ -172,7 +176,9 @@ def _detect_muscle_segments_mne(
             )
         for onset_s, duration_s in zip(annotations.onset, annotations.duration, strict=True):
             local_s = max(0, int(round(float(onset_s) * sfreq_hz)))
-            local_e = min(span_end - span_start, int(round(float(onset_s + duration_s) * sfreq_hz)))
+            local_e = min(span_len, int(round(float(onset_s + duration_s) * sfreq_hz)))
+            if span_len > 2 * edge_guard and (local_e <= edge_guard or local_s >= span_len - edge_guard):
+                continue
             if local_e - local_s < min_duration_samples:
                 continue
             peak_z = float(np.max(scores[local_s:local_e])) if local_e > local_s else float(threshold_z)

@@ -30,6 +30,7 @@ def build_envelope_cap_response(
     request_id: str | None,
     implementation_version: str,
     source_identity: str,
+    source_sha256: str | None = None,
     montage_name: str,
     effective_ref: str,
     electrode_geometry: dict[str, Any] | None,
@@ -93,7 +94,7 @@ def build_envelope_cap_response(
     effective_ev = build_effective_evidence_v1(
         analysis_request=request,
         recording_id=recording_id,
-        source_sha256=source_identity,
+        source_sha256=source_sha256 or source_identity,
         algorithm_id="envelope_cap",
         algorithm_version=ENVELOPE_CAP_ALGORITHM_VERSION,
         requested_start_s=float(request.start_s),

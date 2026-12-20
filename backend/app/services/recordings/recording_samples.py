@@ -265,31 +265,36 @@ class EdfSampleReader:
         self.raw.close()
 
 
-def read_edf_bdf_metadata(path: Path, *, resolve_type_prefixes: bool = True) -> tuple[float, float, list[str], list[str], list[str]]:
-    """Read channel metadata without loading the signal samples."""
+def open_edf_bdf_header(path: Path):
+    """Open a lazy reader; the caller owns its context."""
     import mne
 
     reader = mne.io.read_raw_bdf if path.suffix.lower() == ".bdf" else mne.io.read_raw_edf
-    raw = reader(path, preload=False, verbose=False)
-    try:
-        names = list(raw.ch_names)
-        original_units = getattr(raw, "_orig_units", {}) or {}
-        units = [str(original_units.get(name, "unknown")) for name in names]
-        types = list(raw.get_channel_types())
-        # MNE's infer_types would also strip prefixes, changing stored source labels.
-        if resolve_type_prefixes:
-            # The import column type is needed for later snapshot binding. Unknown
-            # voltage labels stay eligible for binding, never for automatic EEG analysis.
-            types = [
-                inferred if (inferred := edf_auxiliary_type(label, kind)) != "unconfirmed" else kind
-                for label, kind in zip(names, types, strict=True)
-            ]
-        return (
-            float(raw.info["sfreq"]),
-            float(raw.n_times / raw.info["sfreq"]),
-            names,
-            types,
-            units,
-        )
-    finally:
-        raw.close()
+    return reader(path, preload=False, verbose=False)
+
+
+def read_edf_bdf_metadata(path: Path, *, resolve_type_prefixes: bool = True) -> tuple[float, float, list[str], list[str], list[str]]:
+    with open_edf_bdf_header(path) as raw:
+        return edf_bdf_metadata(raw, resolve_type_prefixes=resolve_type_prefixes)
+
+
+def edf_bdf_metadata(raw: Any, *, resolve_type_prefixes: bool) -> tuple[float, float, list[str], list[str], list[str]]:
+    names = list(raw.ch_names)
+    original_units = getattr(raw, "_orig_units", {}) or {}
+    units = [str(original_units.get(name, "unknown")) for name in names]
+    types = list(raw.get_channel_types())
+    # MNE's infer_types would also strip prefixes, changing stored source labels.
+    if resolve_type_prefixes:
+        # The import column type is needed for later snapshot binding. Unknown
+        # voltage labels stay eligible for binding, never for automatic EEG analysis.
+        types = [
+            inferred if (inferred := edf_auxiliary_type(label, kind)) != "unconfirmed" else kind
+            for label, kind in zip(names, types, strict=True)
+        ]
+    return (
+        float(raw.info["sfreq"]),
+        float(raw.n_times / raw.info["sfreq"]),
+        names,
+        types,
+        units,
+    )

@@ -18,7 +18,7 @@ public sealed partial class RecordingReviewViewModel
             await OpenAnalysisAsync(targetId);
             slot = GetOpenSlot(targetId);
         }
-        if (slot is null || slot.IsClosed) return;
+        if (slot is null || slot.IsClosed || LinkCoordinator.GetTargetState(targetId) != state) return;
 
         using var _ = LinkCoordinator.BeginProgrammaticSync();
         slot.RefreshLinkState(state);

@@ -13,11 +13,9 @@ from app.services.analysis.spectral_analysis import SpectralAnalysisService
 from app.services.workspace.validations import ValidationService
 from tests.access_fixtures import array_access_session
 
-import importlib.metadata as _metadata
+from tests.scientific_reference_versions import verify_reference_versions
 
-NUMPY_VERSION, SCIPY_VERSION = "2.5.4", "1.18.1"
-assert _metadata.version("numpy") == NUMPY_VERSION
-assert _metadata.version("scipy") == SCIPY_VERSION
+verify_reference_versions()
 
 
 class _Audit:

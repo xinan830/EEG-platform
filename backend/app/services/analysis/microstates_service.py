@@ -34,6 +34,7 @@ from app.services.analysis.generation_bounded_cache import GenerationBoundedResp
 from app.scientific.primitives import idw_geometry
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
 from app.services.recordings.electrode_locations import resolve_montage_2d_coordinates
+from app.services.analysis.cortical_inputs import spatial_cache_inputs
 from app.services.recordings.recording_channel_roles import resolve_recording_roles, scientific_channel_names
 from app.services.recordings.recordings import RecordingService
 
@@ -88,6 +89,7 @@ class MicrostatesService:
         request: MicrostatesAnalyzeRequest,
         reference_identity: str,
         effective_montage_id: str | None,
+        spatial_inputs: dict,
     ) -> str:
         payload = json.dumps(
             {
@@ -95,17 +97,9 @@ class MicrostatesService:
                 "source_identity": source_identity or "",
                 "reference_identity": reference_identity,
                 "algorithm_version": MICROSTATES_ALGORITHM_VERSION,
-                "start_s": round(float(request.start_s), 4),
-                "window_s": round(float(request.window_s), 4),
-                "n_clusters": int(request.n_clusters),
-                "bandpass": request.bandpass,
-                "min_segment_ms": round(float(request.min_segment_ms), 3),
-                "smooth_window_ms": round(float(request.smooth_window_ms), 3),
-                "montage_id": effective_montage_id or "",
-                "low_hz": round(float(request.low_hz), 4),
-                "high_hz": round(float(request.high_hz), 4),
-                "notch_hz": None if request.notch_hz is None else round(float(request.notch_hz), 4),
-                "preprocessing": request.preprocessing.model_dump() if request.preprocessing else None,
+                "request": request.model_dump(mode="json"),
+                "montage_id": effective_montage_id,
+                "spatial_inputs": spatial_inputs,
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -159,15 +153,18 @@ class MicrostatesService:
         )
         check_cancelled()
 
+        scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
         cache_key = self._build_cache_key(
             recording_id,
             str(getattr(getattr(prepared, "contract", None), "identity", None) or getattr(prepared, "source_identity", "")),
             request,
             reference_identity,
             effective_montage_id,
+            spatial_cache_inputs(provenance_info, prepared.channel_names, scientific),
         )
         cached = self._cache.get(cache_key, generation)
         if cached is not None:
+            check_cancelled()
             return cached
 
         sfreq = float(prepared.sfreq)
@@ -180,7 +177,6 @@ class MicrostatesService:
                 "请求的微状态分析时间窗超出记录有效范围。",
             )
 
-        scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
         map_positions = provenance_info.get("map_positions") or {}
         map_positions_ci = {str(k).strip().casefold(): v for k, v in map_positions.items()}
         standard_2d: dict[str, tuple[float, float]] | None = None

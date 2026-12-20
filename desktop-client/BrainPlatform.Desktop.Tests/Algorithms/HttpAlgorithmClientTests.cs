@@ -342,6 +342,29 @@ public sealed class HttpAlgorithmClientTests
         Assert.Equal("PSD_QUALITY_GATE_FAILED", run.Error!.Code);
     }
 
+    [Theory]
+    [InlineData("rms", null, "AQIDBA==")]
+    [InlineData("mean", null, "BQYHCA==")]
+    [InlineData("mean", "CQoLDA==", "CQoLDA==")]
+    public async Task SourceLocalization_restores_only_missing_summary_alias(string mode, string? legacy, string expected)
+    {
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            Assert.Equal("?compact_summary=true", request.RequestUri!.Query);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    available = true, summary_mode = mode, summary_values_f32_b64 = legacy,
+                    summary_rms_values_f32_b64 = "AQIDBA==", summary_mean_values_f32_b64 = "BQYHCA=="
+                })
+            };
+        })) { BaseAddress = new Uri("http://localhost/") };
+        var result = await new HttpAlgorithmClient(client).AnalyzeSourceLocalizationAsync(
+            "r", new(0, 20, "m", "AVG", ["O1"], SummaryMode: mode));
+        Assert.Equal(expected, result.SummaryValuesF32B64);
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(

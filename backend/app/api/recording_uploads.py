@@ -6,12 +6,12 @@ from threading import Event
 
 from fastapi import Request, UploadFile
 
-from app.services.recordings.recording_import import EdfBdfImportService, RecordingImportError, StagedRecordingImport
+from app.services.recordings.recording_import import CHUNK_BYTES, EdfBdfImportService, RecordingImportError, StagedRecordingImport
 
 
 async def stage_upload(request: Request, upload: UploadFile, service: EdfBdfImportService) -> StagedRecordingImport:
     async def chunks() -> AsyncIterator[bytes]:
-        while chunk := await upload.read(1024 * 1024):
+        while chunk := await upload.read(CHUNK_BYTES):
             yield chunk
 
     async def check_cancelled() -> None:

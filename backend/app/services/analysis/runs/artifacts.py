@@ -11,6 +11,7 @@ import numpy as np
 
 from app.core.config import ARTIFACTS_DIR
 from app.models.run import RunArtifact
+from app.services.analysis.runs.artifact_index import WindowIndexUnavailable, index_window_count, read_window_index
 from app.persistence.clock import utc_now
 from app.persistence.repositories.run import RunRepository
 from app.scientific.primitives import default_scientific_workers
@@ -26,10 +27,6 @@ from app.services.analysis.runs.artifact_writers import (
 
 
 class ArtifactIntegrityError(RuntimeError):
-    pass
-
-
-class WindowIndexUnavailable(RuntimeError):
     pass
 
 
@@ -240,60 +237,12 @@ class ArtifactStore:
         )
 
     def _read_window_index(self, artifact: RunArtifact) -> dict[str, object]:
-        index_path = self._window_index_path(artifact)
-        try:
-            size = index_path.stat().st_size
-            if size > self.MAX_LEGACY_INDEX_BYTES:
-                raise WindowIndexUnavailable("window index exceeds the resource limit")
-            index = json.loads(index_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-            raise WindowIndexUnavailable("window index is missing, unreadable or incomplete") from exc
-        if not isinstance(index, dict):
-            raise WindowIndexUnavailable("window index is malformed")
-        index_format = index.get("format")
-        if index_format == "result-window-index-v1":
-            if not isinstance(index.get("windows"), list):
-                raise WindowIndexUnavailable("window index is malformed")
-        elif index_format == "result-window-index-v2-chunked":
-            if size > self.MAX_INDEX_BYTES or not self._valid_chunk_index(index):
-                raise WindowIndexUnavailable("window index exceeds the resource limit or is malformed")
-        else:
-            raise WindowIndexUnavailable("window index is stale or incompatible")
-        if index.get("artifact_sha256") != artifact.sha256:
-            raise WindowIndexUnavailable("window index is stale or incompatible")
-        return index
+        return read_window_index(
+            self._window_index_path(artifact), artifact.sha256, legacy_limit=self.MAX_LEGACY_INDEX_BYTES,
+            index_limit=self.MAX_INDEX_BYTES, chunk_limit=self.MAX_WINDOWS_PER_CHUNK,
+        )
 
-    @staticmethod
-    def _index_window_count(index: dict[str, object]) -> int:
-        if index.get("format") == "result-window-index-v1":
-            windows = index.get("windows")
-            if not isinstance(windows, list):
-                raise WindowIndexUnavailable("window index rows are malformed")
-            return len(windows)
-        count = index.get("window_count")
-        if type(count) is not int or count < 0:
-            raise WindowIndexUnavailable("window index window count is malformed")
-        return count
-
-    @staticmethod
-    def _valid_chunk_index(index: dict[str, object]) -> bool:
-        count, chunk_size, chunks = index.get("window_count"), index.get("chunk_size"), index.get("chunks")
-        if (type(count) is not int or count <= 0 or type(chunk_size) is not int
-                or not 1 <= chunk_size <= ArtifactStore.MAX_WINDOWS_PER_CHUNK
-                or not isinstance(chunks, list) or not chunks):
-            return False
-        expected_start = 0
-        for chunk in chunks:
-            if not isinstance(chunk, dict):
-                return False
-            start, rows, path, digest = (chunk.get("start_window"), chunk.get("window_count"),
-                                         chunk.get("path"), chunk.get("sha256"))
-            if (type(start) is not int or type(rows) is not int or start != expected_start
-                    or rows <= 0 or rows > chunk_size or not isinstance(path, str)
-                    or not isinstance(digest, str) or len(digest) != 64):
-                return False
-            expected_start += rows
-        return expected_start == count
+    _index_window_count = staticmethod(index_window_count)
 
     def _read_derived_npz(self, relative_path: str, sha256: str, max_bytes: int, *, include_keys: set[str] | None = None, exclude_keys: set[str] | None = None) -> dict[str, np.ndarray]:
         path = (self.root / relative_path).resolve()

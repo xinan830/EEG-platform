@@ -8,7 +8,7 @@ comparisons. This is engineering validation, not clinical validation.
 from __future__ import annotations
 
 import hashlib
-import importlib.metadata
+from tests.scientific_reference_versions import NUMPY_VERSION, SCIPY_VERSION, verify_reference_versions
 import json
 from pathlib import Path
 
@@ -33,15 +33,12 @@ from app.scientific.primitives.spectral import (
 from app.services.workspace.validations import ValidationService
 
 
-NUMPY_VERSION = "2.5.4"
-SCIPY_VERSION = "1.18.1"
 RTOL = 1e-10
 ATOL_RATIO = 1e-12
 ATOL_PSD = 1e-24
 REFERENCE_ID = "analytic-numpy-reference-v1"
 
-assert importlib.metadata.version("numpy") == NUMPY_VERSION
-assert importlib.metadata.version("scipy") == SCIPY_VERSION
+verify_reference_versions()
 
 
 def _spectrum(freqs: np.ndarray, psd: np.ndarray, sfreq: float = 100.0) -> SpectralEstimate:

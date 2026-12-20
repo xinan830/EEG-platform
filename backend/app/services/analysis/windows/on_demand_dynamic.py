@@ -23,11 +23,8 @@ from app.algorithm_runtime.errors import (
 from app.algorithm_runtime.on_demand_registry import DynamicWindowCapabilityRegistry
 from app.algorithm_runtime.registry import AlgorithmRegistry
 from app.core.config import ARTIFACTS_DIR, DATABASE_PATH
-from app.core.provenance import sha256_json
+from app.services.analysis.windows.dynamic_window_recovery import recover_queued_windows, run_recovery_loop
 from app.core.performance_trace import measure_performance, performance_trace
-from app.algorithm_runtime.offline_execution import (
-    OFFLINE_EXECUTION_CONTRACT_VERSION,
-)
 from app.algorithm_runtime.availability import require_active_algorithm_id
 from app.persistence.repositories.dynamic_window import DynamicWindowRecord, DynamicWindowRepository
 from app.services.recordings.recordings import RecordingService
@@ -39,7 +36,7 @@ from app.services.workspace.projects import ProjectService
 from app.services.analysis.windows.dynamic_window_resources import DynamicWindowResourcePolicy
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
 from app.services.analysis.windows.dynamic_window_responses import (
-    plan_from_records, response, session_cache_key, session_scientific_configuration_json,
+    plan_from_records, response, session_cache_key, session_scientific_configuration_json, window_provenance,
 )
 
 
@@ -89,7 +86,8 @@ class DynamicWindowService:
         self._pending: dict[str, Any] = {}
         self._max_pending_windows = max_pending_windows
         self._stop = threading.Event()
-        self._recovery_thread = threading.Thread(target=self._recover_loop, name="window-recovery", daemon=True)
+        self._recovery_thread = threading.Thread(target=run_recovery_loop, name="window-recovery",
+                                                 args=(self._stop, self._recover_pending, self._logger), daemon=True)
         self._recovery_thread.start()
 
     def close(self, *, wait: bool = False) -> None:
@@ -299,13 +297,6 @@ class DynamicWindowService:
                               scientific_cache_key=session_cache_key(session),
                               scientific_configuration_json=session_scientific_configuration_json(session))
 
-    def _recover_loop(self) -> None:
-        while not self._stop.wait(1):
-            try:
-                self._recover_pending()
-            except Exception:
-                self._logger.exception("dynamic_window_recovery_failed")
-
     def _recover_pending(self) -> None:
         """Count background recovery as an owner while maintenance clears caches."""
         with self._lock:
@@ -313,30 +304,10 @@ class DynamicWindowService:
                 return
             self._active_admissions += 1
         try:
-            self.repository.recover_expired_attempts()
-            self.repository.recover_orphaned_full_producers()
-            for window in self.repository.recoverable_windows(self._max_pending_windows):
-                if self._stop.is_set():
-                    return
-                session = self.repository.get_session(window.session_id)
-                if session.algorithm_id not in {item.manifest.algorithm_id for item in self.capabilities.list()}:
-                    continue
-                payload = DynamicWindowRequest(
-                    recording_id=session.recording_id, algorithm_id=session.algorithm_id,
-                    definition_id=session.definition_id, definition_version=session.definition_version,
-                    config=session.configuration, cursor_sample=window.end_sample,
-                    project_id=session.project_id, request_id=f"recovery-{uuid4().hex}",
-                )
-                try:
-                    self._ensure(payload, recovering=window)
-                except DynamicWindowCapacityExceededError:
-                    break
-                except (KeyError, ValueError) as exc:
-                    self._logger.exception("dynamic_window_recovery_invalid window_id=%s", window.window_id)
-                    current = self.repository.get_window(window.window_id)
-                    if current is not None and current.state == "queued":
-                        self.repository.transition_window(window.window_id, "failed", quality="failed",
-                            failure={"code": "WINDOW_RECOVERY_IDENTITY_INVALID", "message": str(exc)})
+            recover_queued_windows(
+                self.repository, self.capabilities, self._max_pending_windows,
+                self._stop.is_set, self._ensure, self._logger,
+            )
         finally:
             with self._lock:
                 self._active_admissions -= 1
@@ -407,22 +378,7 @@ class DynamicWindowService:
         window = self.repository.get_window(window_id)
         session = self.repository.get_session(window.session_id) if window is not None else None
         if session is not None:
-            provenance_id = sha256_json({
-                "scientific_cache_key": session_cache_key(session),
-                "window_id": window_id,
-                "producer_mode": "on_demand",
-                "result_scope": "window",
-            })
-            result.provenance = {
-                **result.provenance,
-                "execution_contract_version": OFFLINE_EXECUTION_CONTRACT_VERSION,
-                "execution_mode": "on_demand",
-                "scientific_cache_key": session_cache_key(session),
-                "producer_mode": "on_demand",
-                "result_scope": "window",
-                "served_from": "on_demand_computation",
-                "provenance_id": provenance_id,
-            }
+            result.provenance = window_provenance(session, window_id, result.provenance)
         module = self.registry.get_current(result.identity.algorithm_id)
         fields = tuple(module.manifest.output_schema.get("projection_fields", ()))
         return self._artifact_store.write(window_id, result, projection_fields=fields)

@@ -70,7 +70,7 @@ public sealed partial class RecordingReviewViewModel
         specparamCancellation?.Cancel();
         specparamPendingRefresh = null;
         if (!string.IsNullOrEmpty(pendingMessage))
-            SpecparamAnalysis.SetLoadingStatus(pendingMessage);
+            SpecparamAnalysis.MarkStale(pendingMessage);
     }
 
     internal async Task RefreshSpecparamSlotAsync(

@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
-from concurrent.futures import CancelledError
-from contextlib import suppress
-
 from fastapi import APIRouter, Request
 
+from app.api.research_analysis_request import execute_request_owned_analysis
 from app.core.api_contract import error_response
+from app.scientific.contracts.analysis_execution import ResearchAnalysisCancelled
 from app.models.pac import PacAnalyzeRequest, PacAnalyzeResponse
 from app.scientific.contracts.artifact_removal import IcaReviewError
 from app.services.analysis.pac_service import PacService, PacUnavailableError
@@ -30,30 +28,15 @@ async def _analyze_until_disconnected(request: Request, recording_id: str,
                                       body: PacAnalyzeRequest) -> PacAnalyzeResponse:
     control = PacExecutionControl(getattr(request.state, "request_id", None))
 
-    def compute() -> PacAnalyzeResponse:
-        try:
-            return _service(request).analyze(recording_id, body,
-                request_id=control.request_id, execution_control=control)
-        except CancelledError as exc:
-            raise PacRequestCancelled() from exc
-
-    worker = asyncio.create_task(asyncio.to_thread(compute))
     try:
-        while not worker.done():
-            await asyncio.wait({worker}, timeout=0.05)
-            if await request.is_disconnected():
-                control.cancel()
-                with suppress(PacRequestCancelled):
-                    await asyncio.shield(worker)
-                raise PacRequestCancelled()
-        return await worker
-    finally:
-        # Cancelling an asyncio wrapper alone never stops its native worker.
-        # Signal it, then join at a cooperative boundary before releasing this request.
-        control.cancel()
-        if not worker.done():
-            with suppress(PacRequestCancelled):
-                await asyncio.shield(worker)
+        return await execute_request_owned_analysis(
+            request, control,
+            lambda: _service(request).analyze(
+                recording_id, body, request_id=control.request_id, execution_control=control,
+            ),
+        )
+    except ResearchAnalysisCancelled as exc:
+        raise PacRequestCancelled() from exc
 
 
 @router.post("/{recording_id}/pac/analyze", response_model=PacAnalyzeResponse)

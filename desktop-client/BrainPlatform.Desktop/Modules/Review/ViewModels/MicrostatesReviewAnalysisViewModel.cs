@@ -224,14 +224,13 @@ public sealed class MicrostatesReviewAnalysisViewModel : ObservableObject
 
     public double? ActualStartSeconds => latestResponse?.ActualStartSeconds;
 
-    public void SetLoadingStatus(string message)
-    {
-        IsLoading = !string.IsNullOrEmpty(message);
-        StatusText = message;
-    }
-
+    private bool isStale;
+    public bool CanExport => HasData && !isStale;
+    public void MarkStale(string message) { isStale = true; StatusText = message; RaiseSummaryFlags(); }
+    public void SetLoadingStatus(string message) { IsLoading = !string.IsNullOrEmpty(message); StatusText = message; }
     public void Clear(string reason)
     {
+        isStale = false;
         latestResponse = null;
         IsLoading = false;
         StatusText = reason;
@@ -250,6 +249,7 @@ public sealed class MicrostatesReviewAnalysisViewModel : ObservableObject
 
     public void ApplyResponse(MicrostatesAnalyzeResponse response, double playbackPositionSeconds)
     {
+        isStale = false;
         latestResponse = response;
         IsLoading = false;
         StatusText = string.Empty;
@@ -339,6 +339,8 @@ public sealed class MicrostatesReviewAnalysisViewModel : ObservableObject
     {
         if (latestResponse is not { } res) return null;
         var sb = new StringBuilder();
+        sb.AppendLine($"# algorithm={res.AlgorithmVersion},input_digest={res.Provenance?.GetValueOrDefault("input_digest")}");
+        if (res.Provenance is { Count: > 0 }) sb.AppendLine($"# provenance_json={EscapeCsv(System.Text.Json.JsonSerializer.Serialize(res.Provenance))}");
         sb.AppendLine("Section,Item,Metric,Value");
         sb.AppendLine($"Meta,Recording,Id,{EscapeCsv(res.RecordingId)}");
         sb.AppendLine($"Meta,Window,RangeSeconds,{res.ActualStartSeconds:F2}-{res.ActualEndSeconds:F2}");
@@ -382,14 +384,7 @@ public sealed class MicrostatesReviewAnalysisViewModel : ObservableObject
         RaisePropertyChanged(nameof(DirectedNetworkMatrix));
     }
 
-    private void RaiseSummaryFlags()
-    {
-        RaisePropertyChanged(nameof(HasData));
-        RaisePropertyChanged(nameof(HasWarnings));
-        RaisePropertyChanged(nameof(WarningsText));
-        RaisePropertyChanged(nameof(DirectedNetworkMatrix));
-        RaisePropertyChanged(nameof(MatrixModeLabel));
-    }
+    private void RaiseSummaryFlags() { RaisePropertyChanged(nameof(HasData)); RaisePropertyChanged(nameof(CanExport)); RaisePropertyChanged(nameof(HasWarnings)); RaisePropertyChanged(nameof(WarningsText)); RaisePropertyChanged(nameof(DirectedNetworkMatrix)); RaisePropertyChanged(nameof(MatrixModeLabel)); }
 
     private static string EscapeCsv(string value) =>
         value.Contains(',') || value.Contains('"')

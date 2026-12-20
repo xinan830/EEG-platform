@@ -10,6 +10,7 @@ from typing import Any
 
 import numpy as np
 
+from app.services.analysis.cortical_inputs import select_cortical_channels, spatial_cache_inputs
 from app.models.specparam_panel import (
     SpecparamAnalyzeRequest,
     SpecparamAnalyzeResponse,
@@ -17,15 +18,12 @@ from app.models.specparam_panel import (
     SpecparamPeakDto,
     SpecparamTopomapDto,
 )
+from app.services.analysis.network_preparation import network_spec
 from app.scientific.contracts.preprocessing import STANDARD_MONTAGE_NAME
-from app.scientific.primitives import NON_CORTICAL_CHANNEL_KEYS, canonical_channel_key
 from app.scientific.primitives import (
-    build_exponent_topomap,
-    SPECPARAM_PANEL_ALGORITHM_VERSION,
-    SpecparamUnavailableError,
-    compute_specparam_decomposition,
+    NON_CORTICAL_CHANNEL_KEYS, SPECPARAM_PANEL_ALGORITHM_VERSION, SpecparamUnavailableError,
+    build_exponent_topomap, canonical_channel_key, compute_specparam_decomposition,
 )
-from app.services.analysis.connectivity_service import _is_single_electrode_formula
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
@@ -72,9 +70,11 @@ class SpecparamService:
         source_identity: str,
         roles_sig: str,
         request: SpecparamAnalyzeRequest,
+        spatial_inputs: dict,
     ) -> str:
         payload = json.dumps(
             {
+                "spatial_inputs": spatial_inputs,
                 "recording_id": recording_id,
                 "source_identity": source_identity,
                 "roles_sig": roles_sig,
@@ -107,34 +107,26 @@ class SpecparamService:
         scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
         if not any(canonical_channel_key(name) not in NON_CORTICAL_CHANNEL_KEYS for name in scientific):
             raise SpecparamUnavailableError("INSUFFICIENT_CORTICAL_CHANNELS", "未检测到已确认的皮层 EEG 通道。")
-        bad_spec, art_spec, rem_spec = (
-            request.preprocessing.to_specs() if request.preprocessing is not None else (None, None, None)
-        )
+        prep_spec = network_spec(request)
+        bad_spec, art_spec, rem_spec = prep_spec.bad_channels, prep_spec.artifact_rejection, prep_spec.artifact_removal
         prepared = self._offline_preprocessing.prepare_continuous(
-            target_recording,
-            low_hz=request.low_hz,
-            high_hz=request.high_hz,
-            notch_hz=request.notch_hz,
-            bad_channel_spec=bad_spec if (bad_spec and bad_spec.is_active) else None,
-            artifact_rejection_spec=art_spec if (art_spec and art_spec.is_active) else None,
-            artifact_removal_spec=rem_spec if (rem_spec and rem_spec.is_active) else None,
-            execution_context=execution_context,
-        )
+            target_recording, low_hz=request.low_hz, high_hz=request.high_hz, notch_hz=request.notch_hz,
+            preprocessing_spec=prep_spec, execution_context=execution_context)
         check_cancelled()
-
         storage_dir = getattr(self._recordings, "storage_dir", None)
         roles = resolve_recording_roles(storage_dir, target_recording) if (storage_dir is not None and hasattr(target_recording, "extension")) else ()
         roles_sig = str(role_fingerprint(storage_dir, target_recording) or "") if roles else ""
-
+        source_id = str(getattr(getattr(prepared, "contract", None), "identity", None) or getattr(prepared, "source_identity", "") or "")
+        provenance_info = self._recordings.analysis_signal_provenance(target_recording)
         cache_key = self._build_cache_key(
-            recording_id,
-            str(getattr(prepared, "source_identity", "") or ""),
-            roles_sig,
-            request,
+            recording_id, source_id, roles_sig, request,
+            spatial_cache_inputs(provenance_info, prepared.channel_names, scientific),
         )
         cached = self._cache.get(cache_key, generation)
         if cached is not None:
             check_cancelled()
+            if isinstance(cached.provenance.get("effective_evidence"), dict):
+                cached.provenance["effective_evidence"]["request_id"] = request_id
             return cached
 
         sfreq = float(prepared.sfreq)
@@ -144,50 +136,14 @@ class SpecparamService:
         if start_sample >= total_samples or end_sample <= start_sample:
             raise SpecparamUnavailableError("WINDOW_OUT_OF_RANGE", "请求的谱分解时间窗超出记录有效范围。")
 
-        provenance_info = self._recordings.analysis_signal_provenance(target_recording)
-        formulas = provenance_info.get("formulas") or []
         map_positions = provenance_info.get("map_positions") or {}
-
-        formula_by_name: dict[str, dict[str, Any]] = {}
-        duplicate_formulas: set[str] = set()
-        for formula in formulas:
-            if not isinstance(formula, dict) or not formula.get("name"):
-                continue
-            key = str(formula["name"]).strip().casefold()
-            if key in formula_by_name:
-                duplicate_formulas.add(key)
-            formula_by_name[key] = formula
-
-        selected_indices: list[int] = []
-        selected_channels: list[str] = []
-        topomap_eligible_labels: dict[str, str] = {}
-        excluded_non_cortical: list[str] = [
-            r.name for r in roles if not r.identity.is_eeg_primary
-        ]
-        seen_excluded = {c.casefold() for c in excluded_non_cortical}
-
-        for idx, ch_name in enumerate(prepared.channel_names):
-            check_cancelled()
-            ch_fold = ch_name.casefold()
-            if ch_fold not in scientific or canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
-                if ch_fold not in seen_excluded:
-                    excluded_non_cortical.append(ch_name)
-                    seen_excluded.add(ch_fold)
-                continue
-
-            is_single_electrode = True
-            electrode_label = ch_name
-            if formulas:
-                formula = formula_by_name.get(ch_fold)
-                if ch_fold not in duplicate_formulas and formula is not None and _is_single_electrode_formula(ch_name, formula):
-                    electrode_label = str(formula.get("positive", ch_name)).strip()
-                else:
-                    is_single_electrode = False
-
-            selected_indices.append(idx)
-            selected_channels.append(ch_name)
-            if is_single_electrode:
-                topomap_eligible_labels[ch_name] = electrode_label
+        selection = select_cortical_channels(
+            prepared.channel_names, scientific, provenance_info,
+            (r.name for r in roles if not r.identity.is_eeg_primary),
+            require_single=False, check_cancelled=check_cancelled,
+        )
+        selected_indices, selected_channels = selection.indices, selection.channels
+        topomap_eligible_labels, excluded_non_cortical = selection.labels, selection.excluded
 
         if not selected_channels:
             raise SpecparamUnavailableError(
@@ -197,37 +153,49 @@ class SpecparamService:
 
         window_v = np.ascontiguousarray(prepared.data[start_sample:end_sample, selected_indices], dtype=np.float64)
         selected_fold = {ch.casefold() for ch in selected_channels}
-        annotated_intervals_rel: list[tuple[int, int]] = []
+        global_intervals_rel: list[tuple[int, int]] = []
+        ch_intervals_rel: dict[str, list[tuple[int, int]]] = {}
+        annotated_count = 0
         for seg in getattr(prepared, "artifact_intervals", ()) or ():
-            seg_channels = getattr(seg, "channels", ()) or ()
-            if seg_channels and not any(str(c).strip().casefold() in selected_fold for c in seg_channels):
+            seg_chs = {str(c).strip().casefold() for c in (getattr(seg, "channels", ()) or ())}
+            if seg_chs and not (seg_chs & selected_fold):
                 continue
-            s = int(getattr(seg, "start_sample", 0))
-            e = int(getattr(seg, "end_sample", 0))
-            if e > start_sample and s < end_sample:
-                annotated_intervals_rel.append((max(0, s - start_sample), min(end_sample - start_sample, e - start_sample)))
-
+            s, e = max(0, int(getattr(seg, "start_sample", 0)) - start_sample), min(end_sample - start_sample, int(getattr(seg, "end_sample", 0)) - start_sample)
+            if e <= s:
+                continue
+            annotated_count += 1
+            if not seg_chs:
+                global_intervals_rel.append((s, e))
+            else:
+                for ch_key in seg_chs & selected_fold:
+                    ch_intervals_rel.setdefault(ch_key, []).append((s, e))
         artifact_policy = art_spec.policy if (art_spec is not None and art_spec.is_active) else "none"
-        rejected_intervals_rel = annotated_intervals_rel if artifact_policy == "reject" else []
-
-        result = compute_specparam_decomposition(
-            window_v,
-            sfreq,
-            selected_channels,
-            freq_min_hz=request.freq_min_hz,
-            freq_max_hz=request.freq_max_hz,
-            aperiodic_mode=request.aperiodic_mode,
-            max_n_peaks=request.max_n_peaks,
-            min_peak_height=request.min_peak_height,
-            peak_width_min_hz=request.peak_width_min_hz,
-            peak_width_max_hz=request.peak_width_max_hz,
-            peak_threshold=request.peak_threshold,
-            notch_hz=request.notch_hz,
-            filter_low_hz=request.low_hz,
-            filter_high_hz=request.high_hz,
-            bad_intervals_samples=rejected_intervals_rel,
-            check_cancelled=check_cancelled,
-        )
+        rej_global = global_intervals_rel if artifact_policy == "reject" else []
+        rej_ch = ch_intervals_rel if artifact_policy == "reject" else {}
+        kw = dict(freq_min_hz=request.freq_min_hz, freq_max_hz=request.freq_max_hz, aperiodic_mode=request.aperiodic_mode,
+                  max_n_peaks=request.max_n_peaks, min_peak_height=request.min_peak_height,
+                  peak_width_min_hz=request.peak_width_min_hz, peak_width_max_hz=request.peak_width_max_hz,
+                  peak_threshold=request.peak_threshold, notch_hz=request.notch_hz,
+                  filter_low_hz=request.low_hz, filter_high_hz=request.high_hz, check_cancelled=check_cancelled)
+        if not rej_ch:
+            result = compute_specparam_decomposition(window_v, sfreq, selected_channels, bad_intervals_samples=rej_global, **kw)
+        else:
+            from dataclasses import replace as _replace
+            merged, base_res = {}, None
+            clean_idx = [i for i, c in enumerate(selected_channels) if c.casefold() not in rej_ch]
+            if clean_idx:
+                base_res = compute_specparam_decomposition(window_v[:, clean_idx], sfreq, [selected_channels[i] for i in clean_idx], bad_intervals_samples=rej_global, **kw)
+                merged.update({ch.channel.casefold(): ch for ch in base_res.channels})
+            for i, c in enumerate(selected_channels):
+                if c.casefold() in rej_ch:
+                    sub = compute_specparam_decomposition(window_v[:, [i]], sfreq, [c], bad_intervals_samples=[*rej_global, *rej_ch[c.casefold()]], **kw)
+                    base_res = base_res or sub
+                    merged[c.casefold()] = sub.channels[0]
+                    if sub.effective_duration_s < base_res.effective_duration_s:
+                        base_res = _replace(base_res, effective_duration_s=sub.effective_duration_s)
+                    if sub.clean_segment_count < base_res.clean_segment_count:
+                        base_res = _replace(base_res, clean_segment_count=sub.clean_segment_count)
+            result = _replace(base_res, channels=tuple(merged[c.casefold()] for c in selected_channels))
         check_cancelled()
         for ch_res in result.channels:
             if not ch_res.success:
@@ -320,7 +288,7 @@ class SpecparamService:
             requested_start_s=float(request.start_s), requested_end_s=float(request.start_s + request.window_s), effective_start_s=float(start_sample / sfreq), effective_end_s=float(end_sample / sfreq),
             original_sfreq_hz=sfreq, effective_sfreq_hz=sfreq, effective_channels=selected_channels, excluded_channels=excluded_non_cortical,
             selected_reference=str(provenance_info.get("analysis_reference") or ""), effective_reference=str(provenance_info.get("analysis_reference") or ""),
-            preprocessing_identity=str(getattr(prepared, "source_identity", "") or ""), band_id=f"{request.aperiodic_mode}_{result.effective_freq_min_hz:g}_{result.effective_freq_max_hz:g}",
+            preprocessing_identity=source_id, band_id=f"{request.aperiodic_mode}_{result.effective_freq_min_hz:g}_{result.effective_freq_max_hz:g}",
             low_hz=float(result.effective_freq_min_hz), high_hz=float(result.effective_freq_max_hz), unit="uV^2/Hz", quality_status="valid",
             sample_start=start_sample, sample_end=end_sample, effective_clean_duration_s=float(result.effective_duration_s), request_id=request_id)
         response = SpecparamAnalyzeResponse(
@@ -352,7 +320,7 @@ class SpecparamService:
             provenance={
                 "psd_unit": "uV^2/Hz",
                 "spectrum_scale": "log10",
-                "source_identity": str(getattr(prepared, "source_identity", "") or ""),
+                "source_identity": source_id,
                 "montage_id": request.montage_id,
                 "channel_identity_source": identity_source,
                 "quality_thresholds": result.thresholds.to_dict(),
@@ -384,15 +352,15 @@ class SpecparamService:
                 "specparam_library_version": _installed_specparam_version(),
                 "preprocessing_active": preprocessing_active,
                 "artifact_policy": artifact_policy,
-                "annotated_bad_interval_count": len(annotated_intervals_rel),
-                "rejected_bad_interval_count": len(rejected_intervals_rel),
+                "annotated_bad_interval_count": annotated_count,
+                "rejected_bad_interval_count": (len(rej_global) + sum(len(v) for v in rej_ch.values())),
             },
         )
 
         publish = lambda: self._cache.put_if_current(cache_key, recording_id, generation, response)
-        if execution_context is None:
-            publish()
-        else:
+        if execution_context is not None and hasattr(execution_context, "publish_if_active"):
             execution_context.publish_if_active(publish)
+        else:
+            publish()
 
         return response

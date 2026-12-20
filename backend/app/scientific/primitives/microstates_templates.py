@@ -11,6 +11,9 @@ import math
 from typing import Sequence
 
 import numpy as np
+
+from .sample_intervals import merge_bad_intervals as merge_bad_intervals
+
 DATA_DRIVEN_MICROSTATE_META: tuple[tuple[str, str, str], ...] = (
     ("MS1", "数据驱动状态 MS1", "#EF4444"),
     ("MS2", "数据驱动状态 MS2", "#3B82F6"),
@@ -77,25 +80,6 @@ def order_data_driven_microstates(
     titles = [DATA_DRIVEN_MICROSTATE_META[i][1] for i in range(n_clusters)]
     colors = [DATA_DRIVEN_MICROSTATE_META[i][2] for i in range(n_clusters)]
     return order, invert_flags, labels, titles, colors
-
-
-def merge_bad_intervals(intervals: list[tuple[int, int]], total_samples: int) -> list[tuple[int, int]]:
-    clamped = [
-        (max(0, int(s)), min(total_samples, int(e)))
-        for s, e in intervals
-        if int(e) > int(s) and int(s) < total_samples and int(e) > 0
-    ]
-    if not clamped:
-        return []
-    clamped.sort()
-    merged = [clamped[0]]
-    for start, end in clamped[1:]:
-        prev_start, prev_end = merged[-1]
-        if start <= prev_end:
-            merged[-1] = (prev_start, max(prev_end, end))
-        else:
-            merged.append((start, end))
-    return merged
 
 
 def extract_non_finite_intervals(values_v: np.ndarray) -> list[tuple[int, int]]:

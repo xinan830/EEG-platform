@@ -40,6 +40,10 @@ public partial class ComparisonWorkbenchWindow : Window
     private void OnSwapClick(object sender, RoutedEventArgs e) => viewModel.SwapSides();
     private async void OnPreviewClick(object sender, RoutedEventArgs e) => await viewModel.RunPreviewAsync();
     private async void OnComputeClick(object sender, RoutedEventArgs e) => await viewModel.RunComputeAsync();
+    private void OnAddAToMultiClick(object sender, RoutedEventArgs e) => viewModel.AddCurrentSideAToMultiWindow();
+    private void OnAddBToMultiClick(object sender, RoutedEventArgs e) => viewModel.AddCurrentSideBToMultiWindow();
+    private void OnClearMultiClick(object sender, RoutedEventArgs e) => viewModel.ClearMultiWindows();
+    private async void OnComputeMultiClick(object sender, RoutedEventArgs e) => await viewModel.RunMultiWindowComputeAsync();
 
     private void OnMetricTabChecked(object sender, RoutedEventArgs e)
     {

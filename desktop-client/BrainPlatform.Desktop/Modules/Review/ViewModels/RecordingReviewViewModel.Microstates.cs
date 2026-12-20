@@ -32,7 +32,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnMicrostatesAnalysisPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (GetOpenSlot(MicrostatesPanelId) is not { } slot || slot.IsClosed) return;
+        if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(MicrostatesPanelId) is not { } slot || slot.IsClosed) return;
         if (e.PropertyName is nameof(MicrostatesReviewAnalysisViewModel.SelectedClusterCount) or
             nameof(MicrostatesReviewAnalysisViewModel.SelectedBandpass) or
             nameof(MicrostatesReviewAnalysisViewModel.SelectedWindowSeconds) or
@@ -54,7 +54,7 @@ public sealed partial class RecordingReviewViewModel
         Interlocked.Increment(ref microstatesRevision);
         microstatesCancellation?.Cancel();
         if (!string.IsNullOrEmpty(pendingMessage))
-            MicrostatesAnalysis.SetLoadingStatus(pendingMessage);
+            MicrostatesAnalysis.MarkStale(pendingMessage);
     }
 
     internal void UpdateMicrostatesCursor(double positionSeconds)

@@ -8,12 +8,6 @@
       "max_lines": 410,
       "reason": "门禁的文件指纹、几何及科研证据判定保留在同一所有者，请求期间的批准复用放在独立模块中。"
     },
-    "backend/app/services/analysis/source_localization_service.py": {
-      "decision": "split",
-      "max_lines": 435,
-      "reason": "Source localization orchestration now includes bounded full-window accumulation and direct recording-hash provenance. Extract resampling and summary execution into a dedicated service before further growth.",
-      "follow_up": "Separate full-window summary execution and retain cancellation and cache ownership in the orchestration service."
-    },
     "backend/app/scientific/primitives/source_forward_inverse.py": {
       "decision": "keep",
       "max_lines": 410,
@@ -358,31 +352,10 @@
         "max_lines": 410,
         "reason": "401-line repository owns transactional session, window-generation, subscription, and published-artifact records; attempt leasing and recovery already live in DynamicAttemptRepositoryMixin. Splitting the remaining row transitions would separate closely related SQLite transaction boundaries."
       },
-      "backend/app/services/analysis/windows/on_demand_dynamic.py": {
-      "decision": "keep",
-        "max_lines": 450,
-        "reason": "请求配置、导联及科学上下文校验和窗口规划已移至 dynamic_window_planning.py。当前 441 行服务保留 attempt/subscription 准入、执行器与工件存储生命周期、恢复和结果交付；本次关闭竞态需要统一检查 admission、pending 两类所有权，继续拆分会把同一生命周期状态拆散。超过 450 行时重新评估职责边界。"
-    },
-    "backend/app/services/analysis/spectral_analysis.py": {
-      "decision": "keep",
-      "max_lines": 600,
-      "reason": "当前 589 行，集中编排频谱请求、质量检查和响应 provenance（`load_spectrum` 已按校验、输入准备、窗口裁剪、响应组装拆分为 4 个清晰步骤方法，导致显式参数签名增加）；连续预处理、坏段/去伪迹与有界缓存复用均由独立模块拥有，不实现重建公式。"
-    },
     "backend/app/services/analysis/algorithm_recording_context.py": {
       "decision": "keep",
       "max_lines": 475,
       "reason": "录音算法输入上下文统一持有读取与科学来源身份，新增状态回放桥接只委托应用检查点服务，不新增状态所有者；保持同一上下文关闭和来源生命周期。"
-    },
-    "backend/app/services/analysis/runs/runs.py": {
-      "decision": "keep",
-      "max_lines": 500,
-      "reason": "当前 401 行。RunService 保留请求解析、运行身份、状态持久化和 artifact 关联的生命周期边界；科学公式、SQL repository、队列执行及 typed result 校验/序列化已分离。本次整理接入专属序列化边界和统一结果错误，不再让生命周期层解释算法科学输出；继续拆散会复制同一状态流转语义。"
-    },
-    "backend/app/services/analysis/runs/run_queue.py": {
-      "decision": "keep",
-      "max_lines": 475,
-      "reason": "持久队列仍是 Run 状态、完整窗口覆盖门禁、幂等复用和 artifact manifest 校验的单一事务边界；worker 执行、科学模块和 repository 已分离。当前约 457 行，增加了取消轮询/进度节流与批量窗口发布的生命周期协调；这些状态必须在同一运行事务中收口，暂不为行数拆散。",
-      "follow_up": "在 durable single-flight 与受控公平调度单独实现时，抽取队列策略和覆盖校验协作者，保持状态迁移唯一。"
     },
     "backend/app/services/recordings/recording_import.py": {
       "decision": "keep",
@@ -429,11 +402,6 @@
       "decision": "keep",
       "max_lines": 460,
       "reason": "438 lines. Owns WPF acquisition montage snapshot validation and its projection into ordered source signals and provenance; these steps form one trust-boundary conversion, so keep together and reassess only if a separate consumer or responsibility appears."
-    },
-    "backend/app/services/analysis/runs/artifacts.py": {
-      "decision": "keep",
-      "max_lines": 450,
-      "reason": "435 lines. The artifact store owns canonical NPZ publication, digest verification, atomic chunk sidecars, and compatible paged reads as one durability boundary; split only if an independent artifact format gains a second owner."
     },
     "backend/app/scientific/primitives/specparam_decompose.py": {
       "decision": "keep",

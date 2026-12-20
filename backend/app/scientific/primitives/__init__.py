@@ -38,6 +38,7 @@ from .block_filter import preprocess_blocks
 from .gap_filter import filter_clean_segments
 from .pac import PAC_ALGORITHM_VERSION, DEFAULT_PHASE_FREQS_HZ, DEFAULT_AMP_FREQS_HZ, PAC_N_PHASE_BINS, compute_pac_comodulogram
 from .inspection_filter import detrend_and_filter_for_inspection
+from .sample_intervals import merge_bad_intervals
 from .welch_segment_cache import WelchSegmentCache
 from .connectivity import (
     BAND_LABELS,
@@ -155,7 +156,50 @@ from .source_forward_inverse import (
 )
 from .source_model_approval import APPROVED_DISPLAY_SURFACE_SHA256
 
+from .comparison_math import (
+    align_canonical_channels,
+    compare_connectivity_matrices,
+    compare_psd_arrays,
+    compare_rbp_arrays,
+    compare_source_localization_results,
+    compare_specparam_results,
+)
+from .multi_window_stats import (
+    check_windows_non_overlapping,
+    compare_condition_summaries,
+    summarize_condition_windows,
+)
+from .signal_quality import (
+    SIGNAL_QUALITY_ALGORITHM_VERSION,
+    SIGNAL_QUALITY_METRIC_DICTIONARY,
+    THRESHOLD_VERSION,
+    detect_suspected_bridging,
+    evaluate_channel_quality,
+)
+from .source_gate_execution_scope import (
+    reuse_source_gate_for_batches,
+)
+from .source_localization_gate import (
+    _fast_asset_signature as source_asset_signature,
+)
+
 __all__ = [
+    "align_canonical_channels",
+    "compare_connectivity_matrices",
+    "compare_psd_arrays",
+    "compare_rbp_arrays",
+    "compare_source_localization_results",
+    "compare_specparam_results",
+    "check_windows_non_overlapping",
+    "compare_condition_summaries",
+    "summarize_condition_windows",
+    "SIGNAL_QUALITY_ALGORITHM_VERSION",
+    "SIGNAL_QUALITY_METRIC_DICTIONARY",
+    "THRESHOLD_VERSION",
+    "detect_suspected_bridging",
+    "evaluate_channel_quality",
+    "reuse_source_gate_for_batches",
+    "source_asset_signature",
     "build_individual_operator", "individual_model_directory", "verify_individual_bundle",
     "PAC_ALGORITHM_VERSION", "DEFAULT_PHASE_FREQS_HZ", "DEFAULT_AMP_FREQS_HZ", "PAC_N_PHASE_BINS", "compute_pac_comodulogram",
     "idw_geometry",
@@ -198,6 +242,7 @@ __all__ = [
     "preprocess_blocks",
     "filter_clean_segments",
     "detrend_and_filter_for_inspection",
+    "merge_bad_intervals",
     "WelchSegmentCache",
     "BAND_LABELS",
     "BAND_RANGES_HZ",

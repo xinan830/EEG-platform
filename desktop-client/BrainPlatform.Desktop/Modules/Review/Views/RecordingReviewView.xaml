@@ -231,6 +231,10 @@
                                     IsEnabled="{Binding IsAnalysisPanelOpen}"
                                     Visibility="{Binding IsCrossPanelLinkingEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
                                     ToolTip="显式预览并将当前已选时间窗、频段与焦点通道联动到其他分析面板" />
+                            <Button Content="质量中心" Click="OnOpenSignalQualityCenterClick"
+                                    Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom"
+                                    Visibility="{Binding IsSignalQualityCenterEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                    ToolTip="打开信号质量评估中心（未陷波原始质量 vs 处理后对照）" />
                             <Button x:Name="ComparisonMenuButton" Content="对比 A/B ▾" Click="OnComparisonMenuClick"
                                     Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,8,0" VerticalAlignment="Bottom"
                                     Visibility="{Binding IsComparisonWorkbenchEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
@@ -273,6 +277,11 @@
                                     <MenuItem Style="{StaticResource AppDropdownMenuItemStyle}" Header="标签聚合（右侧多算法选项卡）" Tag="TabbedAnalysis" Click="OnSelectLayoutPresetClick" />
                                     <Separator Style="{StaticResource AppDropdownSeparatorStyle}" />
                                     <MenuItem Style="{StaticResource AppDropdownMenuItemStyle}" Header="恢复自动排版并清除记忆" Tag="Reset" Click="OnSelectLayoutPresetClick" />
+                                    <Separator Style="{StaticResource AppDropdownSeparatorStyle}" />
+                                    <MenuItem Style="{StaticResource AppDropdownMenuItemStyle}" Header="四联同步工作台（PSD·地形图·源定位·连接）" Click="OnApplyDefaultSyncWorkbenchClick" />
+                                    <MenuItem Style="{StaticResource AppDropdownMenuItemStyle}" Header="保存当前同步布局" Click="OnSaveSyncWorkbenchLayoutClick" />
+                                    <MenuItem Style="{StaticResource AppDropdownMenuItemStyle}" Header="恢复已保存同步布局" Click="OnRestoreSyncWorkbenchLayoutClick" />
+                                    <MenuItem Style="{StaticResource AppDropdownMenuItemStyle}" Header="重置为独立面板" Click="OnResetSyncWorkbenchClick" />
                                 </ContextMenu>
                             </Button.ContextMenu>
                         </Button>

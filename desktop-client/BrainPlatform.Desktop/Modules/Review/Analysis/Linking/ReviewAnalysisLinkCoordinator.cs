@@ -78,7 +78,7 @@ public sealed class ReviewAnalysisLinkCoordinator
             FocusChannel: preview.EffectiveFocusChannel,
             LastInputDigest: preview.TargetInputDigest,
             SummaryText: summary,
-            Outcomes: preview.Outcomes);
+            Outcomes: preview.Outcomes) { SourceInputDigest = snapshot.InputDigest };
         targetStates[preview.TargetPanelId] = state;
         return state;
     }
@@ -100,6 +100,8 @@ public sealed class ReviewAnalysisLinkCoordinator
 
         var next = current with
         {
+            SourceInputDigest = null,
+            LastInputDigest = null,
             FollowScope = nextFollow,
             LockedWindow = nextWindow,
             LockedBand = nextBand,

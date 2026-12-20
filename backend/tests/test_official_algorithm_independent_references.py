@@ -13,14 +13,12 @@ from app.algorithms.faa.official import compute_faa
 from app.algorithms.rbp.official import five_band_shares
 from app.algorithms.iapf.official import estimate_iapf
 from app.algorithms.theta_beta.compute import compute_theta_beta
-import importlib.metadata as _metadata
+from tests.scientific_reference_versions import verify_reference_versions
 
 from app.scientific.primitives.spectral import SpectralEstimate
 from app.scientific.primitives.spectral import estimate_spectrogram
 
-NUMPY_VERSION, SCIPY_VERSION = "2.5.5", "1.18.1"
-assert _metadata.version("numpy") == NUMPY_VERSION
-assert _metadata.version("scipy") == SCIPY_VERSION
+verify_reference_versions()
 
 
 def _reference_band_power(frequencies: np.ndarray, values: np.ndarray, low: float, high: float) -> np.ndarray:

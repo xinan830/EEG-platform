@@ -8,7 +8,7 @@ from time import perf_counter
 from fastapi import APIRouter, Request
 
 from app.core.api_contract import error_response
-from app.api.research_analysis_request import execute_request_owned_analysis
+from app.api.research_analysis_request import execute_interactive_analysis
 from app.models.specparam_panel import SpecparamAnalyzeRequest, SpecparamAnalyzeResponse
 from app.scientific.contracts.analysis_execution import (
     ResearchAnalysisCancelled,
@@ -30,7 +30,7 @@ async def analyze_specparam(
     try:
         control = ResearchAnalysisExecutionControl()
         request_id = getattr(request.state, "request_id", "unknown")
-        result = await execute_request_owned_analysis(
+        result = await execute_interactive_analysis(
             request,
             control,
             lambda: request.app.state.specparam_service.analyze(

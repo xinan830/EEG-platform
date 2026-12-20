@@ -232,6 +232,15 @@ def test_real_ref_avg_snapshots_validation_and_zero_leakage(tmp_path: Path, monk
     )
     assert r_ref.status_code == 200, r_ref.text
     b_ref = r_ref.json()
+    compact = client.post(f"/api/recordings/{rec.id}/source-localization/analyze?compact_summary=true",
+                          json=json.loads(r_ref.request.content))
+    assert compact.status_code == 200
+    short = compact.json()
+    assert short["summary_values_f32_b64"] is None
+    assert short["summary_rms_values_f32_b64"] == b_ref["summary_values_f32_b64"]
+    assert short["summary_mean_values_f32_b64"] == b_ref["summary_mean_values_f32_b64"]
+    assert short["frames"] == b_ref["frames"]
+    assert len(r_ref.content) - len(compact.content) > 100_000
     prov = b_ref["provenance"]
     assert prov["display_contract"] == "template-source-full-window-f32-v1"
     assert prov["selected_recording_reference"] == "REF"

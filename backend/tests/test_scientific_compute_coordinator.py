@@ -207,3 +207,15 @@ def test_interactive_burst_gives_waiting_batch_a_turn():
     assert metrics["max_hold_s"]["interactive"] >= 0
     assert acquired_lanes.index("batch") >= 3
 
+
+
+def test_batch_grant_resets_burst_even_with_another_slot_active():
+    gate = ScientificComputeCoordinator(max_active=2, interactive_burst_limit=1)
+    first = gate.acquire("interactive")
+    with gate.acquire("batch"):
+        assert gate.snapshot()["interactive_since_batch"] == 0
+        first.release()
+        with gate.acquire("interactive"):
+            assert gate.snapshot()["active"] == 2
+    assert gate.snapshot()["interactive_since_batch"] == 1
+    assert gate.snapshot()["metrics"]["waited"] == {"batch": 0, "interactive": 0}

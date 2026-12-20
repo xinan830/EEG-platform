@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
-from concurrent.futures import CancelledError
-from contextlib import suppress
-from threading import Event
-
 from fastapi import APIRouter, Request
 
+from app.api.research_analysis_request import execute_request_owned_analysis
 from app.core.api_contract import error_response
+from app.scientific.contracts.analysis_execution import ResearchAnalysisCancelled, ResearchAnalysisExecutionControl
 from app.api.mri_registration import router as registration_router
 from app.models.individual_source import IndividualSourceRequest, IndividualSourceResponse
 from app.models.source_localization import (
@@ -23,10 +20,6 @@ from app.services.analysis.source_localization_service import SourceLocalization
 
 router = APIRouter(tags=["source-localization"])
 router.include_router(registration_router)
-
-
-class _SourceLocalizationCancelled(RuntimeError):
-    pass
 
 
 @router.get("/api/source-localization/status", response_model=SourceLocalizationGateResponse)
@@ -43,9 +36,15 @@ async def analyze_source_localization(
     recording_id: str,
     payload: SourceLocalizationRequest,
     request: Request,
+    compact_summary: bool = False,
 ):
     """Execute gated standard-template sLORETA estimation on a recording interval."""
-    return await _execute(recording_id, payload, request)
+    result = await _execute(recording_id, payload, request)
+    if compact_summary and isinstance(result, SourceLocalizationResponse):
+        active = result.summary_rms_values_f32_b64 if result.summary_mode == "rms" else result.summary_mean_values_f32_b64
+        if active and active == result.summary_values_f32_b64:
+            return result.model_copy(update={"summary_values_f32_b64": None})
+    return result
 
 
 @router.post("/api/recordings/{recording_id}/source-localization/individual", response_model=IndividualSourceResponse)
@@ -55,34 +54,17 @@ async def analyze_individual_source(recording_id: str, payload: IndividualSource
 
 
 async def _execute(recording_id: str, payload: SourceLocalizationRequest | IndividualSourceRequest, request: Request):
-    cancel_event = Event()
-
-    def check_cancelled() -> None:
-        if cancel_event.is_set():
-            raise CancelledError("SOURCE_LOCALIZATION_CANCELLED")
-
-    def compute() -> SourceLocalizationResponse | IndividualSourceResponse:
-        try:
-            return request.app.state.source_localization_service.analyze(
-                recording_id,
-                payload,
-                request_id=getattr(request.state, "request_id", None),
-                check_cancelled=check_cancelled,
-            )
-        except CancelledError as exc:
-            raise _SourceLocalizationCancelled() from exc
-
-    worker = asyncio.create_task(asyncio.to_thread(compute))
+    control = ResearchAnalysisExecutionControl()
     try:
-        while not worker.done():
-            await asyncio.wait({worker}, timeout=0.05)
-            if await request.is_disconnected():
-                cancel_event.set()
-                with suppress(_SourceLocalizationCancelled):
-                    await asyncio.shield(worker)
-                return error_response(request, 499, "SOURCE_LOCALIZATION_CANCELLED", "源定位请求已取消。")
-        return await worker
-    except _SourceLocalizationCancelled:
+        return await execute_request_owned_analysis(
+            request, control,
+            lambda: request.app.state.source_localization_service.analyze(
+                recording_id, payload,
+                request_id=getattr(request.state, "request_id", None),
+                check_cancelled=control.check_cancelled,
+            ),
+        )
+    except ResearchAnalysisCancelled:
         return error_response(request, 499, "SOURCE_LOCALIZATION_CANCELLED", "源定位请求已取消。")
     except SourceLocalizationRecordingNotFoundError:
         return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")
@@ -92,8 +74,3 @@ async def _execute(recording_id: str, payload: SourceLocalizationRequest | Indiv
         return error_response(request, 409, exc.code, str(exc))
     except ValueError as exc:
         return error_response(request, 422, "SOURCE_LOCALIZATION_REQUEST_INVALID", str(exc))
-    finally:
-        cancel_event.set()
-        if not worker.done():
-            with suppress(_SourceLocalizationCancelled):
-                await asyncio.shield(worker)

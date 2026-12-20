@@ -192,3 +192,98 @@ def test_comparison_api_same_recording_swap_stale_and_export(tmp_path: Path, mon
     # Reference mismatch blocks metrics
     bad_ref = client.post("/api/analysis/comparisons/preview", json={"side_a": side_a, "side_b": {**side_b, "montage_id": "m-avg", "selected_reference": "AVG", "channel_names": [*[f"{c}-AVG" for c in STANDARD_19_EEG_CHANNELS], "M1-AVG", "EOG1-AVG"]}, "metrics": ["psd"]})
     assert bad_ref.status_code == 200 and bad_ref.json()["metrics"][0]["status"] == "blocked"
+
+
+def test_multi_window_frozen_band_and_batch_retry(tmp_path, monkeypatch):
+    from app.api.comparisons_multi import router
+    from app.models.research_batch import ResearchBatchCreateRequest
+    from app.services.analysis.comparison_multi_service import MultiWindowComparisonService
+    from app.services.analysis.connectivity_service import ConnectivityService
+    from app.services.analysis.research_batch_service import ResearchBatchService
+    from app.services.analysis.specparam_service import SpecparamService
+
+    app, rs, prep, sl = _build_test_app(tmp_path)
+    rec = _import_sample_recording(tmp_path, rs, with_montages=True)
+    from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
+    gate = ScientificComputeCoordinator(wait_poll_s=0.005)
+    comparison = ComparisonService(rs, prep, SpecparamService(rs, prep), ConnectivityService(rs, prep), sl,
+                                   compute_coordinator=gate)
+    app.state.multi_comparison_service = MultiWindowComparisonService(comparison, rs, database_path=tmp_path/"multi.db")
+    app.include_router(router)
+    client = TestClient(app)
+    url = "/api/analysis/comparisons/multi-window/"
+    side = dict(recording_id=rec.id, start_s=0, end_s=10, montage_id="m-ref", selected_reference="REF",
+                channel_names=["O1-REF", "O2-REF"], band="custom", custom_low_hz=20, custom_high_hz=25)
+    req = dict(condition_a_windows=[dict(side, window_key="a")],
+               condition_b_windows=[dict(side, window_key="b", channel_names=["O1-REF"])],
+               allow_common_channel_subset=True, metrics=["psd", "rbp"])
+    assert client.post(url+"compute", json=req).status_code == 422
+    digest = client.post(url+"preview", json=req).json()["preview_digest"]
+    actual = client.post(url+"compute", json=dict(req, preview_digest=digest)).json()
+    assert all(s["delta_mean"] == 0 for s in actual["summaries"]), actual
+    assert actual["windows"][0]["evidence"]["channels"] == ["O1-REF"]
+    assert actual["windows"][0]["evidence"]["psd"]["band_hz"] == [20, 25]
+    req["condition_b_windows"][0]["end_s"] = 9
+    assert client.post(url+"compute", json=dict(req, preview_digest=digest)).status_code == 409
+    assert all(s["status"] == "blocked" for s in client.post(url+"preview", json=req).json()["summaries"])
+
+    service = ResearchBatchService(rs, prep, None, database_path=tmp_path/"batch.db", artifact_dir=tmp_path/"results",
+                                   compute_coordinator=gate)
+    import hashlib
+    import re
+    import pytest
+    item = dict(recording_id=rec.id, montage_id="m-ref", window_start_s=1, window_end_s=11,
+                condition_label="PRIVATE_NAME", window_key="=PRIVATE_WINDOW")
+    request = ResearchBatchCreateRequest(recipe=dict(metrics=["psd"]), items=[item, item])
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+    acquired = gate.snapshot()["metrics"]["acquired"]["batch"]
+    assert acquired > 0
+    pending = service.create_and_run(request.model_copy(update={"execute_immediately": False}))
+    with ThreadPoolExecutor(1) as pool, gate.acquire("interactive"):
+        future = pool.submit(service.retry_failed, pending.batch_id)
+        deadline = time.monotonic() + 3
+        while not gate.snapshot()["waiting"]["batch"] and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert gate.snapshot()["waiting"]["batch"] == 1
+        service.cancel_batch(pending.batch_id)
+        assert future.result(timeout=2).status_counts["cancelled"] == 1
+    assert gate.snapshot()["metrics"]["acquired"]["batch"] == acquired
+    assert not list((tmp_path/"results").glob(pending.batch_id+"*"))
+    original = service._run_metric
+    def fail(*args):
+        raise OSError("transient")
+    monkeypatch.setattr(service, "_run_metric", fail)
+    first = service.create_and_run(request)
+    assert first.deduplicated_count == 1 and first.status_counts["failed"] == 1
+    monkeypatch.setattr(service, "_run_metric", original)
+    retried = service.retry_failed(first.batch_id)
+    assert retried.status_counts["succeeded"] == 1, retried.items
+    ref = json.loads(retried.sidecar_json)["asset_back_references"]["row_1"]
+    assert (ref["start_s"], ref["end_s"], ref["input_digest"]) == (1, 11, first.items[0].input_digest)
+
+    for summary in (first, retried):
+        for content in (summary.long_csv, summary.wide_csv, summary.sidecar_json,
+                        summary.report_markdown, summary.report_html):
+            assert "PRIVATE_" not in content
+    assert "<svg" not in first.report_html
+    assert list(csv.DictReader(io.StringIO(first.long_csv)))[0]["value"] == ""
+    info = json.loads(retried.sidecar_json)
+    svg = re.search(r"<svg.*?</svg>", retried.report_html, re.S).group()
+    figure = info["figure_back_references"]["figure_1"]
+    assert figure["row_ids"] == ["row_1"]
+    assert hashlib.sha256(svg.encode()).hexdigest() == figure["svg_sha256"]
+    assert info["wide_column_dictionary"]["psd__alpha__all_channels"] == "uV^2/Hz"
+    assert service.get_summary(first.batch_id).export_sha256 == retried.export_sha256
+    with service._connect() as conn:
+        conn.execute("UPDATE research_batch_items SET payload_json='[]' WHERE batch_id=?", (first.batch_id,))
+    with pytest.raises(ValueError, match="摘要不一致"):
+        service.get_summary(first.batch_id)
+
+    def cancel(recipe, state, *args):
+        service.cancel_batch(state.batch_id)
+        return []
+    monkeypatch.setattr(service, "_run_metric", cancel)
+    stopped = service.create_and_run(request)
+    assert stopped.status_counts["cancelled"] == 1
+    assert not list((tmp_path/"results").glob(stopped.batch_id+"*"))

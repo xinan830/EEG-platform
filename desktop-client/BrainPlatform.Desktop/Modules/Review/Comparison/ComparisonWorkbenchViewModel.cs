@@ -17,7 +17,7 @@ public sealed record ComparisonRowDisplayItem(
     string Status,
     string Reason);
 
-public sealed class ComparisonWorkbenchViewModel : ObservableObject
+public sealed partial class ComparisonWorkbenchViewModel : ObservableObject
 {
     private readonly IComparisonClient? client;
     private FrozenComparisonSide? sideA;
@@ -171,6 +171,7 @@ public sealed class ComparisonWorkbenchViewModel : ObservableObject
 
     private void InvalidateComparisonOutputs(string reason)
     {
+        ResetMultiResults();
         var prior = current;
         current = null;
         prior?.Cancel();
@@ -254,6 +255,7 @@ public sealed class ComparisonWorkbenchViewModel : ObservableObject
 
     private void RaiseStateFlags()
     {
+        RaisePropertyChanged(nameof(CanRunMultiWindow));
         RaisePropertyChanged(nameof(SideADisplay));
         RaisePropertyChanged(nameof(SideBDisplay));
         RaisePropertyChanged(nameof(CanCompute));

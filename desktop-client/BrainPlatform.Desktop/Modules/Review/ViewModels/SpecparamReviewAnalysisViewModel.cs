@@ -139,7 +139,10 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
         private set => SetProperty(ref statusText, value);
     }
 
+    private bool isStale;
     public bool HasData => latestResponse is not null && ActiveChannelResult is not null;
+    public bool CanExport => HasData && !isStale;
+    public void MarkStale(string message) { isStale = true; StatusText = message; RaiseFlags(); }
     public bool HasWarnings => Warnings.Count > 0;
     public string WarningsText => string.Join("  |  ", Warnings);
 
@@ -187,6 +190,7 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
 
     public void Clear(string reason)
     {
+        isStale = false;
         latestResponse = null;
         IsLoading = false;
         StatusText = reason;
@@ -206,6 +210,7 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
 
     public void ApplyResponse(SpecparamAnalyzeResponse response)
     {
+        isStale = false;
         latestResponse = response;
         IsLoading = false;
         StatusText = string.Empty;
@@ -242,6 +247,8 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
         if (latestResponse is not { } res) return null;
         static string Number(double? value, string format = "F6") => value?.ToString(format, CultureInfo.InvariantCulture) ?? "";
         var sb = new StringBuilder();
+        sb.AppendLine($"# algorithm={res.AlgorithmVersion},input_digest={res.Provenance?.GetValueOrDefault("input_digest")}");
+        if (res.Provenance is { Count: > 0 }) sb.AppendLine($"# provenance_json={EscapeCsv(System.Text.Json.JsonSerializer.Serialize(res.Provenance))}");
         sb.AppendLine("Channel,Success,Offset,Exponent,ExponentCILow,ExponentCIHigh,Knee,KneeFreqHz,RSquared,MAE,SignalQuality,AperiodicQuality,PeriodicQuality,ModelQuality,QualityStatus,ReliablePeakCount,TransientPeakCount,PeakCount,AlgorithmVersion,PeaksSummary,EffectiveDurationSeconds,RequestedFreqMinHz,RequestedFreqMaxHz,EffectiveFreqMinHz,EffectiveFreqMaxHz,ValidSubwindowCount,QualityFlags,SpatialCoverageRatio,ExponentIntervalMethod,AperiodicMode");
         foreach (var ch in res.Channels)
         {
@@ -366,12 +373,7 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
         _ => flag,
     }));
 
-    private void RaiseFlags()
-    {
-        RaisePropertyChanged(nameof(HasData));
-        RaisePropertyChanged(nameof(HasWarnings));
-        RaisePropertyChanged(nameof(WarningsText));
-    }
+    private void RaiseFlags() { RaisePropertyChanged(nameof(HasData)); RaisePropertyChanged(nameof(CanExport)); RaisePropertyChanged(nameof(HasWarnings)); RaisePropertyChanged(nameof(WarningsText)); }
 
     private static (string Label, string BgHex, string FgHex) FormatQualityState(string? status, bool compact = false) =>
         (status ?? "unknown").Trim().ToLowerInvariant() switch

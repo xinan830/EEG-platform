@@ -8,7 +8,7 @@ from time import perf_counter
 from fastapi import APIRouter, Request
 
 from app.core.api_contract import error_response
-from app.api.research_analysis_request import execute_request_owned_analysis
+from app.api.research_analysis_request import execute_interactive_analysis
 from app.models.microstates import MicrostatesAnalyzeRequest, MicrostatesAnalyzeResponse
 from app.scientific.contracts.analysis_execution import (
     ResearchAnalysisCancelled,
@@ -29,7 +29,7 @@ async def analyze_microstates(
     started = perf_counter()
     try:
         control = ResearchAnalysisExecutionControl()
-        result = await execute_request_owned_analysis(
+        result = await execute_interactive_analysis(
             request,
             control,
             lambda: request.app.state.microstates_service.analyze(

@@ -69,3 +69,34 @@ def test_cancelled_execution_cannot_publish_cache_entry():
         )
 
     assert cache.get("cancelled", generation) is None
+
+
+def test_byte_budget_lru_replacement_and_oversize_are_independent_of_entry_limit():
+    cache = GenerationBoundedResponseCache[bytes](10, max_bytes=4096)
+    gen = cache.snapshot_generation()
+    for key in "ab":
+        assert cache.put_if_current(key, key, gen, bytes(1500))
+    assert cache.get("a", gen) is not None
+    assert cache.put_if_current("c", "c", gen, bytes(1500))
+    assert cache.get("b", gen) is None
+    assert 3000 <= cache.estimated_bytes <= 4096
+    assert not cache.put_if_current("a", "a", gen, bytes(5000))
+    assert cache.get("a", gen) is None and cache.get("c", gen) is not None
+    assert cache.invalidate_recording("c") == 1
+    assert cache.estimated_bytes == 0
+
+
+def test_nested_result_budget_counts_reused_payload_once_and_clear_releases_it():
+    from pydantic import BaseModel
+
+    class Payload(BaseModel):
+        frames: list[str]
+
+    cache = GenerationBoundedResponseCache[Payload](4, max_bytes=8192)
+    gen = cache.snapshot_generation()
+    data = "a" * 5000
+    assert cache.put_if_current("a", "r", gen, Payload(frames=[data, data]))
+    assert not cache.put_if_current("b", "r", gen, Payload(frames=[data, "b" * 5000]))
+    assert cache.get("a", gen).frames == [data, data]
+    cache.clear()
+    assert cache.estimated_bytes == 0

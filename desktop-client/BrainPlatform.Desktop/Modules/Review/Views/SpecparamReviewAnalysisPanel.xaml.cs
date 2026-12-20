@@ -31,7 +31,8 @@ public partial class SpecparamReviewAnalysisPanel : UserControl
     private void OnExportPngClick(object sender, RoutedEventArgs e)
     {
         var analysis = ResolveAnalysis();
-        if (analysis is null || !analysis.HasData) return;
+        if (analysis is null || !analysis.CanExport) return;
+        var snapshotCsv = analysis.BuildCsvContent();
 
         var dialog = new SaveFileDialog
         {
@@ -40,6 +41,7 @@ public partial class SpecparamReviewAnalysisPanel : UserControl
             FileName = $"specparam-fooof-{DateTime.Now:yyyyMMdd-HHmmss}.png",
         };
         if (dialog.ShowDialog() != true) return;
+        if (!analysis.CanExport || analysis.BuildCsvContent() != snapshotCsv) return;
 
         DashboardRoot.UpdateLayout();
         var width = Math.Max(1, (int)Math.Ceiling(DashboardRoot.ActualWidth));
@@ -61,7 +63,9 @@ public partial class SpecparamReviewAnalysisPanel : UserControl
 
     private void OnExportCsvClick(object sender, RoutedEventArgs e)
     {
-        var csv = ResolveAnalysis()?.BuildCsvContent();
+        var analysis = ResolveAnalysis();
+        if (analysis is null || !analysis.CanExport) return;
+        var csv = analysis.BuildCsvContent();
         if (string.IsNullOrEmpty(csv)) return;
 
         var dialog = new SaveFileDialog
@@ -71,6 +75,7 @@ public partial class SpecparamReviewAnalysisPanel : UserControl
             FileName = $"specparam-fooof-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
         };
         if (dialog.ShowDialog() != true) return;
+        if (!analysis.CanExport || analysis.BuildCsvContent() != csv) return;
 
         File.WriteAllText(dialog.FileName, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
     }

@@ -330,7 +330,10 @@ def test_cache_clear_starts_a_new_flight_while_old_inference_is_running(tmp_path
         finally:
             release_first.set()
         assert first.result(timeout=5) is not second
-    assert service.compute_sleep_staging(recording.id, SleepStagingRequest()) is second
+    cached_copy = service.compute_sleep_staging(recording.id, SleepStagingRequest())
+    assert cached_copy == second and cached_copy is not second
+    second.epochs.clear()
+    assert service.compute_sleep_staging(recording.id, SleepStagingRequest()) == cached_copy
 
 
 def test_real_yasa_endpoint_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

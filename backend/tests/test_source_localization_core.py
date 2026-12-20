@@ -165,3 +165,32 @@ def test_prepared_inverse_matches_mne_and_separates_regularization(monkeypatch):
         )
         np.testing.assert_array_equal(result.scores, np.abs(expected.data))
     assert preparations == [(1 / 9, "sLORETA"), (1 / 25, "sLORETA"), (1 / 9, "dSPM")]
+
+
+def test_source_network_rejects_unsigned_summaries_and_defaults_off():
+    from app.scientific.primitives.source_network_timeseries import (
+        MISSING_SIGNED_SOURCE_TIMESERIES,
+        SOURCE_NETWORK_RESEARCH_ENABLED,
+        SourceNetworkInputError,
+        validate_source_network_input,
+    )
+
+    assert SOURCE_NETWORK_RESEARCH_ENABLED is False
+    for kind in ("rms", "mean", "display_frames", "vertex_colors"):
+        with pytest.raises(SourceNetworkInputError) as exc_info:
+            validate_source_network_input(kind)
+        assert exc_info.value.code == MISSING_SIGNED_SOURCE_TIMESERIES
+
+
+def test_research_network_resolution_gaps_and_signed_estimator():
+    from app.scientific.primitives import source_network_connectivity as net
+    import pytest
+    import numpy as np
+    data = np.random.default_rng(314).normal(size=(8, 1024))
+    with pytest.raises(ValueError, match="resolution"):
+        net.circular_shift_fdr_test(data, 64, n_surrogates=30)
+    data[1, 400] = np.nan
+    with pytest.raises(ValueError, match="continuous"):
+        net.compute_roi_wpli(data, 64)
+    analytic = np.array([[1, 1, 1, 1], [1j, -1j, 1j, -1j]])
+    assert net.debiased_wpli_squared_matrix(analytic, epoch_samples=1)[0, 1] == pytest.approx(-1/3)

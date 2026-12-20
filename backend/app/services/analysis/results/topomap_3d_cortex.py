@@ -11,6 +11,12 @@ import json
 
 import numpy as np
 
+from app.scientific.contracts.source_display import (
+    FSAVERAGE_DISPLAY_MAPPING_ID,
+    FSAVERAGE_DISPLAY_MODEL_ID,
+    FSAVERAGE_DISPLAY_MODEL_VERSION,
+    FSAVERAGE_DISPLAY_NPZ_SHA256,
+)
 from app.services.analysis.results.topomap_3d_assets import MappingAssetsInvalid
 
 CORTEX_NPZ_NAME = "allen_vh_m_cortex_v1.npz"
@@ -19,10 +25,6 @@ FSAVERAGE_NPZ_NAME = "fsaverage_ico5_cortex_v1.npz"
 FSAVERAGE_META_NAME = "fsaverage_ico5_cortex_v1.json"
 FSAVERAGE_DISPLAY_NPZ_NAME = "fsaverage_ico6_cortex_v2.npz"
 FSAVERAGE_DISPLAY_META_NAME = "fsaverage_ico6_cortex_v2.json"
-FSAVERAGE_DISPLAY_MODEL_ID = "fsaverage-ico6-pial-gnm"
-FSAVERAGE_DISPLAY_MODEL_VERSION = "v2"
-FSAVERAGE_DISPLAY_MAPPING_ID = "fsaverage-ico5-to-ico6-pial-barycentric-v1"
-FSAVERAGE_DISPLAY_NPZ_SHA256 = "0e5bcb1f6d234fcebbb4b35445801e878027a8569a602fc62e65d16da145d743"
 
 
 def _b64(array: np.ndarray, dtype: str) -> str:

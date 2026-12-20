@@ -32,7 +32,7 @@ from app.scientific.primitives import (
 )
 from app.services.analysis.source_localization_sampling import SampledTimeSlot
 from app.services.analysis.source_localization_solver_execution import SourceWindowSummary
-from app.services.analysis.results.topomap_3d_cortex import (
+from app.scientific.contracts.source_display import (
     FSAVERAGE_DISPLAY_MAPPING_ID,
     FSAVERAGE_DISPLAY_MODEL_ID,
     FSAVERAGE_DISPLAY_MODEL_VERSION,

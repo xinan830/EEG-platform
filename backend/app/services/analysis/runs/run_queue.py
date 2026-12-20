@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 import json
 import logging
-import math
 import time
 from typing import Any
 from uuid import uuid4
@@ -27,21 +26,13 @@ from app.models.official_algorithm_run import OfficialAlgorithmRunConfig
 from app.services.analysis.runs.run_worker import RunWorker
 from app.services.analysis.runs.offline_window_reuse import OfflineWindowReuse
 from app.algorithm_runtime.offline_execution import execution_provenance
-from app.scientific.contracts.types import SampleRange
+from app.services.analysis.runs.run_coverage import FullCoverageError, validate_full_coverage
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
 from app.services.analysis.spectral_analysis import SpectralAnalysisService
 from app.algorithm_runtime.availability import require_active_algorithm
 
 
 logger = logging.getLogger("brain_platform.run")
-
-
-class FullCoverageError(ValueError):
-    """Raised when a dynamic full Run did not produce a complete window set."""
-
-    def __init__(self, details: dict[str, Any]):
-        self.details = details
-        super().__init__(details.get("message", "完整动态分析窗口覆盖不完整"))
 
 
 class PersistentRunQueue:
@@ -179,7 +170,9 @@ class PersistentRunQueue:
             if self.recordings.analysis_signal_provenance(recording) != resolved["channel_mapping"]["signal_source"]:
                 raise ValueError("CHANNEL_IDENTITY_CHANGED: 分析期间通道身份已变化，请重新提交分析")
             stage_started = time.perf_counter()
-            coverage, window_ranges = self._validate_full_coverage(run, recording, resolved, result, execution_context, total)
+            coverage, window_ranges = validate_full_coverage(
+                self.base.algorithm_runtime_registry, run, recording, resolved, result, execution_context, total,
+            )
             stage_timings_ms["coverage_validation"] = _elapsed_ms(stage_started)
             stage_started = time.perf_counter()
             published_windows = self._offline_window_reuse.publish_full_windows(run=run, resolved=resolved, registry=self.base.algorithm_runtime_registry, source_sha256=recording.source_sha256 or "", result=result, arrays=arrays)
@@ -362,109 +355,6 @@ class PersistentRunQueue:
             duration_s=float(recording.duration_s), window_s=config.dynamic_window_s, step_s=config.refresh_step_s,
             minimum_window_s=policy.minimum_window_s, allow_warmup=policy.allow_warmup)
         return len(frames) or None
-
-    def _validate_full_coverage(
-        self,
-        run: AnalysisRun,
-        recording: Any,
-        resolved: dict[str, Any],
-        result: dict[str, Any],
-        execution_context: RunExecutionContext,
-        total: int | None,
-    ) -> tuple[dict[str, Any] | None, list[dict[str, object]] | None]:
-        """Gate dynamic completion on an explicit, indexable window contract."""
-        if run.analysis_type != "official_algorithm":
-            return None, None
-        config = OfficialAlgorithmRunConfig.model_validate(resolved["config"])
-        if config.mode != "dynamic":
-            return None, None
-
-        module = self.base.algorithm_runtime_registry.get(config.algorithm_id, run.scientific_version)
-        policy = module.manifest.dynamic_policy
-        frames = build_dynamic_analysis_frames(
-            config.time.start_s, config.time.end_s,
-            duration_s=float(recording.duration_s), window_s=config.dynamic_window_s,
-            step_s=config.refresh_step_s, minimum_window_s=policy.minimum_window_s,
-            allow_warmup=policy.allow_warmup,
-        )
-        expected = len(frames)
-        if total != expected or execution_context.completed != expected:
-            raise FullCoverageError({
-                "message": "动态 Run 的执行进度没有覆盖全部计划窗口。",
-                "planned_windows": expected,
-                "progress_total": total,
-                "progress_completed": execution_context.completed,
-            })
-
-        structured = result.get("structured") if isinstance(result, dict) else None
-        metric = result.get("metric") if isinstance(result, dict) else None
-        entries: list[dict[str, Any]] | None = None
-        if isinstance(structured, dict) and isinstance(structured.get("windows"), list):
-            entries = [item for item in structured["windows"] if isinstance(item, dict)]
-            range_keys = ("start_s", "end_s")
-            state_key = "state"
-        elif isinstance(metric, dict) and isinstance(metric.get("series"), list):
-            entries = [item for item in metric["series"] if isinstance(item, dict)]
-            range_keys = ("window_start_s", "window_end_s")
-            state_key = "analysis_state"
-        if entries is None:
-            raise FullCoverageError({
-                "message": "动态 Run 未返回可验证的窗口序列。",
-                "planned_windows": expected,
-                "result_keys": sorted(result) if isinstance(result, dict) else [],
-            })
-        if len(entries) != expected:
-            raise FullCoverageError({
-                "message": "动态 Run 返回的窗口数量与计划不一致。",
-                "planned_windows": expected,
-                "returned_windows": len(entries),
-            })
-
-        allowed_states = {"Complete", "Partial", "Rejected", "Unavailable"}
-        window_ranges: list[dict[str, object]] = []
-        sfreq = float(recording.sfreq)
-        for index, (frame, entry) in enumerate(zip(frames, entries)):
-            state = entry.get(state_key)
-            if state not in allowed_states:
-                raise FullCoverageError({
-                    "message": "动态 Run 包含未知窗口状态。",
-                    "window_index": index, "state": state,
-                })
-            try:
-                start_s = float(entry[range_keys[0]])
-                end_s = float(entry[range_keys[1]])
-            except (KeyError, TypeError, ValueError) as exc:
-                raise FullCoverageError({
-                    "message": "动态 Run 窗口缺少有效的实际范围。",
-                    "window_index": index,
-                }) from exc
-            if not (math.isclose(start_s, frame.window_start_s, rel_tol=0.0, abs_tol=1e-9) and
-                    math.isclose(end_s, frame.window_end_s, rel_tol=0.0, abs_tol=1e-9)):
-                raise FullCoverageError({
-                    "message": "动态 Run 窗口范围与计划不一致。",
-                    "window_index": index,
-                    "planned": {"start_s": frame.window_start_s, "end_s": frame.window_end_s},
-                    "returned": {"start_s": start_s, "end_s": end_s},
-                })
-            if state in {"Rejected", "Unavailable"} and not entry.get("failure"):
-                raise FullCoverageError({
-                    "message": "拒绝或不可用窗口缺少结构化原因。",
-                    "window_index": index, "state": state,
-                })
-            sample_range = SampleRange.from_seconds(start_s, end_s, sfreq)
-            window_ranges.append({
-                "start_sample": sample_range.start_sample,
-                "end_sample": sample_range.end_sample,
-                "state": state,
-                "quality": entry.get("quality"),
-            })
-        return {
-            "state": "complete",
-            "planned_windows": expected,
-            "terminal_windows": len(entries),
-            "rejected_windows": sum(1 for entry in entries if entry.get(state_key) == "Rejected"),
-            "unavailable_windows": sum(1 for entry in entries if entry.get(state_key) == "Unavailable"),
-        }, window_ranges
 
 
 def _elapsed_ms(started: float) -> float:

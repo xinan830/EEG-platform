@@ -41,7 +41,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnGaussianHmmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (GetOpenSlot(GaussianHmmPanelId) is not { } slot || slot.IsClosed) return;
+        if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(GaussianHmmPanelId) is not { } slot || slot.IsClosed) return;
         if (e.PropertyName is nameof(GaussianHmmReviewViewModel.SelectedBand) or
             nameof(GaussianHmmReviewViewModel.SelectedIntervalSeconds) or
             nameof(GaussianHmmReviewViewModel.SelectedBinMs) or
@@ -169,6 +169,7 @@ public sealed partial class RecordingReviewViewModel
             lastHmmRequestKey = reqKey;
             GaussianHmmAnalysis.CursorSeconds = PositionSeconds;
             GaussianHmmAnalysis.ApplyResponse(response);
+            slot.IsStale = false;
             RememberLinkResult(GaussianHmmPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
             slot.AnalysisPreparationText = $"K={response.StateCount} · BIC={response.Convergence.Bic:F0}";
             RaiseActiveSlotPreparationIfSame(slot);

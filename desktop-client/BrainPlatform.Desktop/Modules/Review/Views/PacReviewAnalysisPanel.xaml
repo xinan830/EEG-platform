@@ -20,7 +20,17 @@
                                MaximizeCommand="{Binding MaximizeCommand, FallbackValue={x:Null}}"
                                MaximizeToolTip="{Binding MaximizeToolTip, FallbackValue=放大 / 还原}"
                                IsMaximizeVisible="{Binding CanMaximize, FallbackValue=False}"
-                               IsMaximized="{Binding IsMaximized, FallbackValue=False}">
+                               IsMaximized="{Binding IsMaximized, FallbackValue=False}"
+                               LinkCommand="{Binding LinkCommand, FallbackValue={x:Null}}"
+                               HasLinkBanner="{Binding HasLinkBanner, FallbackValue=False}"
+                               LinkBannerText="{Binding LinkBannerText, FallbackValue=''}"
+                               CanUnlinkTime="{Binding CanUnlinkTime, FallbackValue=False}"
+                               CanUnlinkBand="{Binding CanUnlinkBand, FallbackValue=False}"
+                               CanUnlinkChannel="{Binding CanUnlinkChannel, FallbackValue=False}"
+                               UnlinkTimeCommand="{Binding UnlinkTimeCommand, FallbackValue={x:Null}}"
+                               UnlinkBandCommand="{Binding UnlinkBandCommand, FallbackValue={x:Null}}"
+                               UnlinkChannelCommand="{Binding UnlinkChannelCommand, FallbackValue={x:Null}}"
+                               UnlinkAllCommand="{Binding UnlinkAllCommand, FallbackValue={x:Null}}">
         <shared:AnalysisPanelShell.HeaderContent>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ComboBox ItemsSource="{Binding PacAnalysis.AvailableChannels}"
@@ -49,7 +59,7 @@
                                       FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,12,0" />
                             <Button Content="重新计算" Command="{Binding Owner.RunPacAnalysisCommand}"
                                     Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11.5" Margin="0,0,6,0" />
-                            <Button Content="导出 CSV" Click="OnExportCsvClick"
+                            <Button Content="导出 CSV" Click="OnExportCsvClick" IsEnabled="{Binding PacAnalysis.CanExport}"
                                     Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="26" Padding="10,0" FontSize="11.5" />
                         </StackPanel>
                         <DockPanel LastChildFill="True" VerticalAlignment="Center">

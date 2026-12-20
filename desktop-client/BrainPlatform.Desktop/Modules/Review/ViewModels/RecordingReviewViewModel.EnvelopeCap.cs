@@ -41,7 +41,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnEnvelopeCapPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (GetOpenSlot(EnvelopeCapPanelId) is not { } slot || slot.IsClosed) return;
+        if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(EnvelopeCapPanelId) is not { } slot || slot.IsClosed) return;
         if (e.PropertyName is nameof(EnvelopeCapReviewViewModel.SelectedBand) or
             nameof(EnvelopeCapReviewViewModel.SelectedIntervalSeconds) or
             nameof(EnvelopeCapReviewViewModel.SelectedBinMs) or
@@ -170,6 +170,7 @@ public sealed partial class RecordingReviewViewModel
             lastEnvCapRequestKey = reqKey;
             EnvelopeCapAnalysis.CursorSeconds = PositionSeconds;
             EnvelopeCapAnalysis.ApplyResponse(response);
+            slot.IsStale = false;
             RememberLinkResult(EnvelopeCapPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
             slot.AnalysisPreparationText = $"K={response.StateCount} · ARI={response.Stability.MeanAri:F2}";
             RaiseActiveSlotPreparationIfSame(slot);

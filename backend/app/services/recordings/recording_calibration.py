@@ -43,20 +43,12 @@ def inspect_physical_ranges(raw: Any) -> tuple[list[dict[str, object]], list[dic
     return channels, flagged
 
 
-def inspect_edf_bdf_ranges(path: Any, overrides_json: str | None):
-    import mne
-
-    reader = mne.io.read_raw_bdf if str(path).lower().endswith(".bdf") else mne.io.read_raw_edf
-    raw = reader(path, preload=False, verbose=False)
+def inspect_edf_bdf_ranges(raw: Any, overrides_json: str | None) -> str | None:
+    channels, flagged = inspect_physical_ranges(raw)
     try:
-        channels, flagged = inspect_physical_ranges(raw)
-        try:
-            calibration = validate_overrides(raw, overrides_json, flagged)
-        except ValueError as exc:
-            raise CalibrationValidationError(str(exc), channels, flagged) from exc
-        return channels, flagged, calibration
-    finally:
-        raw.close()
+        return validate_overrides(raw, overrides_json, flagged)
+    except ValueError as exc:
+        raise CalibrationValidationError(str(exc), channels, flagged) from exc
 
 
 def validate_overrides(raw: Any, value: str | None, flagged: list[dict[str, object]]) -> str | None:

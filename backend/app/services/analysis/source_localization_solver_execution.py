@@ -1,6 +1,7 @@
 """Coordinate application requests using the shared MNE inverse operator cache."""
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -9,8 +10,8 @@ from typing import TypeVar
 import numpy as np
 
 from app.scientific.primitives import SourceEstimateResult, SourceLocalizationUnavailableError
-from app.scientific.primitives.source_gate_execution_scope import reuse_source_gate_for_batches
-from app.scientific.primitives.source_localization_gate import _fast_asset_signature
+from app.scientific.primitives import reuse_source_gate_for_batches
+from app.scientific.primitives import source_asset_signature
 from .source_localization_sampling import SampledSourceWindow
 
 _INVERSE_APPLICATION_LOCK = Lock()
@@ -44,7 +45,7 @@ def run_with_source_gate(
                 "源定位资产在本次计算期间发生变化，请重新估计。",
             )
 
-    with reuse_source_gate_for_batches(base, gate, _fast_asset_signature(base)):
+    with reuse_source_gate_for_batches(base, gate, source_asset_signature(base)):
         return run(verify_before_publish)
 
 
@@ -80,6 +81,7 @@ def solve_source_window(
     asset_dir: Path | str | None,
     snr: float,
     check_cancelled: Callable[[], None],
+    chunk_lease: Callable[[], AbstractContextManager] = nullcontext,
 ) -> tuple[SourceEstimateResult, SourceWindowSummary]:
     """Keep display precision independent of batching and compute mean & RMS over all clean samples."""
     if not window.clean_runs:
@@ -89,10 +91,11 @@ def solve_source_window(
         )
 
     def apply(samples: np.ndarray) -> SourceEstimateResult:
-        return execute_source_solve(
-            solve, samples, sfreq_hz, channel_names, asset_dir=asset_dir,
-            snr=snr, check_cancelled=check_cancelled,
-        )
+        with chunk_lease():
+            return execute_source_solve(
+                solve, samples, sfreq_hz, channel_names, asset_dir=asset_dir,
+                snr=snr, check_cancelled=check_cancelled,
+            )
 
     total: np.ndarray | None = None
     total_sq: np.ndarray | None = None

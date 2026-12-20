@@ -1,0 +1,92 @@
+<Window x:Class="BrainPlatform.Desktop.Modules.Review.Views.SignalQualityCenterWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="EEG 信号质量评估中心（原始 vs 处理后）" Width="1120" Height="740"
+        WindowStartupLocation="CenterOwner" Background="#F8FAFC" FontFamily="Microsoft YaHei UI">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="处理后低通:" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11.5" Foreground="#475569" />
+                    <ComboBox Width="76" ItemsSource="{Binding HighHzOptions}" SelectedItem="{Binding SelectedHighHz}" Margin="0,0,10,0" />
+                    <Button Content="运行质量评估" Click="OnAssessClick"
+                            Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="28" Padding="12,0" Margin="0,0,6,0" />
+                    <Button Content="导出 CSV + JSON" Click="OnExportClick" IsEnabled="{Binding CanExport}"
+                            Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="28" Padding="12,0" />
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ConditionBanner}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding StatusText}" FontSize="11.5" Foreground="#475569" Margin="0,2,0,0" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Row="1" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,0,8">
+            <TextBlock Text="{Binding InterpretationNotice}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
+        </Border>
+
+        <Grid Grid.Row="2" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.2*" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <DataGrid Grid.Column="0" ItemsSource="{Binding ChannelRows}" AutoGenerateColumns="False" IsReadOnly="True"
+                      Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" RowHeight="26" HeadersVisibility="Column">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="通道" Binding="{Binding Channel}" Width="68" FontWeight="SemiBold" />
+                    <DataGridTextColumn Header="原始覆盖" Binding="{Binding RawCoverage}" Width="70" />
+                    <DataGridTextColumn Header="有效覆盖" Binding="{Binding EffectiveCoverage}" Width="70" />
+                    <DataGridTextColumn Header="有效时长" Binding="{Binding EffectiveDuration}" Width="72" />
+                    <DataGridTextColumn Header="原始工频" Binding="{Binding RawLineNoise}" Width="82" />
+                    <DataGridTextColumn Header="处理后工频" Binding="{Binding ProcLineNoise}" Width="96" />
+                    <DataGridTextColumn Header="差值" Binding="{Binding DeltaLineNoise}" Width="76" />
+                    <DataGridTextColumn Header="共同样本" Binding="{Binding CommonValidSamples}" Width="72" />
+                    <DataGridTextColumn Header="说明 / 原因" Binding="{Binding StatusNote}" Width="*" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="8">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="时间窗 × 通道异常热图（点击格子跳回波形绝对时间）"
+                               FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding HeatmapCells}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Margin="2" Padding="4,2" MinWidth="54" Height="26"
+                                            Background="{Binding FillHex}" Foreground="#FFFFFF" BorderThickness="0"
+                                            FontSize="10" Content="{Binding Label}" ToolTip="{Binding Tooltip}"
+                                            Click="OnHeatmapCellClick" Tag="{Binding}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <TextBlock Grid.Row="3" FontSize="11" Foreground="#64748B"
+                   Text="注：点击热图格仅定位原始波形绝对时间；是否标坏、剔除或插值完全由研究人员手动决定，系统不自动拒收。" />
+    </Grid>
+</Window>

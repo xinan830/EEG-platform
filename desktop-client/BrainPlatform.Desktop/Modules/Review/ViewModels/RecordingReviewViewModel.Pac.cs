@@ -38,7 +38,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnPacAnalysisPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (PacAnalysis.IsUpdatingChannels || GetOpenSlot(PacPanelId) is not { } slot || slot.IsClosed) return;
+        if (LinkCoordinator.IsProgrammaticSyncActive || PacAnalysis.IsUpdatingChannels || GetOpenSlot(PacPanelId) is not { } slot || slot.IsClosed) return;
         if (e.PropertyName == nameof(PacReviewAnalysisViewModel.SelectedChannel) &&
             PacAnalysis.ActiveChannelResult is { } active &&
             string.Equals(active.Channel, PacAnalysis.SelectedChannel, StringComparison.OrdinalIgnoreCase))
@@ -170,6 +170,7 @@ public sealed partial class RecordingReviewViewModel
             lastPacRequestKey = reqKey;
             lastPacCursorSeconds = PositionSeconds;
             PacAnalysis.ApplyResponse(response);
+            slot.IsStale = false;
             RememberLinkResult(PacPanelId, slot, response.StartSeconds, response.EndSeconds);
             slot.AnalysisPreparationText = $"PAC 就绪 ({response.StartSeconds:F1}–{response.EndSeconds:F1}s)";
             RaiseActiveSlotPreparationIfSame(slot);

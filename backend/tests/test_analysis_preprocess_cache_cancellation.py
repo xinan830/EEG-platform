@@ -87,3 +87,27 @@ def test_shared_preparation_failure_is_propagated_without_retry(error):
         for future in (owner, waiter):
             assert future.exception(timeout=3) is error
     assert not cache._inflight
+
+
+def test_oversize_and_cancelled_preparations_preserve_reusable_sources():
+    cache = AnalysisPreprocessCache(max_resident_bytes=128)
+    small = PreprocessedRecording(np.ones((8, 1)), 250, ("O1",))
+    cache.put("small", "ref", small)
+    large = PreprocessedRecording(np.ones((32, 1)), 250, ("O1",))
+    assert cache.get_or_create("large", "ref", lambda: large) is large
+    assert cache.get("large", "ref") is None
+    assert cache.get("small", "ref") is small
+
+    stopped = Event()
+    def prepare():
+        stopped.set()
+        return small
+
+    def check():
+        if stopped.is_set():
+            raise CancelledError()
+
+    with pytest.raises(CancelledError):
+        cache.get_or_create("other", "avg", prepare, check_cancelled=check)
+    assert cache.get("other", "avg") is None
+    assert not cache._inflight

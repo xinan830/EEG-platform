@@ -41,7 +41,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnDynamicConnectivityPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (GetOpenSlot(DynamicConnectivityPanelId) is not { } slot || slot.IsClosed) return;
+        if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(DynamicConnectivityPanelId) is not { } slot || slot.IsClosed) return;
         if (e.PropertyName is nameof(DynamicConnectivityReviewViewModel.SelectedMetric) or
             nameof(DynamicConnectivityReviewViewModel.SelectedBand) or
             nameof(DynamicConnectivityReviewViewModel.SelectedIntervalSeconds) or
@@ -171,6 +171,7 @@ public sealed partial class RecordingReviewViewModel
             lastDynConnRequestKey = reqKey;
             DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
             DynamicConnectivityAnalysis.ApplyResponse(response);
+            slot.IsStale = false;
             RememberLinkResult(DynamicConnectivityPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
             slot.AnalysisPreparationText = $"K={response.StateCount} · ARI={response.Stability.MeanAri:F2}";
             RaiseActiveSlotPreparationIfSame(slot);

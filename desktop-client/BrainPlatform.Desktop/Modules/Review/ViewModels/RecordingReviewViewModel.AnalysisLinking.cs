@@ -12,6 +12,21 @@ public sealed partial class RecordingReviewViewModel
     public ReviewAnalysisLinkCoordinator LinkCoordinator { get; } = new();
     public bool IsCrossPanelLinkingEnabled => ReviewLinkFeatureGate.IsCrossPanelLinkingEnabled;
     public bool IsComparisonWorkbenchEnabled => ComparisonFeatureGate.IsComparisonWorkbenchEnabled;
+    public bool IsSignalQualityCenterEnabled => BrainPlatform.Desktop.Modules.Review.Quality.SignalQualityFeatureGate.IsSignalQualityCenterEnabled;
+
+    public async Task<SignalQualityCenterViewModel> CreateSignalQualityCenterViewModelAsync()
+    {
+        var (id, _, _) = await EnsureBackendRecordingForPreprocessingAsync(analysisLifetime.Token);
+        var sha = analysisRecording?.SourceSha256;
+        return new SignalQualityCenterViewModel(
+            analysisAlgorithmClient as ISignalQualityClient, id,
+            () => (0.0, Math.Max(0.0, DurationSeconds)),
+            () => ResolveRequiredAnalysisMontage(analysisRecording!)?.Id,
+            () => Preprocessing.BuildPayload(allowArtifactRemoval: true),
+            () => !isDisposing && analysisRecording?.Id == id && analysisRecording.SourceSha256 == sha
+                && !Preprocessing.AreScientificInputsBlocked);
+    }
+
     private ComparisonWorkbenchViewModel? comparisonWorkbench;
     public ComparisonWorkbenchViewModel ComparisonWorkbench =>
         comparisonWorkbench ??= new ComparisonWorkbenchViewModel(analysisAlgorithmClient as IComparisonClient);
@@ -21,6 +36,8 @@ public sealed partial class RecordingReviewViewModel
     {
         if (activeAnalysisSlot is not { IsStale:false } active)
             throw new InvalidOperationException("请先选择已完成分析的面板。");
+        if (!ReviewLinkCapabilities.IsLinkablePanel(active.SourceAlgorithmId))
+            throw new InvalidOperationException($"面板 {active.SourceAlgorithmId} 不支持冻结至 A/B 对比工作台。");
         var snap = CaptureLinkSnapshot(active.SourceAlgorithmId);
         if (snap.Window.OriginDescription.StartsWith("游标对齐窗", StringComparison.Ordinal))
             throw new InvalidOperationException("当前面板没有可冻结的分析窗，请先完成分析。");
@@ -36,9 +53,9 @@ public sealed partial class RecordingReviewViewModel
             MontageId: snap.MontageId,
             SelectedReference: snap.SelectedReference,
             ChannelNames: snap.EffectiveChannels.ToArray(),
-            LowHz: LowPassHz > HighPassHz && HighPassHz > 0 ? HighPassHz : 1.0d,
-            HighHz: LowPassHz > HighPassHz ? LowPassHz : 40.0d,
-            NotchHz: NotchHz > 0 ? NotchHz : null,
+            LowHz: 1.0d,
+            HighHz: 50.0d,
+            NotchHz: 50.0d,
             Band: band is ("delta" or "theta" or "alpha" or "beta" or "gamma" or "low_gamma" or "broadband") ? band :
                 snap.Band is { LowHz: > 0, HighHz: > 0 } ? "custom" : "unselected",
             ConnectivityMetric: ConnectivityAnalysis.SelectedMetric,
@@ -172,6 +189,8 @@ public sealed partial class RecordingReviewViewModel
 
     internal void ResetAllAnalysisLinks()
     {
+        ++syncGeneration;
+        activeSyncLayout = null;
         linkedResults.Clear();
         LinkCoordinator.ResetSession();
         RefreshAllSlotLinkBanners();
@@ -196,10 +215,19 @@ public sealed partial class RecordingReviewViewModel
                 LinkCoordinator.GetTargetState(f.TargetPanelId) != f) continue;
             var preview = ReviewLinkCapabilities.EvaluateTarget(
                 f.TargetPanelId, snapshot, BuildTargetRuntimeInfo(f.TargetPanelId), f.FollowScope);
-            if (!preview.CanApply) continue;
+            if (!preview.CanApply)
+            {
+                if (GetOpenSlot(f.TargetPanelId) is { } blocked)
+                {
+                    blocked.IsStale = true;
+                    blocked.AnalysisPreparationText = preview.BlockingReason ?? "当前联动输入不可用";
+                }
+                continue;
+            }
             var updatedState = LinkCoordinator.Apply(snapshot, preview, LinkApplyMode.FollowSource, f.FollowScope);
             await ApplyLinkStateToTargetSlotAsync(snapshot, preview, updatedState);
-            RefreshSlotLinkBanner(f.TargetPanelId, updatedState);
+            if (LinkCoordinator.GetTargetState(f.TargetPanelId) == updatedState)
+                RefreshSlotLinkBanner(f.TargetPanelId, updatedState);
         }
     }
 

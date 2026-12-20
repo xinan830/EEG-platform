@@ -95,14 +95,18 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
     public EntropyTopomapDto? ActiveTopomap { get => activeTopomap; private set => SetProperty(ref activeTopomap, value); }
     public EntropyChannelResultDto? ActiveChannelResult { get => activeChannelResult; private set => SetProperty(ref activeChannelResult, value); }
 
+    private bool isStale;
     public bool HasData => latestResponse is not null;
+    public bool CanExport => HasData && !isStale;
     public bool HasWarnings => latestResponse?.Warnings is { Count: > 0 };
     public string WarningsText => latestResponse?.Warnings is { Count: > 0 } w ? string.Join("；", w) : string.Empty;
 
     public void SetLoadingStatus(string message) => StatusText = message;
+    public void MarkStale(string message) { isStale = true; StatusText = message; RaiseFlags(); }
 
     public void Clear(string message)
     {
+        isStale = false;
         latestResponse = null;
         channelSelection.Clear(AvailableChannels);
         selectedChannel = string.Empty;
@@ -119,6 +123,7 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
 
     public void ApplyResponse(EntropyAnalyzeResponse response)
     {
+        isStale = false;
         latestResponse = response;
         selectedChannel = channelSelection.ReplaceOptions(
             AvailableChannels, response.ChannelNames, SelectedChannel) ?? string.Empty;
@@ -196,7 +201,8 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
         if (latestResponse is null) return null;
         var res = latestResponse;
         var sb = new StringBuilder();
-        sb.AppendLine($"# recording_id={res.RecordingId},algorithm={res.AlgorithmVersion},antropy={res.AntropyVersion},start_s={res.StartSeconds.ToString(CultureInfo.InvariantCulture)},end_s={res.EndSeconds.ToString(CultureInfo.InvariantCulture)},window_s={res.SegmentWindowSeconds.ToString(CultureInfo.InvariantCulture)},step_s={res.SegmentStepSeconds.ToString(CultureInfo.InvariantCulture)}");
+        sb.AppendLine($"# recording_id={res.RecordingId},algorithm={res.AlgorithmVersion},antropy={res.AntropyVersion},start_s={res.StartSeconds.ToString(CultureInfo.InvariantCulture)},end_s={res.EndSeconds.ToString(CultureInfo.InvariantCulture)},window_s={res.SegmentWindowSeconds.ToString(CultureInfo.InvariantCulture)},step_s={res.SegmentStepSeconds.ToString(CultureInfo.InvariantCulture)},input_digest={res.Provenance?.GetValueOrDefault("input_digest")}");
+        if (res.Provenance is { Count: > 0 }) sb.AppendLine($"# provenance_json={EscapeCsv(System.Text.Json.JsonSerializer.Serialize(res.Provenance))}");
         sb.AppendLine("Channel,PE_Available,PE_Status,PE_Reason,PE_ValidWindows,PE_TotalWindows,PE_Median,PE_Q25,PE_Q75,PE_IQR,SE_Available,SE_Status,SE_Reason,SE_ValidWindows,SE_TotalWindows,SE_Median,SE_Q25,SE_Q75,SE_IQR");
         foreach (var ch in res.Channels)
         {
@@ -217,6 +223,7 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
     private void RaiseFlags()
     {
         RaisePropertyChanged(nameof(HasData));
+        RaisePropertyChanged(nameof(CanExport));
         RaisePropertyChanged(nameof(HasWarnings));
         RaisePropertyChanged(nameof(WarningsText));
     }

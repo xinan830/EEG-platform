@@ -80,6 +80,59 @@ def test_batch_requires_project_recording_and_can_cancel_child(tmp_path: Path):
     assert batches.items(batch.batch_run_id)[0].outcome == "cancelled"
 
 
+def test_research_quality_and_multi_window_stats_boundaries():
+    from app.scientific.primitives.multi_window_stats import compare_condition_summaries, summarize_condition_windows
+    from app.scientific.primitives.signal_quality import compute_line_noise_50hz_db, compute_union_mask
+
+    assert int(np.count_nonzero(compute_union_mask(1000, [(100, 400), (300, 500)]))) == 400
+    sig = np.random.default_rng(0).normal(0, 1e-6, size=2000)
+    val, reason = compute_line_noise_50hz_db(sig, 500.0, effective_lowpass_hz=40.0)
+    assert val is None and reason == "LOWPASS_TRUNCATES_LINE_BAND"
+
+    from app.scientific.primitives.signal_quality import evaluate_channel_quality
+    excluded, _ = evaluate_channel_quality(sig, None, 500.0, start_sample=0)
+    assert excluded["raw_available_samples"] == len(sig) and excluded["effective_duration_s"] == 0
+
+    s = summarize_condition_windows([1.0, 3.0, 5.0, None], [10.0, 10.0, 10.0, 0.0])
+    assert (s.n_valid, s.n_excluded, s.mean, s.median, s.sample_std) == (3, 1, 3.0, 3.0, 2.0)
+    assert compare_condition_summaries(s, s, metric_name="microstate_label", unit="label").status == "blocked"
+
+
+def test_quality_spectrum_does_not_bridge_gaps_or_mix_display_windows():
+    from app.scientific.primitives.signal_quality import evaluate_channel_quality, compute_line_noise_50hz_db
+
+    rng = np.random.default_rng(41)
+    fragments = rng.normal(size=301)
+    fragments[150] = np.nan
+    result, _ = evaluate_channel_quality(fragments, None, 128, start_sample=0)
+    for metric in ("suspected_emg", "suspected_eog"):
+        assert result[metric]["unavailable_reason"] == "INSUFFICIENT_SAMPLES"
+        assert result[metric]["value"] is None
+
+    raw = rng.normal(size=140 * 128)
+    raw[64 * 256] = np.nan
+    _, windows = evaluate_channel_quality(raw, None, 128, start_sample=128)
+    assert len(windows) == 69
+    for w in windows:
+        start = w["start_sample"] - 128
+        value, reason = compute_line_noise_50hz_db(raw[start:start+512], 128)
+        assert w["raw_line_noise_reason"] == reason
+        assert w["raw_line_noise_db"] == (round(value, 4) if value is not None else None)
+
+
+def test_quality_dictionary_versioned_and_legacy_contract(monkeypatch):
+    from app.services.analysis.signal_quality_service import SignalQualityService
+
+    monkeypatch.setattr(app.state, "signal_quality_service", SignalQualityService(None, None), raising=False)
+    client = TestClient(app)
+    route = "/api/signal-quality/dictionary"
+    payload = client.get(route + "?include_versions=true").json()
+    assert payload["algorithm_version"] and payload["threshold_version"]
+    assert payload["metrics"] == client.get(route).json()
+    hints = [m for m in payload["metrics"] if m["id"] in ("suspected_emg", "suspected_eog")]
+    assert len(hints) == 2 and all(m["window_s"] == 2 and m["step_s"] == 1 for m in hints)
+
+
 def test_batch_api_returns_project_scoped_queue_items(tmp_path: Path):
     recordings, projects, queue, batches = _service(tmp_path)
     recording_id = _recording(recordings, "api.edf", '["F3"]', 10)

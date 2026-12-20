@@ -75,6 +75,7 @@ from app.services.live_analysis.live_scientific_preprocessing import LiveScienti
 from app.services.live_analysis.live_spectral_algorithms import LiveSpectrumAlgorithm
 from app.services.live_analysis.live_topomap_algorithm import LiveTopomapAlgorithm
 from app.services.analysis.windows.on_demand_dynamic import DynamicWindowService
+from app.research_workflow_wiring import bind_analysis_caches, wire_research_workflow
 from app.services.analysis.windows.cache_maintenance import CacheMaintenanceService
 from app.core.cache_maintenance_gate import CacheMaintenanceGate, CacheMaintenanceMiddleware
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
@@ -232,20 +233,6 @@ app.state.dynamic_window_service = DynamicWindowService(
 app.state.topomap_service = TopomapService(
     app.state.result_service, app.state.run_service, app.state.dynamic_window_service,
 )
-app.state.cache_maintenance_service = CacheMaintenanceService(
-    app.state.dynamic_window_service, app.state.run_service._offline_window_reuse.artifacts,
-    lambda: (
-        app.state.offline_scientific_preprocessing_service.clear_caches(),
-        app.state.sleep_staging_service.clear_caches(),
-        app.state.microstates_service.clear_caches(),
-        app.state.specparam_service.clear_caches(),
-        app.state.entropy_service.clear_caches(),
-        app.state.pac_service.clear_caches(),
-        app.state.dynamic_connectivity_service.clear_caches(),
-        app.state.envelope_cap_service.clear_caches(),
-        app.state.gaussian_hmm_service.clear_caches(),
-    ),
-)
 app.state.result_scalars_service = ResultScalarsService(app.state.dynamic_window_service)
 app.state.custom_frequency_inspection_service = CustomFrequencyInspectionService(app.state.dynamic_window_service)
 app.state.topomap_3d_service = Topomap3DService()
@@ -296,6 +283,7 @@ app.state.comparison_service = ComparisonService(
     app.state.specparam_service,
     app.state.connectivity_service,
     app.state.source_localization_service,
+    compute_coordinator=app.state.scientific_compute_coordinator,
 )
 app.state.sleep_staging_service = SleepStagingService(
     app.state.recording_service,
@@ -304,15 +292,10 @@ app.state.sleep_staging_service = SleepStagingService(
 app.state.sleep_microstructure_service = SleepMicrostructureService(
     app.state.recording_service, app.state.sleep_staging_service,
 )
-app.state.recording_service.add_delete_listener(app.state.sleep_staging_service.invalidate_recording)
-app.state.recording_service.add_delete_listener(app.state.microstates_service.invalidate_recording)
-app.state.recording_service.add_delete_listener(app.state.specparam_service.invalidate_recording)
-app.state.recording_service.add_delete_listener(app.state.entropy_service.invalidate_recording)
-app.state.recording_service.add_delete_listener(app.state.pac_service.invalidate_recording)
-app.state.recording_service.add_delete_listener(app.state.dynamic_connectivity_service.invalidate_recording)
-app.state.recording_service.add_delete_listener(app.state.envelope_cap_service.invalidate_recording)
-app.state.recording_service.add_delete_listener(app.state.gaussian_hmm_service.invalidate_recording)
-app.state.recording_service.add_delete_listener(app.state.source_localization_service.invalidate_recording)
+app.state.cache_maintenance_service = CacheMaintenanceService(
+    app.state.dynamic_window_service, app.state.run_service._offline_window_reuse.artifacts,
+    bind_analysis_caches(app),
+)
 app.include_router(recordings_router)
 app.include_router(preprocessing_router)
 app.include_router(signal_preview_router)
@@ -350,6 +333,7 @@ app.include_router(entropy_router)
 app.include_router(pac_router)
 app.include_router(source_localization_router)
 app.include_router(comparisons_router)
+wire_research_workflow(app)
 
 
 @app.get("/api/health")

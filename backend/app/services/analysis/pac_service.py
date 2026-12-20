@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
+from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 import hashlib
 from contextlib import nullcontext
 
@@ -12,7 +12,6 @@ from app.scientific.contracts.preprocessing import OfflinePreprocessingSpec, Sci
 from app.services.analysis.pac_execution import PacExecutionControl
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
 import json
-from threading import RLock
 from typing import Any
 
 import numpy as np
@@ -41,25 +40,15 @@ class PacService:
     def __init__(self, recordings: Any, offline_preprocessing: Any, *, max_cache_entries: int = 24,
                  compute_coordinator: ScientificComputeCoordinator | None = None) -> None:
         self._coordinator = compute_coordinator
-        self._generation = 0
         self._recordings = recordings
         self._offline_preprocessing = offline_preprocessing
-        self._max_cache_entries = max(4, int(max_cache_entries))
-        self._cache_lock = RLock()
-        self._cache: OrderedDict[str, tuple[str, PacAnalyzeResponse]] = OrderedDict()
+        self._cache = GenerationBoundedResponseCache[PacAnalyzeResponse](max_cache_entries)
 
     def clear_caches(self) -> None:
-        with self._cache_lock:
-            self._generation += 1
-            self._cache.clear()
+        self._cache.clear()
 
     def invalidate_recording(self, recording_id: str) -> int:
-        with self._cache_lock:
-            self._generation += 1
-            keys = [k for k, (rid, _) in self._cache.items() if rid == recording_id]
-            for k in keys:
-                self._cache.pop(k, None)
-            return len(keys)
+        return self._cache.invalidate_recording(recording_id)
 
     @staticmethod
     def _build_cache_key(
@@ -85,8 +74,7 @@ class PacService:
     ) -> PacAnalyzeResponse:
         """Admit bounded interactive computation and propagate cancellation to every stage."""
         control = execution_control or PacExecutionControl(request_id)
-        with self._cache_lock:
-            generation = self._generation
+        generation = self._cache.snapshot_generation()
         lease = (self._coordinator.acquire("interactive", control.check_cancelled)
                  if self._coordinator is not None else nullcontext())
         with lease:
@@ -135,16 +123,16 @@ class PacService:
             recording_id, str(getattr(getattr(prepared, "contract", None), "identity", None)
                 or getattr(prepared, "source_identity", "") or ""), roles_sig, request,
         )
-        with self._cache_lock:
-            control.check_cancelled()
-            if generation != self._generation:
-                raise PacUnavailableError("PAC_SOURCE_INVALIDATED", "计算期间输入已更新，请重新计算。")
-            cached = self._cache.get(cache_key)
-            if cached is not None:
-                self._cache.move_to_end(cache_key)
-                response = cached[1].model_copy(deep=True)
-                response.provenance["request_id"] = request_id
-                return response
+        control.check_cancelled()
+        response = self._cache.get(cache_key, generation)
+        control.check_cancelled()
+        if generation != self._cache.snapshot_generation():
+            raise PacUnavailableError("PAC_SOURCE_INVALIDATED", "计算期间输入已更新，请重新计算。")
+        if response is not None:
+            response.provenance["request_id"] = request_id
+            if isinstance(response.provenance.get("effective_evidence"), dict):
+                response.provenance["effective_evidence"]["request_id"] = request_id
+            return response
 
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
@@ -272,7 +260,7 @@ class PacService:
             effective_channels=selected_channels, excluded_channels=excluded_non_cortical,
             selected_reference=str(provenance_info.get("montage_name") or provenance_info.get("analysis_reference") or ""),
             effective_reference=str(provenance_info.get("montage_name") or provenance_info.get("analysis_reference") or ""),
-            preprocessing_identity=str(getattr(prepared, "source_identity", "") or ""),
+            preprocessing_identity=str(getattr(getattr(prepared, "contract", None), "identity", None) or getattr(prepared, "source_identity", "") or ""),
             band_id="pac_comodulogram", low_hz=float(request.low_hz), high_hz=float(request.high_hz),
             unit="tort_mi", quality_status="valid", sample_start=start_sample, sample_end=end_sample,
             request_id=request_id,
@@ -343,12 +331,9 @@ class PacService:
             },
         )
         control.check_cancelled()
-        with self._cache_lock:
-            control.check_cancelled()
-            if generation != self._generation:
-                raise PacUnavailableError("PAC_SOURCE_INVALIDATED", "计算期间输入已更新，请重新计算。")
-            self._cache[cache_key] = (recording_id, response.model_copy(deep=True))
-            self._cache.move_to_end(cache_key)
-            while len(self._cache) > self._max_cache_entries:
-                self._cache.popitem(last=False)
+        snapshot = self._cache.copy_value(response)
+        control.check_cancelled()
+        self._cache.put_snapshot_if_current(cache_key, recording_id, generation, snapshot)
+        if generation != self._cache.snapshot_generation():
+            raise PacUnavailableError("PAC_SOURCE_INVALIDATED", "计算期间输入已更新，请重新计算。")
         return response

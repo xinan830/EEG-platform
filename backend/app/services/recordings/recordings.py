@@ -66,7 +66,6 @@ class RecordingService:
         created_at = datetime.now(timezone.utc).isoformat()
         source_sha256 = hashlib.sha256(raw_bytes).hexdigest()
         file_size_bytes = len(raw_bytes)
-        (self.storage_dir / stored_name).write_bytes(raw_bytes)
 
         recording = RecordingSummary(
             id=recording_id,
@@ -78,7 +77,15 @@ class RecordingService:
             file_size_bytes=file_size_bytes,
             import_version=RECORDING_IMPORT_VERSION,
         )
-        self._catalog.insert_source(recording)
+        path = self.storage_dir / stored_name
+        target = path.open("xb")
+        try:
+            with target:
+                target.write(raw_bytes)
+            self._catalog.insert_source(recording)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
         return recording
 
     def create_imported_recording(self, original_name: str, suffix: str, raw_bytes: bytes) -> RecordingSummary:
@@ -90,9 +97,11 @@ class RecordingService:
         except Exception:
             self._delete_recording(recording)
             raise ValueError("无法读取 BDF/EDF 脑电文件") from None
-        self._set_metadata(
-            recording.id, sfreq, duration_s, channels, channel_types, channel_units
-        )
+        try:
+            self._set_metadata(recording.id, sfreq, duration_s, channels, channel_types, channel_units)
+        except BaseException:
+            self._delete_recording(recording)
+            raise
         return self.require_recording(recording.id)
 
     def register_wpf_recording(

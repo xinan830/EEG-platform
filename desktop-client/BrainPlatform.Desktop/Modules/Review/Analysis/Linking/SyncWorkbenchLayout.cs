@@ -1,0 +1,71 @@
+using System.Text.Json.Serialization;
+
+namespace BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
+
+public sealed record SyncWorkbenchPanelConfig(
+    [property: JsonPropertyName("panel_id")] string PanelId,
+    [property: JsonPropertyName("display_mode")] string DisplayMode,
+    [property: JsonPropertyName("follow_scope")] LinkFieldScope FollowScope,
+    [property: JsonPropertyName("is_locked")] bool IsLocked = false,
+    [property: JsonPropertyName("window_span_s")] double? WindowSpanS = null,
+    [property: JsonPropertyName("band_id")] string? BandId = null);
+
+/// <summary>Versioned layout storing ONLY panel list, display settings, and transferable parameters (no raw data, paths, subject IDs, ICA, or results).</summary>
+public sealed record SyncWorkbenchLayout(
+    [property: JsonPropertyName("schema_version")] string SchemaVersion,
+    [property: JsonPropertyName("layout_id")] string LayoutId,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("time_source_panel_id")] string TimeSourcePanelId,
+    [property: JsonPropertyName("optional_band_id")] string? OptionalBandId,
+    [property: JsonPropertyName("panels")] IReadOnlyList<SyncWorkbenchPanelConfig> Panels)
+{
+    public const string CurrentSchemaVersion = "sync-workbench-layout-v1";
+
+    private static readonly string[] ForbiddenTokens =
+    [
+        "c:\\", "d:\\", "/users/", "storage/", "ica_decision", "source_sha256",
+        "subject_id", "recording_id", "raw_eeg", "edf", "bdf", "patient_name",
+    ];
+
+    public static SyncWorkbenchLayout CreateDefaultFourPanelPreset() => new(
+        SchemaVersion: CurrentSchemaVersion,
+        LayoutId: "preset-four-panel-sync-v1",
+        Name: "四联同步工作台（PSD · 功率地形图 · 模板源定位 · 静态连接）",
+        TimeSourcePanelId: "psd",
+        OptionalBandId: "alpha",
+        Panels:
+        [
+            new("psd", "spectrum", LinkFieldScope.None, IsLocked: false, WindowSpanS: 20.0, BandId: "alpha"),
+            new("rbp", "power_topomap", LinkFieldScope.TimeWindow | LinkFieldScope.FrequencyBand, IsLocked: false, WindowSpanS: 20.0, BandId: "alpha"),
+            new("source_localization", "template_3d_rms", LinkFieldScope.TimeWindow | LinkFieldScope.FrequencyBand, IsLocked: false, WindowSpanS: 20.0, BandId: "alpha"),
+            new("connectivity", "static_matrix", LinkFieldScope.TimeWindow | LinkFieldScope.FrequencyBand, IsLocked: false, WindowSpanS: 20.0, BandId: "alpha"),
+        ]);
+
+    public (bool IsValid, string? Reason) ValidateSafe()
+    {
+        if (!string.Equals(SchemaVersion, CurrentSchemaVersion, StringComparison.Ordinal))
+            return (false, $"不支持的布局版本：{SchemaVersion}（当前 {CurrentSchemaVersion}）");
+        if (string.IsNullOrWhiteSpace(LayoutId) || string.IsNullOrWhiteSpace(Name))
+            return (false, "布局标识或名称为空。");
+        if (Panels is null || Panels.Count == 0)
+            return (false, "布局未包含任何分析面板。");
+        if (Panels.Any(p => p is null) || Panels.Select(p => p.PanelId).Distinct().Count() != Panels.Count ||
+            !Panels.Any(p => p.PanelId == TimeSourcePanelId))
+            return (false, "布局来源缺失或面板重复。");
+        foreach (var p in Panels)
+        {
+            if ((p.FollowScope & ~LinkFieldScope.All) != 0 ||
+                p.WindowSpanS is double span && (!double.IsFinite(span) || span <= 0))
+                return (false, "无效跟随范围或时间跨度。");
+            if (string.IsNullOrWhiteSpace(p.PanelId) || !ReviewLinkCapabilities.IsLinkablePanel(p.PanelId))
+                return (false, $"布局包含不支持同步的面板：{p.PanelId}");
+        }
+        return (true, null);
+    }
+
+    public static bool ContainsForbiddenPayload(string json)
+    {
+        var lower = json.ToLowerInvariant();
+        return ForbiddenTokens.Any(tok => lower.Contains(tok, StringComparison.Ordinal));
+    }
+}

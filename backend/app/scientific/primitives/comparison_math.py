@@ -9,7 +9,8 @@ from typing import Any, Sequence
 import numpy as np
 
 from app.scientific.contracts.analysis import FREQUENCY_BANDS_HZ
-from app.scientific.primitives import canonical_channel_key, band_power
+from .connectivity import canonical_channel_key
+from .spectral import band_power
 
 
 @dataclass(frozen=True)

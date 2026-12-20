@@ -376,3 +376,19 @@ def test_connectivity_http_endpoint_computes_real_window_and_excludes_reference_
 
     assert missing_resp.status_code == 404
     assert missing_resp.json()["code"] == "RECORDING_NOT_FOUND"
+
+
+def test_ambiguous_formula_preserves_spectral_row_but_cannot_create_a_site_or_edge():
+    from app.services.analysis.cortical_inputs import select_cortical_channels
+
+    names = ("O2", "F3", "O1", "ECG")
+    formulas = [{"name": name, "positive": name, "negative_kind": "originalhardwarereference"}
+                for name in names[:3]]
+    formulas.append({**formulas[1], "name": " f3 "})
+    inputs = (names, {"o1", "o2", "f3"}, {"formulas": formulas}, ["ECG"])
+    edges = select_cortical_channels(*inputs, require_single=True, check_cancelled=lambda: None)
+    rows = select_cortical_channels(*inputs, require_single=False, check_cancelled=lambda: None)
+    assert edges.indices == [0, 2] and edges.channels == ["O2", "O1"]
+    assert edges.excluded == ["ECG", "F3"]
+    assert rows.channels == ["O2", "F3", "O1"]
+    assert rows.labels == edges.labels == {"O2": "O2", "O1": "O1"}

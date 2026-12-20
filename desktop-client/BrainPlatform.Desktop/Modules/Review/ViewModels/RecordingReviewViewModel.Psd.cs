@@ -17,7 +17,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnPsdPresentationChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (GetOpenSlot("psd") is not { } psdSlot) return;
+        if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot("psd") is not { } psdSlot) return;
         if (e.PropertyName == nameof(PsdReviewAnalysisViewModel.SelectedChannel))
             PsdAnalysis.RefreshDisplayedSpectrum();
         if (e.PropertyName == nameof(PsdReviewAnalysisViewModel.SelectedScope))

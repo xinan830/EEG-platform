@@ -100,12 +100,16 @@ public sealed class PacReviewAnalysisViewModel : ObservableObject
     public PacChannelResultDto? ActiveChannelResult { get => activeChannelResult; private set => SetProperty(ref activeChannelResult, value); }
     public IReadOnlyList<double> PhaseFreqsHz => latestResponse?.PhaseFreqsHz ?? [];
     public IReadOnlyList<double> AmpFreqsHz => latestResponse?.AmpFreqsHz ?? [];
+    private bool isStale;
     public bool HasData => latestResponse is not null;
+    public bool CanExport => HasData && !isStale;
     public bool HasWarnings => latestResponse?.Warnings is { Count: > 0 };
     public string WarningsText => latestResponse?.Warnings is { Count: > 0 } w ? string.Join("；", w) : string.Empty;
 
+    public void MarkStale(string message) { isStale = true; StatusText = message; RaiseAll(); }
     public void SetLoadingStatus(string message)
     {
+        isStale = false;
         latestResponse = null;
         ActiveChannelResult = null;
         DetailRows.Clear();
@@ -140,6 +144,7 @@ public sealed class PacReviewAnalysisViewModel : ObservableObject
 
     public void Clear(string message)
     {
+        isStale = false;
         latestResponse = null;
         channelSelection.Clear(AvailableChannels);
         selectedChannel = string.Empty;
@@ -156,6 +161,7 @@ public sealed class PacReviewAnalysisViewModel : ObservableObject
 
     public void ApplyResponse(PacAnalyzeResponse response)
     {
+        isStale = false;
         latestResponse = response;
         var chList = response.AvailableCorticalChannels.Count > 0 ? response.AvailableCorticalChannels : response.ChannelNames;
         selectedChannel = channelSelection.ReplaceOptions(
@@ -264,6 +270,7 @@ public sealed class PacReviewAnalysisViewModel : ObservableObject
         RaisePropertyChanged(nameof(PhaseFreqsHz));
         RaisePropertyChanged(nameof(AmpFreqsHz));
         RaisePropertyChanged(nameof(HasData));
+        RaisePropertyChanged(nameof(CanExport));
         RaisePropertyChanged(nameof(HasWarnings));
         RaisePropertyChanged(nameof(WarningsText));
     }

@@ -13,6 +13,8 @@ from app.scientific.primitives import (
 )
 from app.services.recordings.bad_channel_reader import predict_excluded_output_channels
 from app.services.recordings.recording_channel_roles import source_channel_identities
+from .envelope_execution import EnvelopeAnalysisExecutionControl
+from .shared_spectrum import shared_spectrum
 from .montage_formula_validation import index_montage_formulas, validate_common_reference_group
 from .source_localization_bands import SOURCE_LOCALIZATION_BAND_PRESETS, build_window_artifact_mask
 
@@ -56,7 +58,7 @@ def metric_request(metric, side):
             raise ValueError("功能连接不支持该频段，请明确选择频段")
         return ConnectivityWindowRequest(**shared, metric=side.connectivity_metric, band=side.band)
     if metric == "specparam":
-        shared.update(low_hz=1.0, high_hz=50.0, notch_hz=50.0)
+        shared.update(low_hz=1.0, high_hz=50.0, notch_hz=side.notch_hz)
         return SpecparamAnalyzeRequest(**shared, aperiodic_mode=side.specparam_mode,
                                        freq_min_hz=side.specparam_freq_min_hz,
                                        freq_max_hz=side.specparam_freq_max_hz, max_n_peaks=side.specparam_max_peaks)
@@ -102,30 +104,39 @@ def selected_indices(actual, requested):
     return indices
 
 
-def welch(recordings, prep, side):
-    target = recordings.select_analysis_montage(recordings.require_recording(side.recording_id), side.montage_id)
+def welch(recordings, prep, side, *, target=None, check=None):
+    target = target if target is not None else recordings.select_analysis_montage(recordings.require_recording(side.recording_id), side.montage_id)
     spec = OfflinePreprocessingSpec(
         ScientificFilterSpec(side.low_hz, side.high_hz, side.notch_hz, scope="contiguous_clean_segments"),
         *side.preprocessing.to_specs())
     prepared = prep.prepare_continuous(target, low_hz=side.low_hz, high_hz=side.high_hz,
-                                       notch_hz=side.notch_hz, preprocessing_spec=spec)
+                                       notch_hz=side.notch_hz, preprocessing_spec=spec,
+                                       execution_context=EnvelopeAnalysisExecutionControl(check) if check else None)
     rate = float(prepared.sfreq)
     start, stop = (int(np.floor(t*rate)) for t in (side.start_s, side.end_s))
     if stop > len(prepared.data) or stop <= start:
         raise ValueError("有效样本范围与冻结窗口不匹配")
     indices = selected_indices(prepared.channel_names, side.channel_names)
     labels = [prepared.channel_names[i] for i in indices]
-    data = np.array(prepared.data[start:stop, indices], dtype=float, copy=True)
+    # Advanced indexing already creates an independent channel selection for masking.
+    data = prepared.data[start:stop, indices]
     if spec.artifact_rejection.policy == "reject":
         for col, name in enumerate(labels):
             mask = build_window_artifact_mask(prepared.artifact_intervals, [name], start, len(data))
             data[mask, col] = np.nan
-    est = DEFAULT_SPECTRAL_GATEWAY.welch_annotated_channels(data, rate, low_hz=side.low_hz, high_hz=side.high_hz)
+    finite = np.isfinite(data)
+    mask_sha = hashlib.sha256(finite.tobytes()).hexdigest()
+    est = shared_spectrum(
+        DEFAULT_SPECTRAL_GATEWAY, data, rate, preprocessing=prep, quality_policy="per_channel_annotation",
+        low_hz=side.low_hz, high_hz=side.high_hz, channel_names=labels,
+        source_array=prepared.data, window_start_sample=start, check=check,
+        mask_key=mask_sha if spec.artifact_rejection.policy == "reject" else None,
+    )
     if getattr(est,"gate_failed",None) or est.freqs.size < 2 or est.psd.size == 0:
         raise ValueError("有效 Welch 分段不足")
     evidence = dict(filter_hz=[side.low_hz,side.high_hz],notch_hz=side.notch_hz,start_sample=start, end_sample=stop, channels=labels, sfreq_hz=rate,
-                    finite_samples=np.isfinite(data).sum(axis=0).tolist(),
-                    mask_sha256=hashlib.sha256(np.isfinite(data).tobytes()).hexdigest(),
+                    finite_samples=finite.sum(axis=0).tolist(),
+                    mask_sha256=mask_sha,
                     preprocessing_id=str(getattr(getattr(prepared,"contract",None),"identity","")))
     return est.freqs, est.psd.T * 1e12, labels, evidence
 
@@ -136,3 +147,8 @@ def selected_network(response, side):
     if len(idx) < 2 or len(idx) != len(wanted) or {canonical_channel_key(response.channels[i]) for i in idx} != wanted:
         raise ValueError("实际连接电极与冻结的有效通道集合不一致")
     return np.asarray(response.matrix)[np.ix_(idx,idx)], [response.channels[i] for i in idx]
+
+
+def spectral_side(side, metric):
+    """RBP always uses the full five-band denominator, including Gamma."""
+    return side.model_copy(update={"low_hz": 1.0, "high_hz": 50.0}) if metric == "rbp" else side

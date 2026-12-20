@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import fields
 import json
 from typing import Optional
 
@@ -41,7 +41,7 @@ def _custom_montage(value: str | None) -> list[dict[str, object]] | None:
 
 
 def _serialize(recording: RecordingSummary) -> dict:
-    data = asdict(recording)
+    data = {field.name: getattr(recording, field.name) for field in fields(RecordingSummary)}
     data["channels"] = list(recording.channels)
     data["montage_catalogue"] = list(recording.montage_catalogue)
     return data

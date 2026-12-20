@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from app.core.api_contract import error_response
-from app.api.research_analysis_request import execute_request_owned_analysis
+from app.api.research_analysis_request import execute_interactive_analysis
 from app.models.entropy import EntropyAnalyzeRequest, EntropyAnalyzeResponse
 from app.scientific.contracts.artifact_removal import IcaReviewError
 from app.services.analysis.entropy_service import EntropyService, EntropyUnavailableError
@@ -32,7 +32,7 @@ async def analyze_entropy_endpoint(
     try:
         control = ResearchAnalysisExecutionControl()
         request_id = getattr(request.state, "request_id", None)
-        response = await execute_request_owned_analysis(
+        response = await execute_interactive_analysis(
             request,
             control,
             lambda: _service(request).analyze(

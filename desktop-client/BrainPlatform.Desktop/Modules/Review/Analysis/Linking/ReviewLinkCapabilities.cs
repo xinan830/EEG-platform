@@ -23,6 +23,10 @@ public static class ReviewLinkCapabilities
         "entropy", "microstates", "pac",
     ];
 
+    public static bool IsLinkablePanel(string? panelId) =>
+        !string.IsNullOrWhiteSpace(panelId) &&
+        AllTargetPanelIds.Contains(panelId, StringComparer.OrdinalIgnoreCase);
+
     public static ReviewLinkTargetPreview EvaluateTarget(
         string targetPanelId,
         ReviewAnalysisLinkSnapshot snapshot,
@@ -43,7 +47,8 @@ public static class ReviewLinkCapabilities
 
         if (requestedScope.HasFlag(LinkFieldScope.TimeWindow))
         {
-            var (winOutcome, resolvedWin, winBlock) = EvaluateTimeWindow(targetPanelId, snapshot, runtime);
+            var (winOutcome, resolvedWin, winBlock) = EvaluateTimeWindow(
+                targetPanelId, snapshot, runtime, inheritBand: requestedScope.HasFlag(LinkFieldScope.FrequencyBand));
             outcomes.Add(winOutcome);
             effWindow = resolvedWin;
             blockingReason ??= winBlock;
@@ -87,7 +92,7 @@ public static class ReviewLinkCapabilities
     }
 
     private static (LinkFieldOutcome Outcome, ReviewLinkedWindow? Window, string? BlockReason) EvaluateTimeWindow(
-        string targetPanelId, ReviewAnalysisLinkSnapshot snapshot, ReviewLinkTargetRuntimeInfo runtime)
+        string targetPanelId, ReviewAnalysisLinkSnapshot snapshot, ReviewLinkTargetRuntimeInfo runtime, bool inheritBand)
     {
         var w = snapshot.Window;
         if (!w.IsValid)
@@ -96,6 +101,7 @@ public static class ReviewLinkCapabilities
             return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, $"超出录音长度 {runtime.RecordingDurationSeconds:F1} s"), null, $"请求区间超出录音时长 {runtime.RecordingDurationSeconds:F1} s，请显式调整窗口。");
 
         var span = w.DurationSeconds;
+        var effectiveFiveBand = inheritBand ? MatchStandardFiveBandId(snapshot.Band) : runtime.CurrentBandId?.Trim().ToLowerInvariant();
         switch (targetPanelId)
         {
             case "source_localization":
@@ -103,24 +109,27 @@ public static class ReviewLinkCapabilities
                     return (new("时间窗", LinkFieldResolutionStatus.Blocked, "门禁未开放", runtime.SourceLocalizationGateReason ?? "模板源定位门禁未通过"), null, runtime.SourceLocalizationGateReason ?? "模板源定位门禁未通过。");
                 if (span < 4.0d || span > 60.0d)
                     return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, "源定位要求 4–60 s 区间，请显式改窗（禁止偷换窗口）"), null, $"3D 源定位要求 4–60 s 区间（当前 {span:F1} s），请在上方显式调整窗口。");
-                if (snapshot.Band is { HasExplicitBounds: true } b &&
+                var slBandId = (inheritBand && snapshot.Band is { HasExplicitBounds: true } b &&
                     TryMapSourceLocalizationBand(b.BandId, b.LowHz!.Value, b.HighHz!.Value, out var mappedId, out _))
+                    ? mappedId
+                    : runtime.CurrentBandId?.Trim().ToLowerInvariant();
+                if (slBandId is "delta" or "theta")
                 {
-                    var minBandS = mappedId == "delta" ? 10.0d : mappedId == "theta" ? 5.0d : 4.0d;
+                    var minBandS = slBandId == "delta" ? 10.0d : 5.0d;
                     if (span < minBandS)
-                        return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, $"{mappedId} 频段至少需要 {minBandS:F0} s"), null, $"3D 源定位 {mappedId} 频段至少需要 {minBandS:F0} s 有效窗口（当前 {span:F1} s）。");
+                        return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, $"{slBandId} 频段至少需要 {minBandS:F0} s"), null, $"3D 源定位 {slBandId} 频段至少需要 {minBandS:F0} s 有效窗口（当前 {span:F1} s）。");
                 }
                 return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, "锁定整窗半开区间 [start,end)，脱离播放游标"), w, null);
 
             case "specparam" when span < 4.0d:
                 return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, "Specparam 至少需要 4 s"), null, $"Specparam 至少需要 4.0 s（当前 {span:F1} s）。");
             case "connectivity":
-                var connMin = string.Equals(MatchStandardFiveBandId(snapshot.Band), "delta", StringComparison.Ordinal) ? 25.0d : 2.0d;
+                var connMin = string.Equals(effectiveFiveBand, "delta", StringComparison.Ordinal) ? 25.0d : 2.0d;
                 if (span < connMin)
                     return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, $"静态连接当前频段至少需要 {connMin:F0} s"), null, $"静态功能连接当前频段至少需要 {connMin:F0} s（当前 {span:F1} s）。");
                 return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, "锁定分析窗"), w, null);
             case "dynamic_connectivity":
-                var dynWinMin = string.Equals(MatchStandardFiveBandId(snapshot.Band), "delta", StringComparison.Ordinal) ? 25.0d : Math.Max(10.0d, runtime.SlidingWindowSeconds);
+                var dynWinMin = string.Equals(effectiveFiveBand, "delta", StringComparison.Ordinal) ? 25.0d : Math.Max(10.0d, runtime.SlidingWindowSeconds);
                 var dynTotalMin = dynWinMin + Math.Max(1.0d, runtime.SlidingStepSeconds);
                 if (span < dynTotalMin)
                     return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, $"动态连接至少需 {dynTotalMin:F0} s（≥2 滑窗）"), null, $"动态连接至少需要 {dynTotalMin:F0} s 以形成 2 个以上滑窗（当前 {span:F1} s）。");
@@ -289,8 +298,13 @@ public static class ReviewLinkCapabilities
 
     private static string StripRefSuffix(string name)
     {
-        var idx = name.IndexOf('-');
-        return idx > 0 ? name[..idx].Trim() : name.Trim();
+        var trimmed = name.Trim();
+        foreach (var suffix in new[] { "-REF", "-AVG", "-A1", "-A2", "-M1", "-M2", "-CZ" })
+        {
+            if (trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && trimmed.Length > suffix.Length)
+                return trimmed[..^suffix.Length].Trim();
+        }
+        return trimmed;
     }
 
     private static string ComputeTargetDigest(
@@ -307,10 +321,9 @@ public static class ReviewLinkCapabilities
             snapshot.MontageId,
             snapshot.SelectedReference,
             snapshot.PreprocessingIdentity,
-            snapshot.InputDigest,
             window is null ? "-" : $"{window.StartSeconds:R}:{window.EndSeconds:R}",
             band is null ? "-" : $"{band.BandId}:{band.LowHz:R}:{band.HighHz:R}",
-            targetPanelId is "stft" or "pac" ? (channel ?? "-") : "-");
+            targetPanelId is "stft" or "pac" or "rbp" ? (channel ?? "-") : "-");
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
     }
 

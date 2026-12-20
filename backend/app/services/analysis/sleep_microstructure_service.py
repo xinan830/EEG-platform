@@ -48,8 +48,9 @@ class SleepMicrostructureService:
                 "SLEEP_MICROSTRUCTURE_STAGING_EXPIRED",
                 "通道身份已变化，请重新执行睡眠分期。",
             )
+        effective_montage = request.staging.montage_id or target.selected_montage_id
         with self._recordings.open_access_session(
-            target, analysis_montage_id=request.staging.montage_id, raw_voltage_channels=True
+            target, analysis_montage_id=effective_montage
         ) as session:
             if (
                 session.identity.source_sha256 != staging.provenance.source_sha256
@@ -69,7 +70,7 @@ class SleepMicrostructureService:
             epoch_rows = [(ep.start_s, ep.end_s, ep.stage) for ep in staging.epochs]
             rejected: list[tuple[int, int]] = []
             artifact_rejection = request.artifact_rejection
-            if artifact_rejection is not None and artifact_rejection.policy != "none":
+            if artifact_rejection is not None and artifact_rejection.policy == "reject":
                 report = detect_artifact_segments(
                     block.values_v, rate, [staging.provenance.eeg_channel],
                     artifact_rejection.to_spec(),

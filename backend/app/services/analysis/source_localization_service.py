@@ -6,8 +6,8 @@ from pathlib import Path
 from threading import Event, RLock
 from typing import Any, Callable
 
-import numpy as np
 from app.models.individual_source import IndividualSourceRequest, IndividualSourceResponse
+from .source_localization_window import prepare_source_window
 from .individual_source_service import solve_individual
 
 from app.models.source_localization import (
@@ -31,28 +31,21 @@ from app.services.analysis.envelope_execution import EnvelopeAnalysisExecutionCo
 from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 from app.services.analysis.montage_formula_validation import resolve_ordered_template_channels
 from app.services.analysis.source_localization_bands import (
-    build_padded_valid_mask,
     build_source_localization_cache_key,
-    build_window_artifact_mask,
     collect_source_warnings,
-    compute_band_quality_policy,
     extract_artifact_removal_metadata,
-    resolve_frequency_band,
 )
 from app.services.analysis.source_localization_response import (
     SourceLocalizationEvidenceBundle,
     build_source_localization_response,
 )
 from app.services.analysis.source_localization_sampling import (
-    compute_resampling_ratio,
     resample_clean_runs_and_sample_slots,
-    validate_and_slice_window,
 )
 from app.services.analysis.source_localization_solver_execution import (
     run_with_source_gate,
     solve_source_window,
 )
-MIN_CLEAN_SAMPLE_RATIO = 0.20
 
 
 class SourceLocalizationRecordingNotFoundError(KeyError):
@@ -81,11 +74,13 @@ class SourceLocalizationService:
         self._active_requests: dict[str, set[Event]] = {}
 
     def clear_caches(self) -> None:
+        from app.scientific.primitives import clear_source_operator_caches
         with self._request_lock:
             for requests in self._active_requests.values():
                 for invalidated in requests:
                     invalidated.set()
             self._cache.clear()
+            clear_source_operator_caches()
 
     def invalidate_recording(self, recording_id: str) -> int:
         with self._request_lock:
@@ -201,67 +196,17 @@ class SourceLocalizationService:
                     hit = self._cache.get(cache_key, generation)
                 if hit is not None:
                     hit.request_id = request_id
+                    if hit.provenance and isinstance(hit.provenance.effective_evidence, dict):
+                        hit.provenance.effective_evidence["request_id"] = request_id
                     verify_assets()
                     check_cancelled()
                     return hit
-            orig_sfreq = float(prepared.sfreq)
-            total_samples = int(prepared.data.shape[0])
-            start_sample, end_sample, actual_start_s, actual_end_s = validate_and_slice_window(
-                total_samples, orig_sfreq, request.start_s, request.end_s
+            window = prepare_source_window(
+                prepared, request, kept_indices, kept_names, reject=art_spec.policy == "reject",
+                check_cancelled=check_cancelled, sample_runs=resample_clean_runs_and_sample_slots,
             )
-            up, down, effective_sfreq, resampling_applied = compute_resampling_ratio(
-                orig_sfreq, request.target_sfreq_hz, request.high_hz
-            )
-
-            sub_data = np.asarray(prepared.data[start_sample:end_sample, kept_indices], dtype=np.float64)
-            finite_mask = np.all(np.isfinite(sub_data), axis=1)
-            artifact_intervals = getattr(prepared, "artifact_intervals", ()) or ()
-            annotated_mask = build_window_artifact_mask(
-                artifact_intervals, kept_names, start_sample, len(sub_data)
-            )
-            annotated_ratio = float(np.mean(annotated_mask)) if len(annotated_mask) > 0 else 0.0
-            valid_mask = finite_mask & (~annotated_mask if art_spec.policy == "reject" else True)
-            clean_ratio = float(np.mean(valid_mask)) if len(valid_mask) > 0 else 0.0
-            if clean_ratio < MIN_CLEAN_SAMPLE_RATIO or not np.any(valid_mask):
-                raise SourceLocalizationUnavailableError(
-                    "SOURCE_LOCALIZATION_INSUFFICIENT_CLEAN_DATA",
-                    f"有效清洁样本比例不足（{clean_ratio * 100:.1f}% < 20.0%），无法生成可信源定位估计。",
-                )
-
-            band = resolve_frequency_band(request.frequency_band, request.low_hz, request.high_hz)
-            policy = compute_band_quality_policy(band, request.notch_hz)
-            padded_valid_mask, pad_start, _ = build_padded_valid_mask(
-                prepared.data, kept_indices, artifact_intervals, kept_names,
-                art_spec.policy == "reject", start_sample, end_sample, total_samples,
-                orig_sfreq=orig_sfreq, edge_trim_s=policy.edge_trim_s,
-                min_clean_run_s=policy.min_clean_run_s,
-            )
-            sampled_window = resample_clean_runs_and_sample_slots(
-                sub_data, valid_mask, start_sample=start_sample, end_sample=end_sample,
-                orig_sfreq=orig_sfreq, actual_start_s=actual_start_s, actual_end_s=actual_end_s,
-                max_time_points=request.max_time_points, up=up, down=down,
-                resampling_applied=resampling_applied, edge_trim_s=policy.edge_trim_s,
-                min_clean_run_s=policy.min_clean_run_s, padded_valid_mask=padded_valid_mask,
-                pad_start=pad_start, total_samples=total_samples, check_cancelled=check_cancelled,
-            )
-            effective_clean_duration_s = float(sampled_window.effective_clean_samples_orig) / orig_sfreq
-            effective_sample_ratio = (
-                float(sampled_window.effective_clean_samples_orig) / float(len(sub_data))
-                if len(sub_data) > 0
-                else 0.0
-            )
-            if not sampled_window.clean_runs or effective_sample_ratio < MIN_CLEAN_SAMPLE_RATIO:
-                raise SourceLocalizationUnavailableError(
-                    "SOURCE_LOCALIZATION_INSUFFICIENT_CLEAN_DATA",
-                    f"{band.band_label} 边缘保护与碎片剔除后最终有效样本比例不足"
-                    f"（{effective_sample_ratio * 100:.1f}% < 20.0%，原始清洁比例 {clean_ratio * 100:.1f}%），无法生成可信源定位估计。",
-                )
-            if effective_clean_duration_s < policy.min_effective_clean_duration_s:
-                raise SourceLocalizationUnavailableError(
-                    "SOURCE_LOCALIZATION_INSUFFICIENT_CLEAN_DATA",
-                    f"{band.band_label} 有效干净时长不足（{effective_clean_duration_s:.1f} s < "
-                    f"{policy.min_effective_clean_duration_s:.1f} s），请增大时间窗或检查坏段设置。",
-                )
+            sampled_window = window.sampled
+            effective_sfreq = window.effective_hz
             slots = sampled_window.slots
             if individual is not None:
                 response = solve_individual(
@@ -271,26 +216,25 @@ class SourceLocalizationService:
                 verify_assets()
                 check_cancelled()
                 return response
-            result, window_summary = solve_source_window(
-                solver_fn,
-                sampled_window,
-                effective_sfreq,
-                kept_names,
-                asset_dir=self._asset_dir,
-                snr=request.snr,
-                check_cancelled=check_cancelled,
-            )
+
+        # Yield to interactive work between the existing inverse batches.
+        result, window_summary = solve_source_window(
+            solver_fn, sampled_window, effective_sfreq, kept_names,
+            asset_dir=self._asset_dir, snr=request.snr,
+            check_cancelled=check_cancelled, chunk_lease=control.batch_chunk_lease,
+        )
+        with control.batch_chunk_lease():
             check_cancelled()
 
             rem = extract_artifact_removal_metadata(prepared, rem_spec)
-            warnings = collect_source_warnings(excluded_channels, policy, slots)
+            warnings = collect_source_warnings(excluded_channels, window.policy, slots)
 
             evidence = SourceLocalizationEvidenceBundle(
                 verified_reference=verified_ref, montage_snapshot_sha256=montage_sha,
                 channel_label_map=label_map, excluded_channels=excluded_channels,
-                effective_start_s=actual_start_s, effective_end_s=actual_end_s,
-                frequency_band_id=band.band_id, frequency_band_label=band.band_label,
-                effective_clean_duration_s=effective_clean_duration_s, edge_trim_s=policy.edge_trim_s,
+                effective_start_s=window.start_s, effective_end_s=window.end_s,
+                frequency_band_id=window.band.band_id, frequency_band_label=window.band.band_label,
+                effective_clean_duration_s=window.effective_clean_duration_s, edge_trim_s=window.policy.edge_trim_s,
                 bad_channel_policy=bad_spec.policy if bad_spec.is_active else "none",
                 artifact_rejection_policy=art_spec.policy if art_spec.is_active else "none",
                 artifact_removal_requested=rem["requested"], artifact_removal_method=rem["method"],
@@ -298,9 +242,9 @@ class SourceLocalizationService:
                 ica_applied=rem["ica_applied"], ica_review_model_fingerprint=rem["ica_model_fp"],
                 ica_decision_digest=rem["ica_decision_digest"], preprocessing_identity=source_id,
                 source_recording_sha256=getattr(target_recording, "source_sha256", None),
-                original_sfreq_hz=orig_sfreq, effective_sfreq_hz=effective_sfreq,
-                resampling_applied=resampling_applied, clean_sample_ratio=clean_ratio,
-                effective_sample_ratio=effective_sample_ratio, annotated_artifact_ratio=annotated_ratio, model_version=model_version,
+                original_sfreq_hz=window.original_hz, effective_sfreq_hz=effective_sfreq,
+                resampling_applied=window.resampled, clean_sample_ratio=window.clean_ratio,
+                effective_sample_ratio=window.effective_sample_ratio, annotated_artifact_ratio=window.annotated_ratio, model_version=model_version,
                 manifest_sha256=manifest_sha256, warnings=warnings,
             )
             response = build_source_localization_response(

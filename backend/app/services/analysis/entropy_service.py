@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from app.services.analysis.cortical_inputs import select_cortical_channels, spatial_cache_inputs
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.models.entropy import (
     EntropyAnalyzeRequest,
@@ -17,6 +18,7 @@ from app.models.entropy import (
     EntropyMetricSummaryDto,
     EntropyTopomapDto,
 )
+from app.services.analysis.network_preparation import network_spec
 from app.scientific.contracts.preprocessing import STANDARD_MONTAGE_NAME
 from app.scientific.primitives import NON_CORTICAL_CHANNEL_KEYS, canonical_channel_key
 from app.scientific.primitives import (
@@ -79,9 +81,11 @@ class EntropyService:
     @staticmethod
     def _build_cache_key(
         recording_id: str, source_identity: str, roles_sig: str, request: EntropyAnalyzeRequest,
+        spatial_inputs: dict,
     ) -> str:
         payload = json.dumps(
             {
+                "spatial_inputs": spatial_inputs,
                 "algo": ENTROPY_MAP_ALGORITHM_VERSION,
                 "impl": IMPLEMENTATION_IDENTITY,
                 "rec": recording_id,
@@ -114,19 +118,11 @@ class EntropyService:
         if not any(canonical_channel_key(name) not in NON_CORTICAL_CHANNEL_KEYS for name in scientific):
             raise EntropyUnavailableError("INSUFFICIENT_CORTICAL_CHANNELS", "未检测到已确认的皮层 EEG 通道。")
 
-        bad_spec, art_spec, rem_spec = (
-            request.preprocessing.to_specs() if request.preprocessing is not None else (None, None, None)
-        )
+        prep_spec = network_spec(request)
+        bad_spec, art_spec, rem_spec = prep_spec.bad_channels, prep_spec.artifact_rejection, prep_spec.artifact_removal
         prepared = self._offline_preprocessing.prepare_continuous(
-            target_recording,
-            low_hz=request.low_hz,
-            high_hz=request.high_hz,
-            notch_hz=request.notch_hz,
-            bad_channel_spec=bad_spec if (bad_spec and bad_spec.is_active) else None,
-            artifact_rejection_spec=art_spec if (art_spec and art_spec.is_active) else None,
-            artifact_removal_spec=rem_spec if (rem_spec and rem_spec.is_active) else None,
-            execution_context=execution_context,
-        )
+            target_recording, low_hz=request.low_hz, high_hz=request.high_hz, notch_hz=request.notch_hz,
+            preprocessing_spec=prep_spec, execution_context=execution_context)
         check_cancelled()
 
         storage_dir = getattr(self._recordings, "storage_dir", None)
@@ -136,13 +132,18 @@ class EntropyService:
             else ()
         )
         roles_sig = str(role_fingerprint(storage_dir, target_recording) or "") if roles else ""
+        source_id = str(getattr(getattr(prepared, "contract", None), "identity", None) or getattr(prepared, "source_identity", "") or "")
+        provenance_info = self._recordings.analysis_signal_provenance(target_recording)
         cache_key = self._build_cache_key(
-            recording_id, str(getattr(prepared, "source_identity", "") or ""), roles_sig, request,
+            recording_id, source_id, roles_sig, request,
+            spatial_cache_inputs(provenance_info, prepared.channel_names, scientific),
         )
         cached = self._cache.get(cache_key, generation)
         if cached is not None:
             check_cancelled()
             cached.provenance["request_id"] = request_id
+            if isinstance(cached.provenance.get("effective_evidence"), dict):
+                cached.provenance["effective_evidence"]["request_id"] = request_id
             return cached
 
         sfreq = float(prepared.sfreq)
@@ -152,35 +153,14 @@ class EntropyService:
         if start_sample >= total_samples or end_sample <= start_sample:
             raise EntropyUnavailableError("WINDOW_OUT_OF_RANGE", "请求的熵值分析时间窗超出记录有效范围。")
 
-        provenance_info = self._recordings.analysis_signal_provenance(target_recording)
-        formulas = provenance_info.get("formulas") or []
         map_positions = provenance_info.get("map_positions") or {}
-        formula_by_name = {
-            str(f["name"]).strip().casefold(): f
-            for f in formulas
-            if isinstance(f, dict) and f.get("name")
-        }
-
-        selected_indices: list[int] = []
-        selected_channels: list[str] = []
-        topomap_eligible_labels: dict[str, str] = {}
-        excluded_non_cortical: list[str] = [r.name for r in roles if not r.identity.is_eeg_primary]
-        seen_excluded = {c.casefold() for c in excluded_non_cortical}
-
-        for idx, ch_name in enumerate(prepared.channel_names):
-            ch_fold = ch_name.casefold()
-            if ch_fold not in scientific or canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
-                if ch_fold not in seen_excluded:
-                    excluded_non_cortical.append(ch_name)
-                    seen_excluded.add(ch_fold)
-                continue
-            selected_indices.append(idx)
-            selected_channels.append(ch_name)
-            formula = formula_by_name.get(ch_fold)
-            if formula is not None and formula.get("positive"):
-                topomap_eligible_labels[ch_name] = str(formula["positive"]).strip()
-            else:
-                topomap_eligible_labels[ch_name] = ch_name
+        selection = select_cortical_channels(
+            prepared.channel_names, scientific, provenance_info,
+            (r.name for r in roles if not r.identity.is_eeg_primary),
+            require_single=False, check_cancelled=check_cancelled,
+        )
+        selected_indices, selected_channels = selection.indices, selection.channels
+        topomap_eligible_labels, excluded_non_cortical = selection.labels, selection.excluded
 
         if not selected_channels:
             raise EntropyUnavailableError("INSUFFICIENT_CORTICAL_CHANNELS", "未检测到已确认的皮层 EEG 通道。")
@@ -271,8 +251,8 @@ class EntropyService:
             excluded_channels=excluded_non_cortical,
             selected_reference=str(provenance_info.get("montage_name") or provenance_info.get("analysis_reference") or ""),
             effective_reference=str(provenance_info.get("montage_name") or provenance_info.get("analysis_reference") or ""),
-            preprocessing_identity=str(getattr(prepared, "source_identity", "") or ""),
-            band_id="spectral_1_40",
+            preprocessing_identity=source_id,
+            band_id=f"spectral_{result.spectral_low_hz:g}_{result.spectral_high_hz:g}",
             low_hz=float(result.spectral_low_hz),
             high_hz=float(result.spectral_high_hz),
             unit="normalized_entropy",
@@ -333,8 +313,8 @@ class EntropyService:
             },
         )
         publish = lambda: self._cache.put_if_current(cache_key, recording_id, generation, response)
-        if execution_context is None:
-            publish()
-        else:
+        if execution_context is not None and hasattr(execution_context, "publish_if_active"):
             execution_context.publish_if_active(publish)
+        else:
+            publish()
         return response

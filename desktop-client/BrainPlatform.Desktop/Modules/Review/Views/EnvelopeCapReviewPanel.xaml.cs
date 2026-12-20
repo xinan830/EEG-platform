@@ -30,16 +30,21 @@ public partial class EnvelopeCapReviewPanel : UserControl
     private void OnExportCsvClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not ReviewAnalysisCardViewModel card) return;
-        var csv = card.EnvelopeCapAnalysis.BuildCsvContent();
+        var analysis = card.EnvelopeCapAnalysis;
+        if (!analysis.CanExport) return;
+        var csv = analysis.BuildCsvContent();
         if (string.IsNullOrEmpty(csv)) return;
 
         var dialog = new SaveFileDialog
         {
             Title = "导出探索性包络 CAP 状态 CSV",
             Filter = "CSV 数据文件 (*.csv)|*.csv",
-            FileName = $"envelope_cap_{card.EnvelopeCapAnalysis.SelectedBand}_{DateTime.Now:yyyyMMdd_HHmmss}.csv",
+            FileName = $"envelope_cap_{analysis.SelectedBand}_{DateTime.Now:yyyyMMdd_HHmmss}.csv",
         };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true)
+        {
+            if (!analysis.CanExport || analysis.BuildCsvContent() != csv) return;
             File.WriteAllText(dialog.FileName, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        }
     }
 }

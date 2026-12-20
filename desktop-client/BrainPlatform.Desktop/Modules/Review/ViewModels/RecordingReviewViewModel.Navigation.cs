@@ -203,6 +203,7 @@ public sealed partial class RecordingReviewViewModel
         {
             foreach (var slot in OpenAnalysisSlots)
             {
+                if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
                 if (slot.IsConnectivity) { CancelConnectivityRequest("游标拖动中，等待目标窗口。"); continue; }
             if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) { CancelSpecparamRequest("游标拖动中，等待目标窗口。"); continue; }
             if (slot.IsEntropy && EntropyAnalysis.FollowCursor) { CancelEntropyRequest("游标拖动中，等待目标窗口。"); continue; }
@@ -226,7 +227,11 @@ public sealed partial class RecordingReviewViewModel
     private void FanOutPlaybackActive(bool active)
     {
         var generation = playback.Snapshot.Generation;
-        foreach (var slot in OpenAnalysisSlots) slot.Binding?.SetPlaybackActive(active, generation);
+        foreach (var slot in OpenAnalysisSlots)
+        {
+            if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
+            slot.Binding?.SetPlaybackActive(active, generation);
+        }
     }
 
     private void FanOutCursorDragCompleted()
@@ -256,15 +261,12 @@ public sealed partial class RecordingReviewViewModel
         foreach (var slot in OpenAnalysisSlots)
         {
             if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
-            if (slot.IsConnectivity) _ = RefreshConnectivitySlotAsync(slot, playbackAdvance: true);
-            else if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) _ = RefreshSpecparamSlotAsync(slot, playbackAdvance: true);
-            else if (slot.IsEntropy && EntropyAnalysis.FollowCursor) _ = RefreshEntropySlotAsync(slot, playbackAdvance: true);
-            else if (slot.IsPac && PacAnalysis.FollowCursor) _ = RefreshPacSlotAsync(slot, playbackAdvance: true);
-            else if (slot.IsDynamicConnectivity) DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
+            if (slot.IsDynamicConnectivity) DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
             else if (slot.IsEnvelopeCap) EnvelopeCapAnalysis.CursorSeconds = PositionSeconds;
             else if (slot.IsGaussianHmm) GaussianHmmAnalysis.CursorSeconds = PositionSeconds;
             else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
+            else if (slot.IsConnectivity || slot.IsSpecparam || slot.IsEntropy || slot.IsPac) continue;
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds, playbackAdvance: true);
             else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnPlaybackCursorAdvanced(s, g)))
                 slot.Binding?.OnPlaybackCursorAdvanced(PositionSeconds, generation);

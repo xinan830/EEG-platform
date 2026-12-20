@@ -63,7 +63,7 @@ public sealed partial class RecordingReviewViewModel
         entropyCancellation?.Cancel();
         entropyPendingRefresh = null;
         if (!string.IsNullOrEmpty(pendingMessage))
-            EntropyAnalysis.SetLoadingStatus(pendingMessage);
+            EntropyAnalysis.MarkStale(pendingMessage);
     }
 
     internal async Task RefreshEntropySlotAsync(
@@ -164,6 +164,7 @@ public sealed partial class RecordingReviewViewModel
             lastEntropyRequestKey = reqKey;
             lastEntropyCursorSeconds = PositionSeconds;
             EntropyAnalysis.ApplyResponse(response);
+            slot.IsStale = false;
             RememberLinkResult(EntropyPanelId, slot, response.StartSeconds, response.EndSeconds);
             slot.AnalysisPreparationText = $"PE / SE 已就绪 ({response.StartSeconds:F1}–{response.EndSeconds:F1}s)";
             RaiseActiveSlotPreparationIfSame(slot);

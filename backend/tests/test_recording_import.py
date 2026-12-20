@@ -635,10 +635,14 @@ def test_project_delete_preserves_recording_used_by_analysis(tmp_path: Path):
     assert stored_path.is_file()
 
 
-def test_concurrent_imports_for_one_project_publish_independent_sessions(tmp_path: Path):
+@pytest.mark.parametrize("existing", [True, False])
+def test_concurrent_imports_for_one_project_publish_independent_sessions(tmp_path: Path, existing: bool):
     client, recordings, _ = _client(tmp_path)
     project_id = client.put("/api/projects/desktop/concurrent", json={"name": "Study"}).json()["project_id"]
-    subject_id = client.post(f"/api/projects/{project_id}/subjects", json={"local_code": "S-01"}).json()["subject_id"]
+    binding = {"new_subject_local_code": "S-01"}
+    if existing:
+        created = client.post(f"/api/projects/{project_id}/subjects", json={"local_code": "S-01"})
+        binding = {"subject_id": created.json()["subject_id"]}
     first_source = _edf_bytes(tmp_path / "first.edf")
     second_source = _edf_bytes(tmp_path / "second.edf")
 
@@ -646,7 +650,7 @@ def test_concurrent_imports_for_one_project_publish_independent_sessions(tmp_pat
         with TestClient(client.app) as concurrent_client:
             response = concurrent_client.post(
                 f"/api/projects/{project_id}/recordings/import",
-                data={"subject_id": subject_id},
+                data=binding,
                 files={"file": (name, source)},
             )
         assert response.status_code == 201, response.json()
@@ -658,6 +662,7 @@ def test_concurrent_imports_for_one_project_publish_independent_sessions(tmp_pat
     sessions = client.get(f"/api/projects/{project_id}/sessions").json()
     assert len({item["recording_id"] for item in results}) == 2
     assert len({item["session_id"] for item in results}) == 2
+    assert results[0]["subject_id"] and results[0]["subject_id"] == results[1]["subject_id"]
     assert {item["session_id"] for item in sessions} == {item["session_id"] for item in results}
     assert len(recordings.list_recordings()) == 2
     assert len(list(recordings.storage_dir.glob("*.edf"))) == 2
@@ -704,7 +709,7 @@ def test_stage_cancellation_removes_temporary_file(tmp_path: Path):
         assert False, "cancellation must abort the staging operation"
     except RuntimeError as exc:
         assert str(exc) == "cancelled"
-    assert not list(recordings.storage_dir.glob(".import-*.part.*"))
+    assert not list(recordings.storage_dir.glob(".import-*.part*"))
 
 
 def test_stage_disk_write_failure_removes_partial_file(tmp_path: Path, monkeypatch):
@@ -738,7 +743,7 @@ def test_stage_disk_write_failure_removes_partial_file(tmp_path: Path, monkeypat
         assert False, "disk write failure must abort staging"
     except OSError as exc:
         assert str(exc) == "disk full"
-    assert not list(recordings.storage_dir.glob(".import-*.part.*"))
+    assert not list(recordings.storage_dir.glob(".import-*.part*"))
 
 
 def test_disconnect_cancels_background_publication_before_database_commit():
@@ -757,3 +762,33 @@ def test_disconnect_cancels_background_publication_before_database_commit():
         assert False, "disconnect must cancel publication"
     except RecordingImportError as exc:
         assert exc.code == "RECORDING_IMPORT_CANCELLED"
+
+
+def test_task_cancellation_joins_fsync_before_removing_stage(tmp_path, monkeypatch):
+    from app.services.recordings import recording_upload_staging as staging
+
+    entered, release = Event(), Event()
+    path = tmp_path / "cancel.part.edf"
+
+    def sync(_fd):
+        entered.set()
+        assert release.wait(3)
+
+    async def chunks():
+        yield b"recording"
+
+    async def run():
+        task = asyncio.create_task(staging.stage_blocks(path, chunks(), lambda: asyncio.sleep(0)))
+        try:
+            assert await asyncio.to_thread(entered.wait, 2)
+            task.cancel()
+            await asyncio.sleep(0)
+            assert path.exists() and not task.done()
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not path.exists()
+
+    monkeypatch.setattr(staging.os, "fsync", sync)
+    asyncio.run(run())
