@@ -18,6 +18,11 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     private bool isMaximized;
     private bool isFocused;
     private ReviewTargetLinkState? linkState;
+    private bool followCursor;
+    private double? computedStartSeconds;
+    private double? computedEndSeconds;
+    private bool isCursorResultExpired;
+    private string expiredBannerText = string.Empty;
 
     internal ReviewAnalysisCardViewModel(
         RecordingReviewViewModel owner,
@@ -43,7 +48,7 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
         UnlinkTimeCommand = new AsyncRelayCommand(() => owner.UnlinkTargetFieldAsync(SourceAlgorithmId, LinkFieldScope.TimeWindow), owner.ReportAnalysisCommandError);
         UnlinkBandCommand = new AsyncRelayCommand(() => owner.UnlinkTargetFieldAsync(SourceAlgorithmId, LinkFieldScope.FrequencyBand), owner.ReportAnalysisCommandError);
         UnlinkChannelCommand = new AsyncRelayCommand(() => owner.UnlinkTargetFieldAsync(SourceAlgorithmId, LinkFieldScope.FocusChannel), owner.ReportAnalysisCommandError);
-        UnlinkAllCommand = new RelayCommand(() => owner.UnlinkTarget(SourceAlgorithmId));
+        UnlinkAllCommand = new AsyncRelayCommand(() => owner.UnlinkTargetAsync(SourceAlgorithmId), owner.ReportAnalysisCommandError);
     }
 
     public string AlgorithmId { get; }
@@ -97,6 +102,11 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
 
     internal ReviewAnalysisCoordinator Coordinator { get; }
     internal ReviewAnalysisBinding? Binding { get; set; }
+    internal AnalysisRunRequest? ActiveRunRequest { get; set; }
+    internal AnalysisRunRequest? UnlockedRbpRunRequest { get; set; }
+    internal AnalysisRunRequest? UnlockedPsdRunRequest { get; set; }
+    internal AnalysisRunRequest? UnlockedStftRunRequest { get; set; }
+    internal string? UnlockedPsdScope { get; set; }
     internal ReviewAnalysisBinding? SpectralRbpBinding { get; set; }
     internal ReviewPlaybackBuffer<ReviewPreparedSpectralWindow>? SpectralPlaybackBuffer { get; set; }
     internal ReviewPreparedSpectralWindow? PreparedSpectralWindow { get; set; }
@@ -128,6 +138,64 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     public bool CanUnlinkTime => linkState?.HasLockedTime == true;
     public bool CanUnlinkBand => linkState?.HasLockedBand == true;
     public bool CanUnlinkChannel => linkState?.HasLockedChannel == true;
+    public bool IsTimeWindowEditable => !(HasLinkBanner && CanUnlinkTime);
+    public ReviewPanelExecutionMode ExecutionMode => owner.ResolveSlotExecutionMode(this);
+    public ReviewPanelInteractionClass InteractionClass => ReviewPanelCursorPolicy.ResolveInteractionClass(ExecutionMode);
+    public bool SupportsWindowCursorControl => ReviewPanelCursorPolicy.IsWindowedSolverPanel(AlgorithmId);
+    public bool IsFollowCursorEnabled => SupportsWindowCursorControl && IsTimeWindowEditable;
+    public string FollowCursorToolTip => IsTimeWindowEditable
+        ? "开启后点击波形或拖动游标松手自动重算（播放中不重算）"
+        : "已由联动锁定时间窗，解除时间锁定后可开启跟随游标";
+    public ICommand? RecomputeCommand => owner.ResolveSlotRecomputeCommand(AlgorithmId);
+    public bool IsCursorResultExpired { get => isCursorResultExpired; private set => SetProperty(ref isCursorResultExpired, value); }
+    public string ExpiredBannerText { get => expiredBannerText; private set => SetProperty(ref expiredBannerText, value); }
+
+    public bool FollowCursor
+    {
+        get => followCursor;
+        set
+        {
+            if (SetProperty(ref followCursor, value))
+                owner.OnSlotFollowCursorChanged(this, value);
+        }
+    }
+
+    internal void SetFollowCursorSilently(bool value)
+    {
+        if (followCursor == value) return;
+        followCursor = value;
+        RaisePropertyChanged(nameof(FollowCursor));
+    }
+
+    internal void SetComputedWindowRange(double startSeconds, double endSeconds, double currentCursorSeconds)
+    {
+        if (!double.IsFinite(startSeconds) || !double.IsFinite(endSeconds) || endSeconds <= startSeconds) return;
+        computedStartSeconds = startSeconds;
+        computedEndSeconds = endSeconds;
+        UpdateCursorExpiration(currentCursorSeconds);
+    }
+
+    internal void ClearComputedWindowRange()
+    {
+        computedStartSeconds = null;
+        computedEndSeconds = null;
+        IsCursorResultExpired = false;
+        ExpiredBannerText = string.Empty;
+    }
+
+    internal void UpdateCursorExpiration(double currentCursorSeconds)
+    {
+        var shouldExpire = SupportsWindowCursorControl &&
+                           computedStartSeconds is double s &&
+                           computedEndSeconds is double e &&
+                           !CanUnlinkTime &&
+                           !followCursor &&
+                           ReviewPanelCursorPolicy.IsCursorOutsideResultRange(currentCursorSeconds, s, e);
+        IsCursorResultExpired = shouldExpire;
+        ExpiredBannerText = shouldExpire
+            ? ReviewPanelCursorPolicy.FormatExpiredBannerText(currentCursorSeconds, computedStartSeconds!.Value, computedEndSeconds!.Value)
+            : string.Empty;
+    }
 
     internal void RefreshLinkState(ReviewTargetLinkState? state)
     {
@@ -137,6 +205,12 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
         RaisePropertyChanged(nameof(CanUnlinkTime));
         RaisePropertyChanged(nameof(CanUnlinkBand));
         RaisePropertyChanged(nameof(CanUnlinkChannel));
+        RaisePropertyChanged(nameof(IsTimeWindowEditable));
+        RaisePropertyChanged(nameof(ExecutionMode));
+        RaisePropertyChanged(nameof(InteractionClass));
+        RaisePropertyChanged(nameof(IsFollowCursorEnabled));
+        RaisePropertyChanged(nameof(FollowCursorToolTip));
+        UpdateCursorExpiration(owner.PositionSeconds);
     }
 
     public bool CanMaximize => !IsBottomPreferred && !IsFloating;
@@ -255,5 +329,7 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
         RaisePropertyChanged(nameof(IsAnalysisLoading));
         RaisePropertyChanged(nameof(AnalysisStatusText));
         RaisePropertyChanged(nameof(IsAnalysisAttached));
+        RaisePropertyChanged(nameof(ExecutionMode));
+        RaisePropertyChanged(nameof(InteractionClass));
     }
 }

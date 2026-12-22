@@ -68,6 +68,31 @@ def wait_window(client, window_id, *, project_id=None):
     pytest.fail("RBP window did not finish")
 
 
+def test_rbp_on_demand_window_uses_requested_nondefault_absolute_range(tmp_path):
+    client, recording, windows, _, _ = configure_api(tmp_path, duration_s=80, labels=["F3", "F4"])
+    config = {
+        "algorithm_id": "rbp", "channel": "F3-REF", "channels": ["F3-REF"], "mode": "dynamic",
+        "time": {"start_s": 50, "end_s": 70}, "dynamic_window_s": 20, "refresh_step_s": 1,
+    }
+    try:
+        response = client.post("/api/analysis-windows/ensure", json={
+            "recording_id": recording.id, "algorithm_id": "rbp", "config": config,
+            "cursor_sample": 14_000, "request_id": "rbp-linked-50-70",
+        })
+        assert response.status_code in {200, 202}, response.text
+        window = wait_window(client, response.json()["window_id"])
+        DynamicWindowResponse.model_validate(window)
+        assert window["state"] == "ready", window
+        assert window["range"]["start_sample"] == 10_000
+        assert window["range"]["end_sample"] == 14_000
+        assert window["range"]["start_s"] == 50
+        assert window["range"]["end_s"] == 70
+        assert window["result"]["evidence"]["extensions"]["channel_order"]["channels"] == ["F3-REF"]
+    finally:
+        windows.close(wait=True)
+        client.close()
+
+
 def test_imported_edf_runs_ready_rbp_window_with_verified_montage(tmp_path):
     import hashlib
     import json

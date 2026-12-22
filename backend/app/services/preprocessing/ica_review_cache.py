@@ -77,6 +77,11 @@ def _persist_fitted_model(target_dir: Path, fingerprint: str, model: FittedIcaMo
             "fit_duration_s": model.fit_duration_s,
             "fit_sample_sufficiency": model.fit_sample_sufficiency,
             "fit_warnings": list(model.fit_warnings),
+            "fit_sampling_mode": model.fit_sampling_mode,
+            "fit_sampling_strategy": model.fit_sampling_strategy,
+            "fit_segment_count": model.fit_segment_count,
+            "fit_segment_intervals_sha256": model.fit_segment_intervals_sha256,
+            "total_clean_duration_s": model.total_clean_duration_s,
         }
         tmp_meta.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         os.replace(tmp_fif, fif_path)
@@ -146,6 +151,11 @@ def _load_persisted_model(target_dir: Path, fingerprint: str) -> FittedIcaModel 
             fit_duration_s=meta.get("fit_duration_s"),
             fit_sample_sufficiency=meta.get("fit_sample_sufficiency"),
             fit_warnings=tuple(meta.get("fit_warnings") or ()),
+            fit_sampling_mode=str(meta.get("fit_sampling_mode") or "stratified_default"),
+            fit_sampling_strategy=str(meta.get("fit_sampling_strategy") or "full"),
+            fit_segment_count=meta.get("fit_segment_count"),
+            fit_segment_intervals_sha256=meta.get("fit_segment_intervals_sha256"),
+            total_clean_duration_s=meta.get("total_clean_duration_s"),
         )
     except Exception:
         return None

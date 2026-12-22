@@ -67,6 +67,7 @@ public sealed partial class RecordingReviewViewModel
             return;
         }
         foreach (var slot in slots) MarkSlotClosed(slot);
+        if (slots.Any(slot => slot.AlgorithmId == "rbp")) RbpAnalysis.UnlockWindow();
         OpenAnalysisSlots.Clear();
         RebuildDockCollections();
         SetActiveSlot(null);
@@ -81,6 +82,11 @@ public sealed partial class RecordingReviewViewModel
     public async Task CloseAnalysisAsync(string algorithmId)
     {
         if (GetOpenSlot(algorithmId) is not { } slot) return;
+        if (algorithmId == "rbp")
+        {
+            RbpAnalysis.UnlockWindow();
+            slot.UnlockedRbpRunRequest = null;
+        }
         MarkSlotClosed(slot);
         OpenAnalysisSlots.Remove(slot);
         RebuildDockCollections();
@@ -134,6 +140,7 @@ public sealed partial class RecordingReviewViewModel
         if (slot.AlgorithmId == SpectralValuesPanelId) ClearSpectralValuesSlot(slot);
         if (slot.AlgorithmId == CustomFrequencyInspectionPanelId) ClearCustomFrequencySlot(slot);
         TryClearStandaloneSlot(slot);
+        RestoreLinkedDurationOption(slot.SourceAlgorithmId);
         LinkCoordinator.OnSourcePanelClosed(slot.SourceAlgorithmId);
         LinkCoordinator.OnTargetPanelClosed(slot.SourceAlgorithmId);
         RefreshAllSlotLinkBanners();
@@ -145,23 +152,6 @@ public sealed partial class RecordingReviewViewModel
         await slot.PreparationGate.WaitAsync();
         try { await DetachSlotAsync(slot); }
         finally { slot.PreparationGate.Release(); }
-    }
-
-    private async Task<RegisteredRecording> EnsureRegisteredAnalysisRecordingAsync(
-        ReviewAnalysisCoordinator coordinator, CancellationToken token)
-    {
-        if (analysisRecording is { } existing) return existing;
-        await recordingRegistrationGate.WaitAsync(token);
-        try
-        {
-            if (analysisRecording is { } doubleChecked) return doubleChecked;
-            if (analysisRecordingDirectory is null)
-                throw new InvalidOperationException("当前回溯记录缺少可用于算法分析的来源身份。");
-            analysisRecording = await coordinator.RegisterAsync(analysisRecordingDirectory, token,
-                montageSelection.AvailableMontages.ToArray());
-            return analysisRecording;
-        }
-        finally { recordingRegistrationGate.Release(); }
     }
 
     private async Task PrepareSlotAsync(ReviewAnalysisCardViewModel slot, CancellationToken cancellationToken)
@@ -222,6 +212,7 @@ public sealed partial class RecordingReviewViewModel
                 if (slot.IsClosed || selection.Revision != montageSelection.Revision) return;
 
                 var request = new AnalysisRunRequest(recorded.Id, "official_algorithm", config);
+                slot.ActiveRunRequest = request;
                 if (rbpAlgorithm is not null)
                 {
                     AttachSpectralRbp(slot, rbpAlgorithm, selection, montage);

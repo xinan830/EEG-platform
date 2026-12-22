@@ -204,6 +204,31 @@ public sealed class RbpReviewPresentationTests
     }
 
     [Fact]
+    public void Linked_interval_is_pinned_only_when_backend_returns_the_same_actual_range()
+    {
+        var model = new RbpReviewAnalysisViewModel();
+        model.LockWindow(50, 70);
+
+        model.Apply(Ready(70) with
+        {
+            Window = new WindowPreviewWindow("linked", 0, 10_000, 14_000, "ready", "clean", []),
+            WindowStartSeconds = 50,
+            WindowEndSeconds = 70,
+        }, 70);
+
+        Assert.True(model.IsWindowLocked);
+        Assert.Contains("50–70 s", model.LockedWindowText);
+        Assert.Contains("已锁定", model.LockedWindowText);
+
+        model.Apply(Ready(71), 71);
+        Assert.Contains("未能核实", model.LockedWindowText);
+
+        model.UnlockWindow();
+        Assert.False(model.IsWindowLocked);
+        Assert.Equal(string.Empty, model.LockedWindowText);
+    }
+
+    [Fact]
     public void Topomap_absolute_scale_is_cleared_only_when_analysis_session_changes()
     {
         var model = new RbpReviewAnalysisViewModel();

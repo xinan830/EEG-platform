@@ -8,6 +8,7 @@
              xmlns:rbp="clr-namespace:BrainPlatform.Desktop.Modules.Algorithms.Views.Rbp">
     <UserControl.Resources>
         <ResourceDictionary>
+            <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
@@ -44,6 +45,15 @@
         </shared:AnalysisPanelShell.Style>
         <shared:AnalysisPanelShell.HeaderContent>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Margin="0,0,6,0" Padding="7,3" CornerRadius="5" Background="#DBEAFE"
+                        Visibility="{Binding RbpAnalysis.IsWindowLocked, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding RbpAnalysis.LockedWindowText}" Foreground="#1E40AF" FontSize="11"
+                                   VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <Button Content="解除" Command="{Binding UnlinkTimeCommand}" Padding="6,1"
+                                ToolTip="解除时间联动并恢复 RBP 动态窗口" />
+                    </StackPanel>
+                </Border>
                 <ComboBox Width="96" Margin="0"
                           ItemsSource="{Binding RbpAnalysis.ChartOptions}"
                           SelectedItem="{Binding RbpAnalysis.SelectedChart, UpdateSourceTrigger=PropertyChanged}"

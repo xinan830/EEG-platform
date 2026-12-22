@@ -12,6 +12,7 @@ public sealed partial class RecordingReviewViewModel
         CancellationToken cancellationToken)
     {
         var coordinator = slot.Coordinator;
+        slot.ActiveRunRequest = request;
         UpdateFullRunProgressText(slot, $"正在全量计算 {coordinator.AlgorithmDisplayName}…");
 
         var run = await coordinator.EnsureRunAsync(request, progressRun =>
@@ -144,6 +145,8 @@ public sealed partial class RecordingReviewViewModel
     private bool HandleFullRunCursorUpdate(ReviewAnalysisCardViewModel slot, double seconds, long generation,
         Action<ReviewAnalysisBinding, double, long> fallback)
     {
+        if (slot.AlgorithmId == "rbp" && RbpAnalysis.IsWindowLocked) return true;
+        if (slot.AlgorithmId is "psd" or "stft" && HasLockedWindow(slot.SourceAlgorithmId)) return true;
         if (slot.Binding?.RunId is null) return false;
         switch (slot.AlgorithmId)
         {

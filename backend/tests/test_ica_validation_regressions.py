@@ -249,6 +249,84 @@ def test_ica_review_api_scientific_and_runtime_regressions(tmp_path, monkeypatch
         assert all(not row["recommended_exclude"] for row in report["components"])
 
 
+def test_stratified_ica_sampling_is_deterministic_guards_outliers_and_isolates_fingerprints():
+    from app.scientific.ica_fit_sampling import build_ica_fit_sampling_plan, slice_stratified_fit_matrix
+    from app.services.preprocessing.ica_fit_identity import compute_recording_ica_fit_fingerprint
+    from types import SimpleNamespace
+
+    # 1. Short mask stays full
+    short_mask = np.ones(10_000, dtype=bool)
+    p_short = build_ica_fit_sampling_plan(short_mask, 200.0, 6, mode="stratified_default")
+    assert p_short.strategy == "full" and not p_short.subsampled
+
+    # 2. Long mask triggers deterministic stratified sampling covering start-to-end
+    long_mask = np.ones(600_000, dtype=bool)
+    long_mask[100_000:101_000] = False
+    p1 = build_ica_fit_sampling_plan(long_mask, 200.0, 6, mode="stratified_default")
+    p2 = build_ica_fit_sampling_plan(long_mask, 200.0, 6, mode="stratified_default")
+    p_fast = build_ica_fit_sampling_plan(long_mask, 200.0, 6, mode="stratified_fast")
+    assert p1.subsampled and p1.strategy == "stratified_default"
+    assert p1.intervals == p2.intervals and p1.intervals_sha256 == p2.intervals_sha256
+    assert p1.intervals[0][0] < 5_000 and p1.intervals[-1][1] > 590_000
+    assert all(not np.any(~long_mask[s:e]) for s, e in p1.intervals)
+    assert p_fast.fit_sample_count < p1.fit_sample_count
+
+    # 3. MAD outlier guard drops extreme burst intervals deterministically
+    rng = np.random.default_rng(7)
+    sig = rng.normal(0.0, 1e-5, size=(600_000, 6))
+    sig[~long_mask] = np.nan
+    s0, e0 = p1.intervals[2]
+    sig[s0:e0] *= 50.0  # Extreme outlier burst window
+    _, _, dropped, used_ivs = slice_stratified_fit_matrix(sig, p1, highpass_if_unfiltered=False, sfreq_hz=200.0)
+    assert dropped >= 1 and (s0, e0) not in used_ivs
+
+    # 4. Distinct fingerprints across default / fast / full / fallback
+    ident = SimpleNamespace(recording_id="r1", source_sha256="a" * 64, signal_view_sha256="b" * 64)
+    common = dict(
+        identity=ident, channel_names=("F3", "C3", "O1", "F4", "C4", "O2"),
+        sampling_rate_hz=200.0, sample_count=600_000, fit_valid_rows=long_mask,
+        low_hz=1.0, high_hz=50.0, notch_hz=50.0, bad_channel_spec=None, artifact_rejection_spec=None,
+    )
+    fps = {
+        mode: compute_recording_ica_fit_fingerprint(removal_spec=ArtifactRemovalSpec(method="ica_infomax", ica_fit_sampling_mode=mode), **common)
+        for mode in ("stratified_default", "stratified_fast", "full")
+    }
+    fps["fallback"] = compute_recording_ica_fit_fingerprint(
+        removal_spec=ArtifactRemovalSpec(method="ica_infomax", ica_fit_sampling_mode="stratified_default"),
+        override_sampling_strategy="full_fallback_non_converged", **common,
+    )
+    assert len(set(fps.values())) == 4
+
+
+def test_stratified_ica_non_convergence_falls_back_to_full_fit(monkeypatch):
+    import app.scientific.artifact_removal as ar_mod
+
+    calls: list[int] = []
+
+    def fake_fit(raw_fit, *, n_components, random_state, max_iter):
+        calls.append(raw_fit.n_times)
+        fake_ica = type("FakeIca", (), {
+            "n_components_": n_components,
+            "get_explained_variance_ratio": lambda *_a, **_k: {"eeg": 0.1},
+        })()
+        return fake_ica, (len(calls) >= 2), 100
+
+    monkeypatch.setattr(ar_mod, "fit_extended_infomax", fake_fit)
+    rng = np.random.default_rng(11)
+    # 520,000 samples @ 200 Hz > 480,000 default budget
+    x = rng.normal(0.0, 1e-5, size=(520_000, 6))
+    names = ("F3", "C3", "O1", "F4", "C4", "O2")
+    fitted = ar_mod.fit_ica_model(
+        x, 200.0, names, ArtifactRemovalSpec(method="ica_infomax", ica_fit_sampling_mode="stratified_default"),
+        fit_values_v=x,
+    )
+    assert len(calls) == 2 and calls[0] < calls[1] == 520_000
+    assert fitted.fit_sampling_strategy == "full_fallback_non_converged"
+    assert "stratified_fit_fallback_to_full" in fitted.fit_warnings
+    assert fitted.ica_converged is True
+
+
+
 def test_broadband_ica_fit_applies_synced_notch_for_strong_50hz_line_noise(tmp_path):
     from test_ica_label_integration import _import_with_car_and_ref_montages, _synthesize_multiclass_artifact_eeg
 

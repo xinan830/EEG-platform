@@ -15,6 +15,7 @@ from app.scientific.ica_classifier import (
     compute_ica_fit_bandpass_hz,
     get_iclabel_runtime_metadata,
 )
+from app.scientific.ica_fit_sampling import ICA_FIT_SAMPLING_VERSION, build_ica_fit_sampling_plan
 
 
 def _valid_rows_sha256(valid_rows: Sequence[bool], sample_count: int) -> str:
@@ -47,6 +48,9 @@ def compute_ica_fit_fingerprint(
     iclabel_model_sha256: str | None = None,
     recommendation_rule_version: str | None = None,
     ica_max_iter: int = ICA_DEFAULT_MAX_ITER,
+    fit_sampling_strategy: str | None = None,
+    fit_segment_count: int | None = None,
+    fit_segment_intervals_sha256: str | None = None,
 ) -> str:
     """Fingerprint the actual ICA fit contract, independent of downstream output filters.
 
@@ -63,9 +67,14 @@ def compute_ica_fit_fingerprint(
     )
     payload = json.dumps(
         {
-            "version": "ica-fit-v8-segmented-mask",
+            "version": "ica-fit-v9-stratified-fit",
             "ica_extended": True,
             "ica_max_iter": int(ica_max_iter),
+            "ica_fit_sampling_version": ICA_FIT_SAMPLING_VERSION,
+            "ica_fit_sampling_mode": norm_rem.ica_fit_sampling_mode,
+            "fit_sampling_strategy": fit_sampling_strategy,
+            "fit_segment_count": fit_segment_count,
+            "fit_segment_intervals_sha256": fit_segment_intervals_sha256,
             "artifact_detection_version": ARTIFACT_DETECTION_VERSION if norm_art.is_active else None,
             "recording_id": str(recording_id),
             "source_sha256": str(source_sha256),
@@ -122,6 +131,9 @@ def compute_recording_ica_fit_fingerprint(
     bad_channel_spec: BadChannelSpec | None,
     artifact_rejection_spec: ArtifactRejectionSpec | None,
     removal_spec: ArtifactRemovalSpec,
+    override_sampling_strategy: str | None = None,
+    fit_segment_count: int | None = None,
+    fit_segment_intervals_sha256: str | None = None,
 ) -> str:
     """Build one shared fingerprint from the effective fit band and validity mask."""
     fit_low_hz, fit_high_hz, _ = compute_ica_fit_bandpass_hz(
@@ -135,6 +147,15 @@ def compute_recording_ica_fit_fingerprint(
     )
     if mask_sha256 is None:
         raise ValueError("ICA fit-validity mask or digest is required")
+    strategy = override_sampling_strategy
+    seg_count = fit_segment_count
+    seg_sha = fit_segment_intervals_sha256
+    if strategy is None and fit_valid_rows is not None:
+        plan = build_ica_fit_sampling_plan(
+            np.asarray(fit_valid_rows, dtype=np.bool_), sampling_rate_hz, len(channel_names),
+            mode=removal_spec.normalized().ica_fit_sampling_mode,
+        )
+        strategy, seg_count, seg_sha = plan.strategy, len(plan.intervals), plan.intervals_sha256
     return compute_ica_fit_fingerprint(
         recording_id=identity.recording_id,
         source_sha256=identity.source_sha256,
@@ -157,4 +178,7 @@ def compute_recording_ica_fit_fingerprint(
         iclabel_model_sha256=meta["iclabel_model_sha256"],
         recommendation_rule_version=meta["recommendation_rule_version"],
         ica_max_iter=ICA_DEFAULT_MAX_ITER,
+        fit_sampling_strategy=strategy,
+        fit_segment_count=seg_count,
+        fit_segment_intervals_sha256=seg_sha,
     )

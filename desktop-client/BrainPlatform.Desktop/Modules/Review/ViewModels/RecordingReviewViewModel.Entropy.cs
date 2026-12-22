@@ -40,11 +40,11 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnEntropyAnalysisPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (GetOpenSlot(EntropyPanelId) is not { } slot || slot.IsClosed) return;
+        if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(EntropyPanelId) is not { } slot || slot.IsClosed) return;
         if (e.PropertyName == nameof(EntropyReviewAnalysisViewModel.SelectedWindowSeconds))
             _ = RefreshEntropySlotAsync(slot, debounce: true);
-        else if (e.PropertyName == nameof(EntropyReviewAnalysisViewModel.FollowCursor) && EntropyAnalysis.FollowCursor)
-            _ = RefreshEntropySlotAsync(slot, debounce: false);
+        else if (e.PropertyName == nameof(EntropyReviewAnalysisViewModel.FollowCursor))
+            SyncFollowCursorFromViewModel(slot, EntropyAnalysis.FollowCursor);
     }
 
     private void ClearEntropySlot(ReviewAnalysisCardViewModel slot)
@@ -54,6 +54,7 @@ public sealed partial class RecordingReviewViewModel
         lastEntropyCursorSeconds = null;
         if (entropyPendingRefresh?.Slot == slot) entropyPendingRefresh = null;
         EntropyAnalysis.Clear("熵值与复杂度面板已关闭。");
+        slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
     }
 

@@ -38,6 +38,7 @@
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="104" Margin="0,0,4,0" />
                 <ComboBox ItemsSource="{Binding EnvelopeCapAnalysis.IntervalOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
                           SelectedValue="{Binding EnvelopeCapAnalysis.SelectedIntervalSeconds, UpdateSourceTrigger=PropertyChanged}"
+                          IsEnabled="{Binding IsTimeWindowEditable}" Visibility="{Binding IsTimeWindowEditable, Converter={StaticResource BoolToVis}}"
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="82" Margin="0,0,4,0" />
                 <ComboBox ItemsSource="{Binding EnvelopeCapAnalysis.BinMsOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
                           SelectedValue="{Binding EnvelopeCapAnalysis.SelectedBinMs, UpdateSourceTrigger=PropertyChanged}"

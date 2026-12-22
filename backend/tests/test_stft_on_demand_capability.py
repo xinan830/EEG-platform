@@ -81,6 +81,17 @@ def test_stft_capability_plans_partial_then_complete_policy_windows():
     assert (complete.start_s, complete.end_s) == pytest.approx((0, 5))
 
 
+def test_stft_capability_keeps_explicit_linked_absolute_window():
+    algorithm = StftAlgorithm()
+    config = _config().model_copy(update={"start_s": 50.0, "end_s": 70.0, "window_s": 20.0})
+    inputs = _inputs(SimpleNamespace()).model_copy(update={"duration_s": 100.0})
+
+    plan = algorithm.plan_window(inputs, config, 70 * 200, _session())
+
+    assert (plan.start_s, plan.end_s) == pytest.approx((50.0, 70.0))
+    assert (plan.start_sample, plan.end_sample) == (50 * 200, 70 * 200)
+
+
 def test_stft_window_returns_real_partial_matrix_and_provenance():
     recording = SimpleNamespace(load_spectrogram=lambda **kwargs: _payload(kwargs["window_s"]))
     algorithm = StftAlgorithm()

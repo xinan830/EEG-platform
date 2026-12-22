@@ -11,6 +11,7 @@
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Modules/Review/Views/ConnectivityPanelStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
         </ResourceDictionary>
     </UserControl.Resources>
     <shared:AnalysisPanelShell Title="{Binding CardHeaderTitle, FallbackValue='功能连接'}"
@@ -47,6 +48,7 @@
                 <ComboBox ItemsSource="{Binding ConnectivityAnalysis.WindowDurationOptions}"
                           SelectedValuePath="Seconds" DisplayMemberPath="Label"
                           SelectedValue="{Binding ConnectivityAnalysis.SelectedWindowSeconds, UpdateSourceTrigger=PropertyChanged}"
+                          IsEnabled="{Binding IsTimeWindowEditable}" Visibility="{Binding IsTimeWindowEditable, Converter={StaticResource BoolToVis}}"
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="84"
                           ToolTip="以当前游标为中心的窗口。Delta 至少需要 25 秒，其余频段至少需要 10 秒。" />
             </StackPanel>

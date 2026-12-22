@@ -22,6 +22,9 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
     private string selectedChart = "堆叠历史图";
     private string selectedTopomapBandId = "";
     private string selectedTopomapPowerType = "relative";
+    private double? lockedStartSeconds;
+    private double? lockedEndSeconds;
+    private bool isLockedRangeExact;
 
     public IReadOnlyList<RbpBandPoint> Bands => preview.BandsAt(cursorSeconds);
     public IReadOnlyList<RbpWindowPoint> Trend => preview.Windows
@@ -88,6 +91,32 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
     public string StatusText { get => statusText; private set => SetProperty(ref statusText, value); }
     public string WindowText { get => windowText; private set => SetProperty(ref windowText, value); }
     public string CurrentWindowRangeText { get => currentWindowRangeText; private set => SetProperty(ref currentWindowRangeText, value); }
+    public bool IsWindowLocked => lockedStartSeconds is not null && lockedEndSeconds is not null;
+    public string LockedWindowText => !IsWindowLocked
+        ? string.Empty
+        : isLockedRangeExact
+            ? $"RBP 已锁定联动区间 {FormatRange(lockedStartSeconds, lockedEndSeconds)}"
+            : $"RBP 请求区间 {FormatRange(lockedStartSeconds, lockedEndSeconds)}；当前结果范围未能核实，请检查状态";
+
+    public void LockWindow(double startSeconds, double endSeconds)
+    {
+        if (!double.IsFinite(startSeconds) || !double.IsFinite(endSeconds) || startSeconds < 0 || endSeconds <= startSeconds)
+            throw new ArgumentOutOfRangeException(nameof(endSeconds), "RBP 联动区间无效。");
+        lockedStartSeconds = startSeconds;
+        lockedEndSeconds = endSeconds;
+        isLockedRangeExact = false;
+        RaisePropertyChanged(nameof(IsWindowLocked));
+        RaisePropertyChanged(nameof(LockedWindowText));
+    }
+
+    public void UnlockWindow()
+    {
+        lockedStartSeconds = null;
+        lockedEndSeconds = null;
+        isLockedRangeExact = false;
+        RaisePropertyChanged(nameof(IsWindowLocked));
+        RaisePropertyChanged(nameof(LockedWindowText));
+    }
 
     public void SetStatus(string value) => StatusText = value;
 
@@ -220,6 +249,14 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
         appliedResponse = response;
         windowSession = response.RunId;
         CurrentWindowRangeText = FormatRange(response.WindowStartSeconds, response.WindowEndSeconds);
+        if (IsWindowLocked)
+        {
+            isLockedRangeExact = response.WindowStartSeconds is double actualStart &&
+                response.WindowEndSeconds is double actualEnd &&
+                Math.Abs(actualStart - lockedStartSeconds!.Value) <= 1e-6 &&
+                Math.Abs(actualEnd - lockedEndSeconds!.Value) <= 1e-6;
+            RaisePropertyChanged(nameof(LockedWindowText));
+        }
         var channelsMatch = channelHistories.Select(history => history.Channel)
             .SequenceEqual(preview.ChannelWindows.Select(point => point.Channel).Distinct(StringComparer.OrdinalIgnoreCase),
                 StringComparer.OrdinalIgnoreCase);

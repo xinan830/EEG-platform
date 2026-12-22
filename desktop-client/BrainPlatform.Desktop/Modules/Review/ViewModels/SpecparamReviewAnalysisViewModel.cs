@@ -33,7 +33,7 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
     private double selectedWindowSeconds = 30.0;
     private int selectedMaxPeaks = 5;
     private bool useLogFrequencyAxis;
-    private bool followCursor = true;
+    private bool followCursor = false;
     private string? selectedChannel;
     private readonly ResearchChannelSelection channelSelection = new();
     private bool isLoading;

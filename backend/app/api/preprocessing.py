@@ -188,6 +188,7 @@ def inspect_ica_components_endpoint(
     allow_frontal_eog_proxy: bool = Query(False),
     ica_n_components: Optional[int] = Query(None, ge=2, le=64),
     ica_eog_threshold: float = Query(0.7, gt=0.0, le=1.0),
+    ica_fit_sampling_mode: str = Query("stratified_default"),
 ) -> dict:
     """Fit reproducible MNE infomax ICA and return reviewable component scores bound to a fit fingerprint."""
     try:
@@ -208,6 +209,7 @@ def inspect_ica_components_endpoint(
             allow_frontal_eog_proxy=allow_frontal_eog_proxy,
             ica_n_components=ica_n_components,
             ica_eog_threshold=ica_eog_threshold,
+            ica_fit_sampling_mode=ica_fit_sampling_mode,  # type: ignore[arg-type]
         ).normalized()
         payload = inspect_recording_ica_components(
             service,

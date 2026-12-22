@@ -40,7 +40,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void OnSpecparamAnalysisPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (GetOpenSlot(SpecparamPanelId) is not { } slot || slot.IsClosed) return;
+        if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(SpecparamPanelId) is not { } slot || slot.IsClosed) return;
         if (e.PropertyName is nameof(SpecparamReviewAnalysisViewModel.SelectedFreqRangeId) or
             nameof(SpecparamReviewAnalysisViewModel.SelectedAperiodicMode) or
             nameof(SpecparamReviewAnalysisViewModel.SelectedWindowSeconds) or
@@ -48,9 +48,9 @@ public sealed partial class RecordingReviewViewModel
         {
             _ = RefreshSpecparamSlotAsync(slot, debounce: true);
         }
-        else if (e.PropertyName == nameof(SpecparamReviewAnalysisViewModel.FollowCursor) && SpecparamAnalysis.FollowCursor)
+        else if (e.PropertyName == nameof(SpecparamReviewAnalysisViewModel.FollowCursor))
         {
-            _ = RefreshSpecparamSlotAsync(slot, debounce: false);
+            SyncFollowCursorFromViewModel(slot, SpecparamAnalysis.FollowCursor);
         }
     }
 
@@ -61,6 +61,7 @@ public sealed partial class RecordingReviewViewModel
         lastSpecparamCursorSeconds = null;
         if (specparamPendingRefresh?.Slot == slot) specparamPendingRefresh = null;
         SpecparamAnalysis.Clear("FOOOF 谱分解面板已关闭。");
+        slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
     }
 

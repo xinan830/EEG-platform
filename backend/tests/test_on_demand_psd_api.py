@@ -41,6 +41,42 @@ def wait_window(client, window_id):
     pytest.fail("window did not reach a terminal state")
 
 
+@pytest.mark.parametrize("algorithm_id", ["psd", "stft"])
+def test_linked_absolute_window_is_returned_at_exact_sample_boundaries(tmp_path, algorithm_id):
+    client, recording, windows, _runs, _root = configure_api(tmp_path)
+    start_s, end_s = 3.0, 13.0
+    channel = recording.montage_catalogue[0]["outputs"][0]["id"]
+    config = {
+        "algorithm_id": algorithm_id,
+        "mode": "dynamic",
+        "time": {"start_s": start_s, "end_s": end_s},
+        "dynamic_window_s": end_s - start_s,
+        "refresh_step_s": 1.0,
+        "low_hz": 1.0,
+        "high_hz": 30.0,
+        "notch_hz": None,
+        **({"channels": [channel]} if algorithm_id == "psd" else {"channel": channel}),
+    }
+    try:
+        response = client.post("/api/analysis-windows/ensure", json={
+            "recording_id": recording.id,
+            "algorithm_id": algorithm_id,
+            "config": config,
+            "cursor_sample": int(end_s * recording.sfreq),
+            "request_id": f"linked-window-{algorithm_id}",
+        })
+        assert response.status_code in {200, 202}, response.text
+        result = wait_window(client, response.json()["window_id"])
+        assert result["state"] == "ready", result
+        assert result["range"]["start_sample"] == int(start_s * recording.sfreq)
+        assert result["range"]["end_sample"] == int(end_s * recording.sfreq)
+        assert result["range"]["start_s"] == pytest.approx(start_s)
+        assert result["range"]["end_s"] == pytest.approx(end_s)
+    finally:
+        windows.close(wait=True)
+        client.close()
+
+
 @pytest.mark.parametrize("gap,rejected", [(False, False), (True, False), (False, True)])
 def test_real_wpf_service_api_matches_every_full_psd_window(tmp_path, gap, rejected):
     client, recording, windows, runs, root = configure_api(tmp_path, gap=gap, rejected=rejected)

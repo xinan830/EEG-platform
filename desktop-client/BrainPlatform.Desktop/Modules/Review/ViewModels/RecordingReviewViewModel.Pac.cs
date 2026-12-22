@@ -47,8 +47,8 @@ public sealed partial class RecordingReviewViewModel
             nameof(PacReviewAnalysisViewModel.SelectedSurrogateCount) or
             nameof(PacReviewAnalysisViewModel.SelectedChannel))
             _ = RefreshPacSlotAsync(slot, debounce: true);
-        else if (e.PropertyName == nameof(PacReviewAnalysisViewModel.FollowCursor) && PacAnalysis.FollowCursor)
-            _ = RefreshPacSlotAsync(slot, debounce: false);
+        else if (e.PropertyName == nameof(PacReviewAnalysisViewModel.FollowCursor))
+            SyncFollowCursorFromViewModel(slot, PacAnalysis.FollowCursor);
     }
 
     private void ClearPacSlot(ReviewAnalysisCardViewModel slot)
@@ -58,6 +58,7 @@ public sealed partial class RecordingReviewViewModel
         lastPacCursorSeconds = null;
         if (ReferenceEquals(pacPendingRefresh?.Slot, slot)) pacPendingRefresh = null;
         PacAnalysis.Clear("PAC 相位—幅值耦合面板已关闭。");
+        slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
     }
 

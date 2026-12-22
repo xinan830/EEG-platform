@@ -66,6 +66,7 @@ class ArtifactRemovalRequest(BaseModel):
     ica_eog_threshold: float = Field(default=0.7, gt=0.0, le=1.0)
     ica_exclude_components: list[int] | None = None
     ica_fit_fingerprint: str | None = None
+    ica_fit_sampling_mode: Literal["stratified_default", "stratified_fast", "full"] = "stratified_default"
     ssp_n_eeg: int = Field(default=1, ge=1, le=3)
     random_state: int = 42
 
@@ -81,6 +82,7 @@ class ArtifactRemovalRequest(BaseModel):
                 None if self.ica_exclude_components is None else tuple(self.ica_exclude_components)
             ),
             ica_fit_fingerprint=self.ica_fit_fingerprint,
+            ica_fit_sampling_mode=self.ica_fit_sampling_mode,
             ssp_n_eeg=self.ssp_n_eeg,
             random_state=self.random_state,
         ).normalized()

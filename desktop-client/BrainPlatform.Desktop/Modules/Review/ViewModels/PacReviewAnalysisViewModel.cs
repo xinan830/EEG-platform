@@ -21,7 +21,7 @@ public sealed class PacReviewAnalysisViewModel : ObservableObject
     private double selectedWindowSeconds = 60.0d;
     private int selectedSurrogateCount = 200;
     private bool showSignificanceOverlay = true;
-    private bool followCursor = true;
+    private bool followCursor = false;
     private string selectedChannel = string.Empty;
     private int selectedPhaseIndex = -1;
     private int selectedAmpIndex = -1;

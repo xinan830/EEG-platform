@@ -146,5 +146,9 @@ public partial class RecordingReviewView
         else if (ViewModel.SyncLayoutWarning is { } message) MessageBox.Show(message, "同步工作台");
     }
 
-    private void OnResetSyncWorkbenchClick(object sender, RoutedEventArgs e) => ViewModel?.ResetToIndependentPanels();
+    private async void OnResetSyncWorkbenchClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is null) return;
+        await ViewModel.ResetToIndependentPanelsAsync();
+    }
 }

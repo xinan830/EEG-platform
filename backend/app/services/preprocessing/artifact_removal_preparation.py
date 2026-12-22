@@ -125,6 +125,7 @@ def apply_prepared_removal(
                            if filters.scope == "contiguous_clean_segments" else None)) as references:
         fitted, fingerprint, reused = None, None, False
         if spec.method == "ica_infomax":
+            is_fallback = getattr(reviewed, "fit_sampling_strategy", None) == "full_fallback_non_converged"
             fingerprint = compute_recording_ica_fit_fingerprint(
                 identity=session.identity,
                 channel_names=names,
@@ -138,6 +139,9 @@ def apply_prepared_removal(
                 bad_channel_spec=bad_spec,
                 artifact_rejection_spec=artifact_spec,
                 removal_spec=spec,
+                override_sampling_strategy=("full_fallback_non_converged" if is_fallback else None),
+                fit_segment_count=(reviewed.fit_segment_count if is_fallback else None),
+                fit_segment_intervals_sha256=(reviewed.fit_segment_intervals_sha256 if is_fallback else None),
             )
             if spec.ica_fit_fingerprint and fingerprint != spec.ica_fit_fingerprint:
                 raise IcaReviewError(

@@ -55,7 +55,7 @@ public sealed partial class RecordingReviewViewModel
     }
 
     private async Task AttachOnDemandSlotAsync(ReviewAnalysisCardViewModel slot, AnalysisRunRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, double? loadAtSeconds = null)
     {
         var coordinator = slot.Coordinator;
         if (!coordinator.SupportsOnDemandWindows)
@@ -64,7 +64,8 @@ public sealed partial class RecordingReviewViewModel
         cancellationToken.ThrowIfCancellationRequested();
         var binding = CreateSlotBinding(slot, coordinator);
         binding.AttachOnDemand(request, algorithm);
-        await LoadAttachedSlotAsync(slot, binding, cancellationToken);
+        slot.ActiveRunRequest = request;
+        await LoadAttachedSlotAsync(slot, binding, cancellationToken, loadAtSeconds);
     }
 
     private ReviewAnalysisBinding CreateSlotBinding(ReviewAnalysisCardViewModel slot, ReviewAnalysisCoordinator coordinator)
@@ -78,11 +79,11 @@ public sealed partial class RecordingReviewViewModel
     }
 
     private async Task LoadAttachedSlotAsync(ReviewAnalysisCardViewModel slot, ReviewAnalysisBinding binding,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, double? loadAtSeconds = null)
     {
         slot.IsStale = false;
         if (ReferenceEquals(activeAnalysisSlot, slot)) RaiseAnalysisPropertiesChanged();
-        try { await binding.LoadAtSecondsAsync(PositionSeconds, cancellationToken); }
+        try { await binding.LoadAtSecondsAsync(loadAtSeconds ?? PositionSeconds, cancellationToken); }
         catch
         {
             if (ReferenceEquals(binding, slot.Binding)) await DetachSlotAsync(slot);
@@ -122,7 +123,10 @@ public sealed partial class RecordingReviewViewModel
 
     public Task LoadAnalysisAtCurrentPositionAsync() =>
         Task.WhenAll(OpenAnalysisSlots.Select(slot =>
-            slot.IsSpectralInspection
+            (slot.AlgorithmId == "rbp" && RbpAnalysis.IsWindowLocked) ||
+            (slot.AlgorithmId is "psd" or "stft" && HasLockedWindow(slot.SourceAlgorithmId))
+                ? Task.CompletedTask
+                : slot.IsSpectralInspection
                 ? RequestSpectralWindowAsync(slot, PositionSeconds)
                 : slot.IsConnectivity
                     ? RefreshConnectivitySlotAsync(slot)
@@ -135,6 +139,8 @@ public sealed partial class RecordingReviewViewModel
         if (e.PropertyName == nameof(ReviewAnalysisBinding.CurrentWindow))
         {
             slot.ApplyPresentation(slot.CurrentWindow);
+            if (slot.AlgorithmId == "rbp" && !RbpAnalysis.IsWindowLocked && !isTimelineDragging)
+                _ = NotifyLinkSourceChangedAsync("rbp");
             if (slot.AlgorithmId == "rbp" && RbpAnalysis.IsTopomapSelected)
                 _ = RefreshRbpTopomapAsync(slot);
             if (slot.AlgorithmId == "psd" && PsdAnalysis.IsTopomapSelected)
@@ -210,6 +216,7 @@ public sealed partial class RecordingReviewViewModel
                 nameof(RbpReviewAnalysisViewModel.SelectedTopomapPowerType) or
                 nameof(RbpReviewAnalysisViewModel.SelectedTopomapBandId))
         {
+            if (RbpAnalysis.IsWindowLocked && rbpSlot.CurrentWindow is null) return;
             if (RbpAnalysis.IsTopomapSelected)
             {
                 if (rbpSlot.CurrentWindow is null && rbpSlot.Binding?.RunId is not null)

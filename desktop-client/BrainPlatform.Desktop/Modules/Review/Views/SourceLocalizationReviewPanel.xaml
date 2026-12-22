@@ -91,6 +91,7 @@
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="108" Margin="0,0,4,0" />
                 <ComboBox ItemsSource="{Binding SourceLocalizationAnalysis.IntervalOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
                           SelectedValue="{Binding SourceLocalizationAnalysis.SelectedIntervalSeconds, UpdateSourceTrigger=PropertyChanged}"
+                          IsEnabled="{Binding IsTimeWindowEditable}" Visibility="{Binding IsTimeWindowEditable, Converter={StaticResource BoolToVis}}"
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="78" Margin="0,0,4,0" />
                 <ComboBox ItemsSource="{Binding SourceLocalizationAnalysis.TimePointOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
                           SelectedValue="{Binding SourceLocalizationAnalysis.SelectedMaxTimePoints, UpdateSourceTrigger=PropertyChanged}"

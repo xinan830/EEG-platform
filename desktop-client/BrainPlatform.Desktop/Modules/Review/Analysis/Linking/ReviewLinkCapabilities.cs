@@ -215,7 +215,7 @@ public static class ReviewLinkCapabilities
             return (new("通道", LinkFieldResolutionStatus.Independent, "未指定焦点通道", "保持目标默认展示"), null, null);
 
         if (targetPanelId == "source_localization")
-            return (new("通道", LinkFieldResolutionStatus.Independent, $"{ch}（仅观察）· 19 导 CAR 求解", $"{ch} 仅作观察焦点，禁止单导反演；求解固定使用有效 19 导与平均参考投影"), ch, null);
+            return (new("通道", LinkFieldResolutionStatus.Independent, $"{ch}（仅观察）· 19 导 CAR 求解", $"{ch} 仅作观察焦点，禁止单导反演；求解固定使用有效 19 导与平均参考投影"), null, null);
 
         if (targetPanelId is "connectivity" or "dynamic_connectivity" or "envelope_cap" or "gaussian_hmm" or "microstates")
             return (new("通道", LinkFieldResolutionStatus.Independent, $"全皮层通道 ({runtime.CorticalChannels.Count} 导)", "多导联全脑分析不使用单导焦点覆盖求解通道集"), null, null);

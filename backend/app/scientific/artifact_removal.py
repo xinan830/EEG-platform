@@ -32,6 +32,7 @@ from app.scientific.ica_classifier import (
     fit_extended_infomax,
     merge_ica_scores_with_classification,
 )
+from app.scientific.ica_fit_sampling import build_full_clean_scoring_raw, fit_ica_with_sampling_and_fallback
 
 
 _FRONTAL_EOG_PROXY_CANDIDATES = ("fp1", "fp2", "fpz")
@@ -288,23 +289,26 @@ def fit_ica_model(
         eog_source = norm.eog_channel_source or "explicit_channel"
     elif proxy_requests and norm.eog_channel_source:
         eog_source = norm.eog_channel_source
-    fit_hp = _highpass_finite_spans(data, rate, cutoff_hz=1.0) if fit_values_v is None else _concat_demeaned_finite_spans(fit_source)
-    effective_rank = compute_effective_rank(fit_hp)
+    fit_input = data if fit_values_v is None else fit_source
+    eff_input = _highpass_finite_spans(data, rate, cutoff_hz=1.0) if fit_values_v is None else _concat_demeaned_finite_spans(fit_source)
+    effective_rank = compute_effective_rank(eff_input)
     if effective_rank < 3:
         raise ValueError(f"ARTIFACT_REMOVAL_INSUFFICIENT_RANK: 有效信号秩（{effective_rank}）不足 3，无法稳定拟合 ICA")
     n_components_requested = min(norm.ica_n_components or min(n_channels - 1, 20), n_channels - 1)
     n_components = min(n_components_requested, effective_rank)
     rank_capped = n_components < n_components_requested
     info = mne.create_info(list(names), sfreq=rate, ch_types="eeg")
-    raw_fit = mne.io.RawArray(np.ascontiguousarray(fit_hp.T, dtype=np.float64), info, verbose=False)
-
     max_iter = ICA_DEFAULT_MAX_ITER
-    ica, ica_converged, ica_n_iter = fit_extended_infomax(
-        raw_fit, n_components=n_components, random_state=norm.random_state, max_iter=max_iter,
+    ica, ica_converged, ica_n_iter, raw_fit, fit_hp, fit_row_mask, sampling_meta, fit_warnings = (
+        fit_ica_with_sampling_and_fallback(
+            fit_input, finite_rows, info, sfreq_hz=rate, highpass_if_unfiltered=(fit_values_v is None),
+            mode=norm.ica_fit_sampling_mode, n_components=n_components, random_state=norm.random_state,
+            max_iter=max_iter, fit_fn=fit_extended_infomax,
+        )
     )
+    actual_strategy = str(sampling_meta["fit_sampling_strategy"])
     fit_duration_s = round(len(fit_hp) / rate, 3)
     fit_sample_sufficiency = "sufficient" if len(fit_hp) >= (20 * n_components * n_components) else "short_recording"
-    fit_warnings: list[str] = []
     if rank_capped:
         fit_warnings.append("rank_capped_to_effective_rank")
     if not ica_converged:
@@ -314,7 +318,7 @@ def fit_ica_model(
 
     scoring_raw, reference_lookup = raw_fit, {}
     if references is not None:
-        scoring_raw, reference_lookup = references.scoring_raw(data, names, rate, finite_rows)
+        scoring_raw, reference_lookup = references.scoring_raw(data, names, rate, fit_row_mask)
     eog_scores, auto_eog = np.zeros(ica.n_components_, dtype=np.float64), set()
     if eog_names:
         eog_scores, auto_eog = score_eog_references(
@@ -332,8 +336,12 @@ def fit_ica_model(
 
     evr = [float(ica.get_explained_variance_ratio(raw_fit, components=[idx], ch_type="eeg").get("eeg", 0.0))
            for idx in range(ica.n_components_)]
+    iclabel_raw = (
+        build_full_clean_scoring_raw(fit_input, finite_rows, info, highpass_if_unfiltered=(fit_values_v is None), sfreq_hz=rate) or raw_fit
+        if actual_strategy in {"stratified_default", "stratified_fast"} else raw_fit
+    )
     classification = classify_ica_components(
-        raw_fit, ica, names, rate, signal_provenance=signal_provenance,
+        iclabel_raw, ica, names, rate, signal_provenance=signal_provenance,
         fit_band_limited_by_nyquist=fit_band_limited_by_nyquist, ica_converged=ica_converged,
     )
     recommended, table = merge_ica_scores_with_classification(
@@ -359,6 +367,7 @@ def fit_ica_model(
         rank_capped=rank_capped, ica_converged=ica_converged, ica_n_iter=ica_n_iter,
         ica_max_iter=max_iter, fit_duration_s=fit_duration_s,
         fit_sample_sufficiency=fit_sample_sufficiency, fit_warnings=tuple(fit_warnings),
+        **sampling_meta,
     )
 
 

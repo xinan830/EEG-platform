@@ -155,7 +155,7 @@
     "desktop-client/BrainPlatform.Desktop/Assets/Topomap3D/connectome_layer.js": {
       "decision": "keep",
       "max_lines": 460,
-        "reason": "单一 Three.js connectome overlay，拥有连接线/节点投影与交互；共享 viewer 场景由入口模块持有。新增真实连边别名解析与未映射通道提示后为 451 行，未达到 600 行高风险线；继续扩展前复核拆分边界。"
+      "reason": "单一 Three.js connectome overlay，拥有连接线/节点投影与交互；共享 viewer 场景由入口模块持有。新增真实连边别名解析与未映射通道提示后为 451 行，未达到 600 行高风险线；继续扩展前复核拆分边界。"
     },
     "desktop-client/BrainPlatform.Desktop/Assets/Topomap3D/source_layer.js": {
       "decision": "keep",
@@ -347,11 +347,11 @@
       "max_lines": 440,
       "reason": "431-line WebView2 3D topomap host owning shared environment initialization, WebView message lifecycle, and WPF fallback wiring; incremental change adds only CustomElectrodeLocations and ShowElectrodeLabels properties."
     },
-      "backend/app/persistence/repositories/dynamic_window.py": {
-        "decision": "keep",
-        "max_lines": 410,
-        "reason": "401-line repository owns transactional session, window-generation, subscription, and published-artifact records; attempt leasing and recovery already live in DynamicAttemptRepositoryMixin. Splitting the remaining row transitions would separate closely related SQLite transaction boundaries."
-      },
+    "backend/app/persistence/repositories/dynamic_window.py": {
+      "decision": "keep",
+      "max_lines": 410,
+      "reason": "401-line repository owns transactional session, window-generation, subscription, and published-artifact records; attempt leasing and recovery already live in DynamicAttemptRepositoryMixin. Splitting the remaining row transitions would separate closely related SQLite transaction boundaries."
+    },
     "backend/app/services/analysis/algorithm_recording_context.py": {
       "decision": "keep",
       "max_lines": 475,
@@ -412,6 +412,11 @@
       "decision": "keep",
       "max_lines": 430,
       "reason": "406 lines. This ViewModel owns one FOOOF panel's selected-channel state, result projection, peak/quality display rows, and CSV export. The channel-selection guard is part of that same response-update state; splitting it would separate tightly coupled presentation and export fields without creating a reusable owner. Reassess before adding another export or analysis mode."
+    },
+    "desktop-client/BrainPlatform.Desktop/Modules/Review/ViewModels/RecordingReviewViewModel.Analysis.cs": {
+      "decision": "keep",
+      "max_lines": 410,
+      "reason": "Review 分析槽位生命周期、准备与绑定拥有同一状态机。本轮仅补充 RBP 解锁和联动时长清理，并已将录音注册、联动运行态等职责拆到独立 partial；继续扩展前评估按槽位工厂与准备流程拆分。"
     }
   }
 }

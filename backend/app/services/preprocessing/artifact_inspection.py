@@ -141,12 +141,13 @@ def inspect_recording_ica_components(
             ),
             artifact_reference_channels=(*spec.eog_channels, *spec.ecg_channels),
         )
+        valid_rows = np.all(np.isfinite(pre_ica.data), axis=1)
         fit_fp = compute_recording_ica_fit_fingerprint(
             identity=identity,
             channel_names=tuple(pre_ica.channel_names),
             sampling_rate_hz=sfreq,
             sample_count=total,
-            fit_valid_rows=np.all(np.isfinite(pre_ica.data), axis=1),
+            fit_valid_rows=valid_rows,
             low_hz=low_hz,
             high_hz=high_hz,
             notch_hz=notch_hz,
@@ -159,17 +160,39 @@ def inspect_recording_ica_components(
             fitted = cached
             cache_hit = True
         else:
-            from app.services.preprocessing.artifact_removal_preparation import prepare_reviewed_ica
-            from app.scientific.contracts.preprocessing import ScientificFilterSpec
-            fitted = prepare_reviewed_ica(
-                recordings, target_recording, pre_ica, spec,
-                ScientificFilterSpec(low_hz, high_hz, notch_hz),
-                bad_spec=norm_bad if norm_bad.is_active else None,
-                signal_provenance=signal_provenance,
+            from app.scientific.ica_fit_sampling import build_ica_fit_sampling_plan
+            full_plan = build_ica_fit_sampling_plan(valid_rows, sfreq, len(pre_ica.channel_names), mode="full")
+            fallback_fp = compute_recording_ica_fit_fingerprint(
+                identity=identity, channel_names=tuple(pre_ica.channel_names), sampling_rate_hz=sfreq,
+                sample_count=total, fit_valid_rows=valid_rows, low_hz=low_hz, high_hz=high_hz, notch_hz=notch_hz,
+                bad_channel_spec=norm_bad, artifact_rejection_spec=norm_art, removal_spec=spec,
+                override_sampling_strategy="full_fallback_non_converged",
+                fit_segment_count=len(full_plan.intervals), fit_segment_intervals_sha256=full_plan.intervals_sha256,
             )
-            if ica_cache is not None:
-                ica_cache.put(fit_fp, fitted, recording_id=recording.id, token=ica_token)
-            cache_hit = False
+            cached_fb = ica_cache.get(fallback_fp, recording_id=recording.id) if ica_cache is not None else None
+            if cached_fb is not None:
+                fitted, fit_fp, cache_hit = cached_fb, fallback_fp, True
+            else:
+                from app.services.preprocessing.artifact_removal_preparation import prepare_reviewed_ica
+                from app.scientific.contracts.preprocessing import ScientificFilterSpec
+                fitted = prepare_reviewed_ica(
+                    recordings, target_recording, pre_ica, spec,
+                    ScientificFilterSpec(low_hz, high_hz, notch_hz),
+                    bad_spec=norm_bad if norm_bad.is_active else None,
+                    signal_provenance=signal_provenance,
+                )
+                if fitted.fit_sampling_strategy == "full_fallback_non_converged":
+                    fit_fp = compute_recording_ica_fit_fingerprint(
+                        identity=identity, channel_names=tuple(pre_ica.channel_names), sampling_rate_hz=sfreq,
+                        sample_count=total, fit_valid_rows=valid_rows, low_hz=low_hz, high_hz=high_hz, notch_hz=notch_hz,
+                        bad_channel_spec=norm_bad, artifact_rejection_spec=norm_art, removal_spec=spec,
+                        override_sampling_strategy="full_fallback_non_converged",
+                        fit_segment_count=fitted.fit_segment_count,
+                        fit_segment_intervals_sha256=fitted.fit_segment_intervals_sha256,
+                    )
+                if ica_cache is not None:
+                    ica_cache.put(fit_fp, fitted, recording_id=recording.id, token=ica_token)
+                cache_hit = False
         report = fitted.to_inspection_dict(spec.ica_exclude_components)
         from app.services.preprocessing.ica_component_visuals import attach_ica_component_visuals
         attach_ica_component_visuals(report, fitted, pre_ica.data, signal_provenance=signal_provenance)

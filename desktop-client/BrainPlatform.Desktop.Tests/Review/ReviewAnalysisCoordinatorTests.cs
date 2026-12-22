@@ -88,13 +88,16 @@ public sealed class ReviewAnalysisCoordinatorTests
             Assert.Null(coordinator.GetTargetState(target));
         }
 
-        // 1. PSD [10,30) + Alpha + O1 -> 3D Source Localization (O1 stays observation-only; 19-ch CAR)
+        // 1. PSD [10,30) + Alpha + O1 -> 3D Source Localization (O1 stays observation-only; 19-ch CAR, no channel lock)
         var slPreview = ReviewLinkCapabilities.EvaluateTarget("source_localization", snap, RuntimeFor("source_localization"));
         Assert.True(slPreview.CanApply);
         Assert.Equal(LinkTargetDecision.RecomputeRequired, slPreview.Decision);
         Assert.Contains(slPreview.Outcomes, o => o.FieldName == "通道" && o.Status == LinkFieldResolutionStatus.Independent && o.Reason.Contains("O1"));
+        Assert.Null(slPreview.EffectiveFocusChannel);
         var slState = link.Apply(snap, slPreview, LinkApplyMode.FollowSource, LinkFieldScope.All);
         Assert.True(slState.HasLockedTime);
+        Assert.False(slState.HasLockedChannel);
+        Assert.DoesNotContain("焦点", slState.SummaryText);
 
         var gamma = snap with { Band = new("gamma",30,50,null,"bandpass","Gamma") };
         Assert.False(ReviewLinkCapabilities.EvaluateTarget("source_localization",gamma,RuntimeFor("source_localization")).CanApply);
@@ -184,6 +187,21 @@ public sealed class ReviewAnalysisCoordinatorTests
         {
             if (File.Exists(tmp)) File.Delete(tmp);
         }
+    }
+
+    [Fact]
+    public void TryMatchPresetDuration_matches_positive_presets_only()
+    {
+        double[] presets = [10.0d, 20.0d, 30.0d, 60.0d, 0.0d];
+        Assert.True(RecordingReviewViewModel.TryMatchPresetDuration(presets, 20.0d, out var exact));
+        Assert.Equal(20.0d, exact);
+
+        Assert.True(RecordingReviewViewModel.TryMatchPresetDuration(presets, 20.02d, out var near));
+        Assert.Equal(20.0d, near);
+
+        Assert.False(RecordingReviewViewModel.TryMatchPresetDuration(presets, 17.5d, out _));
+        Assert.False(RecordingReviewViewModel.TryMatchPresetDuration(presets, 0.0d, out _));
+        Assert.False(RecordingReviewViewModel.TryMatchPresetDuration(presets, double.NaN, out _));
     }
 
     private static WindowPreviewResponse Response(long sample) => new(

@@ -22,6 +22,11 @@ public sealed partial class RecordingReviewViewModel
             PsdAnalysis.RefreshDisplayedSpectrum();
         if (e.PropertyName == nameof(PsdReviewAnalysisViewModel.SelectedScope))
         {
+            if (HasLockedWindow("psd") && !PsdAnalysis.IsWindowScopeSelected)
+            {
+                PsdAnalysis.SelectedScope = PsdReviewAnalysisViewModel.ScopeWindow;
+                return;
+            }
             if (PsdAnalysis.IsWindowScopeSelected && psdSlot.Binding is not null &&
                 (psdSlot.CurrentWindow is null || psdSlot.Binding.RunId is not null))
                 _ = psdSlot.Binding.LoadAtSecondsAsync(PositionSeconds);

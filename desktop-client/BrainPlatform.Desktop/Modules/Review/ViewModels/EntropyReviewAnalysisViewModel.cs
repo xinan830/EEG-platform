@@ -27,7 +27,7 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
     private EntropyAnalyzeResponse? latestResponse;
     private string selectedMetric = "permutation_entropy";
     private double selectedWindowSeconds = 60.0d;
-    private bool followCursor = true;
+    private bool followCursor = false;
     private string selectedChannel = string.Empty;
     private readonly ResearchChannelSelection channelSelection = new();
     private string statusText = "打开面板后自动计算归一化排列熵与频谱熵。";

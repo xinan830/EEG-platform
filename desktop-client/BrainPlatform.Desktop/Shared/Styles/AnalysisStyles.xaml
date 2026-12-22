@@ -3,61 +3,8 @@
                     xmlns:analysis="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis">
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/ResearchPanelStyles.xaml" />
+        <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisDropdownStyles.xaml" />
     </ResourceDictionary.MergedDictionaries>
-    <Style x:Key="AppDropdownContextMenuStyle" TargetType="ContextMenu">
-        <Setter Property="Background" Value="#FFFFFF" />
-        <Setter Property="BorderBrush" Value="#E2E8F0" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="4" />
-        <Setter Property="MinWidth" Value="240" />
-        <Setter Property="FontSize" Value="13" />
-        <Setter Property="Foreground" Value="#1E293B" />
-        <Setter Property="SnapsToDevicePixels" Value="True" />
-        <Setter Property="HasDropShadow" Value="True" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ContextMenu">
-                    <Border x:Name="MenuBorder" Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="6" Padding="{TemplateBinding Padding}">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="8" ShadowDepth="2" Direction="270"
-                                              Opacity="0.10" Color="#0F172A" />
-                        </Border.Effect>
-                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
-                    </Border>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style x:Key="AppDropdownMenuItemStyle" TargetType="MenuItem">
-        <Setter Property="MinHeight" Value="32" />
-        <Setter Property="Padding" Value="10,0" />
-        <Setter Property="FontSize" Value="13" />
-        <Setter Property="Foreground" Value="#1E293B" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="MenuItem">
-                    <Border x:Name="ItemBorder" Background="Transparent" CornerRadius="6"
-                            Padding="{TemplateBinding Padding}" Margin="2,1" SnapsToDevicePixels="True">
-                        <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="ItemBorder" Property="Background" Value="#F1F5F9" />
-                            <Setter Property="Foreground" Value="#0F172A" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.45" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
 
     <Style x:Key="AppDropdownSeparatorStyle" TargetType="Separator">
         <Setter Property="Height" Value="1" />
@@ -321,6 +268,12 @@
                                         <TextBlock Text="{TemplateBinding LinkBannerText}" FontSize="10.5" Foreground="#1E40AF" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{TemplateBinding LinkBannerText}" />
                                     </DockPanel>
                                 </Border>
+                                <Border x:Name="PART_ExpiredBanner" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,0,0,6" Visibility="Collapsed">
+                                    <DockPanel LastChildFill="True">
+                                        <Button DockPanel.Dock="Right" Content="重新计算" Command="{TemplateBinding RecomputeCommand}" Margin="8,0,0,0" Padding="6,1" FontSize="10" Cursor="Hand" Background="#FFFFFF" BorderBrush="#F59E0B" Foreground="#92400E" FontWeight="SemiBold" />
+                                        <TextBlock Text="{TemplateBinding ExpiredBannerText}" FontSize="10.5" Foreground="#92400E" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{TemplateBinding ExpiredBannerText}" />
+                                    </DockPanel>
+                                </Border>
                             </StackPanel>
                             <ContentPresenter x:Name="PART_Parameters" Grid.Row="1" Content="{TemplateBinding Parameters}"
                                               Margin="{DynamicResource AnalysisSectionSpacing}" />
@@ -360,6 +313,9 @@
                         </Trigger>
                         <Trigger Property="HasLinkBanner" Value="True">
                             <Setter TargetName="PART_LinkBanner" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsCursorResultExpired" Value="True">
+                            <Setter TargetName="PART_ExpiredBanner" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="CanUnlinkTime" Value="True">
                             <Setter TargetName="PART_UnlinkTimeBtn" Property="Visibility" Value="Visible" />

@@ -12,6 +12,8 @@ import mne
 import numpy as np
 
 
+from app.scientific.ica_fit_sampling import ICA_FIT_SAMPLING_MODES, IcaFitSamplingMode
+
 ArtifactRemovalMethod = Literal["none", "eog_regression", "ssp_eog", "ica_infomax"]
 _VALID_METHODS = frozenset({"none", "eog_regression", "ssp_eog", "ica_infomax"})
 ARTIFACT_REMOVAL_APPLICATION_VERSION = "artifact-removal-application-v9-confirmed-ica"
@@ -62,6 +64,11 @@ class FittedIcaModel:
     fit_duration_s: float | None = None
     fit_sample_sufficiency: str | None = None
     fit_warnings: tuple[str, ...] = ()
+    fit_sampling_mode: str = "stratified_default"
+    fit_sampling_strategy: str = "full"
+    fit_segment_count: int | None = None
+    fit_segment_intervals_sha256: str | None = None
+    total_clean_duration_s: float | None = None
 
     def to_inspection_dict(self, selected_exclude: tuple[int, ...] | None = None) -> dict[str, object]:
         excluded = set(self.recommended_exclude_components if selected_exclude is None else selected_exclude)
@@ -74,6 +81,11 @@ class FittedIcaModel:
             "ica_converged": self.ica_converged, "ica_n_iter": self.ica_n_iter, "ica_max_iter": self.ica_max_iter,
             "fit_duration_s": self.fit_duration_s, "fit_sample_sufficiency": self.fit_sample_sufficiency,
             "fit_warnings": list(self.fit_warnings),
+            "fit_sampling_mode": self.fit_sampling_mode,
+            "fit_sampling_strategy": self.fit_sampling_strategy,
+            "fit_segment_count": self.fit_segment_count,
+            "fit_segment_intervals_sha256": self.fit_segment_intervals_sha256,
+            "total_clean_duration_s": self.total_clean_duration_s,
             "eog_channels_used": list(self.eog_channels_used),
             "eog_channel_source": self.eog_channel_source, "ecg_channels_used": list(self.ecg_channels_used),
             "fit_bandpass_hz": None if self.fit_bandpass_hz is None else [float(self.fit_bandpass_hz[0]), float(self.fit_bandpass_hz[1])],
@@ -125,6 +137,11 @@ class ArtifactRemovalResult:
     fit_duration_s: float | None = None
     fit_sample_sufficiency: str | None = None
     fit_warnings: tuple[str, ...] = ()
+    fit_sampling_mode: str = "stratified_default"
+    fit_sampling_strategy: str = "full"
+    fit_segment_count: int | None = None
+    fit_segment_intervals_sha256: str | None = None
+    total_clean_duration_s: float | None = None
 
     def to_evidence(self) -> dict[str, object]:
         return {
@@ -147,6 +164,11 @@ class ArtifactRemovalResult:
             "rank_capped": self.rank_capped, "ica_converged": self.ica_converged, "ica_n_iter": self.ica_n_iter,
             "fit_duration_s": self.fit_duration_s, "fit_sample_sufficiency": self.fit_sample_sufficiency,
             "fit_warnings": list(self.fit_warnings),
+            "fit_sampling_mode": self.fit_sampling_mode,
+            "fit_sampling_strategy": self.fit_sampling_strategy,
+            "fit_segment_count": self.fit_segment_count,
+            "fit_segment_intervals_sha256": self.fit_segment_intervals_sha256,
+            "total_clean_duration_s": self.total_clean_duration_s,
             "application_validity": self.application_validity,
         }
 
@@ -185,6 +207,11 @@ def build_ica_result_meta(
         "fit_duration_s": getattr(fitted, "fit_duration_s", None),
         "fit_sample_sufficiency": getattr(fitted, "fit_sample_sufficiency", None),
         "fit_warnings": tuple(getattr(fitted, "fit_warnings", ())),
+        "fit_sampling_mode": getattr(fitted, "fit_sampling_mode", "stratified_default"),
+        "fit_sampling_strategy": getattr(fitted, "fit_sampling_strategy", "full"),
+        "fit_segment_count": getattr(fitted, "fit_segment_count", None),
+        "fit_segment_intervals_sha256": getattr(fitted, "fit_segment_intervals_sha256", None),
+        "total_clean_duration_s": getattr(fitted, "total_clean_duration_s", None),
     }
 
 
@@ -211,6 +238,7 @@ class ArtifactRemovalSpec:
     ica_eog_threshold: float = 0.7
     ica_exclude_components: tuple[int, ...] | None = None
     ica_fit_fingerprint: str | None = None
+    ica_fit_sampling_mode: IcaFitSamplingMode = "stratified_default"
     ssp_n_eeg: int = 1
     random_state: int = 42
     eog_channel_source: str | None = None
@@ -251,6 +279,9 @@ class ArtifactRemovalSpec:
             exclude = tuple(sorted(set(parsed)))
 
         fit_fp = str(self.ica_fit_fingerprint).strip() if self.ica_fit_fingerprint else None
+        sampling_mode = str(self.ica_fit_sampling_mode or "stratified_default").strip().casefold()
+        if sampling_mode not in ICA_FIT_SAMPLING_MODES:
+            raise ValueError(f"不支持的 ICA 拟合取样模式：{self.ica_fit_sampling_mode!r}")
         if method == "none":
             return ArtifactRemovalSpec(method="none")
         return ArtifactRemovalSpec(
@@ -262,6 +293,7 @@ class ArtifactRemovalSpec:
             ica_eog_threshold=float(self.ica_eog_threshold),
             ica_exclude_components=exclude,
             ica_fit_fingerprint=fit_fp,
+            ica_fit_sampling_mode=sampling_mode,  # type: ignore[arg-type]
             ssp_n_eeg=int(self.ssp_n_eeg),
             random_state=int(self.random_state),
             eog_channel_source=self.eog_channel_source,
@@ -288,6 +320,7 @@ class ArtifactRemovalSpec:
                     None if norm.ica_exclude_components is None else list(norm.ica_exclude_components)
                 ),
                 "ica_fit_fingerprint": norm.ica_fit_fingerprint,
+                "ica_fit_sampling_mode": norm.ica_fit_sampling_mode if norm.method == "ica_infomax" else None,
                 "ssp_n_eeg": norm.ssp_n_eeg,
                 "random_state": norm.random_state,
                 **({"eog_channel_source": norm.eog_channel_source} if norm.eog_channel_source else {}),
@@ -311,6 +344,7 @@ class ArtifactRemovalSpec:
                 None if norm.ica_exclude_components is None else list(norm.ica_exclude_components)
             ),
             "ica_fit_fingerprint": norm.ica_fit_fingerprint if norm.method == "ica_infomax" else None,
+            "ica_fit_sampling_mode": norm.ica_fit_sampling_mode if norm.method == "ica_infomax" else None,
             "ssp_n_eeg": norm.ssp_n_eeg if norm.method == "ssp_eog" else None,
             "random_state": norm.random_state if norm.method == "ica_infomax" else None,
             "spec_fingerprint": norm.fingerprint(),

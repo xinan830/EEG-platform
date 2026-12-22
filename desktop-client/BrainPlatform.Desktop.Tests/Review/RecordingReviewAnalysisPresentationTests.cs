@@ -1,4 +1,5 @@
 using BrainPlatform.Desktop.Modules.Review.Analysis;
+using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 
 namespace BrainPlatform.Desktop.Tests.Review;
@@ -36,7 +37,29 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.Equal(provider.Loads, updates);
         Assert.NotEmpty(vm.RbpAnalysis.ChannelHistories);
         Assert.All(vm.RbpAnalysis.ChannelHistories, history => Assert.Equal(2, history.Windows.Count));
-        await vm.DetachAnalysisAsync();
+
+        var loadsBeforeLock = provider.Loads;
+        var updatesBeforeLock = updates;
+        vm.RbpAnalysis.LockWindow(10, 20);
+        await vm.SeekAsync(12);
+        Assert.Equal(loadsBeforeLock, provider.Loads);
+        Assert.Equal(updatesBeforeLock, updates);
+        vm.RbpAnalysis.UnlockWindow();
+        await vm.SeekAsync(13);
+        Assert.Equal(loadsBeforeLock + 1, provider.Loads);
+        Assert.Equal(updatesBeforeLock + 1, updates);
+
+        var slot = Assert.Single(vm.OpenAnalysisSlots);
+        slot.UnlockedRbpRunRequest = slot.ActiveRunRequest;
+        vm.RbpAnalysis.LockWindow(10, 20);
+        await vm.UnlinkTargetFieldAsync("rbp", LinkFieldScope.TimeWindow);
+        Assert.False(vm.RbpAnalysis.IsWindowLocked);
+        Assert.Equal(5, provider.Configurations[^1].GetProperty("dynamic_window_s").GetDouble());
+        Assert.Equal(loadsBeforeLock + 2, provider.Loads);
+
+        vm.RbpAnalysis.LockWindow(10, 20);
+        await vm.CloseAnalysisAsync("rbp");
+        Assert.False(vm.RbpAnalysis.IsWindowLocked);
         Assert.Empty(vm.RbpAnalysis.ChannelHistories);
     }
 }

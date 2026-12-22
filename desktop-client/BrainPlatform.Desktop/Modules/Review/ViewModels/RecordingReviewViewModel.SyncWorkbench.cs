@@ -66,7 +66,7 @@ public sealed partial class RecordingReviewViewModel
         var result = (store ?? syncLayoutStore).Load();
         if (result.FallbackToIndependentPanels || result.Layout is null)
         {
-            ResetToIndependentPanels();
+            await ResetToIndependentPanelsAsync();
             return result;
         }
         await RestoreSyncLayoutAsync(result.Layout);
@@ -79,12 +79,12 @@ public sealed partial class RecordingReviewViewModel
         SyncLayoutWarning = null;
         if (!ok || !IsCrossPanelLinkingEnabled || analysisRecording is null)
         {
-            ResetToIndependentPanels();
+            await ResetToIndependentPanelsAsync();
             SyncLayoutWarning = reason ?? "请先打开录音并启用跨面板联动。";
             return;
         }
 
-        ResetAllAnalysisLinks();
+        await ResetAllAnalysisLinksAsync();
         var generation = syncGeneration;
         var recording = analysisRecording;
         bool Current() => generation == syncGeneration && recording == analysisRecording;
@@ -133,7 +133,7 @@ public sealed partial class RecordingReviewViewModel
                 if (!Current()) return;
                 LinkCoordinator.UnlinkTarget(cfg.PanelId);
                 failures.Add($"{cfg.PanelId}：{ex.Message}");
-                if (cfg == source) { ResetToIndependentPanels(); break; }
+                if (cfg == source) { await ResetToIndependentPanelsAsync(); break; }
             }
         }
         SyncLayoutWarning = failures.Count == 0 ? null : string.Join("；", failures);
@@ -168,10 +168,7 @@ public sealed partial class RecordingReviewViewModel
         }
     }
 
-    public void ResetToIndependentPanels()
-    {
-        ResetAllAnalysisLinks();
-    }
+    public Task ResetToIndependentPanelsAsync() => ResetAllAnalysisLinksAsync();
 
     /// <summary>Guard against exporting panels produced under mismatched input revisions.</summary>
     public bool CanExportSynchronizedBatch(IEnumerable<string> panelIds)

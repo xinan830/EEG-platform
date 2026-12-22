@@ -43,6 +43,7 @@
                 <ComboBox ItemsSource="{Binding PacAnalysis.WindowDurationOptions}"
                           SelectedValuePath="Seconds" DisplayMemberPath="Label"
                           SelectedValue="{Binding PacAnalysis.SelectedWindowSeconds, UpdateSourceTrigger=PropertyChanged}"
+                          IsEnabled="{Binding IsTimeWindowEditable}" Visibility="{Binding IsTimeWindowEditable, Converter={StaticResource BoolToVis}}"
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="68" />
             </StackPanel>
         </shared:AnalysisPanelShell.HeaderContent>

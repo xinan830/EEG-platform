@@ -183,6 +183,37 @@ public sealed partial class RecordingReviewViewModelTests
     }
 
     [Fact]
+    public async Task Connectivity_cursor_selection_recomputes_the_absolute_window()
+    {
+        var configuration = Configuration();
+        var profile = Profile("采集导联", configuration);
+        var catalog = new RecordingMontageCatalogResult(profile, AcquisitionMontageStatus.Available,
+            new RawSignalViewDefinition(["F3"]), [new CompatibleRecordingMontage(profile)], []);
+        var montage = new HistoricalMontageDescriptor(profile.Id, "r1", "fingerprint", profile.Name, true,
+            true, null, [new("F3-REF", "F3-REF", "F3", "V", true, null)], profile.Id);
+        var client = new FakeConnectivityAlgorithmClient();
+        var coordinator = new ReviewAnalysisCoordinator(new PanelProvider("rbp") { MontageCatalogue = [montage] });
+        var registered = new RegisteredRecording(
+            Guid.NewGuid().ToString("N"), "conn.edf", ".edf", "sha", 200.0, 100.0, ["O1", "O2", "Fz"], "r1", [montage]);
+        var reader = new FakeReader(Manifest(configuration), 100);
+        await using var vm = new RecordingReviewViewModel(
+            reader, catalog, recordingDirectory: "_temp/connectivity-cursor-fixture",
+            analysisCoordinators: [coordinator], algorithmClient: client, registeredAnalysisRecording: registered);
+        await vm.InitializeAsync();
+        await vm.SeekAsync(35);
+
+        await vm.OpenAnalysisAsync(RecordingReviewViewModel.ConnectivityPanelId);
+        Assert.Equal(1, client.Calls);
+        Assert.Equal(20.0d, client.LastRequest!.StartSeconds, 3);
+        Assert.Equal(30.0d, client.LastRequest.WindowSeconds, 3);
+
+        await vm.SeekAsync(50);
+        Assert.Equal(2, client.Calls);
+        Assert.Equal(35.0d, client.LastRequest!.StartSeconds, 3);
+        Assert.Equal(30.0d, client.LastRequest.WindowSeconds, 3);
+    }
+
+    [Fact]
     public async Task Connectivity_playback_dedup_clears_loading_state_and_reopen_recomputes()
     {
         var configuration = Configuration();

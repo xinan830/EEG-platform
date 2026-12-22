@@ -41,6 +41,7 @@
                 <ComboBox ItemsSource="{Binding EntropyAnalysis.WindowDurationOptions}"
                           SelectedValuePath="Seconds" DisplayMemberPath="Label"
                           SelectedValue="{Binding EntropyAnalysis.SelectedWindowSeconds, UpdateSourceTrigger=PropertyChanged}"
+                          IsEnabled="{Binding IsTimeWindowEditable}" Visibility="{Binding IsTimeWindowEditable, Converter={StaticResource BoolToVis}}"
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="72" Margin="0,0,5,0" />
                 <ComboBox ItemsSource="{Binding EntropyAnalysis.AvailableChannels}"
                           SelectedValue="{Binding EntropyAnalysis.SelectedChannel, Mode=TwoWay}"

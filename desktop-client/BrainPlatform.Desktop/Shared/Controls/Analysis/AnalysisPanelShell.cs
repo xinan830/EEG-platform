@@ -53,6 +53,12 @@ public sealed class AnalysisPanelShell : ContentControl
         nameof(UnlinkChannelCommand), typeof(ICommand), typeof(AnalysisPanelShell));
     public static readonly DependencyProperty UnlinkAllCommandProperty = DependencyProperty.Register(
         nameof(UnlinkAllCommand), typeof(ICommand), typeof(AnalysisPanelShell));
+    public static readonly DependencyProperty IsCursorResultExpiredProperty = DependencyProperty.Register(
+        nameof(IsCursorResultExpired), typeof(bool), typeof(AnalysisPanelShell), new PropertyMetadata(false));
+    public static readonly DependencyProperty ExpiredBannerTextProperty = DependencyProperty.Register(
+        nameof(ExpiredBannerText), typeof(string), typeof(AnalysisPanelShell), new PropertyMetadata(string.Empty));
+    public static readonly DependencyProperty RecomputeCommandProperty = DependencyProperty.Register(
+        nameof(RecomputeCommand), typeof(ICommand), typeof(AnalysisPanelShell));
     public static readonly DependencyProperty IsDockDragEnabledProperty = DependencyProperty.RegisterAttached(
         "IsDockDragEnabled", typeof(bool), typeof(AnalysisPanelShell),
         new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
@@ -89,6 +95,9 @@ public sealed class AnalysisPanelShell : ContentControl
     public ICommand? UnlinkBandCommand { get => (ICommand?)GetValue(UnlinkBandCommandProperty); set => SetValue(UnlinkBandCommandProperty, value); }
     public ICommand? UnlinkChannelCommand { get => (ICommand?)GetValue(UnlinkChannelCommandProperty); set => SetValue(UnlinkChannelCommandProperty, value); }
     public ICommand? UnlinkAllCommand { get => (ICommand?)GetValue(UnlinkAllCommandProperty); set => SetValue(UnlinkAllCommandProperty, value); }
+    public bool IsCursorResultExpired { get => (bool)GetValue(IsCursorResultExpiredProperty); set => SetValue(IsCursorResultExpiredProperty, value); }
+    public string ExpiredBannerText { get => (string)GetValue(ExpiredBannerTextProperty); set => SetValue(ExpiredBannerTextProperty, value); }
+    public ICommand? RecomputeCommand { get => (ICommand?)GetValue(RecomputeCommandProperty); set => SetValue(RecomputeCommandProperty, value); }
     public bool IsDockDragEnabled { get => GetIsDockDragEnabled(this); set => SetIsDockDragEnabled(this, value); }
 
     public static bool GetIsDockDragEnabled(DependencyObject obj) => (bool)obj.GetValue(IsDockDragEnabledProperty);

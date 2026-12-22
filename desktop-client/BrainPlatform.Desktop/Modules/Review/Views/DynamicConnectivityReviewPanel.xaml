@@ -41,6 +41,7 @@
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="104" Margin="0,0,4,0" />
                 <ComboBox ItemsSource="{Binding DynamicConnectivityAnalysis.IntervalOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
                           SelectedValue="{Binding DynamicConnectivityAnalysis.SelectedIntervalSeconds, UpdateSourceTrigger=PropertyChanged}"
+                          IsEnabled="{Binding IsTimeWindowEditable}" Visibility="{Binding IsTimeWindowEditable, Converter={StaticResource BoolToVis}}"
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="82" Margin="0,0,4,0" />
                 <ComboBox ItemsSource="{Binding DynamicConnectivityAnalysis.WindowOptions}" SelectedValuePath="Value" DisplayMemberPath="Label"
                           SelectedValue="{Binding DynamicConnectivityAnalysis.SelectedWindowSeconds, UpdateSourceTrigger=PropertyChanged}"

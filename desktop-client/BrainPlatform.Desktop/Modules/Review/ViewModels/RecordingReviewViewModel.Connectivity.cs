@@ -19,12 +19,18 @@ public sealed partial class RecordingReviewViewModel
 
     public ConnectivityReviewAnalysisViewModel ConnectivityAnalysis { get; } = new();
     public ICommand OpenConnectivityAnalysisCommand { get; private set; } = null!;
+    public ICommand RunConnectivityAnalysisCommand { get; private set; } = null!;
     public bool IsConnectivityAnalysisPanelOpen => ActiveAnalysisPanelKind == ReviewAnalysisPanelKind.Connectivity;
 
     private void InitializeConnectivityAnalysis()
     {
         OpenConnectivityAnalysisCommand =
             new AsyncRelayCommand(() => OpenAnalysisAsync(ConnectivityPanelId), ReportCommandError);
+        RunConnectivityAnalysisCommand = new AsyncRelayCommand(async () =>
+        {
+            if (GetOpenSlot(ConnectivityPanelId) is { } slot && !slot.IsClosed)
+                await RefreshConnectivitySlotAsync(slot, debounce: false, forceRefresh: true);
+        }, ReportCommandError);
         ConnectivityAnalysis.PropertyChanged += OnConnectivityAnalysisPropertyChanged;
     }
 
@@ -46,6 +52,7 @@ public sealed partial class RecordingReviewViewModel
         lastConnectivityCursorSeconds = null;
         if (ReferenceEquals(connectivityPendingSlot, slot)) connectivityPendingSlot = null;
         ConnectivityAnalysis.Clear("功能连接面板已关闭。");
+        slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
     }
 
@@ -62,10 +69,11 @@ public sealed partial class RecordingReviewViewModel
         ReviewAnalysisCardViewModel slot,
         bool debounce = false,
         bool playbackAdvance = false,
-        CancellationToken externalToken = default)
+        CancellationToken externalToken = default,
+        bool forceRefresh = false)
     {
         if (slot.IsClosed || slot.AlgorithmId != ConnectivityPanelId || isTimelineDragging) return;
-        if (playbackAdvance && lastConnectivityCursorSeconds is { } prev && Math.Abs(PositionSeconds - prev) < 1.0d)
+        if (playbackAdvance && !forceRefresh && lastConnectivityCursorSeconds is { } prev && Math.Abs(PositionSeconds - prev) < 1.0d)
             return;
 
         if (analysisAlgorithmClient is not IConnectivityClient client)
@@ -140,7 +148,7 @@ public sealed partial class RecordingReviewViewModel
             var requestKey = recorded.SamplingRateHz is { } sampleRate && sampleRate > 0d
                 ? $"{recorded.Id}:{Math.Floor(request.StartSeconds * sampleRate)}:{Math.Round(request.WindowSeconds * sampleRate)}:{request.Metric}:{request.Band}:{request.MontageId}:{JsonSerializer.Serialize(request.Preprocessing)}"
                 : $"{recorded.Id}:{JsonSerializer.Serialize(request)}";
-            if (playbackAdvance && requestKey == lastConnectivityRequestKey)
+            if (playbackAdvance && !forceRefresh && requestKey == lastConnectivityRequestKey)
             {
                 lastConnectivityCursorSeconds = PositionSeconds;
                 ConnectivityAnalysis.SetLoadingStatus(string.Empty);
