@@ -15,6 +15,14 @@ from app.scientific.artifact_removal import fit_ica_model
 from app.scientific.contracts.preprocessing import ArtifactRemovalSpec
 
 
+def test_ica_sampling_mode_is_only_emitted_for_active_ica():
+    assert "ica_fit_sampling_mode" not in ArtifactRemovalSpec(method="none").to_evidence()
+    evidence = ArtifactRemovalSpec(
+        method="ica_infomax", ica_fit_sampling_mode="stratified_default"
+    ).to_evidence()
+    assert evidence["ica_fit_sampling_mode"] == "stratified_default"
+
+
 @pytest.fixture
 def car_input():
     names = ("Fp1-AVG", "Fp2-AVG", "C3-AVG", "O1-AVG")

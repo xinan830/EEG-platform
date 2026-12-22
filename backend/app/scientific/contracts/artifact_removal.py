@@ -344,7 +344,9 @@ class ArtifactRemovalSpec:
                 None if norm.ica_exclude_components is None else list(norm.ica_exclude_components)
             ),
             "ica_fit_fingerprint": norm.ica_fit_fingerprint if norm.method == "ica_infomax" else None,
-            "ica_fit_sampling_mode": norm.ica_fit_sampling_mode if norm.method == "ica_infomax" else None,
+            **({
+                "ica_fit_sampling_mode": norm.ica_fit_sampling_mode,
+            } if norm.method == "ica_infomax" else {}),
             "ssp_n_eeg": norm.ssp_n_eeg if norm.method == "ssp_eog" else None,
             "random_state": norm.random_state if norm.method == "ica_infomax" else None,
             "spec_fingerprint": norm.fingerprint(),
