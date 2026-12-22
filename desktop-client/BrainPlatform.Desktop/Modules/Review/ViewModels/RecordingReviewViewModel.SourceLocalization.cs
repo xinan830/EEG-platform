@@ -70,6 +70,7 @@ public sealed partial class RecordingReviewViewModel
         lastSourceLocRequestKey = null;
         if (ReferenceEquals(sourceLocPendingRefresh?.Slot, slot)) sourceLocPendingRefresh = null;
         SourceLocalizationAnalysis.Clear("3D 源定位面板已关闭。");
+        slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
     }
 

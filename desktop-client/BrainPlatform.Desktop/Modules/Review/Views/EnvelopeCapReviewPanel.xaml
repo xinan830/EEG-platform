@@ -30,7 +30,10 @@
                                UnlinkTimeCommand="{Binding UnlinkTimeCommand, FallbackValue={x:Null}}"
                                UnlinkBandCommand="{Binding UnlinkBandCommand, FallbackValue={x:Null}}"
                                UnlinkChannelCommand="{Binding UnlinkChannelCommand, FallbackValue={x:Null}}"
-                               UnlinkAllCommand="{Binding UnlinkAllCommand, FallbackValue={x:Null}}">
+                               UnlinkAllCommand="{Binding UnlinkAllCommand, FallbackValue={x:Null}}"
+                               IsCursorResultExpired="{Binding IsCursorResultExpired, FallbackValue=False}"
+                               ExpiredBannerText="{Binding ExpiredBannerText, FallbackValue=''}"
+                               RecomputeCommand="{Binding RecomputeCommand, FallbackValue={x:Null}}">
         <shared:AnalysisPanelShell.HeaderContent>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ComboBox ItemsSource="{Binding EnvelopeCapAnalysis.BandOptions}" SelectedValuePath="Id" DisplayMemberPath="Label"
@@ -60,6 +63,10 @@
                 <Border Style="{StaticResource ResearchToolbarCardStyle}" Margin="0,0,0,10">
                     <DockPanel LastChildFill="True">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <CheckBox Content="跟随游标" IsChecked="{Binding FollowCursor, Mode=TwoWay}"
+                                      IsEnabled="{Binding IsFollowCursorEnabled}" ToolTip="{Binding FollowCursorToolTip}"
+                                      ToolTipService.ShowOnDisabled="True"
+                                      FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,10,0" />
                             <Button Content="重新计算" Command="{Binding Owner.RunEnvelopeCapAnalysisCommand}"
                                     Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11.5" Margin="0,0,6,0" />
                             <Button Content="导出 CSV" Click="OnExportCsvClick" IsEnabled="{Binding EnvelopeCapAnalysis.CanExport}"

@@ -125,6 +125,15 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
         if (!string.IsNullOrEmpty(OverrideError)) return;
         var chosen = Targets.Where(t => t.IsSelected && t.CanApply).Select(t => t.Preview).ToArray();
         if (chosen.Length == 0) return;
+        var windowChanged = linkTime &&
+            (Math.Abs(snapshot.Window.StartSeconds - original.Window.StartSeconds) > 1e-6 ||
+             Math.Abs(snapshot.Window.EndSeconds - original.Window.EndSeconds) > 1e-6);
+        var bandChanged = linkBand && !Equals(snapshot.Band, original.Band);
+        var sourceOverrideScope =
+            (windowChanged ? LinkFieldScope.TimeWindow : LinkFieldScope.None) |
+            (bandChanged ? LinkFieldScope.FrequencyBand : LinkFieldScope.None);
+        if (sourceOverrideScope != LinkFieldScope.None)
+            await review.ApplySourcePanelOverrideAsync(snapshot, sourceOverrideScope);
         var mode = followSource ? LinkApplyMode.FollowSource : LinkApplyMode.ApplyOnce;
         await review.ApplyLinkBatchAsync(snapshot, chosen, mode, RequestedScope);
     }

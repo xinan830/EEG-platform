@@ -239,27 +239,39 @@ public sealed partial class RecordingReviewViewModelTests
 
         Assert.True(vm.IsSpecparamAnalysisPanelOpen);
         Assert.True(vm.IsSpecparamSlotOpen);
-        Assert.True(vm.SpecparamAnalysis.FollowCursor);
+        Assert.False(vm.SpecparamAnalysis.FollowCursor);
         Assert.Equal(1, client.Calls);
         Assert.Equal("fixed", client.LastRequest?.AperiodicMode);
         Assert.Equal(2.0, client.LastRequest?.FreqMinHz);
         Assert.True(vm.SpecparamAnalysis.HasData);
 
-        // Seeking with FollowCursor=true automatically triggers refresh
+        var slot = vm.GetOpenSlot(RecordingReviewViewModel.SpecparamPanelId)!;
+        // Seeking with FollowCursor=false does not recompute and marks result expired
         await vm.SeekAsync(45);
         await Task.Delay(80);
+        Assert.Equal(1, client.Calls);
+        Assert.True(slot.IsCursorResultExpired);
+
+        // Enabling FollowCursor=true recomputes immediately and follows subsequent seeks
+        vm.SpecparamAnalysis.FollowCursor = true;
+        await Task.Delay(80);
         Assert.Equal(2, client.Calls);
+        Assert.False(slot.IsCursorResultExpired);
+
+        await vm.SeekAsync(70);
+        await Task.Delay(80);
+        Assert.Equal(3, client.Calls);
 
         // Disabling FollowCursor locks current view across seeks
         vm.SpecparamAnalysis.FollowCursor = false;
-        await vm.SeekAsync(70);
+        await vm.SeekAsync(25);
         await Task.Delay(80);
-        Assert.Equal(2, client.Calls);
+        Assert.Equal(3, client.Calls);
 
         // Manual run still works while locked
         vm.RunSpecparamAnalysisCommand.Execute(null);
         await Task.Delay(80);
-        Assert.Equal(3, client.Calls);
+        Assert.Equal(4, client.Calls);
 
         await vm.CloseAnalysisAsync(RecordingReviewViewModel.SpecparamPanelId);
         Assert.False(vm.IsSpecparamSlotOpen);

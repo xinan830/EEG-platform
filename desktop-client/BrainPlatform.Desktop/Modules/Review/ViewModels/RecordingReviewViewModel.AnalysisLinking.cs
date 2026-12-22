@@ -161,6 +161,19 @@ public sealed partial class RecordingReviewViewModel
         RefreshAllSlotLinkBanners();
     }
 
+    public async Task ApplySourcePanelOverrideAsync(
+        ReviewAnalysisLinkSnapshot snapshot,
+        LinkFieldScope overrideScope)
+    {
+        if (!IsCrossPanelLinkingEnabled || overrideScope == LinkFieldScope.None) return;
+        var preview = ReviewLinkCapabilities.EvaluateTarget(
+            snapshot.SourcePanelId, snapshot, BuildTargetRuntimeInfo(snapshot.SourcePanelId), overrideScope);
+        if (!preview.CanApply) return;
+        var state = LinkCoordinator.Apply(snapshot, preview, LinkApplyMode.ApplyOnce, LinkFieldScope.None);
+        await ApplyLinkStateToTargetSlotAsync(snapshot, preview, state);
+        RefreshAllSlotLinkBanners();
+    }
+
     public async Task UnlinkTargetFieldAsync(string targetPanelId, LinkFieldScope field)
     {
         var updated = LinkCoordinator.UnlinkField(targetPanelId, field);
@@ -242,6 +255,7 @@ public sealed partial class RecordingReviewViewModel
         var window = new ReviewLinkedWindow(start, end, null, null,
             analysisRecording?.SamplingRateHz ?? samplingRateHz, "已完成分析窗");
         linkedResults[panel] = (slot, analysisRecording?.Id ?? recordingId, window);
+        slot.SetComputedWindowRange(start, end, PositionSeconds);
         if (!IsPlaying) _ = NotifyLinkSourceChangedAsync(panel);
     }
 

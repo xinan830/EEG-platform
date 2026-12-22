@@ -46,6 +46,7 @@ public sealed partial class RecordingReviewViewModel
     {
         CancelMicrostatesRequest();
         MicrostatesAnalysis.Clear("微状态分析面板已关闭。");
+        slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
     }
 

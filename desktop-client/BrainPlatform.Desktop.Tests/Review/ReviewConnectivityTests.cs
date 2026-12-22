@@ -203,12 +203,30 @@ public sealed partial class RecordingReviewViewModelTests
         await vm.SeekAsync(35);
 
         await vm.OpenAnalysisAsync(RecordingReviewViewModel.ConnectivityPanelId);
+        var slot = vm.GetOpenSlot(RecordingReviewViewModel.ConnectivityPanelId)!;
         Assert.Equal(1, client.Calls);
         Assert.Equal(20.0d, client.LastRequest!.StartSeconds, 3);
         Assert.Equal(30.0d, client.LastRequest.WindowSeconds, 3);
+        Assert.False(slot.FollowCursor);
 
-        await vm.SeekAsync(50);
+        // Default FollowCursor=false: seek marks expired without recomputing
+        await vm.SeekAsync(70);
+        Assert.Equal(1, client.Calls);
+        Assert.True(slot.IsCursorResultExpired);
+
+        // Manual recompute updates to the new cursor window and clears expiration
+        slot.RecomputeCommand!.Execute(null);
+        await Task.Delay(60);
         Assert.Equal(2, client.Calls);
+        Assert.Equal(55.0d, client.LastRequest!.StartSeconds, 3);
+        Assert.Equal(30.0d, client.LastRequest.WindowSeconds, 3);
+        Assert.False(slot.IsCursorResultExpired);
+
+        // Enabling FollowCursor=true follows subsequent seek automatically
+        // (1 initial + 1 manual recompute + 1 on enabling FollowCursor at 70s + 1 on seek to 50s = 4)
+        slot.FollowCursor = true;
+        await vm.SeekAsync(50);
+        Assert.Equal(4, client.Calls);
         Assert.Equal(35.0d, client.LastRequest!.StartSeconds, 3);
         Assert.Equal(30.0d, client.LastRequest.WindowSeconds, 3);
     }

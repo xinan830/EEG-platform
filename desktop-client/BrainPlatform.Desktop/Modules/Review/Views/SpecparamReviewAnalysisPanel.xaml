@@ -30,7 +30,10 @@
                                UnlinkTimeCommand="{Binding UnlinkTimeCommand, FallbackValue={x:Null}}"
                                UnlinkBandCommand="{Binding UnlinkBandCommand, FallbackValue={x:Null}}"
                                UnlinkChannelCommand="{Binding UnlinkChannelCommand, FallbackValue={x:Null}}"
-                               UnlinkAllCommand="{Binding UnlinkAllCommand, FallbackValue={x:Null}}">
+                               UnlinkAllCommand="{Binding UnlinkAllCommand, FallbackValue={x:Null}}"
+                               IsCursorResultExpired="{Binding IsCursorResultExpired, FallbackValue=False}"
+                               ExpiredBannerText="{Binding ExpiredBannerText, FallbackValue=''}"
+                               RecomputeCommand="{Binding RecomputeCommand, FallbackValue={x:Null}}">
         <shared:AnalysisPanelShell.HeaderContent>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ComboBox ItemsSource="{Binding SpecparamAnalysis.AvailableChannels}"
@@ -63,9 +66,11 @@
                     <DockPanel LastChildFill="True">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                             <CheckBox Content="跟随游标"
-                                      IsChecked="{Binding SpecparamAnalysis.FollowCursor, Mode=TwoWay}"
-                                      FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,10,0"
-                                      ToolTip="开启后拖动或播放波形时自动刷新当前位置 FOOOF 分解；取消勾选可锁定当前画面" />
+                                      IsChecked="{Binding FollowCursor, Mode=TwoWay}"
+                                      IsEnabled="{Binding IsFollowCursorEnabled}"
+                                      ToolTip="{Binding FollowCursorToolTip}"
+                                      ToolTipService.ShowOnDisabled="True"
+                                      FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,10,0" />
                             <CheckBox Content="对数频率轴"
                                       IsChecked="{Binding SpecparamAnalysis.UseLogFrequencyAxis, Mode=TwoWay}"
                                       FontSize="11.5" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,12,0" />

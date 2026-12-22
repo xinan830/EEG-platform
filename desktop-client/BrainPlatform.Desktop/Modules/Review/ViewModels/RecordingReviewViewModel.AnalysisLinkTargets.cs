@@ -253,6 +253,7 @@ public sealed partial class RecordingReviewViewModel
             slot.UnlockedRbpRunRequest ??= source;
             var linked = ReviewRbpLinkedWindowRequest.Create(source, win.StartSeconds, win.EndSeconds);
             RbpAnalysis.LockWindow(win.StartSeconds, win.EndSeconds);
+            slot.RaiseWindowStateChanged();
             await DetachSlotAsync(slot);
             await AttachOnDemandSlotAsync(slot, linked, analysisLifetime.Token, win.EndSeconds);
         }
@@ -267,9 +268,11 @@ public sealed partial class RecordingReviewViewModel
             if (request is null) return;
             await DetachSlotAsync(slot);
             await AttachOnDemandSlotAsync(slot, request, analysisLifetime.Token);
+            slot.RaiseWindowStateChanged();
             return;
         }
         RbpAnalysis.UnlockWindow();
+        slot.RaiseWindowStateChanged();
         if (request is null)
         {
             RbpAnalysis.SetStatus("无法恢复动态窗口：原 RBP 配置快照缺失，请重新打开分析面板。");
@@ -277,6 +280,7 @@ public sealed partial class RecordingReviewViewModel
         }
         await DetachSlotAsync(slot);
         await AttachOnDemandSlotAsync(slot, request, analysisLifetime.Token);
+        slot.RaiseWindowStateChanged();
     }
 
     internal static bool TryMatchPresetDuration(IEnumerable<double> presetSeconds, double durationSeconds, out double matched)

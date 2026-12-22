@@ -62,6 +62,7 @@ public sealed partial class RecordingReviewViewModel
         lastDynConnRequestKey = null;
         if (ReferenceEquals(dynConnPendingRefresh?.Slot, slot)) dynConnPendingRefresh = null;
         DynamicConnectivityAnalysis.Clear("动态功能连接状态面板已关闭。");
+        slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
     }
 

@@ -61,6 +61,7 @@ public sealed partial class RecordingReviewViewModel
         lastHmmRequestKey = null;
         if (ReferenceEquals(hmmPendingRefresh?.Slot, slot)) hmmPendingRefresh = null;
         GaussianHmmAnalysis.Clear("Gaussian-HMM 面板已关闭。");
+        slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
     }
 

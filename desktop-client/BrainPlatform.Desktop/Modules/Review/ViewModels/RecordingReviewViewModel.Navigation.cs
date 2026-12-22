@@ -21,10 +21,7 @@ public sealed partial class RecordingReviewViewModel
         FanOutPlaybackActive(false);
         foreach (var slot in OpenAnalysisSlots)
         {
-            if (slot.IsConnectivity) { CancelConnectivityRequest("游标拖动中，等待目标窗口。"); continue; }
-            if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) { CancelSpecparamRequest("游标拖动中，等待目标窗口。"); continue; }
-            if (slot.IsEntropy && EntropyAnalysis.FollowCursor) { CancelEntropyRequest("游标拖动中，等待目标窗口。"); continue; }
-            if (slot.IsPac && PacAnalysis.FollowCursor) { CancelPacRequest("游标拖动中，等待目标窗口。"); continue; }
+            if (slot.SupportsWindowCursorControl) { CancelWindowedSlotForDrag(slot); continue; }
             if (!slot.IsSpectralInspection) continue;
             CancelSpectralWindowLoad(slot);
             if (slot.AlgorithmId == SpectralValuesPanelId)
@@ -204,10 +201,7 @@ public sealed partial class RecordingReviewViewModel
             foreach (var slot in OpenAnalysisSlots)
             {
                 if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
-                if (slot.IsConnectivity) { CancelConnectivityRequest("游标拖动中，等待目标窗口。"); continue; }
-            if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) { CancelSpecparamRequest("游标拖动中，等待目标窗口。"); continue; }
-            if (slot.IsEntropy && EntropyAnalysis.FollowCursor) { CancelEntropyRequest("游标拖动中，等待目标窗口。"); continue; }
-            if (slot.IsPac && PacAnalysis.FollowCursor) { CancelPacRequest("游标拖动中，等待目标窗口。"); continue; }
+                if (slot.SupportsWindowCursorControl) { CancelWindowedSlotForDrag(slot); continue; }
                 if (!slot.IsSpectralInspection) continue;
                 CancelSpectralWindowLoad(slot);
                 if (slot.AlgorithmId == SpectralValuesPanelId)
@@ -240,15 +234,9 @@ public sealed partial class RecordingReviewViewModel
         foreach (var slot in OpenAnalysisSlots)
         {
             if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
-            if (slot.IsConnectivity) _ = RefreshConnectivitySlotAsync(slot);
-            else if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) _ = RefreshSpecparamSlotAsync(slot);
-            else if (slot.IsEntropy && EntropyAnalysis.FollowCursor) _ = RefreshEntropySlotAsync(slot);
-            else if (slot.IsPac && PacAnalysis.FollowCursor) _ = RefreshPacSlotAsync(slot);
-            else if (slot.IsDynamicConnectivity) DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
-            else if (slot.IsEnvelopeCap) EnvelopeCapAnalysis.CursorSeconds = PositionSeconds;
-            else if (slot.IsGaussianHmm) GaussianHmmAnalysis.CursorSeconds = PositionSeconds;
-            else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
-            else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
+            if (slot.AlgorithmId is "psd" or "rbp" or "stft" && ResolveSlotExecutionMode(slot) == BrainPlatform.Desktop.Modules.Review.Analysis.ReviewPanelExecutionMode.OnDemandWindow) continue;
+            if (HandleWindowedSlotCursorInteraction(slot)) continue;
+            if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);
             else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnCursorDragCompleted(s, g)))
                 slot.Binding?.OnCursorDragCompleted(PositionSeconds, generation);
@@ -261,12 +249,9 @@ public sealed partial class RecordingReviewViewModel
         foreach (var slot in OpenAnalysisSlots)
         {
             if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
-            if (slot.IsDynamicConnectivity) DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
-            else if (slot.IsEnvelopeCap) EnvelopeCapAnalysis.CursorSeconds = PositionSeconds;
-            else if (slot.IsGaussianHmm) GaussianHmmAnalysis.CursorSeconds = PositionSeconds;
-            else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
-            else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
-            else if (slot.IsConnectivity || slot.IsSpecparam || slot.IsEntropy || slot.IsPac) continue;
+            if (slot.AlgorithmId is "psd" or "rbp" or "stft" && ResolveSlotExecutionMode(slot) == BrainPlatform.Desktop.Modules.Review.Analysis.ReviewPanelExecutionMode.OnDemandWindow) continue;
+            if (HandleWindowedSlotPlaybackAdvance(slot)) continue;
+            if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds, playbackAdvance: true);
             else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnPlaybackCursorAdvanced(s, g)))
                 slot.Binding?.OnPlaybackCursorAdvanced(PositionSeconds, generation);
@@ -279,15 +264,9 @@ public sealed partial class RecordingReviewViewModel
         foreach (var slot in OpenAnalysisSlots)
         {
             if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
-            if (slot.IsConnectivity) _ = RefreshConnectivitySlotAsync(slot);
-            else if (slot.IsSpecparam && SpecparamAnalysis.FollowCursor) _ = RefreshSpecparamSlotAsync(slot);
-            else if (slot.IsEntropy && EntropyAnalysis.FollowCursor) _ = RefreshEntropySlotAsync(slot);
-            else if (slot.IsPac && PacAnalysis.FollowCursor) _ = RefreshPacSlotAsync(slot);
-            else if (slot.IsDynamicConnectivity) DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
-            else if (slot.IsEnvelopeCap) EnvelopeCapAnalysis.CursorSeconds = PositionSeconds;
-            else if (slot.IsGaussianHmm) GaussianHmmAnalysis.CursorSeconds = PositionSeconds;
-            else if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
-            else if (slot.IsMicrostates) UpdateMicrostatesCursor(PositionSeconds);
+            if (slot.AlgorithmId is "psd" or "rbp" or "stft" && ResolveSlotExecutionMode(slot) == BrainPlatform.Desktop.Modules.Review.Analysis.ReviewPanelExecutionMode.OnDemandWindow) continue;
+            if (HandleWindowedSlotCursorInteraction(slot)) continue;
+            if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);
             else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnCursorPositionSelected(s, g)))
                 slot.Binding?.OnCursorPositionSelected(PositionSeconds, generation);

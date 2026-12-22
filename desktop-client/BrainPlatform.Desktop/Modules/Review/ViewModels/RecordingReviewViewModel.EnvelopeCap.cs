@@ -61,6 +61,7 @@ public sealed partial class RecordingReviewViewModel
         lastEnvCapRequestKey = null;
         if (ReferenceEquals(envCapPendingRefresh?.Slot, slot)) envCapPendingRefresh = null;
         EnvelopeCapAnalysis.Clear("探索性包络共激活模式面板已关闭。");
+        slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
     }
 
