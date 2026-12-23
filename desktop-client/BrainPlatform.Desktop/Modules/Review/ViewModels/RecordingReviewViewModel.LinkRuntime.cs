@@ -9,6 +9,7 @@ public sealed partial class RecordingReviewViewModel
         var slot = GetOpenSlot(targetPanelId);
         var montage = analysisRecording is not null ? ResolveRequiredAnalysisMontage(analysisRecording) : null;
         var allOutputs = montage?.Outputs.Where(o => o.Available).Select(o => o.Label).ToArray() ?? [];
+        var outputIds = montage?.Outputs.Where(o => o.Available).Select(o => o.Id).ToArray() ?? [];
         var cortical = allOutputs.Where(l => !l.StartsWith("EOG", StringComparison.OrdinalIgnoreCase) &&
                                              !l.StartsWith("ECG", StringComparison.OrdinalIgnoreCase) &&
                                              !l.StartsWith("EMG", StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -37,13 +38,13 @@ public sealed partial class RecordingReviewViewModel
                 PsdAnalysis.SelectedTopomapBandId, null, null, PsdAnalysis.SelectedChannel,
                 slot?.AppliedResultDigest),
             "rbp" => new(targetPanelId, "RBP 相对带功率", slot is not null, RbpAnalysis.HasResult, DurationSeconds,
-                Preprocessing.AreScientificInputsBlocked, Preprocessing.ReferenceStatusText, RbpParameters.Channels.Count > 0 ? RbpParameters.Channels : allOutputs, cortical, excluded,
+                Preprocessing.AreScientificInputsBlocked, Preprocessing.ReferenceStatusText, RbpParameters.Channels.Count > 0 ? RbpParameters.Channels : outputIds, cortical, excluded,
                 slot?.CurrentWindow?.Window is { } rw && samplingRateHz > 0 ? rw.StartSample / samplingRateHz : locked?.StartSeconds,
                 slot?.CurrentWindow?.Window is { } rw2 && samplingRateHz > 0 ? rw2.EndSample / samplingRateHz : locked?.EndSeconds,
                 RbpAnalysis.SelectedTopomapBandId, null, null, RbpParameters.Channel,
                 slot?.AppliedResultDigest),
             "stft" => new(targetPanelId, "STFT 时频图", slot is not null, StftAnalysis.HasResult, DurationSeconds,
-                Preprocessing.AreScientificInputsBlocked, Preprocessing.ReferenceStatusText, StftParameters.Channels.Count > 0 ? StftParameters.Channels : allOutputs, cortical, excluded,
+                Preprocessing.AreScientificInputsBlocked, Preprocessing.ReferenceStatusText, StftParameters.Channels.Count > 0 ? StftParameters.Channels : outputIds, cortical, excluded,
                 locked?.StartSeconds, locked?.EndSeconds, null, 1.0d, 50.0d, StftParameters.Channel,
                 slot?.AppliedResultDigest),
             "specparam" => new(targetPanelId, "FOOOF 谱分解", slot is not null, SpecparamAnalysis.HasData, DurationSeconds,

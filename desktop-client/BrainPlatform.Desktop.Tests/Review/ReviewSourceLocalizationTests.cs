@@ -68,6 +68,19 @@ public sealed partial class RecordingReviewViewModelTests
             verts, sulc, SourceSurfaceCompatibility.RequiredDisplaySurfaceSha256);
     }
 
+    private static string SampleCortexPayload(SourceSurfaceGeometry fsSurface) =>
+        JsonSerializer.Serialize(new
+        {
+            model_id = fsSurface.ModelId,
+            target_coordinate_frame = fsSurface.CoordinateFrame,
+            vertex_count = fsSurface.VertexCount,
+            lh_vertex_count = fsSurface.LhVertexCount,
+            rh_vertex_count = fsSurface.RhVertexCount,
+            npz_sha256 = SourceSurfaceCompatibility.RequiredDisplaySurfaceSha256,
+            vertices_f32_b64 = EncodeScores(fsSurface.Vertices),
+            sulc_f32_b64 = EncodeScores(fsSurface.Sulc),
+        });
+
     private static SourceLocalizationResponse BuildSampleSourceLocalizationResponse(string recordingId, string selectedRef)
     {
         var n = SourceSurfaceCompatibility.ExpectedTotalVertices;
@@ -298,17 +311,7 @@ public sealed partial class RecordingReviewViewModelTests
         var fsSurface = BuildSampleFsaverageSurface();
 
         // Simulate ParseFromCortexJson with real npz_sha256 field
-        var cortexPayload = JsonSerializer.Serialize(new
-        {
-            model_id = fsSurface.ModelId,
-            target_coordinate_frame = fsSurface.CoordinateFrame,
-            vertex_count = fsSurface.VertexCount,
-            lh_vertex_count = fsSurface.LhVertexCount,
-            rh_vertex_count = fsSurface.RhVertexCount,
-            npz_sha256 = SourceSurfaceCompatibility.RequiredDisplaySurfaceSha256,
-            vertices_f32_b64 = EncodeScores(fsSurface.Vertices),
-            sulc_f32_b64 = EncodeScores(fsSurface.Sulc),
-        });
+        var cortexPayload = SampleCortexPayload(fsSurface);
         var parsedSurface = SourceSurfaceCompatibility.ParseFromCortexJson(cortexPayload);
         var (ok, reason) = SourceSurfaceCompatibility.ValidateResponse(parsedSurface, roundTripped, "rec-json", "montage-19");
         Assert.True(ok, reason);

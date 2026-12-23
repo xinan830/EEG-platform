@@ -10,13 +10,6 @@ public sealed partial class RecordingReviewViewModel
 {
     internal const string SpecparamPanelId = "specparam";
 
-    private CancellationTokenSource? specparamCancellation;
-    private long specparamRevision;
-    private SpecparamPendingRefresh? specparamPendingRefresh;
-
-    private sealed record SpecparamPendingRefresh(
-        ReviewAnalysisCardViewModel Slot, bool Debounce, bool PlaybackAdvance,
-        bool ForceRefresh, CancellationToken ExternalToken);
 
     public SpecparamReviewAnalysisViewModel SpecparamAnalysis { get; } = new();
     public ICommand OpenSpecparamAnalysisCommand { get; private set; } = null!;
@@ -38,6 +31,14 @@ public sealed partial class RecordingReviewViewModel
     private void OnSpecparamAnalysisPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(SpecparamPanelId) is not { } slot || slot.IsClosed) return;
+        if (e.PropertyName == nameof(SpecparamReviewAnalysisViewModel.SelectedChannel) &&
+            !SpecparamAnalysis.IsUpdatingChannels && !string.IsNullOrWhiteSpace(SpecparamAnalysis.SelectedChannel))
+        {
+            ReleaseEditedLink(slot, channel: true);
+            if (IsPlaying || isTimelineDragging) LinkDispatch.Defer(slot.AlgorithmId);
+            else _ = NotifyLinkSourceChangedAsync(slot.AlgorithmId);
+            return;
+        }
         if (e.PropertyName is nameof(SpecparamReviewAnalysisViewModel.SelectedFreqRangeId) or
             nameof(SpecparamReviewAnalysisViewModel.SelectedAperiodicMode) or
             nameof(SpecparamReviewAnalysisViewModel.SelectedWindowSeconds) or
@@ -54,7 +55,6 @@ public sealed partial class RecordingReviewViewModel
     private void ClearSpecparamSlot(ReviewAnalysisCardViewModel slot)
     {
         CancelSpecparamRequest();
-        if (specparamPendingRefresh?.Slot == slot) specparamPendingRefresh = null;
         SpecparamAnalysis.Clear("FOOOF 谱分解面板已关闭。");
         ResetFollowCursorOnSlotClear(SpecparamPanelId);
         slot.ClearComputedWindowRange();
@@ -63,136 +63,89 @@ public sealed partial class RecordingReviewViewModel
 
     private void CancelSpecparamRequest(string? pendingMessage = null)
     {
-        Interlocked.Increment(ref specparamRevision);
-        specparamCancellation?.Cancel();
-        specparamPendingRefresh = null;
+        SolverLane(SpecparamPanelId).Cancel();
+        MarkSpecparamPending(pendingMessage);
+    }
+
+    private void MarkSpecparamPending(string? pendingMessage)
+    {
         if (!string.IsNullOrEmpty(pendingMessage))
             SpecparamAnalysis.MarkStale(pendingMessage);
     }
 
-    internal async Task RefreshSpecparamSlotAsync(
+    internal Task RefreshSpecparamSlotAsync(
         ReviewAnalysisCardViewModel slot,
         bool debounce = false,
         bool playbackAdvance = false,
         bool forceRefresh = false,
         CancellationToken externalToken = default)
     {
-        if (slot.IsClosed || slot.AlgorithmId != SpecparamPanelId || isTimelineDragging) return;
-        if (playbackAdvance && !forceRefresh && (IsPlaying || !slot.NeedsCursorCatchUp(PositionSeconds)))
-            return;
-
-        slot.ClearComputedWindowRange();
+        if (!CanScheduleWindow(slot, SpecparamPanelId, playbackAdvance, forceRefresh)) return Task.CompletedTask;
         if (analysisAlgorithmClient is not ISpecparamClient client)
         {
             SpecparamAnalysis.Clear("当前客户端未配置 FOOOF 谱分解计算服务。");
             slot.AnalysisPreparationText = "当前客户端未配置 FOOOF 谱分解计算服务。";
+            slot.ReportDispatchFailure(slot.AnalysisPreparationText);
             RaiseActiveSlotPreparationIfSame(slot);
-            return;
+            return Task.CompletedTask;
         }
 
-        if (Preprocessing.AreScientificInputsBlocked)
-        {
-            var blocked = Preprocessing.HasUnsavedChannelIdentities ? "通道身份尚未保存，分析已暂停。" : Preprocessing.ReferenceStatusText;
-            SpecparamAnalysis.Clear(blocked);
-            slot.AnalysisPreparationText = blocked;
-            RaiseActiveSlotPreparationIfSame(slot);
-            return;
-        }
+        return ScheduleWindowAsync(slot, debounce, forceRefresh, externalToken, message => SpecparamAnalysis.Clear(message), ComputeAsync);
 
-        if (specparamCancellation is not null)
+        async Task ComputeAsync(CancellationToken token)
         {
-            var previous = specparamPendingRefresh;
-            specparamPendingRefresh = new SpecparamPendingRefresh(
-                slot,
-                previous is null ? debounce : previous.Debounce && debounce,
-                playbackAdvance && (previous?.PlaybackAdvance ?? true),
-                forceRefresh || (previous?.ForceRefresh ?? false),
-                externalToken);
-            if (!playbackAdvance)
+            MarkSpecparamPending("正在执行 Welch 谱估计与 1/f 周期分解…");
+            using var loading = slot.BeginLoading("正在计算 FOOOF 谱分解…");
+
+            try
             {
-                Interlocked.Increment(ref specparamRevision);
-                specparamCancellation.Cancel();
-            }
-            return;
-        }
+                if (debounce) await Task.Delay(160, token);
+                token.ThrowIfCancellationRequested();
 
-        CancelSpecparamRequest("正在执行 Welch 谱估计与 1/f 周期分解…");
-        var revision = Volatile.Read(ref specparamRevision);
-        var cts = CancellationTokenSource.CreateLinkedTokenSource(analysisLifetime.Token, externalToken);
-        specparamCancellation = cts;
-        var token = cts.Token;
-
-        try
-        {
-            if (debounce) await Task.Delay(160, token);
-            token.ThrowIfCancellationRequested();
-
-            slot.AnalysisPreparationText = "正在执行 FOOOF 谱分解…";
-            RaiseActiveSlotPreparationIfSame(slot);
-
-            var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
-            token.ThrowIfCancellationRequested();
-
-            var montage = ResolveRequiredAnalysisMontage(recorded);
-
-            if (DurationSeconds < 4d && !HasLockedWindow(SpecparamPanelId))
-            {
-                SpecparamAnalysis.Clear("FOOOF 谱分解至少需要 4 秒有效录音。");
-                slot.AnalysisPreparationText = "有效录音不足 4 秒。";
+                slot.AnalysisPreparationText = "正在执行 FOOOF 谱分解…";
                 RaiseActiveSlotPreparationIfSame(slot);
-                return;
+
+                var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
+                token.ThrowIfCancellationRequested();
+
+                var montage = ResolveRequiredAnalysisMontage(recorded);
+
+                var (startSeconds, _, windowSeconds) = BeginCenteredWindow(slot);
+                var (fMin, fMax) = SpecparamAnalysis.ResolveSelectedFreqBounds();
+
+                var request = new SpecparamAnalyzeRequest(
+                    StartSeconds: startSeconds,
+                    WindowSeconds: windowSeconds,
+                    FreqMinHz: fMin,
+                    FreqMaxHz: fMax,
+                    AperiodicMode: SpecparamAnalysis.SelectedAperiodicMode,
+                    MaxPeaks: SpecparamAnalysis.SelectedMaxPeaks,
+                    MontageId: montage?.Id,
+                    Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true),
+                    LowHz: 1.0d,
+                    HighHz: 50.0d,
+                    NotchHz: 50.0d);
+
+                var response = await client.ComputeSpecparamAsync(recorded.Id, request, token).WaitAsync(token);
+                if (token.IsCancellationRequested || slot.IsClosed)
+                    return;
+
+                using (LinkCoordinator.BeginProgrammaticSync()) SpecparamAnalysis.ApplyResponse(response);
+                slot.IsStale = false;
+                RememberLinkResult(SpecparamPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
+                slot.AnalysisPreparationText = string.Empty;
+                RaiseActiveSlotPreparationIfSame(slot);
             }
-
-            var (startSeconds, _, windowSeconds) = BeginCenteredWindow(slot);
-            var (fMin, fMax) = SpecparamAnalysis.ResolveSelectedFreqBounds();
-
-            var request = new SpecparamAnalyzeRequest(
-                StartSeconds: startSeconds,
-                WindowSeconds: windowSeconds,
-                FreqMinHz: fMin,
-                FreqMaxHz: fMax,
-                AperiodicMode: SpecparamAnalysis.SelectedAperiodicMode,
-                MaxPeaks: SpecparamAnalysis.SelectedMaxPeaks,
-                MontageId: montage?.Id,
-                Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true),
-                LowHz: 1.0d,
-                HighHz: 50.0d,
-                NotchHz: 50.0d);
-
-            var response = await client.ComputeSpecparamAsync(recorded.Id, request, token);
-            if (token.IsCancellationRequested || slot.IsClosed || revision != Volatile.Read(ref specparamRevision))
-                return;
-
-            SpecparamAnalysis.ApplyResponse(response);
-            slot.IsStale = false;
-            RememberLinkResult(SpecparamPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
-            slot.AnalysisPreparationText = string.Empty;
-            RaiseActiveSlotPreparationIfSame(slot);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) when (!token.IsCancellationRequested)
-        {
-            if (slot.IsClosed || revision != Volatile.Read(ref specparamRevision)) return;
-            SpecparamAnalysis.Clear($"FOOOF 谱分解失败：{ex.Message}");
-            slot.ClearComputedWindowRange();
-            slot.AnalysisPreparationText = $"FOOOF 谱分解失败：{ex.Message}";
-            RaiseActiveSlotPreparationIfSame(slot);
-        }
-        finally
-        {
-            if (ReferenceEquals(specparamCancellation, cts))
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
             {
-                specparamCancellation = null;
-                var pending = specparamPendingRefresh;
-                specparamPendingRefresh = null;
-                if (pending is { Slot.IsClosed: false } && OpenAnalysisSlots.Contains(pending.Slot))
-                {
-                    _ = RefreshSpecparamSlotAsync(
-                        pending.Slot, pending.Debounce, pending.PlaybackAdvance,
-                        pending.ForceRefresh, pending.ExternalToken);
-                }
+                if (slot.IsClosed || token.IsCancellationRequested) return;
+                slot.ReportDispatchFailure(ex.Message);
+                SpecparamAnalysis.Clear($"FOOOF 谱分解失败：{ex.Message}");
+                slot.ClearComputedWindowRange();
+                slot.AnalysisPreparationText = $"FOOOF 谱分解失败：{ex.Message}";
+                RaiseActiveSlotPreparationIfSame(slot);
             }
-            cts.Dispose();
         }
     }
 }

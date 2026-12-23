@@ -204,7 +204,7 @@ public sealed partial class ComparisonWorkbenchViewModel : ObservableObject
         {
             if (!string.IsNullOrEmpty(selectedMetricTab) && !string.Equals(m.Metric, selectedMetricTab, StringComparison.OrdinalIgnoreCase))
                 continue;
-            foreach (var row in m.Rows.Take(200))
+            foreach (var row in m.Rows)
             {
                 MetricRows.Add(new ComparisonRowDisplayItem(
                     m.Metric,

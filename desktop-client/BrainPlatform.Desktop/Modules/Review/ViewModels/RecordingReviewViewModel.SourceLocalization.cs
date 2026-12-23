@@ -15,17 +15,10 @@ public sealed partial class RecordingReviewViewModel
 {
     internal const string SourceLocalizationPanelId = "source_localization";
 
-    private sealed record PendingSourceLocalizationRefresh(
-        ReviewAnalysisCardViewModel Slot,
-        bool Debounce,
-        bool ForceRefresh,
-        CancellationToken ExternalToken);
-
-    private CancellationTokenSource? sourceLocCancellation;
-    private long sourceLocRevision;
-    private PendingSourceLocalizationRefresh? sourceLocPendingRefresh;
     private string? lastSourceLocRequestKey;
     private string? lastFsaverageCortexJson;
+    internal Func<CancellationToken, Task<string>> LoadSourceCortexAsync { get; init; } =
+        token => Topomap3DModelProvider.GetCortexModelJsonAsync("fsaverage", token);
 
     public SourceLocalizationReviewViewModel SourceLocalizationAnalysis { get; } = new();
     public ICommand OpenSourceLocalizationAnalysisCommand { get; private set; } = null!;
@@ -81,7 +74,6 @@ public sealed partial class RecordingReviewViewModel
     {
         CancelSourceLocalizationRequest();
         lastSourceLocRequestKey = null;
-        if (ReferenceEquals(sourceLocPendingRefresh?.Slot, slot)) sourceLocPendingRefresh = null;
         SourceLocalizationAnalysis.Clear("3D 源定位面板已关闭。");
         slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
@@ -89,205 +81,179 @@ public sealed partial class RecordingReviewViewModel
 
     private void CancelSourceLocalizationRequest(string? pendingMessage = null)
     {
-        Interlocked.Increment(ref sourceLocRevision);
+        SolverLane(SourceLocalizationPanelId).Cancel();
+        MarkSourceLocalizationPending(pendingMessage);
+    }
+
+    private void MarkSourceLocalizationPending(string? pendingMessage)
+    {
         if (SourceLocalizationAnalysis.HasData)
             SourceLocalizationAnalysis.MarkStale(pendingMessage ?? "分析输入已失效，等待重新检查…");
-        sourceLocCancellation?.Cancel();
-        sourceLocPendingRefresh = null;
         if (!string.IsNullOrEmpty(pendingMessage))
             SourceLocalizationAnalysis.SetLoadingStatus(pendingMessage);
     }
 
-    internal async Task RefreshSourceLocalizationSlotAsync(
+    internal Task RefreshSourceLocalizationSlotAsync(
         ReviewAnalysisCardViewModel slot,
         bool debounce = false,
         bool forceRefresh = false,
         CancellationToken externalToken = default)
     {
-        if (slot.IsClosed || slot.AlgorithmId != SourceLocalizationPanelId || isTimelineDragging) return;
-
-        var previousWindow = slot.CompletedWindow;
-        slot.ClearComputedWindowRange();
+        if (!CanScheduleWindow(slot, SourceLocalizationPanelId, false, forceRefresh)) return Task.CompletedTask;
         if (analysisAlgorithmClient is not ISourceLocalizationClient client)
         {
             SourceLocalizationAnalysis.Clear("当前客户端未配置源定位服务。");
             slot.AnalysisPreparationText = "当前客户端未配置源定位服务。";
+            slot.ReportDispatchFailure(slot.AnalysisPreparationText);
             RaiseActiveSlotPreparationIfSame(slot);
-            return;
+            return Task.CompletedTask;
         }
 
-        if (Preprocessing.AreScientificInputsBlocked)
+        var previousWindow = slot.CompletedWindow;
+        return ScheduleWindowAsync(slot, debounce, forceRefresh, externalToken, message => SourceLocalizationAnalysis.Clear(message), ComputeAsync);
+
+        async Task ComputeAsync(CancellationToken token)
         {
-            CancelSourceLocalizationRequest();
-            var blocked = Preprocessing.HasUnsavedChannelIdentities ? "通道身份尚未保存，源定位已暂停。" : Preprocessing.ReferenceStatusText;
-            SourceLocalizationAnalysis.Clear(blocked);
-            slot.AnalysisPreparationText = blocked;
-            RaiseActiveSlotPreparationIfSame(slot);
-            return;
-        }
+            var canReuseCurrentResult = SourceLocalizationAnalysis.HasData && !SourceLocalizationAnalysis.IsStale;
+            MarkSourceLocalizationPending("正在核验模板源定位门禁…");
+            using var loading = slot.BeginLoading("正在计算 3D 源定位…");
 
-        if (sourceLocCancellation is not null)
-        {
-            var mergedForce = forceRefresh || (sourceLocPendingRefresh?.ForceRefresh ?? false);
-            var mergedDebounce = debounce && !(forceRefresh || (sourceLocPendingRefresh is { Debounce: false }));
-            sourceLocPendingRefresh = new(slot, mergedDebounce, mergedForce, externalToken);
-            Interlocked.Increment(ref sourceLocRevision);
-            if (SourceLocalizationAnalysis.HasData)
-                SourceLocalizationAnalysis.MarkStale("参数或输入已变更，正在重新检查…");
-            sourceLocCancellation.Cancel();
-            return;
-        }
-
-        var canReuseCurrentResult = SourceLocalizationAnalysis.HasData && !SourceLocalizationAnalysis.IsStale;
-        CancelSourceLocalizationRequest("正在核验模板源定位门禁…");
-        var revision = Volatile.Read(ref sourceLocRevision);
-        var cts = CancellationTokenSource.CreateLinkedTokenSource(analysisLifetime.Token, externalToken);
-        sourceLocCancellation = cts;
-        var token = cts.Token;
-
-        try
-        {
-            if (debounce) await Task.Delay(180, token);
-            token.ThrowIfCancellationRequested();
-
-            var gate = await client.GetSourceLocalizationStatusAsync(forceRefresh, token);
-            if (token.IsCancellationRequested || revision != Volatile.Read(ref sourceLocRevision) || slot.IsClosed) return;
-            if (!gate.Available)
+            try
             {
-                SourceLocalizationAnalysis.ApplyGateStatus(gate);
-                slot.AnalysisPreparationText = $"门禁未开放（{gate.Code}）";
-                RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
+                if (debounce) await Task.Delay(180, token);
+                token.ThrowIfCancellationRequested();
 
-            slot.AnalysisPreparationText = "正在计算模板 sLORETA…";
-            RaiseActiveSlotPreparationIfSame(slot);
-
-            var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
-            token.ThrowIfCancellationRequested();
-
-            var montage = ResolveRequiredAnalysisMontage(recorded);
-            if (montage is null || string.IsNullOrWhiteSpace(montage.Id))
-            {
-                SourceLocalizationAnalysis.Clear("未绑定可验证的分析导联快照，禁止源定位求解。");
-                slot.AnalysisPreparationText = "缺少导联快照";
-                RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
-
-            var (startSeconds, endSeconds, _) = BeginCenteredWindow(slot);
-            var channelNames = montage.Outputs.Where(o => o.Available).Select(o => o.Label).Where(n => !string.IsNullOrWhiteSpace(n)).ToArray();
-            var selectedRef = ResolveStructuredRecordingReference(montage);
-
-            if (!SourceLocalizationAnalysis.TryGetRequestedBand(out var bandId, out var lowHz, out var highHz, out var bandErr))
-            {
-                SourceLocalizationAnalysis.Clear(bandErr);
-                slot.AnalysisPreparationText = "频段参数无效";
-                RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
-
-            var request = new SourceLocalizationRequest(
-                StartSeconds: startSeconds,
-                EndSeconds: endSeconds,
-                MontageId: montage.Id,
-                SelectedReference: selectedRef,
-                ChannelNames: channelNames,
-                Method: "sLORETA",
-                MaxTimePoints: SourceLocalizationAnalysis.SelectedMaxTimePoints,
-                Snr: SourceLocalizationAnalysis.SelectedSnr,
-                TargetSfreqHz: 250.0d,
-                FrequencyBand: bandId,
-                LowHz: lowHz,
-                HighHz: highHz,
-                NotchHz: 50.0d,
-                SummaryMode: "rms",
-                Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true));
-
-            var reqKey = $"{recorded.Id}|{gate.ModelVersion}|{gate.ManifestSha256}|{JsonSerializer.Serialize(request)}";
-            if (!forceRefresh && previousWindow is not null && canReuseCurrentResult && string.Equals(reqKey, lastSourceLocRequestKey, StringComparison.Ordinal))
-            {
-                SourceLocalizationAnalysis.MarkCurrent();
-                slot.SetComputedWindowRange(previousWindow.StartSeconds, previousWindow.EndSeconds, PositionSeconds);
-                slot.AnalysisPreparationText = "模板源定位就绪";
-                RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
-
-            if (SourceLocalizationAnalysis.HasData)
-                SourceLocalizationAnalysis.MarkStale("正在计算模板 sLORETA…");
-
-            var response = await client.AnalyzeSourceLocalizationAsync(recorded.Id, request, token);
-            if (token.IsCancellationRequested || revision != Volatile.Read(ref sourceLocRevision) || slot.IsClosed) return;
-
-            SourceSurfaceGeometry? surface = SourceLocalizationAnalysis.SurfaceGeometry;
-            if (surface is null || string.IsNullOrWhiteSpace(lastFsaverageCortexJson))
-            {
-                var cortexJson = await Topomap3DModelProvider.GetCortexModelJsonAsync("fsaverage", token);
-                lastFsaverageCortexJson = cortexJson;
-                surface = SourceSurfaceCompatibility.ParseFromCortexJson(cortexJson);
-            }
-            if (token.IsCancellationRequested || revision != Volatile.Read(ref sourceLocRevision) || slot.IsClosed) return;
-
-            if (response.Available &&
-                (!string.Equals(response.Provenance?.ModelVersion, gate.ModelVersion, StringComparison.Ordinal) ||
-                 string.IsNullOrWhiteSpace(gate.ManifestSha256) ||
-                 !string.Equals(response.Provenance?.AssetManifestSha256, gate.ManifestSha256, StringComparison.OrdinalIgnoreCase) ||
-                 response.StartSeconds != request.StartSeconds || response.EndSeconds != request.EndSeconds))
-            {
-                SourceLocalizationAnalysis.Clear("源定位结果的模型版本、资产摘要或时间窗与当前请求不一致。");
-                slot.AnalysisPreparationText = "源定位不可用";
-                RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
-            lastSourceLocRequestKey = reqKey;
-            SourceLocalizationAnalysis.Individual.Bind(analysisAlgorithmClient as IIndividualSourceClient, request, response);
-            SourceLocalizationAnalysis.ApplyResponse(response, surface, recorded.Id, montage.Id, lastFsaverageCortexJson);
-            slot.IsStale = false;
-            if (SourceLocalizationAnalysis.HasData)
-                RememberLinkResult(SourceLocalizationPanelId, slot, response.StartSeconds, response.EndSeconds);
-            else
-                slot.ClearComputedWindowRange();
-            slot.AnalysisPreparationText = SourceLocalizationAnalysis.HasData
-                ? "模板源定位就绪"
-                : $"不可用（{(string.IsNullOrWhiteSpace(SourceLocalizationAnalysis.CompatibilityError) ? response.Code : "SURFACE_INCOMPATIBLE")}）";
-            RaiseActiveSlotPreparationIfSame(slot);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (AlgorithmApiException ex) when (ex.StatusCode == HttpStatusCode.Conflict)
-        {
-            if (revision == Volatile.Read(ref sourceLocRevision) && !slot.IsClosed)
-            {
-                SourceLocalizationAnalysis.Clear($"模板源定位不可用：{ex.Message}");
-                slot.AnalysisPreparationText = $"不可用（{ex.Code}）";
-                RaiseActiveSlotPreparationIfSame(slot);
-                try
+                var gate = await client.GetSourceLocalizationStatusAsync(forceRefresh, token).WaitAsync(token);
+                if (token.IsCancellationRequested || slot.IsClosed) return;
+                if (!gate.Available)
                 {
-                    var refreshedGate = await client.GetSourceLocalizationStatusAsync(forceRefresh: true, token);
-                    if (!token.IsCancellationRequested && revision == Volatile.Read(ref sourceLocRevision) && !slot.IsClosed && !refreshedGate.Available)
-                        SourceLocalizationAnalysis.ApplyGateStatus(refreshedGate);
+                    SourceLocalizationAnalysis.ApplyGateStatus(gate);
+                    slot.AnalysisPreparationText = $"门禁未开放（{gate.Code}）";
+                    RaiseActiveSlotPreparationIfSame(slot);
+                    return;
                 }
-                catch { /* Keep primary 409 error notice if refresh fails */ }
-            }
-        }
-        catch (Exception ex)
-        {
-            if (revision == Volatile.Read(ref sourceLocRevision) && !slot.IsClosed)
-            {
-                SourceLocalizationAnalysis.Clear($"模板源定位不可用：{ex.Message}");
-                slot.AnalysisPreparationText = "源定位不可用";
+
+                slot.AnalysisPreparationText = "正在计算模板 sLORETA…";
+                RaiseActiveSlotPreparationIfSame(slot);
+
+                var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
+                token.ThrowIfCancellationRequested();
+
+                var montage = ResolveRequiredAnalysisMontage(recorded);
+                if (montage is null || string.IsNullOrWhiteSpace(montage.Id))
+                {
+                    SourceLocalizationAnalysis.Clear("未绑定可验证的分析导联快照，禁止源定位求解。");
+                    slot.AnalysisPreparationText = "缺少导联快照";
+                    RaiseActiveSlotPreparationIfSame(slot);
+                    return;
+                }
+
+                var (startSeconds, endSeconds, _) = BeginCenteredWindow(slot);
+                var channelNames = montage.Outputs.Where(o => o.Available).Select(o => o.Label).Where(n => !string.IsNullOrWhiteSpace(n)).ToArray();
+                var selectedRef = ResolveStructuredRecordingReference(montage);
+
+                if (!SourceLocalizationAnalysis.TryGetRequestedBand(out var bandId, out var lowHz, out var highHz, out var bandErr))
+                {
+                    SourceLocalizationAnalysis.Clear(bandErr);
+                    slot.AnalysisPreparationText = "频段参数无效";
+                    RaiseActiveSlotPreparationIfSame(slot);
+                    return;
+                }
+
+                var request = new SourceLocalizationRequest(
+                    StartSeconds: startSeconds,
+                    EndSeconds: endSeconds,
+                    MontageId: montage.Id,
+                    SelectedReference: selectedRef,
+                    ChannelNames: channelNames,
+                    Method: "sLORETA",
+                    MaxTimePoints: SourceLocalizationAnalysis.SelectedMaxTimePoints,
+                    Snr: SourceLocalizationAnalysis.SelectedSnr,
+                    TargetSfreqHz: 250.0d,
+                    FrequencyBand: bandId,
+                    LowHz: lowHz,
+                    HighHz: highHz,
+                    NotchHz: 50.0d,
+                    SummaryMode: "rms",
+                    Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true));
+
+                var reqKey = $"{recorded.Id}|{gate.ModelVersion}|{gate.ManifestSha256}|{JsonSerializer.Serialize(request)}";
+                if (!forceRefresh && previousWindow is not null && canReuseCurrentResult && string.Equals(reqKey, lastSourceLocRequestKey, StringComparison.Ordinal))
+                {
+                    SourceLocalizationAnalysis.MarkCurrent();
+                    slot.SetComputedWindowRange(previousWindow.StartSeconds, previousWindow.EndSeconds, PositionSeconds);
+                    slot.AnalysisPreparationText = "模板源定位就绪";
+                    RaiseActiveSlotPreparationIfSame(slot);
+                    return;
+                }
+
+                if (SourceLocalizationAnalysis.HasData)
+                    SourceLocalizationAnalysis.MarkStale("正在计算模板 sLORETA…");
+
+                var response = await client.AnalyzeSourceLocalizationAsync(recorded.Id, request, token).WaitAsync(token);
+                if (token.IsCancellationRequested || slot.IsClosed) return;
+
+                SourceSurfaceGeometry? surface = SourceLocalizationAnalysis.SurfaceGeometry;
+                if (surface is null || string.IsNullOrWhiteSpace(lastFsaverageCortexJson))
+                {
+                    var cortexJson = await LoadSourceCortexAsync(token).WaitAsync(token);
+                    if (token.IsCancellationRequested || slot.IsClosed) return;
+                    surface = SourceSurfaceCompatibility.ParseFromCortexJson(cortexJson);
+                    lastFsaverageCortexJson = cortexJson;
+                }
+                if (token.IsCancellationRequested || slot.IsClosed) return;
+
+                if (response.Available &&
+                    (!string.Equals(response.Provenance?.ModelVersion, gate.ModelVersion, StringComparison.Ordinal) ||
+                     string.IsNullOrWhiteSpace(gate.ManifestSha256) ||
+                     !string.Equals(response.Provenance?.AssetManifestSha256, gate.ManifestSha256, StringComparison.OrdinalIgnoreCase) ||
+                     response.StartSeconds != request.StartSeconds || response.EndSeconds != request.EndSeconds))
+                {
+                    SourceLocalizationAnalysis.Clear("源定位结果的模型版本、资产摘要或时间窗与当前请求不一致。");
+                    slot.AnalysisPreparationText = "源定位不可用";
+                    RaiseActiveSlotPreparationIfSame(slot);
+                    return;
+                }
+                lastSourceLocRequestKey = reqKey;
+                SourceLocalizationAnalysis.Individual.Bind(analysisAlgorithmClient as IIndividualSourceClient, request, response);
+                SourceLocalizationAnalysis.ApplyResponse(response, surface, recorded.Id, montage.Id, lastFsaverageCortexJson);
+                slot.IsStale = false;
+                if (SourceLocalizationAnalysis.HasData)
+                    RememberLinkResult(SourceLocalizationPanelId, slot, response.StartSeconds, response.EndSeconds);
+                else
+                    slot.ClearComputedWindowRange();
+                slot.AnalysisPreparationText = SourceLocalizationAnalysis.HasData
+                    ? "模板源定位就绪"
+                    : $"不可用（{(string.IsNullOrWhiteSpace(SourceLocalizationAnalysis.CompatibilityError) ? response.Code : "SURFACE_INCOMPATIBLE")}）";
                 RaiseActiveSlotPreparationIfSame(slot);
             }
-        }
-        finally
-        {
-            if (ReferenceEquals(sourceLocCancellation, cts)) sourceLocCancellation = null;
-            cts.Dispose();
-            if (sourceLocPendingRefresh is { Slot.IsClosed: false } pending && !analysisLifetime.IsCancellationRequested)
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (AlgorithmApiException ex) when (ex.StatusCode == HttpStatusCode.Conflict)
             {
-                sourceLocPendingRefresh = null;
-                _ = RefreshSourceLocalizationSlotAsync(
-                    pending.Slot, pending.Debounce, pending.ForceRefresh, pending.ExternalToken);
+                if (!token.IsCancellationRequested && !slot.IsClosed)
+                {
+                    slot.ReportDispatchFailure(ex.Message);
+                    SourceLocalizationAnalysis.Clear($"模板源定位不可用：{ex.Message}");
+                    slot.AnalysisPreparationText = $"不可用（{ex.Code}）";
+                    RaiseActiveSlotPreparationIfSame(slot);
+                    try
+                    {
+                        var refreshedGate = await client.GetSourceLocalizationStatusAsync(forceRefresh: true, token).WaitAsync(token);
+                        if (!token.IsCancellationRequested && !slot.IsClosed && !refreshedGate.Available)
+                            SourceLocalizationAnalysis.ApplyGateStatus(refreshedGate);
+                    }
+                    catch { /* Keep primary 409 error notice if refresh fails */ }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!token.IsCancellationRequested && !slot.IsClosed)
+                {
+                    slot.ReportDispatchFailure(ex.Message);
+                    SourceLocalizationAnalysis.Clear($"模板源定位不可用：{ex.Message}");
+                    slot.AnalysisPreparationText = "源定位不可用";
+                    RaiseActiveSlotPreparationIfSame(slot);
+                }
             }
         }
     }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 
 namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
@@ -27,7 +28,10 @@ public sealed partial class RecordingReviewViewModel
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         if (panelIds.Length == 0)
-            panelIds = ["psd", "rbp", "source_localization", "connectivity"];
+            return (false, "请先打开需要保存的分析面板。");
+        if (panelIds.Contains(SourceLocalizationPanelId) &&
+            !SourceLocalizationAnalysis.TryGetRequestedBand(out _, out _, out _, out var error))
+            return (false, error);
 
         if (!panelIds.Contains(sourceId)) sourceId = panelIds[0];
         // A one-off application from a follower must not turn that follower into its own parent.
@@ -36,6 +40,11 @@ public sealed partial class RecordingReviewViewModel
         var configs = panelIds.Select(pid =>
         {
             states.TryGetValue(pid, out var st);
+            var slot = GetOpenSlot(pid)!;
+            var band = st?.LockedBand ?? ResolveSourceBand(pid);
+            var span = st?.LockedWindow?.DurationSeconds ??
+                (TryGetLinkedDurationOption(pid, out var duration) ? duration : ResolveSourceWindow(pid, slot).DurationSeconds);
+            var channel = ResolveSourceFocusChannel(pid);
             return new SyncWorkbenchPanelConfig(
                 PanelId: pid,
                 DisplayMode: pid switch
@@ -49,8 +58,14 @@ public sealed partial class RecordingReviewViewModel
                 },
                 FollowScope: st?.FollowScope ?? LinkFieldScope.None,
                 IsLocked: st?.LockedWindow is not null && !st.FollowScope.HasFlag(LinkFieldScope.TimeWindow),
-                WindowSpanS: st?.LockedWindow?.DurationSeconds ?? ResolveSourceWindow(pid, GetOpenSlot(pid)).DurationSeconds,
-                BandId: st?.LockedBand?.BandId ?? ResolveSourceBand(pid)?.BandId,
+                WindowSpanS: span > 0 ? span : null,
+                BandId: pid == MicrostatesPanelId ? MicrostatesAnalysis.SelectedBandpass : band?.BandId,
+                FollowCursor: slot.SupportsWindowCursorControl ? slot.FollowCursor : null,
+                PsdScope: pid != "psd" ? null : (slot.UnlockedPsdScope ?? PsdAnalysis.SelectedScope) ==
+                    PsdReviewAnalysisViewModel.ScopeWindow ? "window" : "summary",
+                FocusChannel: string.IsNullOrWhiteSpace(channel) ? null : channel,
+                CustomLowHz: band?.BandId == "custom" ? band.LowHz : null,
+                CustomHighHz: band?.BandId == "custom" ? band.HighHz : null,
                 FollowSourcePanelId: st is { FollowScope: not LinkFieldScope.None } ? st.SourcePanelId : null);
         }).ToArray();
 
@@ -61,8 +76,9 @@ public sealed partial class RecordingReviewViewModel
             TimeSourcePanelId: sourceId,
             OptionalBandId: ResolveSourceBand(sourceId)?.BandId,
             Panels: configs);
-        activeSyncLayout = layout;
-        return (store ?? syncLayoutStore).Save(layout);
+        var result = (store ?? syncLayoutStore).Save(layout);
+        if (result.Saved) activeSyncLayout = layout;
+        return result;
     }
 
     public async Task<SyncWorkbenchLoadResult> RestoreSavedSyncLayoutAsync(SyncWorkbenchLayoutStore? store = null)
@@ -88,6 +104,10 @@ public sealed partial class RecordingReviewViewModel
             return;
         }
 
+        // Prior preset files carried the span but did not explicitly lock the source.
+        if (layout.LayoutId == "preset-four-panel-sync-v1" && layout.TimeSourcePanelId == "psd")
+            layout = layout with { Panels = layout.Panels.Select(c => c.PanelId == "psd" && c.WindowSpanS == 20
+                ? c with { IsLocked = true } : c).ToArray() };
         await ResetAllAnalysisLinksAsync(layout.Panels.Select(p => p.PanelId).ToHashSet(StringComparer.Ordinal));
         var generation = syncGeneration;
         var recording = analysisRecording;
@@ -95,56 +115,65 @@ public sealed partial class RecordingReviewViewModel
         activeSyncLayout = layout;
         var source = layout.Panels.Single(p => p.PanelId == layout.TimeSourcePanelId);
         var failures = new List<string>();
+        var accepted = new HashSet<string>(StringComparer.Ordinal);
         foreach (var cfg in layout.InDependencyOrder())
         {
             if (!Current()) return;
             try
             {
+                if (layout.ParentOf(cfg) is { } parent && (!accepted.Contains(parent) || !HasAcceptedLinkSource(parent)))
+                    throw new InvalidOperationException("来源结果未就绪，未应用联动");
+                var oldChannel = ResolveSourceFocusChannel(cfg.PanelId);
                 var independent = !cfg.IsLocked && cfg.FollowScope == LinkFieldScope.None;
                 var useOwnBand = independent || !cfg.FollowScope.HasFlag(LinkFieldScope.FrequencyBand);
                 using (LinkCoordinator.BeginProgrammaticSync())
                     RestoreCalculationInputs(cfg, useOwnBand, independent);
+                var changedChannel = oldChannel != ResolveSourceFocusChannel(cfg.PanelId);
+                if (cfg.PanelId is "rbp" or "stft" && changedChannel && GetOpenSlot(cfg.PanelId) is { } existing)
+                    existing.IsStale = true;
                 if (independent)
                 {
                     var slot = GetOpenSlot(cfg.PanelId);
                     if (slot is null) await OpenAnalysisAsync(cfg.PanelId);
+                    else if (slot.IsStale && !slot.SupportsWindowCursorControl)
+                        await PrepareSlotAsync(slot, analysisLifetime.Token);
                     else if (slot.SupportsWindowCursorControl && (slot.IsStale || !HasCurrentWindowInputs(slot)))
                         await RefreshWindowedSlotForCursorAsync(slot);
                     if (!Current()) return;
-                    if (GetOpenSlot(cfg.PanelId) is null) throw new InvalidOperationException("面板无法打开");
-                    RestorePanelDisplay(cfg, true);
+                    await RestorePanelDisplayAsync(cfg, true);
+                    if (!Current()) return;
+                    accepted.Add(cfg.PanelId);
                     continue;
                 }
                 var scope = cfg.FollowScope;
-                var parentId = layout.ParentOf(cfg) ?? source.PanelId;
+                var parentId = layout.ParentOf(cfg) ?? cfg.PanelId;
                 var window = ResolveSourceWindow(parentId, GetOpenSlot(parentId));
                 if (cfg.IsLocked && cfg.WindowSpanS is double span)
                 {
                     if (span > DurationSeconds) throw new InvalidOperationException("锁定窗超过录音长度");
-                    var start = Math.Clamp(PositionSeconds - span / 2, 0, DurationSeconds - span);
-                    window = new(start, start + span, null, null, window.SamplingRateHz, "布局锁定窗");
+                    window = ReviewWindowResolver.Centered(PositionSeconds, span, DurationSeconds, window.SamplingRateHz)
+                        with { OriginDescription = "布局锁定窗" };
                     scope |= LinkFieldScope.TimeWindow;
                 }
-                var id = scope.HasFlag(LinkFieldScope.FrequencyBand)
-                    ? (parentId == source.PanelId ? layout.OptionalBandId : ResolveSourceBand(parentId)?.BandId)
-                    : null;
-                var band = id is null ? null : MapStandardBand(id) ?? throw new InvalidOperationException("频段需重新选择");
+                var band = scope.HasFlag(LinkFieldScope.FrequencyBand)
+                    ? ResolveSourceBand(parentId) ?? throw new InvalidOperationException("来源频段需重新选择") : null;
                 var snapshot = CaptureLinkSnapshot(parentId, window, band);
                 var preview = ReviewLinkCapabilities.EvaluateTarget(
                     cfg.PanelId, snapshot, BuildTargetRuntimeInfo(cfg.PanelId), scope);
                 if (!preview.CanApply) throw new InvalidOperationException(preview.BlockingReason ?? "当前条件不可联动");
                 var mode = cfg.FollowScope == LinkFieldScope.None ? LinkApplyMode.ApplyOnce : LinkApplyMode.FollowSource;
-                var state = LinkCoordinator.Apply(snapshot, preview, mode, cfg.FollowScope);
-                await ApplyLinkStateToTargetSlotAsync(snapshot, preview, state);
+                await ApplyLinkBatchAsync(snapshot, [preview], mode, cfg.FollowScope);
                 if (!Current()) return;
-                if (GetOpenSlot(cfg.PanelId) is null) throw new InvalidOperationException("目标面板无法打开");
-                RestorePanelDisplay(cfg, !scope.HasFlag(LinkFieldScope.FrequencyBand));
-                RefreshSlotLinkBanner(cfg.PanelId, state);
+                await RestorePanelDisplayAsync(cfg, !scope.HasFlag(LinkFieldScope.FrequencyBand));
+                if (!Current()) return;
+                accepted.Add(cfg.PanelId);
             }
             catch (Exception ex)
             {
                 if (!Current()) return;
-                LinkCoordinator.UnlinkTarget(cfg.PanelId);
+                // A failed applied window remains retryable under the same lock.
+                if (GetOpenSlot(cfg.PanelId) is not { DispatchFailed: true })
+                    LinkCoordinator.UnlinkTarget(cfg.PanelId);
                 failures.Add($"{cfg.PanelId}：{ex.Message}");
                 if (cfg == source) { await ResetToIndependentPanelsAsync(); break; }
             }
@@ -155,7 +184,37 @@ public sealed partial class RecordingReviewViewModel
 
     private void RestoreCalculationInputs(SyncWorkbenchPanelConfig cfg, bool useOwnBand, bool independent)
     {
-        if (useOwnBand && cfg.BandId is { } band)
+        if (cfg.PanelId == "psd" && cfg.PsdScope is { } scope)
+            PsdAnalysis.SelectedScope = scope == "window" ? PsdReviewAnalysisViewModel.ScopeWindow :
+                PsdReviewAnalysisViewModel.ScopeSummary;
+        if (!cfg.FollowScope.HasFlag(LinkFieldScope.FocusChannel) && cfg.FocusChannel is { } channel)
+        {
+            var channels = BuildTargetRuntimeInfo(cfg.PanelId).AvailableChannels;
+            if (cfg.PanelId is "psd" or SpecparamPanelId or EntropyPanelId)
+                channel = ResearchChannelSelection.MatchDisplayElectrode(channels, channel)!;
+            var selected = channels.FirstOrDefault(c => string.Equals(c, channel, StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException($"当前导联方案缺少 {channel}，请重新选择通道");
+            switch (cfg.PanelId)
+            {
+                case "psd": PsdAnalysis.SelectedChannel = selected; break;
+                case "rbp": RbpParameters.Channel = selected; break;
+                case "stft": StftParameters.Channel = selected; break;
+                case SpecparamPanelId: SpecparamAnalysis.SelectedChannel = selected; break;
+                case EntropyPanelId: EntropyAnalysis.SelectedChannel = selected; break;
+                case PacPanelId: PacAnalysis.SelectedChannel = selected; break;
+            }
+        }
+        if (useOwnBand && cfg.BandId == "custom")
+        {
+            var low = cfg.CustomLowHz?.ToString("R", CultureInfo.InvariantCulture);
+            var high = cfg.CustomHighHz?.ToString("R", CultureInfo.InvariantCulture);
+            if (!SourceLocalizationBandOptions.TryParseCustomBand(low, high, out _, out _, out var error))
+                throw new InvalidOperationException(error);
+            SourceLocalizationAnalysis.SelectedBandId = "custom";
+            SourceLocalizationAnalysis.CustomLowHzText = low!;
+            SourceLocalizationAnalysis.CustomHighHzText = high!;
+        }
+        else if (useOwnBand && cfg.BandId is { } band)
         {
             var supported = cfg.PanelId switch
             {
@@ -171,7 +230,30 @@ public sealed partial class RecordingReviewViewModel
             SetLinkedDurationOption(cfg.PanelId, matched);
     }
 
-    private void RestorePanelDisplay(SyncWorkbenchPanelConfig cfg, bool independentBand)
+    private async Task RestorePanelDisplayAsync(SyncWorkbenchPanelConfig cfg, bool independentBand)
+    {
+        var slot = GetOpenSlot(cfg.PanelId) ?? throw new InvalidOperationException("面板无法打开");
+        if (slot.DispatchFailed) throw new InvalidOperationException(slot.DispatchNotice);
+        using (LinkCoordinator.BeginProgrammaticSync())
+        {
+            if (slot.SupportsWindowCursorControl && cfg.FollowCursor is bool follow) slot.FollowCursor = follow;
+            RestoreDisplayOptions(cfg, independentBand);
+        }
+        if (cfg.PanelId == "psd")
+        {
+            if (!HasLockedWindow("psd") && PsdAnalysis.IsWindowScopeSelected && slot.Binding is { RunId: not null } binding)
+                await binding.LoadAtSecondsAsync(PositionSeconds);
+            else if (PsdAnalysis.IsTopomapSelected)
+                slot.PendingTopomap = RefreshPsdTopomapAsync(slot);
+            else CancelTopomapRequest(slot);
+            PsdAnalysis.RefreshDisplayedSpectrum();
+        }
+        await slot.PendingTopomap;
+        if (!HasAcceptedLinkSource(cfg.PanelId))
+            throw new InvalidOperationException(SourceFailureMessage(cfg.PanelId));
+    }
+
+    private void RestoreDisplayOptions(SyncWorkbenchPanelConfig cfg, bool independentBand)
     {
         var band = independentBand ? cfg.BandId : null;
         switch (cfg.PanelId)

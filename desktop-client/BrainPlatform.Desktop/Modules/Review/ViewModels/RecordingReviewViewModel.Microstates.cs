@@ -10,8 +10,6 @@ public sealed partial class RecordingReviewViewModel
 {
     internal const string MicrostatesPanelId = "microstates";
 
-    private CancellationTokenSource? microstatesCancellation;
-    private long microstatesRevision;
 
     public MicrostatesReviewAnalysisViewModel MicrostatesAnalysis { get; } = new();
     public ICommand OpenMicrostatesAnalysisCommand { get; private set; } = null!;
@@ -54,8 +52,12 @@ public sealed partial class RecordingReviewViewModel
 
     private void CancelMicrostatesRequest(string? pendingMessage = null)
     {
-        Interlocked.Increment(ref microstatesRevision);
-        microstatesCancellation?.Cancel();
+        SolverLane(MicrostatesPanelId).Cancel();
+        MarkMicrostatesPending(pendingMessage);
+    }
+
+    private void MarkMicrostatesPending(string? pendingMessage)
+    {
         if (!string.IsNullOrEmpty(pendingMessage))
             MicrostatesAnalysis.MarkStale(pendingMessage);
     }
@@ -73,97 +75,77 @@ public sealed partial class RecordingReviewViewModel
         return SeekAsync(target);
     }
 
-    internal async Task RefreshMicrostatesSlotAsync(
+    internal Task RefreshMicrostatesSlotAsync(
         ReviewAnalysisCardViewModel slot,
         bool debounce = false,
         CancellationToken externalToken = default)
     {
-        if (slot.IsClosed || slot.AlgorithmId != MicrostatesPanelId || isTimelineDragging) return;
-
-        slot.ClearComputedWindowRange();
+        if (!CanScheduleWindow(slot, MicrostatesPanelId, false, false)) return Task.CompletedTask;
         if (analysisAlgorithmClient is not IMicrostatesClient client)
         {
             MicrostatesAnalysis.Clear("当前客户端未配置脑电微状态计算服务。");
             slot.AnalysisPreparationText = "当前客户端未配置脑电微状态计算服务。";
+            slot.ReportDispatchFailure(slot.AnalysisPreparationText);
             RaiseActiveSlotPreparationIfSame(slot);
-            return;
+            return Task.CompletedTask;
         }
 
-        if (Preprocessing.AreScientificInputsBlocked)
+        return ScheduleWindowAsync(slot, debounce, false, externalToken, message => MicrostatesAnalysis.Clear(message), ComputeAsync);
+
+        async Task ComputeAsync(CancellationToken token)
         {
-            var blocked = Preprocessing.HasUnsavedChannelIdentities ? "通道身份尚未保存，分析已暂停。" : Preprocessing.ReferenceStatusText;
-            MicrostatesAnalysis.Clear(blocked);
-            slot.AnalysisPreparationText = blocked;
-            RaiseActiveSlotPreparationIfSame(slot);
-            return;
-        }
+            MarkMicrostatesPending("正在执行全脑平均参考与微状态聚类…");
+            using var loading = slot.BeginLoading("正在计算脑电微状态…");
 
-        CancelMicrostatesRequest("正在执行全脑平均参考与微状态聚类…");
-        var revision = Volatile.Read(ref microstatesRevision);
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(analysisLifetime.Token, externalToken);
-        microstatesCancellation = cts;
-        var token = cts.Token;
-
-        try
-        {
-            if (debounce) await Task.Delay(180, token);
-            token.ThrowIfCancellationRequested();
-
-            slot.AnalysisPreparationText = "正在计算脑电微状态…";
-            RaiseActiveSlotPreparationIfSame(slot);
-
-            var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
-            token.ThrowIfCancellationRequested();
-
-            var montage = ResolveRequiredAnalysisMontage(recorded);
-
-            if (DurationSeconds < 10d && !HasLockedWindow(MicrostatesPanelId))
+            try
             {
-                MicrostatesAnalysis.Clear("微状态分析至少需要 10 秒有效录音。");
-                slot.AnalysisPreparationText = "有效录音不足 10 秒。";
+                if (debounce) await Task.Delay(180, token);
+                token.ThrowIfCancellationRequested();
+
+                slot.AnalysisPreparationText = "正在计算脑电微状态…";
                 RaiseActiveSlotPreparationIfSame(slot);
-                return;
+
+                var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
+                token.ThrowIfCancellationRequested();
+
+                var montage = ResolveRequiredAnalysisMontage(recorded);
+
+                var (startSeconds, _, windowSeconds) = BeginCenteredWindow(slot);
+
+                var request = new MicrostatesAnalyzeRequest(
+                    StartSeconds: startSeconds,
+                    WindowSeconds: windowSeconds,
+                    ClusterCount: MicrostatesAnalysis.SelectedClusterCount,
+                    Bandpass: MicrostatesAnalysis.SelectedBandpass,
+                    MinSegmentMs: MicrostatesAnalysis.SelectedMinSegmentMs,
+                    SmoothWindowMs: 20.0d,
+                    MontageId: montage?.Id,
+                    Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true),
+                    LowHz: 1.0d,
+                    HighHz: 50.0d,
+                    NotchHz: 50.0d);
+
+                var response = await client.ComputeMicrostatesAsync(recorded.Id, request, token).WaitAsync(token);
+                if (token.IsCancellationRequested || slot.IsClosed)
+                    return;
+
+                MicrostatesAnalysis.ApplyResponse(response, PositionSeconds);
+                slot.IsStale = false;
+                RememberLinkResult(MicrostatesPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
+                slot.AnalysisPreparationText = string.Empty;
+                RaiseActiveSlotPreparationIfSame(slot);
             }
-
-            var (startSeconds, _, windowSeconds) = BeginCenteredWindow(slot);
-
-            var request = new MicrostatesAnalyzeRequest(
-                StartSeconds: startSeconds,
-                WindowSeconds: windowSeconds,
-                ClusterCount: MicrostatesAnalysis.SelectedClusterCount,
-                Bandpass: MicrostatesAnalysis.SelectedBandpass,
-                MinSegmentMs: MicrostatesAnalysis.SelectedMinSegmentMs,
-                SmoothWindowMs: 20.0d,
-                MontageId: montage?.Id,
-                Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true),
-                LowHz: 1.0d,
-                HighHz: 50.0d,
-                NotchHz: 50.0d);
-
-            var response = await client.ComputeMicrostatesAsync(recorded.Id, request, token);
-            if (token.IsCancellationRequested || slot.IsClosed || revision != Volatile.Read(ref microstatesRevision))
-                return;
-
-            MicrostatesAnalysis.ApplyResponse(response, PositionSeconds);
-            slot.IsStale = false;
-            RememberLinkResult(MicrostatesPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
-            slot.AnalysisPreparationText = string.Empty;
-            RaiseActiveSlotPreparationIfSame(slot);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex)
-        {
-            if (token.IsCancellationRequested || slot.IsClosed || revision != Volatile.Read(ref microstatesRevision))
-                return;
-            MicrostatesAnalysis.Clear($"微状态计算失败：{ex.Message}");
-            slot.ClearComputedWindowRange();
-            slot.AnalysisPreparationText = $"微状态计算失败：{ex.Message}";
-            RaiseActiveSlotPreparationIfSame(slot);
-        }
-        finally
-        {
-            if (ReferenceEquals(microstatesCancellation, cts))
-                microstatesCancellation = null;
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                if (token.IsCancellationRequested || slot.IsClosed)
+                    return;
+                slot.ReportDispatchFailure(ex.Message);
+                MicrostatesAnalysis.Clear($"微状态计算失败：{ex.Message}");
+                slot.ClearComputedWindowRange();
+                slot.AnalysisPreparationText = $"微状态计算失败：{ex.Message}";
+                RaiseActiveSlotPreparationIfSame(slot);
+            }
         }
     }
 }

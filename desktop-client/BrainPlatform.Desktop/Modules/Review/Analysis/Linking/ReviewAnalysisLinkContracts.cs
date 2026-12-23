@@ -1,4 +1,3 @@
-using BrainPlatform.Desktop.Shared.Time;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -51,22 +50,16 @@ public sealed record ReviewLinkedWindow(
     double SamplingRateHz,
     string OriginDescription)
 {
-    public double DurationSeconds => Math.Max(0.0d, EndSeconds - StartSeconds);
+    public double DurationSeconds => StartSample is long first && EndSample is long stop &&
+        SamplingRateHz > 0 && first / SamplingRateHz == StartSeconds && stop / SamplingRateHz == EndSeconds
+        ? Math.Max(0d, (stop - first) / SamplingRateHz) : Math.Max(0d, EndSeconds - StartSeconds);
     public bool IsValid => double.IsFinite(StartSeconds) && double.IsFinite(EndSeconds) && EndSeconds > StartSeconds && StartSeconds >= 0.0d;
     public string RangeLabel => $"{StartSeconds:0.00####}–{EndSeconds:0.00####} s ({DurationSeconds:0.0#####} s)";
 
-    // Resolve once before digesting or dispatching. Match SampleRange.from_seconds.
-    internal ReviewLinkedWindow OnSampleGrid()
-    {
-        if (!IsValid || !double.IsFinite(SamplingRateHz) || SamplingRateHz <= 0) return this;
-        var first = RecordingTimeMapper.FloorSample(StartSeconds, SamplingRateHz);
-        var stop = checked((long)Math.Round(EndSeconds * SamplingRateHz, MidpointRounding.ToEven));
-        return this with
-        {
-            StartSeconds = first / SamplingRateHz, EndSeconds = stop / SamplingRateHz,
-            StartSample = first, EndSample = stop
-        };
-    }
+    internal ReviewLinkedWindow CenterAt(double cursor, double recordingDuration) =>
+        ReviewWindowResolver.CenterAt(this, cursor, recordingDuration);
+
+    internal ReviewLinkedWindow OnSampleGrid() => ReviewWindowResolver.Align(this);
 }
 
 public sealed record ReviewLinkedBand(
@@ -176,6 +169,11 @@ public sealed record ReviewLinkTargetPreview(
     string? EffectiveFocusChannel,
     string TargetInputDigest)
 {
+    internal LinkFieldScope AppliedScope =>
+        (EffectiveWindow is null ? LinkFieldScope.None : LinkFieldScope.TimeWindow) |
+        (EffectiveBand is null ? LinkFieldScope.None : LinkFieldScope.FrequencyBand) |
+        (string.IsNullOrWhiteSpace(EffectiveFocusChannel) ? LinkFieldScope.None : LinkFieldScope.FocusChannel);
+
     public string DecisionLabel => Decision switch
     {
         LinkTargetDecision.ReuseResult => "沿用已有结果",
@@ -210,6 +208,8 @@ public sealed record ReviewTargetLinkState(
 {
     public string? SourceInputDigest { get; init; }
     public bool HasLockedTime => LockedWindow is not null;
+    internal bool FollowsTime => IsLinked && !FrozenBySourceClose && HasLockedTime &&
+        ApplyMode == LinkApplyMode.FollowSource && FollowScope.HasFlag(LinkFieldScope.TimeWindow);
     public bool HasLockedBand => LockedBand is not null;
     public bool HasLockedChannel => !string.IsNullOrWhiteSpace(FocusChannel);
 }

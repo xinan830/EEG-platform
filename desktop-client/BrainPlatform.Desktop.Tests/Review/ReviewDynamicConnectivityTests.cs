@@ -153,11 +153,12 @@ public sealed partial class RecordingReviewViewModelTests
         vm.DynamicConnectivityAnalysis.SelectedMetric = "plv";
         var taskB = vm.RefreshDynamicConnectivitySlotAsync(slot, debounce: false, forceRefresh: true);
 
-        // Complete A after cancellation/supersede — A's stale response must NOT apply
+        // B must start even if the superseded transport never acknowledges cancellation.
+        await taskA.WaitAsync(TimeSpan.FromSeconds(3));
+        await WaitForDynamicConnectivityAsync(() => client.Calls >= 3);
         gateA.SetResult(BuildSampleDynamicConnectivityResponse(registered.Id,
             new DynamicConnectivityStatesRequest(Metric: "coherence")));
-        await taskA;
-        await WaitForDynamicConnectivityAsync(() => client.Calls >= 3);
+
 
         gateB.SetResult(BuildSampleDynamicConnectivityResponse(registered.Id,
             new DynamicConnectivityStatesRequest(Metric: "plv")));

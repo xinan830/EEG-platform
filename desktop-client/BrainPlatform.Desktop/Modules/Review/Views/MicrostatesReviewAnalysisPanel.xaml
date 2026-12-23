@@ -31,9 +31,11 @@
                                UnlinkBandCommand="{Binding UnlinkBandCommand, FallbackValue={x:Null}}"
                                UnlinkChannelCommand="{Binding UnlinkChannelCommand, FallbackValue={x:Null}}"
                                UnlinkAllCommand="{Binding UnlinkAllCommand, FallbackValue={x:Null}}"
-                               IsCursorResultExpired="{Binding IsCursorResultExpired, FallbackValue=False}"
-                               ExpiredBannerText="{Binding ExpiredBannerText, FallbackValue=''}"
+                               IsCursorResultExpired="{Binding ShowDispatchNotice, FallbackValue=False}"
+                               ExpiredBannerText="{Binding DispatchNotice, FallbackValue=''}"
                                RecomputeCommand="{Binding RecomputeCommand, FallbackValue={x:Null}}"
+                               IsLoading="{Binding IsPanelLoading, FallbackValue=False}"
+                               LoadingText="{Binding LoadingMessage, FallbackValue=''}"
                                StatusText="{Binding AnalysisPreparationText}">
         <shared:AnalysisPanelShell.HeaderContent>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -53,7 +55,7 @@
                           IsEnabled="{Binding IsTimeWindowEditable}" Visibility="{Binding IsTimeWindowEditable, Converter={StaticResource BoolToVis}}"
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="74" Margin="0,0,6,0"
                           ToolTip="以当前游标为中心的分析时间段长度" />
-                <CheckBox Content="跟随游标" IsChecked="{Binding FollowCursor, Mode=TwoWay}"
+                <CheckBox Content="跟随游标" IsChecked="{Binding DisplayFollowCursor, Mode=TwoWay}"
                           IsEnabled="{Binding IsFollowCursorEnabled}" ToolTip="{Binding FollowCursorToolTip}"
                           ToolTipService.ShowOnDisabled="True"
                           FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Margin="2,0,8,0" />

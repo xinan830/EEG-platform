@@ -11,15 +11,6 @@ public sealed partial class RecordingReviewViewModel
 {
     internal const string GaussianHmmPanelId = "gaussian_hmm";
 
-    private sealed record PendingGaussianHmmRefresh(
-        ReviewAnalysisCardViewModel Slot,
-        bool Debounce,
-        bool ForceRefresh,
-        CancellationToken ExternalToken);
-
-    private CancellationTokenSource? hmmCancellation;
-    private long hmmRevision;
-    private PendingGaussianHmmRefresh? hmmPendingRefresh;
     private string? lastHmmRequestKey;
 
     public GaussianHmmReviewViewModel GaussianHmmAnalysis { get; } = new();
@@ -61,7 +52,6 @@ public sealed partial class RecordingReviewViewModel
     {
         CancelGaussianHmmRequest();
         lastHmmRequestKey = null;
-        if (ReferenceEquals(hmmPendingRefresh?.Slot, slot)) hmmPendingRefresh = null;
         GaussianHmmAnalysis.Clear("Gaussian-HMM 面板已关闭。");
         slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
@@ -69,136 +59,108 @@ public sealed partial class RecordingReviewViewModel
 
     private void CancelGaussianHmmRequest(string? pendingMessage = null)
     {
-        Interlocked.Increment(ref hmmRevision);
+        SolverLane(GaussianHmmPanelId).Cancel();
+        MarkGaussianHmmPending(pendingMessage);
+    }
+
+    private void MarkGaussianHmmPending(string? pendingMessage)
+    {
         if (GaussianHmmAnalysis.HasData)
             GaussianHmmAnalysis.MarkStale(pendingMessage ?? "分析输入已失效，等待重新拟合…");
-        hmmCancellation?.Cancel();
-        hmmPendingRefresh = null;
         if (!string.IsNullOrEmpty(pendingMessage))
             GaussianHmmAnalysis.SetLoadingStatus(pendingMessage);
     }
 
-    internal async Task RefreshGaussianHmmSlotAsync(
+    internal Task RefreshGaussianHmmSlotAsync(
         ReviewAnalysisCardViewModel slot,
         bool debounce = false,
         bool forceRefresh = false,
         CancellationToken externalToken = default)
     {
-        if (slot.IsClosed || slot.AlgorithmId != GaussianHmmPanelId || isTimelineDragging) return;
-
-        var previousWindow = slot.CompletedWindow;
-        slot.ClearComputedWindowRange();
+        if (!CanScheduleWindow(slot, GaussianHmmPanelId, false, forceRefresh)) return Task.CompletedTask;
         if (analysisAlgorithmClient is not IGaussianHmmClient client)
         {
             GaussianHmmAnalysis.Clear("当前客户端未配置 Gaussian-HMM 服务。");
             slot.AnalysisPreparationText = "当前客户端未配置 Gaussian-HMM 服务。";
+            slot.ReportDispatchFailure(slot.AnalysisPreparationText);
             RaiseActiveSlotPreparationIfSame(slot);
-            return;
+            return Task.CompletedTask;
         }
 
-        if (Preprocessing.AreScientificInputsBlocked)
+        var previousWindow = slot.CompletedWindow;
+        return ScheduleWindowAsync(slot, debounce, forceRefresh, externalToken, message => GaussianHmmAnalysis.Clear(message), ComputeAsync);
+
+        async Task ComputeAsync(CancellationToken token)
         {
-            CancelGaussianHmmRequest();
-            var blocked = Preprocessing.HasUnsavedChannelIdentities ? "通道身份尚未保存，分析已暂停。" : Preprocessing.ReferenceStatusText;
-            GaussianHmmAnalysis.Clear(blocked);
-            slot.AnalysisPreparationText = blocked;
-            RaiseActiveSlotPreparationIfSame(slot);
-            return;
-        }
+            var canReuseCurrentResult = GaussianHmmAnalysis.HasData && !GaussianHmmAnalysis.IsStale;
+            MarkGaussianHmmPending("正在拟合多通道观测空间 Gaussian-HMM…");
+            using var loading = slot.BeginLoading("正在拟合 Gaussian-HMM…");
 
-        if (hmmCancellation is not null)
-        {
-            var mergedForce = forceRefresh || (hmmPendingRefresh?.ForceRefresh ?? false);
-            var mergedDebounce = debounce && !(forceRefresh || (hmmPendingRefresh is { Debounce: false }));
-            hmmPendingRefresh = new(slot, mergedDebounce, mergedForce, externalToken);
-            Interlocked.Increment(ref hmmRevision);
-            if (GaussianHmmAnalysis.HasData)
-                GaussianHmmAnalysis.MarkStale("参数或输入已变更，正在重新拟合…");
-            hmmCancellation.Cancel();
-            return;
-        }
-
-        var canReuseCurrentResult = GaussianHmmAnalysis.HasData && !GaussianHmmAnalysis.IsStale;
-        CancelGaussianHmmRequest("正在拟合多通道观测空间 Gaussian-HMM…");
-        var revision = Volatile.Read(ref hmmRevision);
-        var cts = CancellationTokenSource.CreateLinkedTokenSource(analysisLifetime.Token, externalToken);
-        hmmCancellation = cts;
-        var token = cts.Token;
-
-        try
-        {
-            if (debounce) await Task.Delay(180, token);
-            token.ThrowIfCancellationRequested();
-
-            slot.AnalysisPreparationText = "正在拟合 Gaussian-HMM…";
-            RaiseActiveSlotPreparationIfSame(slot);
-
-            var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
-            token.ThrowIfCancellationRequested();
-
-            var montage = ResolveRequiredAnalysisMontage(recorded);
-
-            var (startSeconds, endSeconds) = BeginStateInterval(slot);
-
-            var request = new GaussianHmmAnalyzeRequest(
-                StartSeconds: startSeconds,
-                EndSeconds: endSeconds,
-                Band: GaussianHmmAnalysis.SelectedBand,
-                EnvelopeBinMs: GaussianHmmAnalysis.SelectedBinMs,
-                StandardizeMode: GaussianHmmAnalysis.SelectedStandardizeMode,
-                StateCount: GaussianHmmAnalysis.SelectedStateCount,
-                CovarianceType: GaussianHmmAnalysis.SelectedCovarianceType,
-                RandomSeed: GaussianHmmAnalysis.RandomSeed,
-                MontageId: montage?.Id,
-                Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true),
-                LowHz: 1.0d,
-                HighHz: 50.0d,
-                NotchHz: 50.0d);
-
-            var reqKey = $"{recorded.Id}|{JsonSerializer.Serialize(request)}";
-            if (!forceRefresh && previousWindow is not null && canReuseCurrentResult && string.Equals(reqKey, lastHmmRequestKey, StringComparison.Ordinal))
+            try
             {
-                GaussianHmmAnalysis.MarkCurrent();
-                slot.SetComputedWindowRange(previousWindow.StartSeconds, previousWindow.EndSeconds, PositionSeconds);
-                slot.AnalysisPreparationText = "Gaussian-HMM 就绪";
+                if (debounce) await Task.Delay(180, token);
+                token.ThrowIfCancellationRequested();
+
+                slot.AnalysisPreparationText = "正在拟合 Gaussian-HMM…";
                 RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
 
-            if (GaussianHmmAnalysis.HasData)
-                GaussianHmmAnalysis.MarkStale("正在拟合多通道观测空间 Gaussian-HMM…");
+                var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
+                token.ThrowIfCancellationRequested();
 
-            var response = await client.AnalyzeGaussianHmmAsync(recorded.Id, request, token);
-            if (token.IsCancellationRequested || revision != Volatile.Read(ref hmmRevision) || slot.IsClosed) return;
+                var montage = ResolveRequiredAnalysisMontage(recorded);
 
-            lastHmmRequestKey = reqKey;
-            GaussianHmmAnalysis.CursorSeconds = PositionSeconds;
-            GaussianHmmAnalysis.ApplyResponse(response);
-            slot.IsStale = false;
-            RememberLinkResult(GaussianHmmPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
-            slot.AnalysisPreparationText = $"K={response.StateCount} · BIC={response.Convergence.Bic:F0}";
-            RaiseActiveSlotPreparationIfSame(slot);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex)
-        {
-            if (revision == Volatile.Read(ref hmmRevision) && !slot.IsClosed)
-            {
-                GaussianHmmAnalysis.Clear($"Gaussian-HMM 不可用：{ex.Message}");
-                slot.ClearComputedWindowRange();
-                slot.AnalysisPreparationText = "Gaussian-HMM 未收敛或不可用";
+                var (startSeconds, endSeconds) = BeginStateInterval(slot);
+
+                var request = new GaussianHmmAnalyzeRequest(
+                    StartSeconds: startSeconds,
+                    EndSeconds: endSeconds,
+                    Band: GaussianHmmAnalysis.SelectedBand,
+                    EnvelopeBinMs: GaussianHmmAnalysis.SelectedBinMs,
+                    StandardizeMode: GaussianHmmAnalysis.SelectedStandardizeMode,
+                    StateCount: GaussianHmmAnalysis.SelectedStateCount,
+                    CovarianceType: GaussianHmmAnalysis.SelectedCovarianceType,
+                    RandomSeed: GaussianHmmAnalysis.RandomSeed,
+                    MontageId: montage?.Id,
+                    Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true),
+                    LowHz: 1.0d,
+                    HighHz: 50.0d,
+                    NotchHz: 50.0d);
+
+                var reqKey = $"{recorded.Id}|{JsonSerializer.Serialize(request)}";
+                if (!forceRefresh && previousWindow is not null && canReuseCurrentResult && string.Equals(reqKey, lastHmmRequestKey, StringComparison.Ordinal))
+                {
+                    GaussianHmmAnalysis.MarkCurrent();
+                    slot.SetComputedWindowRange(previousWindow.StartSeconds, previousWindow.EndSeconds, PositionSeconds);
+                    slot.AnalysisPreparationText = "Gaussian-HMM 就绪";
+                    RaiseActiveSlotPreparationIfSame(slot);
+                    return;
+                }
+
+                if (GaussianHmmAnalysis.HasData)
+                    GaussianHmmAnalysis.MarkStale("正在拟合多通道观测空间 Gaussian-HMM…");
+
+                var response = await client.AnalyzeGaussianHmmAsync(recorded.Id, request, token).WaitAsync(token);
+                if (token.IsCancellationRequested || slot.IsClosed) return;
+
+                lastHmmRequestKey = reqKey;
+                GaussianHmmAnalysis.CursorSeconds = PositionSeconds;
+                GaussianHmmAnalysis.ApplyResponse(response);
+                slot.IsStale = false;
+                RememberLinkResult(GaussianHmmPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
+                slot.AnalysisPreparationText = $"K={response.StateCount} · BIC={response.Convergence.Bic:F0}";
                 RaiseActiveSlotPreparationIfSame(slot);
             }
-        }
-        finally
-        {
-            if (ReferenceEquals(hmmCancellation, cts)) hmmCancellation = null;
-            cts.Dispose();
-            if (hmmPendingRefresh is { Slot.IsClosed: false } pending && !analysisLifetime.IsCancellationRequested)
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
             {
-                hmmPendingRefresh = null;
-                _ = RefreshGaussianHmmSlotAsync(
-                    pending.Slot, pending.Debounce, pending.ForceRefresh, pending.ExternalToken);
+                if (!token.IsCancellationRequested && !slot.IsClosed)
+                {
+                    slot.ReportDispatchFailure(ex.Message);
+                    GaussianHmmAnalysis.Clear($"Gaussian-HMM 不可用：{ex.Message}");
+                    slot.ClearComputedWindowRange();
+                    slot.AnalysisPreparationText = "Gaussian-HMM 未收敛或不可用";
+                    RaiseActiveSlotPreparationIfSame(slot);
+                }
             }
         }
     }

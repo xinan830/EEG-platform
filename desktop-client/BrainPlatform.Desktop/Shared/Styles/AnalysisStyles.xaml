@@ -4,6 +4,7 @@
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/ResearchPanelStyles.xaml" />
         <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisDropdownStyles.xaml" />
+        <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisLoadingStyles.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
     <Style x:Key="AppDropdownSeparatorStyle" TargetType="Separator">
@@ -288,6 +289,24 @@
                             <ContentPresenter x:Name="PART_BodyContent" Grid.Row="3" Content="{TemplateBinding Content}"
                                               ContentTemplate="{TemplateBinding ContentTemplate}"
                                               HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                            <Border x:Name="PART_LoadingSurface" Grid.Row="3"
+                                    Background="{TemplateBinding Background}"
+                                    Visibility="Collapsed">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
+                                    <ProgressBar x:Name="PART_LoadingBar"
+                                                 Style="{StaticResource AnalysisLoadingBarStyle}"
+                                                 HorizontalAlignment="Center" />
+                                    <TextBlock x:Name="PART_LoadingText"
+                                               Text="{TemplateBinding LoadingText}"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource AnalysisMutedBrush}"
+                                               HorizontalAlignment="Center"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap"
+                                               MaxWidth="320"
+                                               Margin="0,12,0,0" />
+                                </StackPanel>
+                            </Border>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -344,6 +363,15 @@
                         </MultiTrigger>
                         <Trigger Property="ApplyCommand" Value="{x:Null}">
                             <Setter TargetName="PART_ApplyButton" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="LoadingText" Value="">
+                            <Setter TargetName="PART_LoadingText" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="IsLoading" Value="True">
+                            <Setter TargetName="PART_BodyContent" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="PART_LoadingSurface" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="PART_StatusRow" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="PART_ExpiredBanner" Property="Visibility" Value="Collapsed" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

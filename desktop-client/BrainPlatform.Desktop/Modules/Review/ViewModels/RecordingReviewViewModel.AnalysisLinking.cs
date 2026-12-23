@@ -41,7 +41,7 @@ public sealed partial class RecordingReviewViewModel
         if (!CanFreezeDisplayedResult(active))
             throw new InvalidOperationException("当前结果尚未就绪或已失效，请完成计算后再固定对比。");
         var snap = CaptureLinkSnapshot(active.AlgorithmId);
-        if (snap.Window.OriginDescription.StartsWith("游标对齐窗", StringComparison.Ordinal))
+        if (!snap.Window.IsValid)
             throw new InvalidOperationException("当前面板没有可冻结的分析窗，请先完成分析。");
         var band = snap.Band?.BandId;
         var (minHz, maxHz) = SpecparamAnalysis.ResolveSelectedFreqBounds();
@@ -119,23 +119,32 @@ public sealed partial class RecordingReviewViewModel
             BuildTargetRuntimeInfo,
             requestedScope);
 
-    public async Task ApplyLinkBatchAsync(
+    private sealed record LinkCommit(ReviewAnalysisLinkSnapshot Snapshot, ReviewLinkTargetPreview[] Targets,
+        LinkApplyMode Mode, LinkFieldScope Scope, bool IsPropagation = false);
+
+    public Task ApplyLinkBatchAsync(
         ReviewAnalysisLinkSnapshot snapshot,
         IEnumerable<ReviewLinkTargetPreview> previews,
         LinkApplyMode mode,
-        LinkFieldScope followScope)
+        LinkFieldScope followScope) =>
+        DispatchCursor(ReviewCursorDispatchEvent.LinkApplied,
+            new(snapshot, previews.Where(p => p.CanApply).DistinctBy(p => p.TargetPanelId).ToArray(), mode, followScope));
+
+    private async Task CommitLinksAsync(LinkCommit commit)
     {
         if (!IsCrossPanelLinkingEnabled) return;
-        var targets = previews.Where(p => p.CanApply).ToArray();
+        var (snapshot, targets, mode, followScope, propagation) = commit;
         if (mode == LinkApplyMode.FollowSource && targets.Any(p =>
             LinkCoordinator.WouldCreateCycle(snapshot.SourcePanelId, p.TargetPanelId)))
             throw new InvalidOperationException("持续跟随会形成循环，请先解除已有跟随。");
-        foreach (var preview in targets)
+        var updates = targets.Select(p => (Preview: p, State: LinkCoordinator.Apply(snapshot, p, mode, followScope))).ToArray();
+        if (!propagation) RefreshAllSlotLinkBanners();
+        try
         {
-            var state = LinkCoordinator.Apply(snapshot, preview, mode, followScope);
-            await ApplyLinkStateToTargetSlotAsync(snapshot, preview, state);
+            await Task.WhenAll(updates.Select(update =>
+                ApplyLinkStateToTargetSlotAsync(snapshot, update.Preview, update.State)));
         }
-        RefreshAllSlotLinkBanners();
+        finally { if (!propagation) RefreshAllSlotLinkBanners(); }
     }
 
     public async Task<bool> ApplySourcePanelOverrideAsync(
@@ -146,10 +155,10 @@ public sealed partial class RecordingReviewViewModel
         var preview = ReviewLinkCapabilities.EvaluateTarget(
             snapshot.SourcePanelId, snapshot, BuildTargetRuntimeInfo(snapshot.SourcePanelId), overrideScope);
         if (!preview.CanApply) return false;
-        var state = LinkCoordinator.Apply(snapshot, preview, LinkApplyMode.ApplyOnce, LinkFieldScope.None);
-        await ApplyLinkStateToTargetSlotAsync(snapshot, preview, state);
-        RefreshAllSlotLinkBanners();
-        return LinkCoordinator.GetTargetState(snapshot.SourcePanelId) == state &&
+        var commit = ApplyLinkBatchAsync(snapshot, [preview], LinkApplyMode.ApplyOnce, LinkFieldScope.None);
+        var state = LinkCoordinator.GetTargetState(snapshot.SourcePanelId);
+        await commit;
+        return state is not null && LinkCoordinator.GetTargetState(snapshot.SourcePanelId) == state &&
             GetOpenSlot(snapshot.SourcePanelId) is { } slot && CanFreezeDisplayedResult(slot);
     }
 
@@ -165,8 +174,9 @@ public sealed partial class RecordingReviewViewModel
 
     public async Task UnlinkTargetFieldAsync(string targetPanelId, LinkFieldScope field)
     {
-        var updated = LinkCoordinator.UnlinkField(targetPanelId, field);
-        RefreshSlotLinkBanner(targetPanelId, updated);
+        InvalidateLinkedSourceMotion(targetPanelId);
+        LinkCoordinator.UnlinkField(targetPanelId, field);
+        RefreshAllSlotLinkBanners();
         if (GetOpenSlot(targetPanelId) is { IsClosed: false } slot)
         {
             if (field.HasFlag(LinkFieldScope.TimeWindow) ||
@@ -178,8 +188,9 @@ public sealed partial class RecordingReviewViewModel
     public async Task UnlinkTargetAsync(string targetPanelId)
     {
         var hadLinkedState = LinkCoordinator.GetTargetState(targetPanelId) is not null;
+        InvalidateLinkedSourceMotion(targetPanelId);
         LinkCoordinator.UnlinkTarget(targetPanelId);
-        RefreshSlotLinkBanner(targetPanelId, null);
+        RefreshAllSlotLinkBanners();
         if (hadLinkedState && GetOpenSlot(targetPanelId) is { IsClosed: false } slot)
         {
             await RefreshUnlinkedTargetAsync(slot);
@@ -198,25 +209,26 @@ public sealed partial class RecordingReviewViewModel
             slot.RefreshLinkState(state);
     }
 
-    private readonly Dictionary<string, long> linkSourceGenerations = new(StringComparer.Ordinal);
-    private readonly HashSet<string> deferredLinkResults = new(StringComparer.Ordinal);
-
     private void FlushDeferredLinkResults()
     {
         if (IsPlaying || isTimelineDragging || isDisposing) return;
-        foreach (var panel in deferredLinkResults.ToArray())
+        foreach (var panel in LinkDispatch.TakeDeferred())
         {
-            deferredLinkResults.Remove(panel);
-            if (GetOpenSlot(panel) is { IsClosed: false, IsStale: false, HasComputedWindowRange: true } slot &&
-                HasCurrentWindowInputs(slot) && !slot.IsAnalysisLoading)
+            if (HasAcceptedLinkSource(panel))
                 _ = NotifyLinkSourceChangedAsync(panel);
         }
     }
 
     internal async Task NotifyLinkSourceChangedAsync(string sourcePanelId)
     {
-        if (!IsCrossPanelLinkingEnabled || LinkCoordinator.IsProgrammaticSyncActive || IsPlaying || isTimelineDragging) return;
-        if (isDisposing) return;
+        if (!IsCrossPanelLinkingEnabled || LinkCoordinator.IsProgrammaticSyncActive) return;
+        if (IsPlaying || isTimelineDragging)
+        {
+            LinkDispatch.Defer(sourcePanelId);
+            return;
+        }
+        if (isDisposing || LinkDispatch.IsMoving(sourcePanelId)) return;
+        if (!HasAcceptedLinkSource(sourcePanelId)) return;
 
         var followers = LinkCoordinator.SnapshotAllStates().Values
             .Where(s => s.IsLinked && s.ApplyMode == LinkApplyMode.FollowSource &&
@@ -225,28 +237,51 @@ public sealed partial class RecordingReviewViewModel
             .ToArray();
         if (followers.Length == 0) return;
 
-        var generation = linkSourceGenerations.GetValueOrDefault(sourcePanelId) + 1;
-        linkSourceGenerations[sourcePanelId] = generation;
+        var generation = LinkDispatch.Begin(sourcePanelId, moving: false);
         var snapshot = CaptureLinkSnapshot(sourcePanelId);
-        foreach (var f in followers)
+        // All live targets get the same accepted snapshot before waiting for
+        // slow solvers. Individual slot revisions still own cancellation.
+        await Task.WhenAll(followers.Select(ApplyFollowerAsync));
+
+        async Task ApplyFollowerAsync(ReviewTargetLinkState f)
         {
-            if (generation != linkSourceGenerations.GetValueOrDefault(sourcePanelId) ||
+            if (!LinkDispatch.IsCurrent(sourcePanelId, generation) ||
                 isDisposing ||
-                LinkCoordinator.GetTargetState(f.TargetPanelId) != f) continue;
+                LinkCoordinator.GetTargetState(f.TargetPanelId) != f) return;
             var preview = ReviewLinkCapabilities.EvaluateTarget(
                 f.TargetPanelId, snapshot, BuildTargetRuntimeInfo(f.TargetPanelId), f.FollowScope);
             if (!preview.CanApply)
             {
                 if (GetOpenSlot(f.TargetPanelId) is { } blocked)
                 {
+                    TryCancelStandaloneRequest(blocked);
+                    blocked.RebindCancellation?.Cancel();
+                    blocked.PreparationCancellation?.Cancel();
+                    CancelTopomapRequest(blocked);
+                    blocked.Binding?.DetachRun();
                     blocked.IsStale = true;
                     blocked.AnalysisPreparationText = preview.BlockingReason ?? "当前联动输入不可用";
+                    blocked.ReportDispatchFailure(blocked.AnalysisPreparationText);
                 }
-                continue;
+                return;
             }
-            var updatedState = LinkCoordinator.Apply(snapshot, preview, LinkApplyMode.FollowSource, f.FollowScope);
-            await ApplyLinkStateToTargetSlotAsync(snapshot, preview, updatedState);
-            if (generation != linkSourceGenerations.GetValueOrDefault(sourcePanelId)) return;
+            var task = DispatchCursor(ReviewCursorDispatchEvent.LinkApplied,
+                new(snapshot, [preview], LinkApplyMode.FollowSource, f.FollowScope, IsPropagation: true));
+            var updatedState = LinkCoordinator.GetTargetState(f.TargetPanelId);
+            try { await task; }
+            catch (OperationCanceledException) { return; }
+            catch (Exception error)
+            {
+                if (!isDisposing && LinkCoordinator.GetTargetState(f.TargetPanelId) == updatedState &&
+                    GetOpenSlot(f.TargetPanelId) is { } failed)
+                {
+                    failed.IsStale = true;
+                    failed.ReportDispatchFailure(error.Message);
+                    failed.AnalysisPreparationText = $"联动计算失败：{error.Message}";
+                }
+                return;
+            }
+            if (!LinkDispatch.IsCurrent(sourcePanelId, generation)) return;
             if (LinkCoordinator.GetTargetState(f.TargetPanelId) == updatedState)
                 RefreshSlotLinkBanner(f.TargetPanelId, updatedState);
         }
@@ -259,10 +294,9 @@ public sealed partial class RecordingReviewViewModel
         if (slot.IsClosed) return;
         slot.SetComputedWindowRange(start, end, PositionSeconds);
         if (!slot.HasComputedWindowRange) return;
-        if (IsPlaying || isTimelineDragging) deferredLinkResults.Add(panel);
+        if (IsPlaying || isTimelineDragging) LinkDispatch.Defer(panel);
         else
         {
-            deferredLinkResults.Remove(panel);
             _ = NotifyLinkSourceChangedAsync(panel);
         }
     }
@@ -293,10 +327,7 @@ public sealed partial class RecordingReviewViewModel
             return completed;
 
         if (TryGetLockedWindow(sourcePanelId, out var locked) && locked is not null) return locked;
-        var span = Math.Clamp(20.0d, 4.0d, Math.Max(4.0d, DurationSeconds));
-        var s = DurationSeconds > span ? Math.Clamp(PositionSeconds - span * 0.5d, 0.0d, Math.Max(0.0d, DurationSeconds - span)) : 0.0d;
-        var e = DurationSeconds > 0.0d ? Math.Min(DurationSeconds, s + span) : s + span;
-        return new(s, e, null, null, sfreq, string.Create(CultureInfo.InvariantCulture, $"游标对齐窗 [{s:F1}, {e:F1}) s"));
+        return new(0, 0, null, null, sfreq, "尚无已确认的结果窗口");
     }
 
     private ReviewLinkedBand? ResolveSourceBand(string sourcePanelId)

@@ -136,9 +136,12 @@ public sealed partial class RecordingReviewViewModel
 
     private void MarkSlotClosed(ReviewAnalysisCardViewModel slot)
     {
+        InvalidateLinkedSourceMotion(slot.AlgorithmId);
         if (slot.AlgorithmId == "iapf") IapfAnalysis.Fit.Clear();
         slot.IsClosed = true;
+        slot.ClearLoading();
         pendingAnalysisRefreshes.Remove(slot);
+        slot.RebindCancellation?.Cancel();
         slot.PreparationCancellation?.Cancel();
         slot.ConfigurationRevision++;
         slot.Binding?.DetachRun();
@@ -147,7 +150,6 @@ public sealed partial class RecordingReviewViewModel
         if (slot.AlgorithmId == CustomFrequencyInspectionPanelId) ClearCustomFrequencySlot(slot);
         TryClearStandaloneSlot(slot);
         RestoreLinkedDurationOption(slot.AlgorithmId);
-        deferredLinkResults.Remove(slot.AlgorithmId);
         LinkCoordinator.OnSourcePanelClosed(slot.AlgorithmId);
         LinkCoordinator.OnTargetPanelClosed(slot.AlgorithmId);
         RefreshAllSlotLinkBanners();
@@ -163,6 +165,7 @@ public sealed partial class RecordingReviewViewModel
 
     private async Task PrepareSlotAsync(ReviewAnalysisCardViewModel slot, CancellationToken cancellationToken)
     {
+        slot.RebindCancellation?.Cancel();
         slot.PreparationCancellation?.Cancel();
         using var preparation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, analysisLifetime.Token);
         slot.PreparationCancellation = preparation;
@@ -175,19 +178,21 @@ public sealed partial class RecordingReviewViewModel
             {
                 token.ThrowIfCancellationRequested();
                 if (slot.IsClosed || revision != slot.ConfigurationRevision) return;
+                slot.ClearDispatchFailure();
                 await DetachSlotAsync(slot);
                 token.ThrowIfCancellationRequested();
                 if (slot.IsClosed || revision != slot.ConfigurationRevision) return;
                 if (await TryRefreshStandaloneSlotAsync(slot, token)) return;
 
+                using var loading = slot.BeginLoading($"正在计算 {slot.CardHeaderTitle}…");
                 slot.AnalysisPreparationText = $"正在准备 {slot.Coordinator.AlgorithmDisplayName}…";
                 RaiseActiveSlotPreparationIfSame(slot);
 
                 var recorded = await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
                 token.ThrowIfCancellationRequested();
-                var algorithm = await slot.Coordinator.GetAlgorithmAsync(token);
+                var algorithm = await slot.Coordinator.GetAlgorithmAsync(token).WaitAsync(token);
                 var rbpAlgorithm = slot.IsSpectralInspection
-                    ? await analysisCoordinators["rbp"].GetAlgorithmAsync(token) : null;
+                    ? await analysisCoordinators["rbp"].GetAlgorithmAsync(token).WaitAsync(token) : null;
                 token.ThrowIfCancellationRequested();
 
                 var selection = montageSelection.Capture();
@@ -248,6 +253,7 @@ public sealed partial class RecordingReviewViewModel
             if (slot.AlgorithmId == SpectralValuesPanelId) SpectralValues.Clear($"数值准备失败：{exception.Message}");
             if (slot.AlgorithmId == CustomFrequencyInspectionPanelId) CustomFrequencyInspection.Clear($"数值准备失败：{exception.Message}");
             slot.AnalysisPreparationText = $"算法准备失败：{exception.Message}";
+            slot.ReportDispatchFailure(exception.Message);
             RaiseActiveSlotPreparationIfSame(slot);
             throw;
         }
@@ -261,22 +267,6 @@ public sealed partial class RecordingReviewViewModel
     {
         if (ReferenceEquals(activeAnalysisSlot, slot))
             RaisePropertyChanged(nameof(AnalysisPreparationText));
-    }
-
-    private void OnAnalysisConfigurationChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (loadingAnalysisParameters || LinkCoordinator.IsProgrammaticSyncActive || OpenAnalysisSlots.Count == 0) return;
-        if (e.PropertyName is not (nameof(ReviewRbpParameters.Channel) or nameof(ReviewRbpParameters.Channels) or
-            nameof(ReviewScalarParameters.Channel) or nameof(ReviewScalarParameters.SecondaryChannel) or
-            nameof(ReviewScalarParameters.FrequencyMode) or
-            nameof(ReviewStftParameters.Channel) or nameof(ReviewPsdParameters.Channels)))
-            return;
-
-        var matchingSlots = OpenAnalysisSlots.Where(slot =>
-            ReferenceEquals(slot.Registration?.Configuration, sender) ||
-            (slot.IsSpectralInspection && (ReferenceEquals(sender, PsdParameters) || ReferenceEquals(sender, RbpParameters))))
-            .ToArray();
-        if (matchingSlots.Length > 0) InvalidateSlots(matchingSlots);
     }
 
     private void UpdateAlgorithmMontageInputs(RegisteredRecording recording,
@@ -330,10 +320,13 @@ public sealed partial class RecordingReviewViewModel
         var shouldSchedule = false;
         foreach (var slot in slots)
         {
+            InvalidateLinkedSourceMotion(slot.AlgorithmId);
+            slot.RebindCancellation?.Cancel();
             slot.PreparationCancellation?.Cancel();
             if (slot.AlgorithmId == SpectralValuesPanelId) InvalidateSpectralSlot(slot);
             if (slot.AlgorithmId == CustomFrequencyInspectionPanelId) InvalidateSpectralSlot(slot);
-            TryCancelStandaloneRequest(slot);
+            if (slot.AlgorithmId is "psd" or "rbp") CancelTopomapRequest(slot);
+            TryCancelStandaloneRequest(slot, scientificBlock);
             var blocked = slot.IsSleepStaging ? SleepStagingIdentityBlockReason : scientificBlock;
             slot.Binding?.DetachRun();
             slot.AnalysisPreparationText = blocked ?? "参数已改变，等待自动分析。";

@@ -9,6 +9,8 @@ public sealed partial class RecordingReviewViewModel
 {
     private async Task RebindLinkedRunAsync(ReviewAnalysisCardViewModel slot)
     {
+        slot.RebindCancellation?.Cancel();
+        slot.ClearDispatchFailure();
         var saved = slot.UnlockedPsdRunRequest ?? slot.UnlockedRbpRunRequest ?? slot.UnlockedStftRunRequest;
         var source = saved ?? slot.ActiveRunRequest ?? slot.Coordinator.CurrentSnapshot?.ToRunRequest();
         var link = LinkCoordinator.GetTargetState(slot.AlgorithmId);
@@ -37,12 +39,33 @@ public sealed partial class RecordingReviewViewModel
             return;
         }
 
+        // A newer link, close or scientific input revision retires this whole
+        // operation, including catalogue and full-run loading before binding.
+        slot.PreparationCancellation?.Cancel();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(analysisLifetime.Token);
+        slot.RebindCancellation = request;
+        var token = request.Token;
         var revision = slot.ConfigurationRevision;
-        await DetachSlotAsync(slot);
-        if (slot.IsClosed || revision != slot.ConfigurationRevision ||
-            LinkCoordinator.GetTargetState(slot.AlgorithmId) != link) return;
-        await AttachPreparedRunAsync(slot, source, analysisLifetime.Token);
-        slot.RaiseWindowStateChanged();
+        using var loading = slot.BeginLoading($"正在计算 {slot.CardHeaderTitle}…");
+        try
+        {
+            await DetachSlotAsync(slot);
+            if (token.IsCancellationRequested || slot.IsClosed || revision != slot.ConfigurationRevision ||
+                LinkCoordinator.GetTargetState(slot.AlgorithmId) != link) return;
+            await AttachPreparedRunAsync(slot, source, token);
+            if (!token.IsCancellationRequested) slot.RaiseWindowStateChanged();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (token.IsCancellationRequested || slot.IsClosed) return;
+            slot.ReportDispatchFailure(ex.Message);
+            throw;
+        }
+        finally
+        {
+            if (ReferenceEquals(slot.RebindCancellation, request)) slot.RebindCancellation = null;
+        }
     }
 
     private Task AttachDefaultRunAsync(ReviewAnalysisCardViewModel slot, AnalysisRunRequest request,
@@ -105,5 +128,29 @@ public sealed partial class RecordingReviewViewModel
         config["analysis_montage_outputs"] = JsonSerializer.SerializeToNode(
             new[] { new { role = output.Role, output = output.Id, unit = output.Unit } });
         return linked with { Config = JsonSerializer.SerializeToElement(config) };
+    }
+
+    private void OnAnalysisConfigurationChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (loadingAnalysisParameters || LinkCoordinator.IsProgrammaticSyncActive || OpenAnalysisSlots.Count == 0) return;
+        if (e.PropertyName is not (nameof(ReviewRbpParameters.Channel) or nameof(ReviewRbpParameters.Channels) or
+            nameof(ReviewScalarParameters.Channel) or nameof(ReviewScalarParameters.SecondaryChannel) or
+            nameof(ReviewScalarParameters.FrequencyMode) or
+            nameof(ReviewStftParameters.Channel) or nameof(ReviewPsdParameters.Channels)))
+            return;
+
+        var matchingSlots = OpenAnalysisSlots.Where(slot =>
+            ReferenceEquals(slot.Registration?.Configuration, sender) ||
+            (slot.IsSpectralInspection && (ReferenceEquals(sender, PsdParameters) || ReferenceEquals(sender, RbpParameters))))
+            .ToArray();
+        if (e.PropertyName == nameof(ReviewStftParameters.Channel))
+        {
+            foreach (var slot in matchingSlots.Where(s => s.AlgorithmId is "rbp" or "stft"))
+            {
+                ReleaseEditedLink(slot, channel: true);
+                if (slot.AlgorithmId == "stft") slot.UnlockedStftRunRequest = null;
+            }
+        }
+        if (matchingSlots.Length > 0) InvalidateSlots(matchingSlots);
     }
 }

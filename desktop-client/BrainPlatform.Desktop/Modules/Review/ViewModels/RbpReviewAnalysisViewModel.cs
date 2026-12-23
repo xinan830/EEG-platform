@@ -32,21 +32,23 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
     public IReadOnlyList<RbpChannelHistory> ChannelHistories => channelHistories;
     public ObservableCollection<TopomapBandDisplayItem> TopomapBands { get; } = [];
     public TopomapColorScaleState TopomapColorScales { get; } = new();
-    public bool HasResult => Bands.Any(band => band.Share is not null) || (isFullRunLoaded && preview.Windows.Length > 0);
+    public bool HasResult => IsWindowLocked ? isLockedRangeExact :
+        Bands.Any(band => band.Share is not null) || (isFullRunLoaded && preview.Windows.Length > 0);
     public bool IsFullRunLoaded => isFullRunLoaded;
     public double? FullRunVisibleStartSeconds => isFullRunLoaded ? 0d : null;
-    public IReadOnlyList<string> ChartOptions { get; } = ["堆叠历史图", "脑电地形图"];
+    public IReadOnlyList<string> ChartOptions => [IsWindowLocked ? "单窗占比图" : "堆叠历史图", "脑电地形图"];
     public string SelectedChart
     {
-        get => selectedChart;
+        get => IsWindowLocked && selectedChart == "堆叠历史图" ? "单窗占比图" : selectedChart;
         set
         {
-            if (!SetProperty(ref selectedChart, value)) return;
+            if (string.IsNullOrEmpty(value) ||
+                !SetProperty(ref selectedChart, value == "单窗占比图" ? "堆叠历史图" : value)) return;
             RaisePropertyChanged(nameof(IsStackedChartSelected));
             RaisePropertyChanged(nameof(IsTopomapSelected));
         }
     }
-    public bool IsStackedChartSelected => SelectedChart == "堆叠历史图";
+    public bool IsStackedChartSelected => selectedChart == "堆叠历史图";
     public bool IsTopomapSelected => SelectedChart == "脑电地形图";
     public TopomapResponse? Topomap { get => topomap; private set => SetProperty(ref topomap, value); }
     public IReadOnlyList<TopomapBandOption> TopomapBandOptions { get; } =
@@ -99,30 +101,47 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
         map.WindowStartSeconds >= 0.0d && map.WindowEndSeconds > map.WindowStartSeconds
             ? (map.WindowStartSeconds, map.WindowEndSeconds)
             : CurrentCursorWindowRange;
+    private bool linkedCursorDriven;
+    internal void SetLinkedCursorDriven(bool value)
+    {
+        if (linkedCursorDriven == value) return;
+        linkedCursorDriven = value;
+        RaisePropertyChanged(nameof(LockedWindowText));
+    }
+
     public string LockedWindowText => !IsWindowLocked
         ? string.Empty
         : isLockedRangeExact
-            ? $"RBP 已锁定联动区间 {FormatRange(lockedStartSeconds, lockedEndSeconds)}"
+            ? $"RBP {(linkedCursorDriven ? "跟随主游标" : "已锁定联动区间")} {FormatRange(lockedStartSeconds, lockedEndSeconds)}"
             : $"RBP 请求区间 {FormatRange(lockedStartSeconds, lockedEndSeconds)}；当前结果范围未能核实，请检查状态";
 
     public void LockWindow(double startSeconds, double endSeconds)
     {
         if (!double.IsFinite(startSeconds) || !double.IsFinite(endSeconds) || startSeconds < 0 || endSeconds <= startSeconds)
             throw new ArgumentOutOfRangeException(nameof(endSeconds), "RBP 联动区间无效。");
+        ClearWindow();
         lockedStartSeconds = startSeconds;
         lockedEndSeconds = endSeconds;
-        isLockedRangeExact = false;
-        RaisePropertyChanged(nameof(IsWindowLocked));
-        RaisePropertyChanged(nameof(LockedWindowText));
+        NotifyLockChanged();
     }
 
     public void UnlockWindow()
     {
+        if (!IsWindowLocked) return;
+        ClearWindow();
         lockedStartSeconds = null;
         lockedEndSeconds = null;
+        NotifyLockChanged();
+    }
+
+    private void NotifyLockChanged()
+    {
         isLockedRangeExact = false;
         RaisePropertyChanged(nameof(IsWindowLocked));
         RaisePropertyChanged(nameof(LockedWindowText));
+        RaisePropertyChanged(nameof(ChartOptions));
+        RaisePropertyChanged(nameof(SelectedChart));
+        RaiseChanged();
     }
 
     public void SetStatus(string value) => StatusText = value;
@@ -198,6 +217,7 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
 
     public void UpdateCursor(double cursorSeconds)
     {
+        if (IsWindowLocked) return;
         this.cursorSeconds = cursorSeconds;
         var latest = preview.Windows.LastOrDefault(window => window.EndSeconds <= cursorSeconds + 1e-9);
         CurrentCursorWindowRange = latest is not null ? (latest.StartSeconds, latest.EndSeconds) : null;
@@ -214,29 +234,41 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
         RaiseChanged();
     }
 
+    private void ClearWindow()
+    {
+        isLockedRangeExact = false;
+        TopomapColorScales.Reset();
+        preview = RbpResultPreview.Parse(null);
+        appliedResponse = null;
+        channelHistories = [];
+        isFullRunLoaded = false;
+        fullRunRange = null;
+        CurrentCursorWindowRange = null;
+        windowSession = null;
+        WindowText = "尚未到达分析窗口";
+        CurrentWindowRangeText = "分析范围不可用";
+        RaisePropertyChanged(nameof(LockedWindowText));
+        RaisePropertyChanged(nameof(ChannelHistories));
+        RaisePropertyChanged(nameof(IsFullRunLoaded));
+        RaisePropertyChanged(nameof(FullRunVisibleStartSeconds));
+        RaiseChanged();
+        ClearTopomap();
+    }
+
     public void Apply(WindowPreviewResponse? response, double cursorSeconds)
     {
-        if (ReferenceEquals(response, appliedResponse) && this.cursorSeconds == cursorSeconds) return;
-        this.cursorSeconds = cursorSeconds;
         if (response is null)
         {
-            TopomapColorScales.Reset();
-            preview = RbpResultPreview.Parse(null);
-            appliedResponse = null;
-            channelHistories = [];
-            isFullRunLoaded = false;
-            fullRunRange = null;
-            CurrentCursorWindowRange = null;
-            RaisePropertyChanged(nameof(ChannelHistories));
-            RaisePropertyChanged(nameof(IsFullRunLoaded));
-            RaisePropertyChanged(nameof(FullRunVisibleStartSeconds));
-            windowSession = null;
-            WindowText = "尚未到达分析窗口";
-            CurrentWindowRangeText = "分析范围不可用";
-            RaiseChanged();
-            ClearTopomap();
+            ClearWindow();
             return;
         }
+        if (IsWindowLocked)
+        {
+            ApplyLockedResult(response);
+            return;
+        }
+        if (ReferenceEquals(response, appliedResponse) && this.cursorSeconds == cursorSeconds) return;
+        this.cursorSeconds = cursorSeconds;
 
         if (isFullRunLoaded && string.Equals(windowSession, response.RunId, StringComparison.Ordinal))
         {
@@ -259,14 +291,6 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
         appliedResponse = response;
         windowSession = response.RunId;
         CurrentWindowRangeText = FormatRange(response.WindowStartSeconds, response.WindowEndSeconds);
-        if (IsWindowLocked)
-        {
-            isLockedRangeExact = response.WindowStartSeconds is double actualStart &&
-                response.WindowEndSeconds is double actualEnd &&
-                Math.Abs(actualStart - lockedStartSeconds!.Value) <= 1e-6 &&
-                Math.Abs(actualEnd - lockedEndSeconds!.Value) <= 1e-6;
-            RaisePropertyChanged(nameof(LockedWindowText));
-        }
         var channelsMatch = channelHistories.Select(history => history.Channel)
             .SequenceEqual(preview.ChannelWindows.Select(point => point.Channel).Distinct(StringComparer.OrdinalIgnoreCase),
                 StringComparer.OrdinalIgnoreCase);
@@ -296,6 +320,46 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
             "unavailable" => "当前 RBP 窗口不可用。",
             _ => $"RBP 窗口状态：{response.Status}",
         };
+        RaiseChanged();
+    }
+
+    // A locked result is one interval aggregate, never a history sampled at the panel's open time.
+    private void ApplyLockedResult(WindowPreviewResponse response)
+    {
+        if (response.Status != "available" || response.Window is null ||
+            response.WindowStartSeconds is not double start || response.WindowEndSeconds is not double end ||
+            !double.IsFinite(start) || !double.IsFinite(end) ||
+            Math.Abs(start - lockedStartSeconds!.Value) > 1e-6 || Math.Abs(end - lockedEndSeconds!.Value) > 1e-6)
+        {
+            ClearWindow();
+            StatusText = response.Status switch
+            {
+                "available" => "RBP 返回区间与锁定区间不一致。",
+                "rejected" => "当前 RBP 窗口被质量规则拒绝。",
+                "insufficient_data" => "当前 RBP 窗口数据不足。",
+                _ => "当前 RBP 窗口不可用。",
+            };
+            return;
+        }
+        var result = RbpResultPreview.FromReviewWindow(response);
+        if (!result.ChannelWindows.Any(p => p.Window.Shares.Any(value => value.HasValue)))
+        {
+            ClearWindow();
+            StatusText = "当前 RBP 窗口没有可用通道。";
+            return;
+        }
+        preview = result;
+        appliedResponse = response;
+        windowSession = response.RunId;
+        cursorSeconds = end;
+        isLockedRangeExact = true;
+        CurrentCursorWindowRange = (start, end);
+        CurrentWindowRangeText = FormatRange(start, end);
+        WindowText = $"单窗相对频段功率 · {CurrentWindowRangeText}";
+        StatusText = "RBP 窗口已更新。";
+        channelHistories = RbpHistoryProjection.FromVisited(result.ChannelWindows);
+        RaisePropertyChanged(nameof(ChannelHistories));
+        RaisePropertyChanged(nameof(LockedWindowText));
         RaiseChanged();
     }
 

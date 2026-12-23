@@ -31,7 +31,7 @@ public sealed partial class RecordingReviewViewModel
 
     internal void AttachBindingForTest(ReviewAnalysisCoordinator coordinator, ReviewAnalysisBinding binding)
     {
-        var slot = new ReviewAnalysisCardViewModel(this, coordinator.AlgorithmId, coordinator.AlgorithmDisplayName,
+        var slot = new ReviewAnalysisCardViewModel(this, "rbp", coordinator.AlgorithmDisplayName,
             ReviewAnalysisPanelKind.Rbp, null, coordinator, PositionSeconds)
         {
             Binding = binding,
@@ -60,7 +60,7 @@ public sealed partial class RecordingReviewViewModel
         var coordinator = slot.Coordinator;
         if (!coordinator.SupportsOnDemandWindows)
             throw new InvalidOperationException("当前回溯页未启用按需动态窗口。");
-        var algorithm = await coordinator.GetAlgorithmAsync(cancellationToken);
+        var algorithm = await coordinator.GetAlgorithmAsync(cancellationToken).WaitAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var binding = CreateSlotBinding(slot, coordinator);
         binding.AttachOnDemand(request, algorithm);
@@ -89,6 +89,8 @@ public sealed partial class RecordingReviewViewModel
             if (ReferenceEquals(binding, slot.Binding)) await DetachSlotAsync(slot);
             throw;
         }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (slot.IsClosed || !ReferenceEquals(binding, slot.Binding)) return;
         binding.SetPlaybackActive(playback.IsPlaying && !isTimelineDragging, playback.Snapshot.Generation);
         if (ReferenceEquals(activeAnalysisSlot, slot)) RaiseAnalysisPropertiesChanged();
     }
@@ -105,10 +107,12 @@ public sealed partial class RecordingReviewViewModel
         if (slot.IsSpectralInspection) await DetachSpectralSlotAsync(slot);
         TryCancelStandaloneRequest(slot);
 
+        slot.AwaitingTopomap = false;
         Interlocked.Increment(ref slot.TopomapRequestRevision);
         slot.TopomapCancellation?.Cancel();
         slot.TopomapCancellation?.Dispose();
         slot.TopomapCancellation = null;
+        slot.PendingTopomap = Task.CompletedTask;
         if (slot.AlgorithmId == "rbp") RbpAnalysis.ClearTopomap();
         if (slot.AlgorithmId == "psd") PsdAnalysis.ClearTopomap();
 
@@ -137,23 +141,33 @@ public sealed partial class RecordingReviewViewModel
         System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (!ReferenceEquals(sender, slot.Binding)) return;
+        if (e.PropertyName == nameof(ReviewAnalysisBinding.IsLoading) && !sender.IsLoading)
+        {
+            if (sender.LoadFailure is { } error) slot.ReportDispatchFailure(error);
+            else if (sender.CurrentWindow?.Status == "available")
+            {
+                slot.ClearDispatchFailure();
+                if (slot.AlgorithmId is "rbp" or "psd" or "stft" && !HasLockedWindow(slot.AlgorithmId))
+                    _ = NotifyLinkSourceChangedAsync(slot.AlgorithmId);
+            }
+        }
         if (e.PropertyName == nameof(ReviewAnalysisBinding.CurrentWindow))
         {
+            if (slot.AlgorithmId is "rbp" or "psd" or "stft" && slot.CurrentWindow?.Status == "available" &&
+                !HasAcceptedSpectralWindow(slot))
+                throw new InvalidOperationException("结果采样范围与锁定区间不一致，已拒绝绑定。");
             slot.ApplyPresentation(slot.CurrentWindow);
-            if (slot.AlgorithmId is "rbp" or "psd" or "stft" &&
-                ResolveSlotExecutionMode(slot) == ReviewPanelExecutionMode.FullRunLookup &&
-                !IsPlaying && !isTimelineDragging)
-                _ = NotifyLinkSourceChangedAsync(slot.AlgorithmId);
             if (slot.AlgorithmId == "rbp" && RbpAnalysis.IsTopomapSelected)
-                _ = RefreshRbpTopomapAsync(slot);
+                slot.PendingTopomap = RefreshRbpTopomapAsync(slot);
             if (slot.AlgorithmId == "psd" && PsdAnalysis.IsTopomapSelected)
-                _ = RefreshPsdTopomapAsync(slot);
+                slot.PendingTopomap = RefreshPsdTopomapAsync(slot);
         }
         if (e.PropertyName == nameof(ReviewAnalysisBinding.StatusText))
         {
             slot.AnalysisPreparationText = slot.CurrentWindow is null && !HasFullRunPresentation(slot)
                 ? slot.AnalysisStatusText
-                : "";
+                : slot.AlgorithmId == "rbp" && RbpAnalysis.IsWindowLocked && !RbpAnalysis.HasResult
+                    ? RbpAnalysis.StatusText : "";
             RaiseActiveSlotPreparationIfSame(slot);
         }
         slot.RaiseWindowStateChanged();
@@ -165,13 +179,15 @@ public sealed partial class RecordingReviewViewModel
         slot.TopomapCancellation?.Cancel();
         slot.TopomapCancellation?.Dispose();
         var requestRevision = Interlocked.Increment(ref slot.TopomapRequestRevision);
+        slot.AwaitingTopomap = true;
         slot.TopomapCancellation = new CancellationTokenSource();
         var token = slot.TopomapCancellation.Token;
         var coordinator = slot.Coordinator;
         var window = slot.CurrentWindow;
         var provider = coordinator.GetCapability<IReviewTopomapProvider>();
-        if (window is null || provider is null)
+        if (window is null || provider is null || (RbpAnalysis.IsWindowLocked && !RbpAnalysis.HasResult))
         {
+            slot.AwaitingTopomap = false;
             RbpAnalysis.ClearTopomap();
             return;
         }
@@ -183,12 +199,20 @@ public sealed partial class RecordingReviewViewModel
                     .Select(band => $"rbp.{RbpAnalysis.SelectedTopomapPowerType}.{band}").ToArray()
                 : new[] { $"rbp.{RbpAnalysis.SelectedTopomapPowerType}.{RbpAnalysis.SelectedTopomapBandId}" };
             var result = await provider.LoadTopomapAsync(window, token, fields);
-            if (!token.IsCancellationRequested && requestRevision == Volatile.Read(ref slot.TopomapRequestRevision) &&
-                ReferenceEquals(window, slot.CurrentWindow) && RbpAnalysis.ApplyTopomapIfAvailable(result))
+            if (token.IsCancellationRequested || requestRevision != Volatile.Read(ref slot.TopomapRequestRevision) ||
+                !ReferenceEquals(window, slot.CurrentWindow)) return;
+            if (result is null || !MatchesLockedRange(slot, result.WindowStartSeconds, result.WindowEndSeconds))
+            {
+                RbpAnalysis.ClearTopomap();
+                RbpAnalysis.SetStatus("地形图不可用或返回区间与锁定区间不一致。");
+                return;
+            }
+            if (RbpAnalysis.ApplyTopomapIfAvailable(result))
             {
                 // The topomap endpoint owns its actual EEG window. It can differ
                 // from the cursor lookup window, so followers must be refreshed
                 // after the displayed map (not just its request) is accepted.
+                slot.AwaitingTopomap = false;
                 _ = NotifyLinkSourceChangedAsync("rbp");
                 var bindTimer = Stopwatch.StartNew();
                 if (DesktopLog.PerformanceDiagnosticsEnabled)
@@ -212,13 +236,17 @@ public sealed partial class RecordingReviewViewModel
             RbpAnalysis.SetStatus($"地形图读取失败：{exception.Message}");
             RbpAnalysis.ClearTopomap();
         }
+        finally { if (slot.TopomapRequestRevision == requestRevision) slot.AwaitingTopomap = false; }
     }
 
     private void OnRbpTopomapPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (GetOpenSlot("rbp") is not { } rbpSlot) return;
         if (e.PropertyName == nameof(RbpReviewAnalysisViewModel.SelectedTopomapBandId))
-            _ = NotifyLinkSourceChangedAsync("rbp");
+        {
+            if (!LinkCoordinator.IsProgrammaticSyncActive) ReleaseEditedLink(rbpSlot);
+            if (!RbpAnalysis.IsTopomapSelected) _ = NotifyLinkSourceChangedAsync("rbp");
+        }
         if (e.PropertyName is nameof(RbpReviewAnalysisViewModel.SelectedChart) or
                 nameof(RbpReviewAnalysisViewModel.SelectedTopomapPowerType) or
                 nameof(RbpReviewAnalysisViewModel.SelectedTopomapBandId))
@@ -229,10 +257,11 @@ public sealed partial class RecordingReviewViewModel
                 if (rbpSlot.CurrentWindow is null && rbpSlot.Binding?.RunId is not null)
                     _ = rbpSlot.Binding.LoadAtSecondsAsync(PositionSeconds);
                 else
-                    _ = RefreshRbpTopomapAsync(rbpSlot);
+                    rbpSlot.PendingTopomap = RefreshRbpTopomapAsync(rbpSlot);
             }
             else
             {
+                rbpSlot.AwaitingTopomap = false;
                 Interlocked.Increment(ref rbpSlot.TopomapRequestRevision);
                 rbpSlot.TopomapCancellation?.Cancel();
             }
@@ -244,6 +273,7 @@ public sealed partial class RecordingReviewViewModel
         slot.TopomapCancellation?.Cancel();
         slot.TopomapCancellation?.Dispose();
         var requestRevision = Interlocked.Increment(ref slot.TopomapRequestRevision);
+        slot.AwaitingTopomap = true;
         slot.TopomapCancellation = new CancellationTokenSource();
         var token = slot.TopomapCancellation.Token;
         var coordinator = slot.Coordinator;
@@ -252,6 +282,7 @@ public sealed partial class RecordingReviewViewModel
         var useSummary = PsdAnalysis.IsSummaryScopeSelected && slot.Binding?.RunId is { Length: > 0 };
         if (provider is null || (!useSummary && window is null))
         {
+            slot.AwaitingTopomap = false;
             PsdAnalysis.ClearTopomap();
             return;
         }
@@ -264,7 +295,14 @@ public sealed partial class RecordingReviewViewModel
             if (!token.IsCancellationRequested && requestRevision == Volatile.Read(ref slot.TopomapRequestRevision) &&
                 (useSummary ? PsdAnalysis.IsSummaryScopeSelected : ReferenceEquals(window, slot.CurrentWindow)))
             {
+                if (result is null || !MatchesLockedRange(slot, result.WindowStartSeconds, result.WindowEndSeconds))
+                {
+                    PsdAnalysis.ClearTopomap();
+                    PsdAnalysis.SetTopomapStatus("地形图不可用或返回区间与锁定区间不一致。");
+                    return;
+                }
                 PsdAnalysis.ApplyTopomap(result);
+                slot.AwaitingTopomap = false;
                 _ = NotifyLinkSourceChangedAsync("psd");
             }
         }
@@ -274,13 +312,16 @@ public sealed partial class RecordingReviewViewModel
             PsdAnalysis.ClearTopomap();
             PsdAnalysis.SetTopomapStatus($"PSD 地形图读取失败：{exception.Message}");
         }
+        finally { if (slot.TopomapRequestRevision == requestRevision) slot.AwaitingTopomap = false; }
     }
 
     private void CancelTopomapRequest(ReviewAnalysisCardViewModel slot)
     {
+        slot.AwaitingTopomap = false;
         Interlocked.Increment(ref slot.TopomapRequestRevision);
         slot.TopomapCancellation?.Cancel();
         if (slot.AlgorithmId == "psd") PsdAnalysis.ClearTopomap();
+        if (slot.AlgorithmId == "rbp") RbpAnalysis.ClearTopomap();
     }
 
     private void RaiseAnalysisPropertiesChanged()

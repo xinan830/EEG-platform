@@ -1,3 +1,5 @@
+using BrainPlatform.Desktop.Modules.Review.Analysis;
+
 namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
 
 public sealed partial class RecordingReviewViewModel
@@ -19,22 +21,7 @@ public sealed partial class RecordingReviewViewModel
         playback.Pause();
         PublishPlaybackChanges(resumePlaybackAfterTimelineDrag, wasCompleted);
         FanOutPlaybackActive(false);
-        foreach (var slot in OpenAnalysisSlots)
-        {
-            if (slot.SupportsWindowCursorControl) { CancelWindowedSlotForDrag(slot); continue; }
-            if (!slot.IsSpectralInspection) continue;
-            CancelSpectralWindowLoad(slot);
-            if (slot.AlgorithmId == SpectralValuesPanelId)
-            {
-                CancelSpectralProjection();
-                SpectralValues.Clear("游标拖动中，等待目标窗口。");
-            }
-            if (slot.AlgorithmId == CustomFrequencyInspectionPanelId)
-            {
-                CancelCustomFrequencyProjection();
-                CustomFrequencyInspection.Clear("游标拖动中，等待目标窗口。");
-            }
-        }
+        DispatchCursor(ReviewCursorDispatchEvent.DragPreview);
     }
 
     public void EndTimelineDrag()
@@ -48,8 +35,7 @@ public sealed partial class RecordingReviewViewModel
         var wasCompleted = playback.IsCompleted;
         if (shouldResume && !playback.IsCompleted) playback.Play();
         PublishPlaybackChanges(wasPlaying, wasCompleted);
-        FanOutCursorDragCompleted();
-        FlushDeferredLinkResults();
+        DispatchCursor(ReviewCursorDispatchEvent.DragCompleted);
         FanOutPlaybackActive(playback.IsPlaying);
     }
 
@@ -113,14 +99,11 @@ public sealed partial class RecordingReviewViewModel
         {
             foreach (var slot in OpenAnalysisSlots)
                 if (slot.IsSpectralInspection) CancelSpectralWindowLoad(slot);
-            if (wasPlaying && !isTimelineDragging && !positionChanged)
-                HandlePlaybackStoppedOrPaused();
         }
-        if (positionChanged && !isTimelineDragging)
-        {
-            FanOutCursorSelected();
-            FlushDeferredLinkResults();
-        }
+        if (!isTimelineDragging && wasPlaying && !IsPlaying)
+            DispatchCursor(ReviewCursorDispatchEvent.Paused);
+        else if (positionChanged && !isTimelineDragging)
+            DispatchCursor(ReviewCursorDispatchEvent.Selected);
     }
 
     public void CyclePlaybackSpeed()
@@ -142,12 +125,11 @@ public sealed partial class RecordingReviewViewModel
         {
             foreach (var slot in OpenAnalysisSlots)
                 if (slot.IsSpectralInspection) StopSpectralPreparation(slot);
-            if (wasPlaying && !isTimelineDragging)
-                HandlePlaybackStoppedOrPaused();
         }
         FanOutPlaybackActive(playback.IsPlaying && !isTimelineDragging);
         if (isDisposing) return;
-        if (!isTimelineDragging) FanOutPlaybackAdvanced();
+        if (!isTimelineDragging) DispatchCursor(playback.IsPlaying
+            ? ReviewCursorDispatchEvent.PlaybackAdvanced : ReviewCursorDispatchEvent.Paused);
         if (isDisposing) return;
         if (!session.ContainsViewport(ViewportStartSeconds) &&
             !session.TryActivateCachedViewport(ViewportStartSeconds, playback.PositionSeconds))
@@ -211,28 +193,26 @@ public sealed partial class RecordingReviewViewModel
         RaisePropertyChanged(nameof(PositionSeconds));
         RaisePropertyChanged(nameof(PositionTimeText));
         PublishPlaybackChanges(wasPlaying, wasCompleted);
-        if (requestAnalysis)
+        DispatchCursor(requestAnalysis ? ReviewCursorDispatchEvent.Selected : ReviewCursorDispatchEvent.DragPreview);
+    }
+
+    private void CancelCursorWorkForPreview()
+    {
+        CancelLinkedSourceMotionsForDrag();
+        foreach (var slot in OpenAnalysisSlots)
         {
-            FanOutCursorSelected();
-        }
-        else
-        {
-            foreach (var slot in OpenAnalysisSlots)
+            if (slot.SupportsWindowCursorControl) { CancelWindowedSlotForDrag(slot); continue; }
+            if (!slot.IsSpectralInspection) continue;
+            CancelSpectralWindowLoad(slot);
+            if (slot.AlgorithmId == SpectralValuesPanelId)
             {
-                if (HasLockedWindow(slot.AlgorithmId)) continue;
-                if (slot.SupportsWindowCursorControl) { CancelWindowedSlotForDrag(slot); continue; }
-                if (!slot.IsSpectralInspection) continue;
-                CancelSpectralWindowLoad(slot);
-                if (slot.AlgorithmId == SpectralValuesPanelId)
-                {
-                    CancelSpectralProjection();
-                    SpectralValues.Clear("游标拖动中，等待目标窗口。");
-                }
-                if (slot.AlgorithmId == CustomFrequencyInspectionPanelId)
-                {
-                    CancelCustomFrequencyProjection();
-                    CustomFrequencyInspection.Clear("游标拖动中，等待目标窗口。");
-                }
+                CancelSpectralProjection();
+                SpectralValues.Clear("游标拖动中，等待目标窗口。");
+            }
+            if (slot.AlgorithmId == CustomFrequencyInspectionPanelId)
+            {
+                CancelCustomFrequencyProjection();
+                CustomFrequencyInspection.Clear("游标拖动中，等待目标窗口。");
             }
         }
     }
@@ -244,48 +224,6 @@ public sealed partial class RecordingReviewViewModel
         {
             if (HasLockedWindow(slot.AlgorithmId)) continue;
             slot.Binding?.SetPlaybackActive(active, generation);
-        }
-    }
-
-    private void FanOutCursorDragCompleted()
-    {
-        var generation = playback.Snapshot.Generation;
-        foreach (var slot in OpenAnalysisSlots)
-        {
-            if (HasLockedWindow(slot.AlgorithmId)) continue;
-            if (HandleWindowedSlotCursorInteraction(slot)) continue;
-            if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
-            else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);
-            else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnCursorDragCompleted(s, g)))
-                slot.Binding?.OnCursorDragCompleted(PositionSeconds, generation);
-        }
-    }
-
-    private void FanOutPlaybackAdvanced()
-    {
-        var generation = playback.Snapshot.Generation;
-        foreach (var slot in OpenAnalysisSlots)
-        {
-            if (HasLockedWindow(slot.AlgorithmId)) continue;
-            if (HandleWindowedSlotPlaybackAdvance(slot)) continue;
-            if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
-            else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds, playbackAdvance: true);
-            else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnPlaybackCursorAdvanced(s, g)))
-                slot.Binding?.OnPlaybackCursorAdvanced(PositionSeconds, generation);
-        }
-    }
-
-    private void FanOutCursorSelected()
-    {
-        var generation = playback.Snapshot.Generation;
-        foreach (var slot in OpenAnalysisSlots)
-        {
-            if (HasLockedWindow(slot.AlgorithmId)) continue;
-            if (HandleWindowedSlotCursorInteraction(slot)) continue;
-            if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
-            else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);
-            else if (!HandleFullRunCursorUpdate(slot, PositionSeconds, generation, (b, s, g) => b.OnCursorPositionSelected(s, g)))
-                slot.Binding?.OnCursorPositionSelected(PositionSeconds, generation);
         }
     }
 

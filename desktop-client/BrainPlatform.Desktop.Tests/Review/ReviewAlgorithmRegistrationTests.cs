@@ -55,7 +55,8 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.True(vm.CurrentAnalysisWindow is not null,
             $"{vm.AnalysisPreparationText} {vm.AnalysisStatusText} loads={provider.Loads}");
         Assert.Equal(recording.Id, vm.CurrentAnalysisWindow!.RecordingId);
-        Assert.Equal(0, vm.CurrentAnalysisWindow.Window!.StartSample);
+        Assert.Equal(5, config.GetProperty("dynamic_window_s").GetDouble());
+        Assert.Equal(2500, vm.CurrentAnalysisWindow.Window!.StartSample);
         Assert.Equal(5000, vm.CurrentAnalysisWindow.Window.EndSample);
         Assert.Equal("sha", vm.CurrentAnalysisWindow.BackendIdentity!.Value.GetProperty("source_sha256").GetString());
         Assert.Equal("ratio", vm.CurrentAnalysisWindow.ArrayMetadata!["alpha"].GetProperty("unit").GetString());

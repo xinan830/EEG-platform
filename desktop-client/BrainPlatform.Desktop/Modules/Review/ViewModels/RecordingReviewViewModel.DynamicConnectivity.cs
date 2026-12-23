@@ -11,15 +11,6 @@ public sealed partial class RecordingReviewViewModel
 {
     internal const string DynamicConnectivityPanelId = "dynamic_connectivity";
 
-    private sealed record PendingDynamicConnectivityRefresh(
-        ReviewAnalysisCardViewModel Slot,
-        bool Debounce,
-        bool ForceRefresh,
-        CancellationToken ExternalToken);
-
-    private CancellationTokenSource? dynConnCancellation;
-    private long dynConnRevision;
-    private PendingDynamicConnectivityRefresh? dynConnPendingRefresh;
     private string? lastDynConnRequestKey;
 
     public DynamicConnectivityReviewViewModel DynamicConnectivityAnalysis { get; } = new();
@@ -62,7 +53,6 @@ public sealed partial class RecordingReviewViewModel
     {
         CancelDynamicConnectivityRequest();
         lastDynConnRequestKey = null;
-        if (ReferenceEquals(dynConnPendingRefresh?.Slot, slot)) dynConnPendingRefresh = null;
         DynamicConnectivityAnalysis.Clear("动态功能连接状态面板已关闭。");
         slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
@@ -70,137 +60,109 @@ public sealed partial class RecordingReviewViewModel
 
     private void CancelDynamicConnectivityRequest(string? pendingMessage = null)
     {
-        Interlocked.Increment(ref dynConnRevision);
+        SolverLane(DynamicConnectivityPanelId).Cancel();
+        MarkDynamicConnectivityPending(pendingMessage);
+    }
+
+    private void MarkDynamicConnectivityPending(string? pendingMessage)
+    {
         if (DynamicConnectivityAnalysis.HasData)
             DynamicConnectivityAnalysis.MarkStale(pendingMessage ?? "分析输入已失效，等待重新计算…");
-        dynConnCancellation?.Cancel();
-        dynConnPendingRefresh = null;
         if (!string.IsNullOrEmpty(pendingMessage))
             DynamicConnectivityAnalysis.SetLoadingStatus(pendingMessage);
     }
 
-    internal async Task RefreshDynamicConnectivitySlotAsync(
+    internal Task RefreshDynamicConnectivitySlotAsync(
         ReviewAnalysisCardViewModel slot,
         bool debounce = false,
         bool forceRefresh = false,
         CancellationToken externalToken = default)
     {
-        if (slot.IsClosed || slot.AlgorithmId != DynamicConnectivityPanelId || isTimelineDragging) return;
-
-        var previousWindow = slot.CompletedWindow;
-        slot.ClearComputedWindowRange();
+        if (!CanScheduleWindow(slot, DynamicConnectivityPanelId, false, forceRefresh)) return Task.CompletedTask;
         if (analysisAlgorithmClient is not IDynamicConnectivityClient client)
         {
             DynamicConnectivityAnalysis.Clear("当前客户端未配置动态连接状态服务。");
             slot.AnalysisPreparationText = "当前客户端未配置动态连接服务。";
+            slot.ReportDispatchFailure(slot.AnalysisPreparationText);
             RaiseActiveSlotPreparationIfSame(slot);
-            return;
+            return Task.CompletedTask;
         }
 
-        if (Preprocessing.AreScientificInputsBlocked)
+        var previousWindow = slot.CompletedWindow;
+        return ScheduleWindowAsync(slot, debounce, forceRefresh, externalToken, message => DynamicConnectivityAnalysis.Clear(message), ComputeAsync);
+
+        async Task ComputeAsync(CancellationToken token)
         {
-            CancelDynamicConnectivityRequest();
-            var blocked = Preprocessing.HasUnsavedChannelIdentities ? "通道身份尚未保存，分析已暂停。" : Preprocessing.ReferenceStatusText;
-            DynamicConnectivityAnalysis.Clear(blocked);
-            slot.AnalysisPreparationText = blocked;
-            RaiseActiveSlotPreparationIfSame(slot);
-            return;
-        }
+            var canReuseCurrentResult = DynamicConnectivityAnalysis.HasData && !DynamicConnectivityAnalysis.IsStale;
+            MarkDynamicConnectivityPending("正在计算滑窗连接矩阵与状态聚类…");
+            using var loading = slot.BeginLoading("正在计算动态连接状态…");
 
-        if (dynConnCancellation is not null)
-        {
-            var mergedForce = forceRefresh || (dynConnPendingRefresh?.ForceRefresh ?? false);
-            var mergedDebounce = debounce && !(forceRefresh || (dynConnPendingRefresh is { Debounce: false }));
-            dynConnPendingRefresh = new(slot, mergedDebounce, mergedForce, externalToken);
-            Interlocked.Increment(ref dynConnRevision);
-            if (DynamicConnectivityAnalysis.HasData)
-                DynamicConnectivityAnalysis.MarkStale("参数或输入已变更，正在重新计算…");
-            dynConnCancellation.Cancel();
-            return;
-        }
-
-        var canReuseCurrentResult = DynamicConnectivityAnalysis.HasData && !DynamicConnectivityAnalysis.IsStale;
-        CancelDynamicConnectivityRequest("正在计算滑窗连接矩阵与状态聚类…");
-        var revision = Volatile.Read(ref dynConnRevision);
-        var cts = CancellationTokenSource.CreateLinkedTokenSource(analysisLifetime.Token, externalToken);
-        dynConnCancellation = cts;
-        var token = cts.Token;
-
-        try
-        {
-            if (debounce) await Task.Delay(180, token);
-            token.ThrowIfCancellationRequested();
-
-            slot.AnalysisPreparationText = "正在计算动态连接状态…";
-            RaiseActiveSlotPreparationIfSame(slot);
-
-            var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
-            token.ThrowIfCancellationRequested();
-
-            var montage = ResolveRequiredAnalysisMontage(recorded);
-
-            var (startSeconds, endSeconds) = BeginStateInterval(slot);
-
-            var request = new DynamicConnectivityStatesRequest(
-                StartSeconds: startSeconds,
-                EndSeconds: endSeconds,
-                Metric: DynamicConnectivityAnalysis.SelectedMetric,
-                Band: DynamicConnectivityAnalysis.SelectedBand,
-                WindowSeconds: DynamicConnectivityAnalysis.SelectedWindowSeconds,
-                StepSeconds: DynamicConnectivityAnalysis.SelectedStepSeconds,
-                StateCount: DynamicConnectivityAnalysis.SelectedStateCount,
-                StandardizeEdges: DynamicConnectivityAnalysis.StandardizeEdges,
-                RandomSeed: DynamicConnectivityAnalysis.RandomSeed,
-                MontageId: montage?.Id,
-                Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true),
-                LowHz: 1.0d,
-                HighHz: 50.0d,
-                NotchHz: 50.0d);
-
-            var reqKey = $"{recorded.Id}|{JsonSerializer.Serialize(request)}";
-            if (!forceRefresh && previousWindow is not null && canReuseCurrentResult && string.Equals(reqKey, lastDynConnRequestKey, StringComparison.Ordinal))
+            try
             {
-                DynamicConnectivityAnalysis.MarkCurrent("动态连接状态就绪");
-                slot.SetComputedWindowRange(previousWindow.StartSeconds, previousWindow.EndSeconds, PositionSeconds);
-                slot.AnalysisPreparationText = "动态连接状态就绪";
+                if (debounce) await Task.Delay(180, token);
+                token.ThrowIfCancellationRequested();
+
+                slot.AnalysisPreparationText = "正在计算动态连接状态…";
                 RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
 
-            if (DynamicConnectivityAnalysis.HasData)
-                DynamicConnectivityAnalysis.MarkStale("正在计算滑窗连接矩阵与状态聚类…");
+                var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
+                token.ThrowIfCancellationRequested();
 
-            var response = await client.ComputeDynamicConnectivityStatesAsync(recorded.Id, request, token);
-            if (token.IsCancellationRequested || revision != Volatile.Read(ref dynConnRevision) || slot.IsClosed) return;
+                var montage = ResolveRequiredAnalysisMontage(recorded);
 
-            lastDynConnRequestKey = reqKey;
-            DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
-            DynamicConnectivityAnalysis.ApplyResponse(response);
-            slot.IsStale = false;
-            RememberLinkResult(DynamicConnectivityPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
-            slot.AnalysisPreparationText = $"K={response.StateCount} · ARI={response.Stability.MeanAri:F2}";
-            RaiseActiveSlotPreparationIfSame(slot);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex)
-        {
-            if (revision == Volatile.Read(ref dynConnRevision) && !slot.IsClosed)
-            {
-                DynamicConnectivityAnalysis.Clear($"动态连接计算失败：{ex.Message}");
-                slot.ClearComputedWindowRange();
-                slot.AnalysisPreparationText = "动态连接不可用";
+                var (startSeconds, endSeconds) = BeginStateInterval(slot);
+
+                var request = new DynamicConnectivityStatesRequest(
+                    StartSeconds: startSeconds,
+                    EndSeconds: endSeconds,
+                    Metric: DynamicConnectivityAnalysis.SelectedMetric,
+                    Band: DynamicConnectivityAnalysis.SelectedBand,
+                    WindowSeconds: DynamicConnectivityAnalysis.SelectedWindowSeconds,
+                    StepSeconds: DynamicConnectivityAnalysis.SelectedStepSeconds,
+                    StateCount: DynamicConnectivityAnalysis.SelectedStateCount,
+                    StandardizeEdges: DynamicConnectivityAnalysis.StandardizeEdges,
+                    RandomSeed: DynamicConnectivityAnalysis.RandomSeed,
+                    MontageId: montage?.Id,
+                    Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true),
+                    LowHz: 1.0d,
+                    HighHz: 50.0d,
+                    NotchHz: 50.0d);
+
+                var reqKey = $"{recorded.Id}|{JsonSerializer.Serialize(request)}";
+                if (!forceRefresh && previousWindow is not null && canReuseCurrentResult && string.Equals(reqKey, lastDynConnRequestKey, StringComparison.Ordinal))
+                {
+                    DynamicConnectivityAnalysis.MarkCurrent("动态连接状态就绪");
+                    slot.SetComputedWindowRange(previousWindow.StartSeconds, previousWindow.EndSeconds, PositionSeconds);
+                    slot.AnalysisPreparationText = "动态连接状态就绪";
+                    RaiseActiveSlotPreparationIfSame(slot);
+                    return;
+                }
+
+                if (DynamicConnectivityAnalysis.HasData)
+                    DynamicConnectivityAnalysis.MarkStale("正在计算滑窗连接矩阵与状态聚类…");
+
+                var response = await client.ComputeDynamicConnectivityStatesAsync(recorded.Id, request, token).WaitAsync(token);
+                if (token.IsCancellationRequested || slot.IsClosed) return;
+
+                lastDynConnRequestKey = reqKey;
+                DynamicConnectivityAnalysis.CursorSeconds = PositionSeconds;
+                DynamicConnectivityAnalysis.ApplyResponse(response);
+                slot.IsStale = false;
+                RememberLinkResult(DynamicConnectivityPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
+                slot.AnalysisPreparationText = $"K={response.StateCount} · ARI={response.Stability.MeanAri:F2}";
                 RaiseActiveSlotPreparationIfSame(slot);
             }
-        }
-        finally
-        {
-            if (ReferenceEquals(dynConnCancellation, cts)) dynConnCancellation = null;
-            cts.Dispose();
-            if (dynConnPendingRefresh is { Slot.IsClosed: false } pending && !analysisLifetime.IsCancellationRequested)
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
             {
-                dynConnPendingRefresh = null;
-                _ = RefreshDynamicConnectivitySlotAsync(
-                    pending.Slot, pending.Debounce, pending.ForceRefresh, pending.ExternalToken);
+                if (!token.IsCancellationRequested && !slot.IsClosed)
+                {
+                    slot.ReportDispatchFailure(ex.Message);
+                    DynamicConnectivityAnalysis.Clear($"动态连接计算失败：{ex.Message}");
+                    slot.ClearComputedWindowRange();
+                    slot.AnalysisPreparationText = "动态连接不可用";
+                    RaiseActiveSlotPreparationIfSame(slot);
+                }
             }
         }
     }

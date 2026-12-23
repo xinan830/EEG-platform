@@ -1,5 +1,6 @@
 using BrainPlatform.Desktop.Modules.Algorithms.Api;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
+using BrainPlatform.Desktop.Modules.Review.Analysis;
 using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 using BrainPlatform.Desktop.Modules.Review.ViewModels;
 using BrainPlatform.Desktop.Shared.Time;
@@ -233,6 +234,82 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.False((requested with { EndSeconds = 32.0012 }).OnSampleGrid().IsValid);
     }
 
+    [Fact]
+    public async Task Four_panel_preset_applies_twenty_seconds_before_any_dependent_solve()
+    {
+        var client = new RbpLinkClient();
+        await using var vm = CursorReview(client, "psd", second: new MappedRbpProvider());
+        await vm.InitializeAsync();
+        await vm.SeekAsync(60);
+        await vm.ApplyDefaultSyncWorkbenchAsync();
+        Assert.Null(vm.SyncLayoutWarning);
+        foreach (var id in new[] { "psd", "rbp", "source_localization", "connectivity" })
+        {
+            var window = vm.CaptureLinkSnapshot(id).Window;
+            Assert.Equal(50, window.StartSeconds);
+            Assert.Equal(70, window.EndSeconds);
+        }
+        Assert.Equal(50, Assert.Single(client.SourceRequests).StartSeconds);
+        Assert.Equal(20, client.LastRequest!.WindowSeconds);
+        Assert.Equal("alpha", client.LastRequest.Band);
+        await vm.SeekAsync(110);
+        await WaitForCursorStateAsync(() => client.LastRequest?.StartSeconds == 100 &&
+            client.SourceRequests.Last().EndSeconds == 120);
+    }
+
+    [Fact]
+    public async Task Missing_results_and_unsupported_fields_cannot_create_links()
+    {
+        await using var vm = CursorReview(new FakeConnectivityAlgorithmClient());
+        await vm.InitializeAsync();
+        Assert.False(vm.CaptureLinkSnapshot("psd").Window.IsValid);
+        await vm.OpenAnalysisAsync("rbp");
+        var snap = vm.CaptureLinkSnapshot("rbp");
+        var info = vm.BuildTargetRuntimeInfo("connectivity");
+        Assert.False(ReviewLinkCapabilities.EvaluateTarget("connectivity", snap, info, LinkFieldScope.FocusChannel).CanApply);
+        Assert.True(ReviewPanelCursorPolicy.IsCursorOutsideResultRange(70, 50, 70));
+        Assert.False(ReviewPanelCursorPolicy.IsCursorOutsideResultRange(50, 50, 70));
+        Assert.True(ReviewPanelCursorPolicy.IsCursorOutsideResultRange(49.999, 50, 70));
+    }
+
+    [Fact]
+    public async Task Layout_round_trip_restores_focus_scope_cursor_and_custom_band()
+    {
+        var client = new RbpLinkClient();
+        await using var vm = CursorReview(client, "psd");
+        await vm.InitializeAsync();
+        await vm.SeekAsync(40);
+        await vm.OpenAnalysisAsync("psd");
+        vm.PsdAnalysis.SelectedScope = PsdReviewAnalysisViewModel.ScopeWindow;
+        vm.PsdAnalysis.SelectedChannel = "F3-REF";
+        await vm.OpenAnalysisAsync("source_localization");
+        var source = vm.GetOpenSlot("source_localization")!;
+        vm.SourceLocalizationAnalysis.SelectedBandId = "custom";
+        vm.SourceLocalizationAnalysis.CustomLowHzText = "8.25";
+        vm.SourceLocalizationAnalysis.CustomHighHzText = "12.75";
+        await vm.RefreshSourceLocalizationSlotAsync(source, forceRefresh: true);
+        source.FollowCursor = true;
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var store = new SyncWorkbenchLayoutStore(file);
+            Assert.True(vm.SaveCurrentSyncLayout("test", store).Saved);
+            source.FollowCursor = false;
+            vm.SourceLocalizationAnalysis.SelectedBandId = "beta";
+            vm.PsdAnalysis.SelectedScope = PsdReviewAnalysisViewModel.ScopeSummary;
+            vm.PsdAnalysis.SelectedChannel = null;
+            await vm.RestoreSavedSyncLayoutAsync(store);
+            Assert.Null(vm.SyncLayoutWarning);
+            Assert.True(source.FollowCursor);
+            Assert.Equal("F3-REF", vm.PsdAnalysis.SelectedChannel);
+            Assert.Equal(PsdReviewAnalysisViewModel.ScopeWindow, vm.PsdAnalysis.SelectedScope);
+            Assert.Equal("custom", client.SourceRequests.Last().FrequencyBand);
+            Assert.Equal(8.25, client.SourceRequests.Last().LowHz);
+            Assert.Equal(12.75, client.SourceRequests.Last().HighHz);
+        }
+        finally { File.Delete(file); }
+    }
+
     private sealed class FailingLinkClient : FakeConnectivityAlgorithmClient, IConnectivityClient
     {
         public bool Fail { get; set; }
@@ -240,6 +317,30 @@ public sealed partial class RecordingReviewViewModelTests
             string recordingId, ConnectivityWindowRequest request, CancellationToken ct) =>
             Fail ? Task.FromException<ConnectivityWindowResponse>(new InvalidOperationException("test failure"))
                  : base.ComputeConnectivityWindowAsync(recordingId, request, ct);
+    }
+
+    [Fact]
+    public async Task Target_failure_keeps_dialog_retryable_without_changing_the_source()
+    {
+        var client = new FailingLinkClient { Fail = true };
+        await using var vm = CursorReview(client);
+        await vm.InitializeAsync();
+        await vm.SeekAsync(60);
+        await vm.OpenAnalysisAsync("rbp");
+        var dialog = new AnalysisLinkDialogViewModel(vm, "rbp")
+        {
+            LinkBand = false, LinkChannel = false, StartSecondsText = "50", EndSecondsText = "70"
+        };
+        foreach (var item in dialog.Targets) item.IsSelected = item.TargetPanelId == "connectivity";
+        await dialog.ApplySelectedAsync();
+        Assert.Contains("connectivity", dialog.OverrideError);
+        Assert.False(vm.ConnectivityAnalysis.HasData);
+        client.Fail = false;
+        await dialog.ApplySelectedAsync();
+        Assert.Empty(dialog.OverrideError);
+        Assert.True(vm.HasAcceptedLinkSource("connectivity"));
+        Assert.Equal(50, client.LastRequest!.StartSeconds);
+        Assert.Equal(20, client.LastRequest.WindowSeconds);
     }
 
     [Fact]

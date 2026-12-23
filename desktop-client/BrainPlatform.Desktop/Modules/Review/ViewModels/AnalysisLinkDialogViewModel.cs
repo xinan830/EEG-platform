@@ -62,6 +62,7 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
     private string bandLowHzText = string.Empty;
     private string bandHighHzText = string.Empty;
     private string overrideError = string.Empty;
+    private bool canRetrySource;
 
     public AnalysisLinkDialogViewModel(RecordingReviewViewModel review, string sourcePanelId)
     {
@@ -82,7 +83,7 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
     public ObservableCollection<LinkTargetPreviewItem> Targets { get; } = [];
     public string SourceTitle => snapshot.SourcePanelTitle;
     public string SnapshotSummary =>
-        $"{snapshot.Window.RangeLabel} · 参考 {snapshot.SelectedReference} · 有效通道 {snapshot.EffectiveChannels.Count} 导" +
+        $"{snapshot.Window.RangeLabel} · 参考 {snapshot.SelectedReference} · 候选导联输出 {snapshot.EffectiveChannels.Count} 路（实际入算以各算法返回为准）" +
         (string.IsNullOrWhiteSpace(snapshot.FocusChannel) ? "" : $" · 焦点 {snapshot.FocusChannel}");
     public bool HasPeakCandidate => peakCenterHz.HasValue;
     public string PeakPromptText => peakCenterHz is double pk ? $"候选峰 {pk:0.##} Hz（请确认上下界）：" : "自定义频段边界 (Hz)：";
@@ -122,12 +123,17 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
 
     private LinkFieldScope SourceOverrideScope =>
         (linkTime && (snapshot.Window.StartSeconds != original.Window.StartSeconds ||
-                      snapshot.Window.EndSeconds != original.Window.EndSeconds)
+                      snapshot.Window.EndSeconds != original.Window.EndSeconds ||
+                      review.NeedsLockedSourceRetry(sourcePanelId))
             ? LinkFieldScope.TimeWindow : LinkFieldScope.None) |
         (linkBand && !Equals(snapshot.Band, original.Band) ? LinkFieldScope.FrequencyBand : LinkFieldScope.None);
 
     private string? ValidateSource()
     {
+        if (RequestedScope == LinkFieldScope.None) return "请至少选择一个联动字段。";
+        if (linkTime && !SourceOverrideScope.HasFlag(LinkFieldScope.TimeWindow) &&
+            !review.HasAcceptedLinkSource(sourcePanelId))
+            return "来源尚无有效结果，请先计算或显式指定时间窗。";
         if (SourceOverrideScope == LinkFieldScope.None) return null;
         var preview = ReviewLinkCapabilities.EvaluateTarget(sourcePanelId, snapshot,
             review.BuildTargetRuntimeInfo(sourcePanelId), SourceOverrideScope);
@@ -136,6 +142,23 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
 
     public async Task ApplySelectedAsync()
     {
+        try { await ApplySelectionCoreAsync(); }
+        catch (Exception error)
+        {
+            canRetrySource = true;
+            OverrideError = error is OperationCanceledException
+                ? "本次应用已取消，请确认窗口后重试。"
+                : $"联动未全部完成：{error.Message} 请检查面板后重试。";
+        }
+    }
+
+    private async Task ApplySelectionCoreAsync()
+    {
+        if (canRetrySource)
+        {
+            canRetrySource = false;
+            OverrideError = string.Empty;
+        }
         if (!string.IsNullOrEmpty(OverrideError)) return;
         var ids = Targets.Where(t => t.IsSelected && t.CanApply).Select(t => t.TargetPanelId).ToArray();
         if (ids.Length == 0) return;
@@ -160,10 +183,11 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
         {
             if (!await review.ApplySourcePanelOverrideAsync(snapshot, SourceOverrideScope))
             {
-                OverrideError = "来源面板未完成计算，未更新目标。请检查来源结果后重试。";
+                canRetrySource = true;
+                OverrideError = review.SourceFailureMessage(sourcePanelId);
                 return;
             }
-            if (sourcePanelId == "connectivity" && linkTime)
+            if (linkTime)
             {
                 // The backend can trim an incomplete tail. Only propagate the completed interval.
                 snapshot = review.CaptureLinkSnapshot(sourcePanelId);
@@ -175,16 +199,30 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
                 }
             }
         }
+        if (linkTime && (!review.HasAcceptedLinkSource(sourcePanelId) ||
+            review.CaptureLinkSnapshot(sourcePanelId).InputDigest != snapshot.InputDigest))
+        {
+            OverrideError = "来源输入已变化，请重新打开联动窗口。";
+            return;
+        }
         await review.ApplyLinkBatchAsync(snapshot, chosen, mode, RequestedScope);
+        var failed = ids.Where(id => review.GetOpenSlot(id) is { DispatchFailed: true }).ToArray();
+        if (failed.Length > 0)
+        {
+            canRetrySource = true;
+            OverrideError = $"以下目标未完成：{string.Join("、", failed)}。请检查面板提示后重试。";
+        }
     }
 
     private void RebuildPreviews(bool initial = false)
     {
+        canRetrySource = false;
         var prevSelected = Targets.Where(t => t.IsSelected).Select(t => t.TargetPanelId).ToHashSet(StringComparer.Ordinal);
         OverrideError = string.Empty;
 
         ReviewLinkedWindow? winOverride = null;
-        if (double.TryParse(startSecondsText, NumberStyles.Float, CultureInfo.InvariantCulture, out var s) &&
+        if (!linkTime) winOverride = original.Window;
+        else if (double.TryParse(startSecondsText, NumberStyles.Float, CultureInfo.InvariantCulture, out var s) &&
             double.TryParse(endSecondsText, NumberStyles.Float, CultureInfo.InvariantCulture, out var e) &&
             double.IsFinite(e) && e > s && s >= 0.0d && e <= review.DurationSeconds &&
             e * original.Window.SamplingRateHz < long.MaxValue)
@@ -198,7 +236,7 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
         }
 
         ReviewLinkedBand? bandOverride = original.Band;
-        if (!string.IsNullOrWhiteSpace(bandLowHzText) || !string.IsNullOrWhiteSpace(bandHighHzText))
+        if (linkBand && (!string.IsNullOrWhiteSpace(bandLowHzText) || !string.IsNullOrWhiteSpace(bandHighHzText)))
         {
             if (double.TryParse(bandLowHzText, NumberStyles.Float, CultureInfo.InvariantCulture, out var lo) &&
                 double.TryParse(bandHighHzText, NumberStyles.Float, CultureInfo.InvariantCulture, out var hi) &&

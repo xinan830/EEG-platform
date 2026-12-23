@@ -114,6 +114,11 @@
                                MaximizeToolTip="{Binding MaximizeToolTip, FallbackValue=放大 / 还原}"
                                IsMaximizeVisible="{Binding CanMaximize, FallbackValue=False}"
                                IsMaximized="{Binding IsMaximized, FallbackValue=False}"
+                               IsCursorResultExpired="{Binding ShowDispatchNotice, FallbackValue=False}"
+                               ExpiredBannerText="{Binding DispatchNotice, FallbackValue=''}"
+                               RecomputeCommand="{Binding RecomputeCommand, FallbackValue={x:Null}}"
+                               IsLoading="{Binding IsPanelLoading, FallbackValue=False}"
+                               LoadingText="{Binding LoadingMessage, FallbackValue=''}"
                                CloseCommand="{Binding CloseAnalysisCommand}" StatusText="">
         <!-- 顶部工具栏胶囊区域 (复刻 HTML 的 .controls) -->
         <shared:AnalysisPanelShell.HeaderContent>

@@ -6,6 +6,11 @@
     <shared:AnalysisPanelShell Title="1/f · HAI" CloseCommand="{Binding CloseAnalysisCommand}"
                                DockCommand="{Binding DockCommand}" MaximizeCommand="{Binding MaximizeCommand}"
                                IsMaximizeVisible="{Binding CanMaximize}" IsMaximized="{Binding IsMaximized}"
+                               IsCursorResultExpired="{Binding ShowDispatchNotice, FallbackValue=False}"
+                               ExpiredBannerText="{Binding DispatchNotice, FallbackValue=''}"
+                               RecomputeCommand="{Binding RecomputeCommand, FallbackValue={x:Null}}"
+                               IsLoading="{Binding IsPanelLoading, FallbackValue=False}"
+                               LoadingText="{Binding LoadingMessage, FallbackValue=''}"
                                StatusText="{Binding CorticalHaiAnalysis.ShellStatusText}">
         <shared:AnalysisPanelShell.HeaderContent>
             <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="4" Padding="7,2" VerticalAlignment="Center"

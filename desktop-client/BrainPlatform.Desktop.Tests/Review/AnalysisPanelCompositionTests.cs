@@ -123,6 +123,56 @@ public sealed class AnalysisPanelCompositionTests
         finally { if (host.IsFloating) host.ToggleDock(); }
     });
 
+    [Fact]
+    public void Shared_shell_loading_state_replaces_body_with_blank_loading_surface() => OnSta(() =>
+    {
+        var body = new Border();
+        var shell = new AnalysisPanelShell
+        {
+            Title = "脑电微状态",
+            Content = body,
+            StatusText = "正在计算脑电微状态…",
+            IsCursorResultExpired = true,
+            ExpiredBannerText = "结果已过期",
+            IsLoading = false,
+            LoadingText = string.Empty,
+        };
+        LoadStyles(shell);
+        Arrange(shell, 620, 480);
+
+        var bodyHost = Assert.IsType<ContentPresenter>(shell.Template.FindName("PART_BodyContent", shell));
+        var loadingSurface = Assert.IsType<Border>(shell.Template.FindName("PART_LoadingSurface", shell));
+        var loadingText = Assert.IsType<TextBlock>(shell.Template.FindName("PART_LoadingText", shell));
+        var statusRow = Assert.IsType<Grid>(shell.Template.FindName("PART_StatusRow", shell));
+        var expiredBanner = Assert.IsType<Border>(shell.Template.FindName("PART_ExpiredBanner", shell));
+
+        Assert.Equal(Visibility.Visible, bodyHost.Visibility);
+        Assert.Equal(Visibility.Collapsed, loadingSurface.Visibility);
+        Assert.Equal(Visibility.Visible, statusRow.Visibility);
+        Assert.Equal(Visibility.Visible, expiredBanner.Visibility);
+
+        shell.IsLoading = true;
+        Arrange(shell, 620, 480);
+
+        Assert.Equal(Visibility.Hidden, bodyHost.Visibility);
+        Assert.Equal(Visibility.Visible, loadingSurface.Visibility);
+        Assert.Equal(Visibility.Collapsed, statusRow.Visibility);
+        Assert.Equal(Visibility.Collapsed, expiredBanner.Visibility);
+        Assert.Equal(Visibility.Collapsed, loadingText.Visibility);
+
+        shell.LoadingText = "正在计算脑电微状态…";
+        Arrange(shell, 620, 480);
+        Assert.Equal(Visibility.Visible, loadingText.Visibility);
+
+        shell.IsLoading = false;
+        Arrange(shell, 620, 480);
+
+        Assert.Equal(Visibility.Visible, bodyHost.Visibility);
+        Assert.Equal(Visibility.Collapsed, loadingSurface.Visibility);
+        Assert.Equal(Visibility.Visible, statusRow.Visibility);
+        Assert.Equal(Visibility.Visible, expiredBanner.Visibility);
+    });
+
     private static void LoadStyles(FrameworkElement element)
     {
         foreach (var name in new[] { "ControlStyles", "WorkspaceStyles", "AnalysisStyles" })

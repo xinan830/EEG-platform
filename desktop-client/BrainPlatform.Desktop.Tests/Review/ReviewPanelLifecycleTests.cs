@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Modules.Montages.Domain;
@@ -317,11 +315,12 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.False(vm.IsPlaying);
     }
 
-    private sealed class PanelProvider(string algorithmId, bool deferCatalog = false, bool deferWindow = false,
+    private class PanelProvider(string algorithmId, bool deferCatalog = false, bool deferWindow = false,
         int deferredWindowLoads = 0) : IReviewAlgorithmAdapter
     {
         private int deferredWindowLoadsRemaining = deferredWindowLoads;
 
+        public double WindowSeconds { get; init; } = 5;
         public string AlgorithmId => algorithmId;
         public bool SupportsOnDemandWindows => true;
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -357,7 +356,7 @@ public sealed partial class RecordingReviewViewModelTests
             return new AlgorithmCatalogItem("official", algorithmId, "fixture-v1", algorithmId, "", "", parameters, ["dynamic"],
                 default, algorithmId == "theta_beta"
                     ? new DynamicAnalysisPolicy(20, [20, 30], 20, 1, false)
-                    : new DynamicAnalysisPolicy(4, [5], 5, 1, true),
+                    : new DynamicAnalysisPolicy(4, [WindowSeconds], WindowSeconds, 1, true),
                 "available", true, "definition", "1", "impl",
                 SignalRequirements: JsonSerializer.SerializeToElement(new { supports_artifact_removal = SupportsArtifactRemoval }));
         }
@@ -377,23 +376,7 @@ public sealed partial class RecordingReviewViewModelTests
             if (algorithmId == "rbp")
                 return ReviewSpectralFixture.Window("rbp", cursorSample, request.Config, ["F3-REF"],
                     source: "sha", recordingId: recordingId);
-            var canonical = JsonSerializer.Serialize(new
-                { scientific_configuration_contract = "scientific-config-v1", config = request.Config, context = new { } });
-            var identity = JsonSerializer.SerializeToElement(new
-            {
-                recording_id = recordingId, source_sha256 = "sha", algorithm_id = algorithmId,
-                definition_id = "definition", definition_version = "1", definition_sha256 = "def-sha",
-                implementation_build = "build", scientific_version = "fixture-v1", implementation_identity = "impl",
-                configuration_sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant(),
-                window_policy_version = "policy", start_sample = cursorSample - 2500, end_sample = cursorSample,
-            });
-            var preview = await StftReviewPresentationTests.Ready();
-            return preview with
-            {
-                RecordingId = recordingId, BackendIdentity = identity, ScientificConfigurationJson = canonical,
-                CursorSample = cursorSample, CursorSeconds = cursorSample / 500d, ScientificVersion = "fixture-v1",
-                Window = preview.Window! with { StartSample = cursorSample - 2500, EndSample = cursorSample },
-            };
+            return ReviewSpectralFixture.PanelWindow(algorithmId, recordingId, request.Config, cursorSample);
         }
 
         private async Task WaitIgnoringCancellation(CancellationToken token)

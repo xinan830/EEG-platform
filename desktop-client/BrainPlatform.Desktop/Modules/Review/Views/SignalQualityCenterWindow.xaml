@@ -1,15 +1,94 @@
 <Window x:Class="BrainPlatform.Desktop.Modules.Review.Views.SignalQualityCenterWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="EEG 信号质量评估中心（原始 vs 处理后）" Width="1120" Height="740"
-        WindowStartupLocation="CenterOwner" Background="#F8FAFC" FontFamily="Microsoft YaHei UI">
+        xmlns:quality="clr-namespace:BrainPlatform.Desktop.Modules.Review.Views.Quality"
+        Title="EEG 信号质量评估中心（原始 vs 处理后）"
+        Width="1220" Height="780" MinWidth="960" MinHeight="620"
+        WindowStartupLocation="CenterOwner"
+        Background="#F6F8FB"
+        FontFamily="Microsoft YaHei UI">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+            <Style x:Key="QualityKpiCardStyle" TargetType="Border">
+                <Setter Property="Background" Value="#FFFFFF" />
+                <Setter Property="BorderBrush" Value="#E2E8F0" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="Padding" Value="14,10" />
+            </Style>
+
+            <Style x:Key="QualityColumnHeaderStyle" TargetType="DataGridColumnHeader">
+                <Setter Property="Background" Value="#F8FAFC" />
+                <Setter Property="Foreground" Value="#475569" />
+                <Setter Property="FontSize" Value="11.5" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Padding" Value="8,7" />
+                <Setter Property="BorderBrush" Value="#E2E8F0" />
+                <Setter Property="BorderThickness" Value="0,0,0,1" />
+                <Setter Property="HorizontalContentAlignment" Value="Left" />
+            </Style>
+
+            <Style x:Key="QualityCellStyle" TargetType="DataGridCell">
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="8,0" />
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="DataGridCell">
+                            <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <Trigger Property="IsSelected" Value="True">
+                        <Setter Property="Foreground" Value="#0F172A" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="QualityRowStyle" TargetType="DataGridRow">
+                <Setter Property="Background" Value="#FFFFFF" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Background" Value="#F8FAFC" />
+                    </Trigger>
+                    <Trigger Property="IsSelected" Value="True">
+                        <Setter Property="Background" Value="#EFF6FF" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="QualityGridStyle" TargetType="DataGrid">
+                <Setter Property="Background" Value="#FFFFFF" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="RowHeight" Value="34" />
+                <Setter Property="GridLinesVisibility" Value="Horizontal" />
+                <Setter Property="HorizontalGridLinesBrush" Value="#F1F5F9" />
+                <Setter Property="HeadersVisibility" Value="Column" />
+                <Setter Property="AutoGenerateColumns" Value="False" />
+                <Setter Property="IsReadOnly" Value="True" />
+                <Setter Property="SelectionMode" Value="Single" />
+                <Setter Property="SelectionUnit" Value="FullRow" />
+                <Setter Property="CanUserAddRows" Value="False" />
+                <Setter Property="CanUserDeleteRows" Value="False" />
+                <Setter Property="CanUserResizeRows" Value="False" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="ColumnHeaderStyle" Value="{StaticResource QualityColumnHeaderStyle}" />
+                <Setter Property="CellStyle" Value="{StaticResource QualityCellStyle}" />
+                <Setter Property="RowStyle" Value="{StaticResource QualityRowStyle}" />
+            </Style>
         </ResourceDictionary>
     </Window.Resources>
+
     <Grid Margin="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -18,75 +97,220 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+        <!-- Row 0: Clean Header Bar -->
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,10">
             <DockPanel LastChildFill="True">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="处理后低通:" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11.5" Foreground="#475569" />
-                    <ComboBox Width="76" ItemsSource="{Binding HighHzOptions}" SelectedItem="{Binding SelectedHighHz}" Margin="0,0,10,0" />
+                    <TextBlock Text="处理后低通" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11.5" Foreground="#475569" />
+                    <ComboBox Width="172" Height="28"
+                              ItemsSource="{Binding HighHzOptionItems}"
+                              DisplayMemberPath="Label"
+                              SelectedValuePath="Value"
+                              SelectedValue="{Binding SelectedHighHz, Mode=TwoWay}"
+                              Style="{StaticResource AnalysisHeaderComboBoxStyle}"
+                              Margin="0,0,10,0"
+                              ToolTip="50 Hz 工频污染比需要 52–54 Hz 旁带，建议选择 70 Hz 以便对比处理前后工频。" />
                     <Button Content="运行质量评估" Click="OnAssessClick"
-                            Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="28" Padding="12,0" Margin="0,0,6,0" />
+                            Style="{StaticResource ModernDialogPrimaryButtonStyle}" Height="28" Padding="14,0" FontSize="12" Margin="0,0,6,0" />
                     <Button Content="导出 CSV + JSON" Click="OnExportClick" IsEnabled="{Binding CanExport}"
-                            Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="28" Padding="12,0" />
+                            Style="{StaticResource ModernDialogSecondaryButtonStyle}" Height="28" Padding="12,0" FontSize="12" />
                 </StackPanel>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="{Binding ConditionBanner}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding StatusText}" FontSize="11.5" Foreground="#475569" Margin="0,2,0,0" />
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="EEG 信号质量评估（原始 vs 处理后）" FontSize="14.5" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" />
+                    <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6"
+                            Padding="8,3" Margin="12,0,0,0" VerticalAlignment="Center"
+                            Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}"
+                            ToolTip="{Binding ProvenanceTooltip}">
+                        <TextBlock Text="{Binding RecordingMetaSummary}" FontSize="11" Foreground="#475569" FontWeight="Medium" />
+                    </Border>
                 </StackPanel>
             </DockPanel>
         </Border>
 
-        <Border Grid.Row="1" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,0,8">
-            <TextBlock Text="{Binding InterpretationNotice}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
+        <!-- Row 1: Slim Scientific Boundary Notice -->
+        <Border Grid.Row="1" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="8" Margin="0,0,0,10" ClipToBounds="True">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3.5" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Rectangle Grid.Column="0" Fill="#F59E0B" />
+                <TextBlock Grid.Column="1" Text="{Binding InterpretationNotice}" FontSize="11" Foreground="#92400E"
+                           Padding="10,7" TextWrapping="Wrap" LineHeight="16.5" />
+            </Grid>
         </Border>
 
+        <!-- Row 2: Body (Loading / Empty / Results Workspace) -->
         <Grid Grid.Row="2" Margin="0,0,0,8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1.2*" />
-                <ColumnDefinition Width="10" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-
-            <DataGrid Grid.Column="0" ItemsSource="{Binding ChannelRows}" AutoGenerateColumns="False" IsReadOnly="True"
-                      Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" RowHeight="26" HeadersVisibility="Column">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="通道" Binding="{Binding Channel}" Width="68" FontWeight="SemiBold" />
-                    <DataGridTextColumn Header="原始覆盖" Binding="{Binding RawCoverage}" Width="70" />
-                    <DataGridTextColumn Header="有效覆盖" Binding="{Binding EffectiveCoverage}" Width="70" />
-                    <DataGridTextColumn Header="有效时长" Binding="{Binding EffectiveDuration}" Width="72" />
-                    <DataGridTextColumn Header="原始工频" Binding="{Binding RawLineNoise}" Width="82" />
-                    <DataGridTextColumn Header="处理后工频" Binding="{Binding ProcLineNoise}" Width="96" />
-                    <DataGridTextColumn Header="差值" Binding="{Binding DeltaLineNoise}" Width="76" />
-                    <DataGridTextColumn Header="共同样本" Binding="{Binding CommonValidSamples}" Width="72" />
-                    <DataGridTextColumn Header="说明 / 原因" Binding="{Binding StatusNote}" Width="*" />
-                </DataGrid.Columns>
-            </DataGrid>
-
-            <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="8">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Text="时间窗 × 通道异常热图（点击格子跳回波形绝对时间）"
-                               FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6" />
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <ItemsControl ItemsSource="{Binding HeatmapCells}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Button Margin="2" Padding="4,2" MinWidth="54" Height="26"
-                                            Background="{Binding FillHex}" Foreground="#FFFFFF" BorderThickness="0"
-                                            FontSize="10" Content="{Binding Label}" ToolTip="{Binding Tooltip}"
-                                            Click="OnHeatmapCellClick" Tag="{Binding}" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
-                </DockPanel>
+            <!-- Unified Loading Surface -->
+            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10"
+                    Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
+                    <ProgressBar Style="{StaticResource AnalysisLoadingBarStyle}" HorizontalAlignment="Center" />
+                    <TextBlock Text="正在评估原始与处理后信号质量…" FontSize="12" Foreground="#64748B"
+                               HorizontalAlignment="Center" Margin="0,12,0,0" />
+                </StackPanel>
             </Border>
+
+            <!-- Empty / Error State -->
+            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10"
+                    Visibility="{Binding ShowEmptyState, Converter={StaticResource BoolToVis}}">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="32">
+                    <TextBlock Text="{Binding StatusText}" FontSize="13" FontWeight="Medium" Foreground="#334155"
+                               HorizontalAlignment="Center" TextWrapping="Wrap" MaxWidth="460" TextAlignment="Center" />
+                    <TextBlock Text="点击右上角「运行质量评估」即可对比原始采集与处理后的各通道质量。" FontSize="11.5"
+                               Foreground="#64748B" HorizontalAlignment="Center" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Results Workspace -->
+            <Grid Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- 4 Factual Summary KPI Cards (No Composite Score) -->
+                <UniformGrid Grid.Row="0" Columns="4" Margin="0,0,0,10">
+                    <Border Style="{StaticResource QualityKpiCardStyle}" Margin="0,0,8,0">
+                        <StackPanel>
+                            <TextBlock Text="有效样本覆盖（中位）" FontSize="11" Foreground="#64748B" />
+                            <TextBlock Text="{Binding KpiCoverageValue}" FontSize="20" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,3,0,2" />
+                            <TextBlock Text="{Binding KpiCoverageSubtext}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource QualityKpiCardStyle}" Margin="0,0,8,0">
+                        <StackPanel>
+                            <TextBlock Text="原始 50 Hz 工频（中位）" FontSize="11" Foreground="#64748B" />
+                            <TextBlock Text="{Binding KpiLineNoiseValue}" FontSize="20" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,3,0,2" />
+                            <TextBlock Text="{Binding KpiLineNoiseSubtext}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource QualityKpiCardStyle}" Margin="0,0,8,0">
+                        <StackPanel>
+                            <TextBlock Text="最大峰峰值（中位）" FontSize="11" Foreground="#64748B" />
+                            <TextBlock Text="{Binding KpiPtpValue}" FontSize="20" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,3,0,2" />
+                            <TextBlock Text="{Binding KpiPtpSubtext}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource QualityKpiCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="疑似伪迹 / 桥接提示" FontSize="11" Foreground="#64748B" />
+                            <TextBlock Text="{Binding KpiHintsValue}" FontSize="20" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,3,0,2" />
+                            <TextBlock Text="{Binding KpiHintsSubtext}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
+                <!-- Split View: Left Channel Table | Right 2D Matrix Heatmap -->
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.15*" MinWidth="480" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="1*" MinWidth="360" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left Card: Clean Channel Comparison Table -->
+                    <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" ClipToBounds="True">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="12,9">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Text="悬停行查看样本与详细原因" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center" />
+                                    <TextBlock Text="通道质量对比（原始 vs 处理后）" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </Border>
+                            <DataGrid Style="{StaticResource QualityGridStyle}"
+                                      ItemsSource="{Binding ChannelRows}"
+                                      SelectedValuePath="Channel"
+                                      SelectedValue="{Binding SelectedChannel, Mode=TwoWay}">
+                                <DataGrid.RowStyle>
+                                    <Style TargetType="DataGridRow" BasedOn="{StaticResource QualityRowStyle}">
+                                        <Setter Property="ToolTip" Value="{Binding DetailTooltip}" />
+                                    </Style>
+                                </DataGrid.RowStyle>
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="通道" Binding="{Binding Channel}" Width="74" FontWeight="SemiBold" Foreground="#0F172A" />
+                                    <DataGridTextColumn Header="有效覆盖" Binding="{Binding EffectiveCoverage}" Width="68" Foreground="#334155" />
+                                    <DataGridTextColumn Header="峰峰值 (原→处)" Binding="{Binding PtpComparison}" Width="112" Foreground="#334155" />
+                                    <DataGridTemplateColumn Header="原始工频" Width="76">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding RawLineNoise}" Foreground="{Binding RawLineNoiseBrushHex}" FontWeight="Medium" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="处理后工频" Width="104">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding ProcLineNoise}" Foreground="{Binding ProcLineNoiseBrushHex}" FontSize="11.5" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="工频变化" Width="76">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding DeltaLineNoise}" Foreground="{Binding DeltaLineNoiseBrushHex}" FontWeight="Medium" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="异常与疑似提示" Width="*" MinWidth="140">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{Binding StatusBadgeBgHex}" CornerRadius="5" Padding="7,3"
+                                                        HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding StatusNote}" Foreground="{Binding StatusBadgeFgHex}"
+                                                               FontSize="11" TextTrimming="CharacterEllipsis" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </Border>
+
+                    <GridSplitter Grid.Column="1" Width="10" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeWE" />
+
+                    <!-- Right Card: True 2D Channel x Time-Window Matrix Heatmap -->
+                    <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" ClipToBounds="True">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="12,9">
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Rectangle Width="8" Height="8" RadiusX="2" RadiusY="2" Fill="#10B981" Margin="0,0,3,0" />
+                                        <TextBlock Text="正常" FontSize="10.5" Foreground="#64748B" Margin="0,0,8,0" />
+                                        <Rectangle Width="8" Height="8" RadiusX="2" RadiusY="2" Fill="#F59E0B" Margin="0,0,3,0" />
+                                        <TextBlock Text="工频/幅值" FontSize="10.5" Foreground="#64748B" Margin="0,0,8,0" />
+                                        <Rectangle Width="8" Height="8" RadiusX="2" RadiusY="2" Fill="#EA580C" Margin="0,0,3,0" />
+                                        <TextBlock Text="拒收" FontSize="10.5" Foreground="#64748B" Margin="0,0,8,0" />
+                                        <Rectangle Width="8" Height="8" RadiusX="2" RadiusY="2" Fill="#DC2626" Margin="0,0,3,0" />
+                                        <TextBlock Text="缺失/平直" FontSize="10.5" Foreground="#64748B" />
+                                    </StackPanel>
+                                    <TextBlock Text="时间窗 × 通道异常热图" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </Border>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="6,6,6,8">
+                                <quality:SignalQualityHeatmapControl
+                                    Cells="{Binding HeatmapCells}"
+                                    Channels="{Binding HeatmapChannels}"
+                                    RangeStartS="{Binding HeatmapStartS}"
+                                    RangeEndS="{Binding HeatmapEndS}"
+                                    HighlightedChannel="{Binding SelectedChannel}"
+                                    Revision="{Binding HeatmapRevision}"
+                                    CellClicked="OnHeatmapCellClicked" />
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Grid>
         </Grid>
 
-        <TextBlock Grid.Row="3" FontSize="11" Foreground="#64748B"
-                   Text="注：点击热图格仅定位原始波形绝对时间；是否标坏、剔除或插值完全由研究人员手动决定，系统不自动拒收。" />
+        <!-- Row 3: Footer -->
+        <DockPanel Grid.Row="3">
+            <TextBlock DockPanel.Dock="Right" FontSize="11" Foreground="#64748B"
+                       Text="点击热图格仅定位原始波形绝对时间；是否标坏、剔除或插值完全由研究人员手动决定。" />
+            <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="#475569" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
     </Grid>
 </Window>

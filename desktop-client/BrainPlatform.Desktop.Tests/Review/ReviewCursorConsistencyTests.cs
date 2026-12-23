@@ -1,6 +1,7 @@
 using BrainPlatform.Desktop.Modules.Algorithms.Api;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Modules.Review.Analysis;
+using BrainPlatform.Desktop.Modules.Montages.Domain;
 using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 using static BrainPlatform.Desktop.Tests.Review.ReviewSpectralFixture;
 
@@ -8,6 +9,67 @@ namespace BrainPlatform.Desktop.Tests.Review;
 
 public sealed partial class RecordingReviewViewModelTests
 {
+    public static IEnumerable<object[]> LinkDispatchCases() =>
+        from panel in ReviewLinkCapabilities.AllTargetPanelIds
+        from reference in new[] { "REF", "AVG", "Cz" }
+        from reject in new[] { false, true }
+        select new object[] { panel, reference, reject };
+
+    [Theory]
+    [MemberData(nameof(LinkDispatchCases))]
+    public async Task Link_dispatch_preserves_input_and_window_across_navigation(string panel, string reference, bool reject)
+    {
+        var solver = ReviewPanelCursorPolicy.IsWindowedSolverPanel(panel);
+        var (client, calls) = TrackedWindowClient(solver ? panel : "connectivity");
+        await using var vm = CursorReview(client, solver ? "rbp" : panel, clock: () => 0, reference: reference);
+        await vm.InitializeAsync();
+        if (reject)
+        {
+            vm.Preprocessing.ArtifactPolicy = "reject";
+            vm.Preprocessing.PeakToPeakUv = 120;
+        }
+        await vm.SeekAsync(32);
+        var source = solver ? "rbp" : "connectivity";
+        var snap = vm.CaptureLinkSnapshot(source, new ReviewLinkedWindow(50, 80, null, null, 500, "test"));
+        Assert.Equal(reference == "Cz" ? "REF(Cz)" : reference, snap.SelectedReference);
+        using var payload = System.Text.Json.JsonDocument.Parse(snap.PreprocessingIdentity);
+        var rejection = payload.RootElement.GetProperty("artifact_rejection");
+        Assert.Equal(reject ? "reject" : "none", rejection.GetProperty("policy").GetString());
+        if (reject) Assert.Equal(120, rejection.GetProperty("peak_to_peak_uv").GetDouble());
+        var preview = Assert.Single(vm.PreviewLinks(snap, [panel], LinkFieldScope.TimeWindow));
+        Assert.True(preview.CanApply, preview.BlockingReason);
+        await vm.ApplyLinkBatchAsync(snap, [preview], LinkApplyMode.ApplyOnce, LinkFieldScope.None);
+        var slot = vm.GetOpenSlot(panel)!;
+        Assert.Equal(ReviewTimeControl.Locked, slot.TimeControl);
+        if (panel == "source_localization")
+        {
+            Assert.True(vm.HasAcceptedLinkSource(panel), slot.DispatchNotice);
+            var result = vm.SourceLocalizationAnalysis.LatestResponse!;
+            Assert.Equal((50d, 80d), (result.StartSeconds, result.EndSeconds));
+            Assert.Equal(snap.SelectedReference, result.Provenance!.SelectedRecordingReference);
+            var sent = Assert.Single(((RbpLinkClient)client).SourceRequests);
+            Assert.Equal(snap.MontageId, sent.MontageId);
+            Assert.Equal(snap.PreprocessingIdentity, System.Text.Json.JsonSerializer.Serialize(sent.Preprocessing));
+        }
+        if (solver) Assert.Equal(1, calls());
+        vm.TogglePlayback();
+        vm.BeginTimelineDrag();
+        vm.PreviewSeek(130);
+        vm.EndTimelineDrag();
+        vm.TogglePlayback();
+        await vm.SeekAsync(290);
+        await vm.SetTemporaryWaveformMontageAsync(TemporaryMontageFixture.Create(vm.OnlineMontageSource));
+        Assert.NotNull(vm.TemporaryWaveformMontage);
+        var after = vm.CaptureLinkSnapshot(source, snap.Window);
+        Assert.Equal(snap.InputDigest, after.InputDigest);
+        var locked = vm.LinkCoordinator.GetTargetState(panel)!.LockedWindow!;
+        Assert.Equal((50d, 80d), (locked.StartSeconds, locked.EndSeconds));
+        if (solver) Assert.Equal(1, calls());
+        else Assert.Equal(50, slot.CurrentWindow!.WindowStartSeconds);
+        await vm.UnlinkTargetAsync(panel);
+        Assert.Equal(ReviewTimeControl.Independent, slot.TimeControl);
+    }
+
     [Theory]
     [InlineData("connectivity")]
     [InlineData("specparam")]
@@ -206,20 +268,36 @@ public sealed partial class RecordingReviewViewModelTests
     }
 
     private static RecordingReviewViewModel CursorReview(IAlgorithmClient client, string adapter = "rbp", PanelProvider? provider = null,
-        Func<double>? clock = null)
+        Func<double>? clock = null, string reference = "REF", PanelProvider? second = null)
     {
         var configuration = Configuration();
         var profile = Profile("采集导联", configuration);
+        var label = "F3-" + reference;
+        if (reference != "REF")
+        {
+            var average = reference == "AVG";
+            string[] negatives = average ? ["Fp1", "Fp2", "F7", "F3", "Fz", "F4", "F8", "T3", "C3", "Cz",
+                "C4", "T4", "T5", "P3", "Pz", "P4", "T6", "O1", "O2"] : [reference];
+            profile = profile with
+            {
+                Id = reference,
+                DerivedChannels = [new(label, "F3", average ? MontageNegativeKind.Mean : MontageNegativeKind.Channel, negatives, 0)]
+            };
+        }
         var catalog = new RecordingMontageCatalogResult(profile, AcquisitionMontageStatus.Available,
             new RawSignalViewDefinition(["F3"]), [new CompatibleRecordingMontage(profile)], []);
         var montage = new HistoricalMontageDescriptor(profile.Id, "r1", "fingerprint", profile.Name, true,
-            true, null, [new("F3-REF", "F3-REF", "F3", "V", true, null)], profile.Id);
+            true, null, [new(label, label, "F3", "V", true, null)], profile.Id);
         var coordinator = new ReviewAnalysisCoordinator(provider ?? new PanelProvider(adapter) { MontageCatalogue = [montage] });
-        var recording = new RegisteredRecording(Guid.NewGuid().ToString("N"), "cursor.edf", ".edf", "sha", 500, 300,
-            ["F3"], "r1", [montage]);
+        var recording = new RegisteredRecording(Guid.NewGuid().ToString("N"), "cursor.edf", ".edf", "now", 500, 300,
+            ["F3"], "sha", [montage]);
         return new RecordingReviewViewModel(new FakeReader(Manifest(configuration), 300), catalog,
-            playbackClockSeconds: clock, recordingDirectory: "_temp/unified-cursor-fixture", analysisCoordinators: [coordinator],
-            algorithmClient: client, registeredAnalysisRecording: recording);
+            playbackClockSeconds: clock, recordingDirectory: "_temp/unified-cursor-fixture", analysisCoordinators:
+                second == null ? [coordinator] : [coordinator, new ReviewAnalysisCoordinator(second)],
+            algorithmClient: client, registeredAnalysisRecording: recording)
+        {
+            LoadSourceCortexAsync = _ => Task.FromResult(SampleCortexPayload(BuildSampleFsaverageSurface()))
+        };
     }
 
     private static (IAlgorithmClient, Func<int>) TrackedWindowClient(string panel)
@@ -236,11 +314,7 @@ public sealed partial class RecordingReviewViewModelTests
             "dynamic_connectivity" => Track(new FakeDynamicConnectivityClient(), c => c.Calls),
             "envelope_cap" => Track(new FakeEnvelopeCapClient(), c => c.Calls),
             "gaussian_hmm" => Track(new FakeGaussianHmmClient(), c => c.Calls),
-            "source_localization" => Track(new FakeSourceLocalizationClient
-            {
-                GateToReturn = new("template-source-gate-v5", true, true, true, true, true, "SOURCE_MODEL_READY",
-                    "ok", "test", "fsaverage-ico5-bem3-sloreta-v1", "v1", "source_model", [], false, "manifest-sha")
-            }, c => c.AnalyzeCalls),
+            "source_localization" => Track(new RbpLinkClient(), c => c.SourceRequests.Count),
             _ => throw new ArgumentOutOfRangeException(nameof(panel))
         };
     }

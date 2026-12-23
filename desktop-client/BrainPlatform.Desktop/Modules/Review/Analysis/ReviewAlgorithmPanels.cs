@@ -46,7 +46,7 @@ internal static class ReviewAlgorithmPanels
                 },
                 (duration, rate, montage) => viewModel.RbpParameters.BuildConfig(duration, rate, montage),
                 (recording, previous, montage) => viewModel.RbpParameters.RefreshInputOptions(recording, previous, montage),
-                (response, cursor) => viewModel.RbpAnalysis.Apply(response, cursor),
+                (response, _) => viewModel.RbpAnalysis.Apply(response, response?.CursorSeconds ?? viewModel.PositionSeconds),
                 client => new RbpReviewAnalysisAdapter(client)),
             new ReviewAlgorithmPanelRegistration(montageSelection, "stft", "STFT 时频分析", ReviewAnalysisPanelKind.Stft,
                 viewModel.StftParameters, viewModel.StftAnalysis,

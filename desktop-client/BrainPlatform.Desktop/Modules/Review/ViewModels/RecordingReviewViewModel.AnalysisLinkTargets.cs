@@ -29,6 +29,7 @@ public sealed partial class RecordingReviewViewModel
         }
         if (slot is null || slot.IsClosed || LinkCoordinator.GetTargetState(targetId) != state) return;
 
+        if (!opening) slot.ClearDispatchFailure();
         // A preview can remain open while the target is edited or recomputed.
         var reuse = !opening && preview.Decision == LinkTargetDecision.ReuseResult &&
             slot.AppliedResultDigest == preview.TargetInputDigest && CanFreezeDisplayedResult(slot);
@@ -56,7 +57,11 @@ public sealed partial class RecordingReviewViewModel
         }
         else if (targetId == "rbp")
         {
-            if (!opening && (preview.EffectiveWindow is not null || slot.UnlockedRbpRunRequest is not null))
+            if (preview.EffectiveFocusChannel is { } focus &&
+                slot.ActiveRunRequest?.Config.TryGetProperty("channel", out var input) == true &&
+                !string.Equals(input.GetString(), focus, StringComparison.OrdinalIgnoreCase))
+                slot.IsStale = true;
+            if (slot.IsStale || (!opening && !reuse && (preview.EffectiveWindow is not null || slot.UnlockedRbpRunRequest is not null)))
                 await RebindLinkedRunAsync(slot);
         }
         else if (targetId == "stft")
@@ -74,8 +79,15 @@ public sealed partial class RecordingReviewViewModel
             SourceLocalizationAnalysis.MarkCurrent("已沿用当前源定位结果（输入一致）");
         }
 
-        if (LinkCoordinator.GetTargetState(targetId) == state && CanFreezeDisplayedResult(slot))
+        // The binding publishes the window before its selected topomap has finished loading.
+        if ((targetId == "rbp" && RbpAnalysis.IsTopomapSelected) ||
+            (targetId == "psd" && PsdAnalysis.IsTopomapSelected))
+            await slot.PendingTopomap;
+        if (LinkCoordinator.GetTargetState(targetId) != state || slot.IsClosed) return;
+        if (CanFreezeDisplayedResult(slot))
             slot.AppliedResultDigest = preview.TargetInputDigest;
+        else if (!slot.SupportsWindowCursorControl && state.HasLockedTime && !slot.IsAnalysisLoading)
+            slot.ReportDispatchFailure(SourceFailureMessage(targetId));
     }
 
     private void ApplyLinkedParameters(ReviewLinkTargetPreview preview)
@@ -206,19 +218,7 @@ public sealed partial class RecordingReviewViewModel
     private Task RefreshUnlinkedTargetAsync(ReviewAnalysisCardViewModel slot)
     {
         using (LinkCoordinator.BeginProgrammaticSync()) RestoreLinkedDurationOption(slot.AlgorithmId);
-        return slot.AlgorithmId switch
-        {
-        "rbp" or "psd" or "stft" => RebindLinkedRunAsync(slot),
-        "source_localization" => RefreshSourceLocalizationSlotAsync(slot, debounce: false),
-        "specparam" => RefreshSpecparamSlotAsync(slot, debounce: false),
-        "connectivity" => RefreshConnectivitySlotAsync(slot, debounce: false),
-        "dynamic_connectivity" => RefreshDynamicConnectivitySlotAsync(slot, debounce: false),
-        "envelope_cap" => RefreshEnvelopeCapSlotAsync(slot, debounce: false),
-        "gaussian_hmm" => RefreshGaussianHmmSlotAsync(slot, debounce: false),
-        "entropy" => RefreshEntropySlotAsync(slot, debounce: false),
-        "microstates" => RefreshMicrostatesSlotAsync(slot, debounce: false),
-        "pac" => RefreshPacSlotAsync(slot, debounce: false),
-        _ => Task.CompletedTask,
-        };
+        return slot.SupportsWindowCursorControl
+            ? RefreshWindowedSlotForCursorAsync(slot) : RebindLinkedRunAsync(slot);
     }
 }

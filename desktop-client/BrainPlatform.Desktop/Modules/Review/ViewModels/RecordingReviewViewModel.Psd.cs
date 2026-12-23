@@ -19,7 +19,13 @@ public sealed partial class RecordingReviewViewModel
     {
         if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot("psd") is not { } psdSlot) return;
         if (e.PropertyName == nameof(PsdReviewAnalysisViewModel.SelectedChannel))
+        {
+            if (PsdAnalysis.IsUpdatingChannels) return;
+            ReleaseEditedLink(psdSlot, channel: true);
             PsdAnalysis.RefreshDisplayedSpectrum();
+        }
+        if (e.PropertyName == nameof(PsdReviewAnalysisViewModel.SelectedTopomapBandId))
+            ReleaseEditedLink(psdSlot);
         if (e.PropertyName == nameof(PsdReviewAnalysisViewModel.SelectedScope))
         {
             if (HasLockedWindow("psd") && !PsdAnalysis.IsWindowScopeSelected)
@@ -31,7 +37,7 @@ public sealed partial class RecordingReviewViewModel
                 (psdSlot.CurrentWindow is null || psdSlot.Binding.RunId is not null))
                 _ = psdSlot.Binding.LoadAtSecondsAsync(PositionSeconds);
             if (PsdAnalysis.IsTopomapSelected)
-                _ = RefreshPsdTopomapAsync(psdSlot);
+                psdSlot.PendingTopomap = RefreshPsdTopomapAsync(psdSlot);
         }
         if (e.PropertyName is nameof(PsdReviewAnalysisViewModel.SelectedView) or
             nameof(PsdReviewAnalysisViewModel.SelectedTopomapBandId))
@@ -41,12 +47,12 @@ public sealed partial class RecordingReviewViewModel
                 if (PsdAnalysis.IsWindowScopeSelected && psdSlot.CurrentWindow is null && psdSlot.Binding?.RunId is not null)
                     _ = psdSlot.Binding.LoadAtSecondsAsync(PositionSeconds);
                 else
-                    _ = RefreshPsdTopomapAsync(psdSlot);
+                    psdSlot.PendingTopomap = RefreshPsdTopomapAsync(psdSlot);
             }
             else CancelTopomapRequest(psdSlot);
         }
-        if (e.PropertyName is nameof(PsdReviewAnalysisViewModel.SelectedChannel) or
-            nameof(PsdReviewAnalysisViewModel.SelectedTopomapBandId))
+        if (e.PropertyName == nameof(PsdReviewAnalysisViewModel.SelectedChannel) ||
+            (!PsdAnalysis.IsTopomapSelected && e.PropertyName == nameof(PsdReviewAnalysisViewModel.SelectedTopomapBandId)))
             _ = NotifyLinkSourceChangedAsync("psd");
         if (e.PropertyName == nameof(PsdReviewAnalysisViewModel.SelectedScope) &&
             PsdAnalysis.IsSummaryScopeSelected && !PsdAnalysis.IsTopomapSelected)

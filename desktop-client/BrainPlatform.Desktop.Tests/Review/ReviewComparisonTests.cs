@@ -57,7 +57,8 @@ public sealed class ReviewComparisonTests
             return Task.FromResult(new ComparisonComputeResponse(
                 "cmp-1", "req-2", "eeg-comparison-v1", "prev-dig",
                 request.SideA.RecordingId == request.SideB.RecordingId, "same_recording", null,
-                sa, sb, [new("rbp", "comparable", [], "pp", "B-A", default, [])],
+                sa, sb, [new("rbp", "comparable", [], "pp", "B-A", default, Enumerable.Range(1, 231)
+                    .Select(i => System.Text.Json.JsonSerializer.SerializeToElement(new { channel = $"C{i}" })).ToArray())],
                 "project_key,subject_key,pair_id,condition,metric,band,region_or_channel,a,b,delta,unit,direction,status,reason\n",
                 "{\"direction\":\"B-A\"}", "sha-export-123456"));
         }
@@ -106,6 +107,9 @@ public sealed class ReviewComparisonTests
         client.Delay = null;
         await vm.RunComputeAsync();
         Assert.True(vm.CanExport);
+        vm.SelectedMetricTab = "rbp";
+        Assert.Equal(231, vm.MetricRows.Count);
+        Assert.Equal("C231", vm.MetricRows[^1].RegionOrChannel);
         Assert.Contains("有效 1 导", vm.SideADisplay);
         Assert.Contains("有效 1 导", vm.SideBDisplay);
         Assert.Equal(1, client.ComputeCalls);

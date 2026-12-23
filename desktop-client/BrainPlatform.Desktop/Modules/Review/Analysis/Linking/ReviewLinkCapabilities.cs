@@ -16,12 +16,7 @@ public static class ReviewLinkCapabilities
         ("gamma", 30.0d, 50.0d, "Gamma (30–50 Hz)"),
     ];
 
-    public static IReadOnlyList<string> AllTargetPanelIds { get; } =
-    [
-        "psd", "rbp", "stft", "specparam", "source_localization",
-        "connectivity", "dynamic_connectivity", "envelope_cap", "gaussian_hmm",
-        "entropy", "microstates", "pac",
-    ];
+    public static IReadOnlyList<string> AllTargetPanelIds => ReviewPanelCursorPolicy.LinkTargets;
 
     public static bool IsLinkablePanel(string? panelId) =>
         !string.IsNullOrWhiteSpace(panelId) &&
@@ -82,6 +77,8 @@ public static class ReviewLinkCapabilities
             outcomes.Add(new("通道", LinkFieldResolutionStatus.Independent, "保持目标独立通道", "未勾选通道跟随"));
         }
 
+        if (effWindow is null && effBand is null && string.IsNullOrWhiteSpace(effChannel))
+            blockingReason ??= "没有可应用的字段，请选择目标支持的时间窗、频段或通道。";
         if (!string.IsNullOrEmpty(blockingReason))
             return new(targetPanelId, runtime.DisplayName, LinkTargetDecision.Blocked, outcomes, blockingReason, false, blockingReason, null, null, null, string.Empty);
 
@@ -95,50 +92,36 @@ public static class ReviewLinkCapabilities
     internal static double ConnectivityEpochSeconds(string? band) =>
         string.Equals(band, "delta", StringComparison.OrdinalIgnoreCase) ? 5d : 2d;
 
-    internal static string? ConnectivityWindowError(string? band, double span)
-    {
-        var min = 5 * ConnectivityEpochSeconds(band);
-        return span < min - 1e-9 || span > 300
-            ? $"静态功能连接当前频段需要 {min:F0}–300 s，至少包含 5 个完整分段（当前 {span:F3} s）。"
-            : null;
-    }
+    internal static string? ConnectivityWindowError(string? band, double span) =>
+        ReviewWindowResolver.DurationError("connectivity", span, band);
 
     private static (LinkFieldOutcome Outcome, ReviewLinkedWindow? Window, string? BlockReason) EvaluateTimeWindow(
         string targetPanelId, ReviewAnalysisLinkSnapshot snapshot, ReviewLinkTargetRuntimeInfo runtime, bool inheritBand)
     {
-        var w = snapshot.Window;
+        var w = snapshot.Window.OnSampleGrid();
         if (!w.IsValid)
             return (new("时间窗", LinkFieldResolutionStatus.Blocked, "无效区间", "来源时间窗无效。"), null, "来源时间窗无效。");
-        if (runtime.RecordingDurationSeconds > 0 && w.EndSeconds > runtime.RecordingDurationSeconds + 0.05d)
+        if (runtime.RecordingDurationSeconds > 0 && w.EndSeconds > runtime.RecordingDurationSeconds + 1e-9)
             return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, $"超出录音长度 {runtime.RecordingDurationSeconds:F1} s"), null, $"请求区间超出录音时长 {runtime.RecordingDurationSeconds:F1} s，请显式调整窗口。");
 
         var span = w.DurationSeconds;
         var effectiveFiveBand = (inheritBand ? MatchStandardFiveBandId(snapshot.Band) : null)
             ?? runtime.CurrentBandId?.Trim().ToLowerInvariant();
+        if (targetPanelId == "source_localization")
+        {
+            if (!runtime.SourceLocalizationGateAvailable)
+                return (new("时间窗", LinkFieldResolutionStatus.Blocked, "门禁未开放", runtime.SourceLocalizationGateReason ?? "模板源定位门禁未通过"), null, runtime.SourceLocalizationGateReason ?? "模板源定位门禁未通过。");
+            if (inheritBand && snapshot.Band is { HasExplicitBounds: true } b &&
+                TryMapSourceLocalizationBand(b.BandId, b.LowHz!.Value, b.HighHz!.Value, out var mappedId, out _))
+                effectiveFiveBand = mappedId;
+        }
+        if (ReviewWindowResolver.DurationError(targetPanelId, span, effectiveFiveBand,
+                runtime.SlidingWindowSeconds, runtime.SlidingStepSeconds) is { } error)
+            return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, error), null, error);
+
         switch (targetPanelId)
         {
-            case "source_localization":
-                if (!runtime.SourceLocalizationGateAvailable)
-                    return (new("时间窗", LinkFieldResolutionStatus.Blocked, "门禁未开放", runtime.SourceLocalizationGateReason ?? "模板源定位门禁未通过"), null, runtime.SourceLocalizationGateReason ?? "模板源定位门禁未通过。");
-                if (span < 4.0d || span > 60.0d)
-                    return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, "源定位要求 4–60 s 区间，请显式改窗（禁止偷换窗口）"), null, $"3D 源定位要求 4–60 s 区间（当前 {span:F1} s），请在上方显式调整窗口。");
-                var slBandId = (inheritBand && snapshot.Band is { HasExplicitBounds: true } b &&
-                    TryMapSourceLocalizationBand(b.BandId, b.LowHz!.Value, b.HighHz!.Value, out var mappedId, out _))
-                    ? mappedId
-                    : runtime.CurrentBandId?.Trim().ToLowerInvariant();
-                if (slBandId is "delta" or "theta")
-                {
-                    var minBandS = slBandId == "delta" ? 10.0d : 5.0d;
-                    if (span < minBandS)
-                        return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, $"{slBandId} 频段至少需要 {minBandS:F0} s"), null, $"3D 源定位 {slBandId} 频段至少需要 {minBandS:F0} s 有效窗口（当前 {span:F1} s）。");
-                }
-                return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, "锁定整窗半开区间 [start,end)，脱离播放游标"), w, null);
-
-            case "specparam" when span < 4.0d:
-                return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, "Specparam 至少需要 4 s"), null, $"Specparam 至少需要 4.0 s（当前 {span:F1} s）。");
             case "connectivity":
-                if (ConnectivityWindowError(effectiveFiveBand, span) is { } error)
-                    return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, error), null, error);
                 var epoch = ConnectivityEpochSeconds(effectiveFiveBand);
                 var used = Math.Floor((span + 1e-9) / epoch) * epoch;
                 var label = span - used > 1e-9
@@ -146,17 +129,7 @@ public static class ReviewLinkCapabilities
                     : w.RangeLabel;
                 return (new("时间窗", LinkFieldResolutionStatus.Applied, label, "按完整分段计算，以返回的实际窗口为准"), w, null);
             case "dynamic_connectivity":
-                var dynWinMin = Math.Max(5 * ConnectivityEpochSeconds(effectiveFiveBand), runtime.SlidingWindowSeconds);
-                var dynTotalMin = dynWinMin + Math.Max(1.0d, runtime.SlidingStepSeconds);
-                if (span < dynTotalMin)
-                    return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, $"动态连接至少需 {dynTotalMin:F0} s（≥2 滑窗）"), null, $"动态连接至少需要 {dynTotalMin:F0} s 以形成 2 个以上滑窗（当前 {span:F1} s）。");
                 return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, $"锁定区间（滑窗 {runtime.SlidingWindowSeconds:F0}s / 步长 {runtime.SlidingStepSeconds:F0}s 独立）"), w, null);
-            case "envelope_cap" or "gaussian_hmm" when span < 30.0d:
-                return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, "至少需要 30 s 区间"), null, $"{runtime.DisplayName} 至少需要 30 s 有效区间（当前 {span:F1} s）。");
-            case "entropy" when span < 20.0d:
-                return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, "熵值地图至少需要 20 s"), null, $"熵值复杂度地图至少需要 20 s（当前 {span:F1} s）。");
-            case "microstates" or "pac" when span < 10.0d:
-                return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, "至少需要 10 s 区间"), null, $"{runtime.DisplayName} 至少需要 10 s（当前 {span:F1} s）。");
             case "psd" or "rbp" or "stft":
                 return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, "按指定区间请求结果，输入一致时可复用缓存"), w, null);
             default:
@@ -232,10 +205,10 @@ public static class ReviewLinkCapabilities
             return (new("通道", LinkFieldResolutionStatus.Independent, "未指定焦点通道", "保持目标默认展示"), null, null);
 
         if (targetPanelId == "source_localization")
-            return (new("通道", LinkFieldResolutionStatus.Independent, $"{ch}（仅观察）· 19 导 CAR 求解", $"{ch} 仅作观察焦点，禁止单导反演；求解固定使用有效 19 导与平均参考投影"), null, null);
+            return (new("通道", LinkFieldResolutionStatus.Independent, $"{ch}（仅观察）· 要求 19 导 CAR 求解", $"{ch} 仅作观察焦点，禁止单导反演；求解固定使用有效 19 导与平均参考投影"), null, null);
 
         if (targetPanelId is "connectivity" or "dynamic_connectivity" or "envelope_cap" or "gaussian_hmm" or "microstates")
-            return (new("通道", LinkFieldResolutionStatus.Independent, $"全皮层通道 ({runtime.CorticalChannels.Count} 导)", "多导联全脑分析不使用单导焦点覆盖求解通道集"), null, null);
+            return (new("通道", LinkFieldResolutionStatus.Independent, $"多导分析（实际通道由后端筛选）", "多导联全脑分析不使用单导焦点覆盖求解通道集"), null, null);
 
         var matched = runtime.AvailableChannels.FirstOrDefault(c => string.Equals(c, ch, StringComparison.OrdinalIgnoreCase))
             ?? runtime.AvailableChannels.FirstOrDefault(c => string.Equals(StripRefSuffix(c), StripRefSuffix(ch), StringComparison.OrdinalIgnoreCase));

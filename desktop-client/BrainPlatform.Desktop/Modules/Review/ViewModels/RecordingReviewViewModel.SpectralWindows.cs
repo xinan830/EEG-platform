@@ -85,6 +85,9 @@ public sealed partial class RecordingReviewViewModel
                 request.Token.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(psd, slot.Binding) || !ReferenceEquals(rbp, slot.SpectralRbpBinding) || slot.IsClosed) return;
                 slot.PreparedSpectralWindow = preparedForPublication;
+                if (psd.LoadFailure is { } psdError) slot.ReportDispatchFailure(psdError);
+                else if (rbp.LoadFailure is { } rbpError) slot.ReportDispatchFailure(rbpError);
+                else slot.ClearDispatchFailure();
                 var sourceMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
                 slot.SpectralSourcesLoading = false;
                 sourcesReady.TrySetResult();
@@ -118,6 +121,7 @@ public sealed partial class RecordingReviewViewModel
                     CustomFrequencyInspection.Clear($"窗口数值不可用：{exception.Message}");
                 if (slot.AlgorithmId == SpectralValuesPanelId)
                     SpectralValues.Clear($"窗口数值不可用：{exception.Message}");
+                slot.ReportDispatchFailure(exception.Message);
                 DesktopLog.Error($"review_spectral_publication_failed review_session_id={ReviewSessionId:N} recording_id={recordingId}", exception);
             }
         }

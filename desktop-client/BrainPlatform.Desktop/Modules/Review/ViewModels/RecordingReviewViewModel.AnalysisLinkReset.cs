@@ -1,3 +1,5 @@
+using BrainPlatform.Desktop.Modules.Review.Analysis;
+
 namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
 
 public sealed partial class RecordingReviewViewModel
@@ -6,7 +8,6 @@ public sealed partial class RecordingReviewViewModel
     {
         ++syncGeneration;
         activeSyncLayout = null;
-        deferredLinkResults.Clear();
         LinkCoordinator.ResetSession();
         if (RbpAnalysis.IsWindowLocked)
             RbpAnalysis.UnlockWindow();
@@ -27,9 +28,10 @@ public sealed partial class RecordingReviewViewModel
                  slot.UnlockedRbpRunRequest is not null))
             .ToArray();
 
-        deferredLinkResults.Clear();
         LinkCoordinator.ResetSession();
-        foreach (var slot in slotsToRestore)
+        await Task.WhenAll(slotsToRestore.Select(RestoreAsync));
+
+        async Task RestoreAsync(ReviewAnalysisCardViewModel slot)
         {
             if (slot.SupportsWindowCursorControl && restoringPanels?.Contains(slot.AlgorithmId) == true)
             {
@@ -39,7 +41,7 @@ public sealed partial class RecordingReviewViewModel
                 slot.ClearComputedWindowRange();
                 slot.IsStale = true;
                 using (LinkCoordinator.BeginProgrammaticSync()) RestoreLinkedDurationOption(slot.AlgorithmId);
-                continue;
+                return;
             }
             await RefreshUnlinkedTargetAsync(slot);
         }

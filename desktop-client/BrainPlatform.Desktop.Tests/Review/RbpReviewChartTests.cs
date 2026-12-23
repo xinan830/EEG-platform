@@ -189,6 +189,29 @@ public sealed class RbpReviewChartTests
                 Assert.IsType<Grid>(shell.Template.FindName("PART_StatusRow", shell)).Visibility);
         });
 
+    [Fact]
+    public void Locked_review_uses_five_actual_band_columns_then_restores_history() => ReviewTimelineNavigatorTests.OnSta(() =>
+    {
+        var model = new RbpReviewAnalysisViewModel();
+        model.InitializeChannels(Enumerable.Range(1, 21).Select(i => $"CH{i}"));
+        model.LockWindow(50, 80);
+        model.Apply(RbpReviewPresentationTests.LockedResult(), 52);
+        var panel = new RbpReviewAnalysisPanel { DataContext = new { RbpAnalysis = model, PositionSeconds = 52d } };
+        Arrange(panel, 640);
+        LoadCharts(panel);
+        var chart = Descendants<RbpChart>(panel).First();
+        Assert.False(chart.IsStackedHistory);
+        var surface = Assert.IsType<SciChartSurface>(chart.Content);
+        Assert.Equal(5, surface.RenderableSeries.Count);
+        var alpha = Assert.IsType<XyDataSeries<double, double>>(surface.RenderableSeries[2].DataSeries);
+        Assert.Equal(0.6, Assert.Single(alpha.YValues));
+        model.UnlockWindow();
+        model.Apply(RbpReviewPresentationTests.Ready(30), 30);
+        Arrange(panel, 640);
+        LoadCharts(panel);
+        Assert.True(Descendants<RbpChart>(panel).First().IsStackedHistory);
+    });
+
     private static void Arrange(FrameworkElement element, double height)
     {
         element.Measure(new Size(620, height));

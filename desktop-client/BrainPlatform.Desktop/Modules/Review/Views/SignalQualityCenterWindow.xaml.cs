@@ -1,7 +1,6 @@
 using System.IO;
 using System.Text;
 using System.Windows;
-using System.Windows.Controls;
 using BrainPlatform.Desktop.Modules.Review.ViewModels;
 using Microsoft.Win32;
 
@@ -10,21 +9,26 @@ namespace BrainPlatform.Desktop.Modules.Review.Views;
 public partial class SignalQualityCenterWindow : Window
 {
     private readonly SignalQualityCenterViewModel viewModel;
+    private bool initialAssessStarted;
 
     public SignalQualityCenterWindow(SignalQualityCenterViewModel viewModel)
     {
         this.viewModel = viewModel;
         DataContext = viewModel;
         InitializeComponent();
+        Loaded += OnWindowLoaded;
+    }
+
+    private async void OnWindowLoaded(object sender, RoutedEventArgs e)
+    {
+        if (initialAssessStarted || viewModel.HasResult || viewModel.IsBusy) return;
+        initialAssessStarted = true;
+        await viewModel.AssessAsync();
     }
 
     private async void OnAssessClick(object sender, RoutedEventArgs e) => await viewModel.AssessAsync();
 
-    private void OnHeatmapCellClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: SignalQualityHeatmapCell cell })
-            viewModel.SelectCell(cell);
-    }
+    private void OnHeatmapCellClicked(SignalQualityHeatmapCell cell) => viewModel.SelectCell(cell);
 
     private void OnExportClick(object sender, RoutedEventArgs e)
     {

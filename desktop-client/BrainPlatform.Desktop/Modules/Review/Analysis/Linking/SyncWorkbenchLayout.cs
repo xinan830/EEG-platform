@@ -9,7 +9,12 @@ public sealed record SyncWorkbenchPanelConfig(
     [property: JsonPropertyName("is_locked")] bool IsLocked = false,
     [property: JsonPropertyName("window_span_s")] double? WindowSpanS = null,
     [property: JsonPropertyName("band_id")] string? BandId = null,
-    [property: JsonPropertyName("follow_source_panel_id")] string? FollowSourcePanelId = null);
+    [property: JsonPropertyName("follow_source_panel_id")] string? FollowSourcePanelId = null,
+    [property: JsonPropertyName("follow_cursor")] bool? FollowCursor = null,
+    [property: JsonPropertyName("psd_scope")] string? PsdScope = null,
+    [property: JsonPropertyName("focus_channel")] string? FocusChannel = null,
+    [property: JsonPropertyName("custom_low_hz")] double? CustomLowHz = null,
+    [property: JsonPropertyName("custom_high_hz")] double? CustomHighHz = null);
 
 /// <summary>Versioned layout storing ONLY panel list, display settings, and transferable parameters (no raw data, paths, subject IDs, ICA, or results).</summary>
 public sealed record SyncWorkbenchLayout(
@@ -36,7 +41,7 @@ public sealed record SyncWorkbenchLayout(
         OptionalBandId: "alpha",
         Panels:
         [
-            new("psd", "spectrum", LinkFieldScope.None, IsLocked: false, WindowSpanS: 20.0, BandId: "alpha"),
+            new("psd", "spectrum", LinkFieldScope.None, IsLocked: true, WindowSpanS: 20.0, BandId: "alpha", PsdScope: "window"),
             new("rbp", "power_topomap", LinkFieldScope.TimeWindow | LinkFieldScope.FrequencyBand, IsLocked: false, WindowSpanS: 20.0, BandId: "alpha"),
             new("source_localization", "template_3d_rms", LinkFieldScope.TimeWindow | LinkFieldScope.FrequencyBand, IsLocked: false, WindowSpanS: 20.0, BandId: "alpha"),
             new("connectivity", "static_matrix", LinkFieldScope.TimeWindow | LinkFieldScope.FrequencyBand, IsLocked: false, WindowSpanS: 20.0, BandId: "alpha"),
@@ -55,6 +60,15 @@ public sealed record SyncWorkbenchLayout(
             return (false, "布局来源缺失或面板重复。");
         foreach (var p in Panels)
         {
+            if (p.IsLocked && p.WindowSpanS is null || p.PsdScope is not (null or "window" or "summary"))
+                return (false, "布局缺失锁定窗时长或 PSD 显示范围无效。");
+            if (p.FocusChannel is { } ch && (string.IsNullOrWhiteSpace(ch) || ch.Length > 128 ||
+                ch.Any(c => char.IsControl(c) || c is '/' or '\\' or ':')))
+                return (false, "布局焦点导联名称无效。");
+            if (p.BandId == "custom" && (p.PanelId != "source_localization" ||
+                p.CustomLowHz is not double low || p.CustomHighHz is not double high ||
+                !double.IsFinite(low) || !double.IsFinite(high) || low >= high))
+                return (false, "自定义频段缺少有效上下界，请重新设置。");
             if ((p.FollowScope & ~LinkFieldScope.All) != 0 ||
                 p.WindowSpanS is double span && (!double.IsFinite(span) || span <= 0))
                 return (false, "无效跟随范围或时间跨度。");

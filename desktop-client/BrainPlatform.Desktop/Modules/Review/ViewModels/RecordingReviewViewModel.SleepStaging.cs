@@ -102,6 +102,7 @@ public sealed partial class RecordingReviewViewModel
         if (slot.IsClosed || slot.AlgorithmId != SleepStagingPanelId) return;
         CancelSleepStagingRequest();
 
+        slot.ClearDispatchFailure();
         if (analysisAlgorithmClient is not ISleepStagingClient client)
         {
             SleepStagingAnalysis.Clear("当前客户端未配置睡眠分期服务。");
@@ -123,6 +124,7 @@ public sealed partial class RecordingReviewViewModel
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(analysisLifetime.Token, externalToken);
         sleepStagingCancellation = cts;
         var token = cts.Token;
+        using var loading = slot.BeginLoading("正在计算睡眠分期…");
 
         try
         {
@@ -176,6 +178,7 @@ public sealed partial class RecordingReviewViewModel
             if (slot.IsClosed || revision != Volatile.Read(ref sleepStagingRevision)) return;
             var msg = $"睡眠分期不可用：{ex.Message}";
             SleepStagingAnalysis.Clear(msg);
+            slot.ReportDispatchFailure(msg);
             slot.AnalysisPreparationText = msg;
             RaiseActiveSlotPreparationIfSame(slot);
         }

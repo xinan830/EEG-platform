@@ -32,6 +32,11 @@
                                UnlinkBandCommand="{Binding UnlinkBandCommand, FallbackValue={x:Null}}"
                                UnlinkChannelCommand="{Binding UnlinkChannelCommand, FallbackValue={x:Null}}"
                                UnlinkAllCommand="{Binding UnlinkAllCommand, FallbackValue={x:Null}}"
+                               IsCursorResultExpired="{Binding ShowDispatchNotice, FallbackValue=False}"
+                               ExpiredBannerText="{Binding DispatchNotice, FallbackValue=''}"
+                               RecomputeCommand="{Binding RecomputeCommand, FallbackValue={x:Null}}"
+                               IsLoading="{Binding IsPanelLoading, FallbackValue=False}"
+                               LoadingText="{Binding LoadingMessage, FallbackValue=''}"
                                CloseCommand="{Binding CloseAnalysisCommand}">
         <shared:AnalysisPanelShell.Style>
             <Style TargetType="{x:Type shared:AnalysisPanelShell}" BasedOn="{StaticResource {x:Type shared:AnalysisPanelShell}}">
@@ -174,14 +179,19 @@
                             <StackPanel Margin="0,0,0,6">
                                 <TextBlock Text="{Binding Channel}" FontSize="11" FontWeight="SemiBold" Foreground="#0F172A" />
                                 <Grid Height="120">
-                                    <rbp:RbpChart IsStackedHistory="True" ShowAxisTitles="False"
-                                                  CursorSeconds="{Binding DataContext.PositionSeconds, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    <rbp:RbpChart ShowAxisTitles="False"
                                                   Bands="{Binding Bands}" Windows="{Binding Windows}">
                                         <rbp:RbpChart.Style>
                                             <Style TargetType="rbp:RbpChart">
+                                                <Setter Property="IsStackedHistory" Value="True" />
+                                                <Setter Property="CursorSeconds" Value="{Binding DataContext.PositionSeconds, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                                 <Setter Property="VisibleStartSeconds"
                                                         Value="{Binding DataContext.AnalysisPanelStartSeconds, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                                 <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DataContext.RbpAnalysis.IsWindowLocked, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                                        <Setter Property="IsStackedHistory" Value="False" />
+                                                        <Setter Property="CursorSeconds" Value="{x:Null}" />
+                                                    </DataTrigger>
                                                     <DataTrigger Binding="{Binding DataContext.RbpAnalysis.IsFullRunLoaded, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
                                                         <Setter Property="VisibleStartSeconds" Value="0" />
                                                     </DataTrigger>

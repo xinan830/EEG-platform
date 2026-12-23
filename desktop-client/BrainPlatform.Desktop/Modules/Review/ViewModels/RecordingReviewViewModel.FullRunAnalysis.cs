@@ -28,7 +28,7 @@ public sealed partial class RecordingReviewViewModel
                 _ => slot.AnalysisPreparationText,
             };
             UpdateFullRunProgressText(slot, text);
-        }, cancellationToken);
+        }, cancellationToken).WaitAsync(cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
         var binding = CreateSlotBinding(slot, coordinator);
@@ -64,17 +64,17 @@ public sealed partial class RecordingReviewViewModel
         switch (slot.AlgorithmId)
         {
             case "meditation_feedback" or "brainbeat_individualized" or "fatigue_index":
-                var individualized = await slot.Coordinator.LoadStructuredPreviewAsync(runId, FullRunStructuredMaxCells, cancellationToken, pageProgress);
+                var individualized = await slot.Coordinator.LoadStructuredPreviewAsync(runId, FullRunStructuredMaxCells, cancellationToken, pageProgress).WaitAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 ResolveIndividualized(slot.AlgorithmId)!.LoadFull(individualized, PositionSeconds);
                 break;
             case "cortical_hai":
-                var cortical = await slot.Coordinator.LoadStructuredPreviewAsync(runId, FullRunStructuredMaxCells, cancellationToken, pageProgress);
+                var cortical = await slot.Coordinator.LoadStructuredPreviewAsync(runId, FullRunStructuredMaxCells, cancellationToken, pageProgress).WaitAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 CorticalHaiAnalysis.LoadFull(cortical, PositionSeconds);
                 break;
             case "psd":
-                var summary = await slot.Coordinator.LoadPsdSummaryAsync(runId, cancellationToken);
+                var summary = await slot.Coordinator.LoadPsdSummaryAsync(runId, cancellationToken).WaitAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 PsdAnalysis.ApplyFullRunSummary(summary);
                 if (PsdAnalysis.IsWindowScopeSelected)
@@ -86,7 +86,7 @@ public sealed partial class RecordingReviewViewModel
             case "rbp":
                 {
                     var structured = await slot.Coordinator.LoadStructuredPreviewAsync(
-                        runId, FullRunStructuredMaxCells, cancellationToken, pageProgress);
+                        runId, FullRunStructuredMaxCells, cancellationToken, pageProgress).WaitAsync(cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
                     RbpAnalysis.ApplyFullRun(runId, structured, PositionSeconds);
                     if (RbpAnalysis.IsTopomapSelected)
@@ -97,7 +97,7 @@ public sealed partial class RecordingReviewViewModel
             case "stft":
                 {
                     var structured = await slot.Coordinator.LoadStructuredPreviewAsync(
-                        runId, FullRunStructuredMaxCells, cancellationToken, pageProgress);
+                        runId, FullRunStructuredMaxCells, cancellationToken, pageProgress).WaitAsync(cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
                     StftAnalysis.ApplyFullRun(runId, structured, PositionSeconds);
                 }

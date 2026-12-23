@@ -31,9 +31,11 @@
                                UnlinkBandCommand="{Binding UnlinkBandCommand, FallbackValue={x:Null}}"
                                UnlinkChannelCommand="{Binding UnlinkChannelCommand, FallbackValue={x:Null}}"
                                UnlinkAllCommand="{Binding UnlinkAllCommand, FallbackValue={x:Null}}"
-                               IsCursorResultExpired="{Binding IsCursorResultExpired, FallbackValue=False}"
-                               ExpiredBannerText="{Binding ExpiredBannerText, FallbackValue=''}"
-                               RecomputeCommand="{Binding RecomputeCommand, FallbackValue={x:Null}}">
+                               IsCursorResultExpired="{Binding ShowDispatchNotice, FallbackValue=False}"
+                               ExpiredBannerText="{Binding DispatchNotice, FallbackValue=''}"
+                               RecomputeCommand="{Binding RecomputeCommand, FallbackValue={x:Null}}"
+                               IsLoading="{Binding IsPanelLoading, FallbackValue=False}"
+                               LoadingText="{Binding LoadingMessage, FallbackValue=''}">
         <shared:AnalysisPanelShell.HeaderContent>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ComboBox ItemsSource="{Binding DynamicConnectivityAnalysis.MetricOptions}" SelectedValuePath="Id" DisplayMemberPath="Label"
@@ -65,7 +67,7 @@
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                             <CheckBox Content="边标准化 (z-score)" IsChecked="{Binding DynamicConnectivityAnalysis.StandardizeEdges, Mode=TwoWay}"
                                       FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,12,0" />
-                            <CheckBox Content="跟随游标" IsChecked="{Binding FollowCursor, Mode=TwoWay}"
+                            <CheckBox Content="跟随游标" IsChecked="{Binding DisplayFollowCursor, Mode=TwoWay}"
                                       IsEnabled="{Binding IsFollowCursorEnabled}" ToolTip="{Binding FollowCursorToolTip}"
                                       ToolTipService.ShowOnDisabled="True"
                                       FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Margin="0,0,10,0" />

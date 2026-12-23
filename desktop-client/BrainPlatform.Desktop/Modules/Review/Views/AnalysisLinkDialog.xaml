@@ -35,7 +35,8 @@
         <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,10">
             <StackPanel>
                 <DockPanel LastChildFill="True" Margin="0,0,0,8">
-                    <CheckBox DockPanel.Dock="Right" Content="同录音持续跟随" IsChecked="{Binding FollowSource}" FontSize="11.5" VerticalAlignment="Center" />
+                    <CheckBox DockPanel.Dock="Right" Content="同录音持续跟随" IsChecked="{Binding FollowSource}" FontSize="11.5" VerticalAlignment="Center"
+                              ToolTip="持续同步来源结果。手动改过的时间窗将保持窗长，点击或拖动松手后以主游标为中心移动；播放时暂停重算，暂停后更新。" />
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="传递字段：" FontSize="11.5" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <CheckBox Content="时间窗" IsChecked="{Binding LinkTime}" Margin="0,0,12,0" FontSize="11.5" />

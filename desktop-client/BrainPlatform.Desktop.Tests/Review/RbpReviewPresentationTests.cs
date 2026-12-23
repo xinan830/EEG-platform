@@ -219,6 +219,51 @@ public sealed class RbpReviewPresentationTests
         Assert.Equal("绝对功率", new TopomapPowerTypeOption("absolute", "绝对功率").ToString());
     }
 
+    internal static WindowPreviewResponse LockedResult() => Ready(80) with
+    {
+        Window = new WindowPreviewWindow("linked", 0, 10000, 16000, "ready", "clean", []),
+        WindowStartSeconds = 50,
+    };
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(52)]
+    [InlineData(79)]
+    [InlineData(80)]
+    [InlineData(110)]
+    public void Locked_rbp_displays_only_the_accepted_window_regardless_of_panel_open_time(double cursor)
+    {
+        var model = new RbpReviewAnalysisViewModel();
+        model.Apply(Ready(45), 45);
+        model.LockWindow(50, 80);
+        model.Apply(LockedResult(), cursor);
+        Assert.True(model.HasResult);
+        Assert.Equal((50d, 80d), model.DisplayedWindowRange);
+        Assert.Equal(0.6, model.Bands[2].Share);
+        Assert.Single(model.Trend);
+        Assert.All(model.ChannelHistories, history => Assert.Single(history.Windows));
+        model.UpdateCursor(30);
+        Assert.Equal((50d, 80d), model.CurrentCursorWindowRange);
+        Assert.True(model.HasResult);
+    }
+
+    [Theory]
+    [InlineData("rejected")]
+    [InlineData("unavailable")]
+    [InlineData("available")]
+    public void Invalid_locked_result_cannot_reuse_a_previous_success(string status)
+    {
+        var model = new RbpReviewAnalysisViewModel();
+        model.LockWindow(50, 80);
+        model.Apply(LockedResult(), 80);
+        model.Apply(status == "available" ? Ready(80) : LockedResult() with { Status = status }, 85);
+        Assert.False(model.HasResult);
+        Assert.Null(model.DisplayedWindowRange);
+        Assert.Empty(model.ChannelHistories);
+        Assert.Empty(model.Trend);
+        Assert.DoesNotContain("已锁定", model.LockedWindowText);
+    }
+
     [Fact]
     public void Linked_interval_is_pinned_only_when_backend_returns_the_same_actual_range()
     {

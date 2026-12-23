@@ -129,6 +129,7 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
         }
     }
 
+    internal bool IsUpdatingChannels => updatingChannels || channelSelection.IsRefreshing;
     public void SetChannels(IEnumerable<string> value)
     {
         var options = value.ToArray();
@@ -165,7 +166,7 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
     public void RefreshDisplayedSpectrum()
     {
         // A result-driven selection change must not reproject the previous montage.
-        if (updatingChannels || channelSelection.IsRefreshing) return;
+        if (IsUpdatingChannels) return;
         if (IsSummaryScopeSelected)
         {
             ProjectFullRunSummary();

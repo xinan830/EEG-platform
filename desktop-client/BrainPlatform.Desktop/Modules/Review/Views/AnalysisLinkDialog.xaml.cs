@@ -18,7 +18,7 @@ public partial class AnalysisLinkDialog : Window
 
     private async void OnApplyClick(object sender, RoutedEventArgs e)
     {
-        if (isApplying || !string.IsNullOrEmpty(viewModel.OverrideError) || viewModel.SelectedApplicableCount == 0) return;
+        if (isApplying || viewModel.SelectedApplicableCount == 0) return;
         isApplying = true;
         IsEnabled = false;
         try

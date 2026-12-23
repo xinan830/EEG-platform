@@ -8,6 +8,36 @@ namespace BrainPlatform.Desktop.Tests.Review;
 
 public sealed partial class RecordingReviewViewModelTests
 {
+    [Theory]
+    [InlineData(0.001, 0, 15001)]
+    [InlineData(15.005, 2, 15003)]
+    [InlineData(299.998, 134999, 150000)]
+    public void Independent_and_linked_windows_share_sample_boundaries(double cursor, long start, long stop)
+    {
+        var ordinary = ReviewWindowResolver.Centered(cursor, 30.002, 300, 500);
+        var linked = new ReviewLinkedWindow(30, 60.002, null, null, 500, "test").CenterAt(cursor, 300);
+        Assert.Equal((start, stop), (ordinary.StartSample!.Value, ordinary.EndSample!.Value));
+        Assert.Equal((linked.StartSample, linked.EndSample), (ordinary.StartSample, ordinary.EndSample));
+        Assert.NotNull(ReviewWindowResolver.DurationError("source_localization", 9.998, "delta"));
+        Assert.Null(ReviewWindowResolver.DurationError("source_localization", 10, "delta"));
+    }
+
+    [Fact]
+    public void Registry_rejects_unknown_panels_and_only_links_registered_targets()
+    {
+        Assert.Throws<ArgumentException>(() => ReviewPanelCursorPolicy.ResolveExecutionMode("unknown", false));
+        Assert.Equal(12, ReviewLinkCapabilities.AllTargetPanelIds.Distinct().Count());
+        foreach (var id in ReviewLinkCapabilities.AllTargetPanelIds)
+            Assert.NotEqual(ReviewPanelExecutionMode.FullRunLookup, ReviewPanelCursorPolicy.ResolveExecutionMode(id, true));
+        foreach (var id in new[] { "sleep_staging", "spectral-values", "custom-frequency-inspection",
+            "faa", "iapf", "theta_beta", "brainbeat", "brainbeat_individualized", "meditation_feedback",
+            "fatigue_index", "cortical_hai" })
+        {
+            Assert.False(ReviewLinkCapabilities.IsLinkablePanel(id));
+            Assert.Equal(ReviewPanelExecutionMode.FullRunLookup, ReviewPanelCursorPolicy.ResolveExecutionMode(id, false));
+        }
+    }
+
     [Fact]
     public void Policy_MapsExecutionModesAndTwoInteractionClasses_IncludingDynamicPsdRbpStft()
     {
@@ -192,20 +222,10 @@ public sealed partial class RecordingReviewViewModelTests
     [Fact]
     public async Task FollowSource_RbpWindowUpdatesFollowTarget_AndResetClearsSpecparamFollowCursor()
     {
-        var configuration = Configuration();
-        var profile = Profile("采集导联", configuration);
-        var catalog = new RecordingMontageCatalogResult(profile, AcquisitionMontageStatus.Available,
-            new RawSignalViewDefinition(["F3"]), [new CompatibleRecordingMontage(profile)], []);
-        var montage = new HistoricalMontageDescriptor(profile.Id, "r1", "fingerprint", profile.Name, true,
-            true, null, [new("F3-REF", "F3-REF", "F3", "V", true, null)], profile.Id);
+        // The spectral fixture emits 500 Hz windows. Use a real 10 s RBP span
+        // so the accepted source meets the five-epoch connectivity minimum.
         var client = new FakeConnectivityAlgorithmClient();
-        var coordinator = new ReviewAnalysisCoordinator(new PanelProvider("rbp") { MontageCatalogue = [montage] });
-        var registered = new RegisteredRecording(
-            Guid.NewGuid().ToString("N"), "follow-src.edf", ".edf", "sha", 200.0, 120.0, ["O1", "O2", "Fz"], "r1", [montage]);
-        var reader = new FakeReader(Manifest(configuration), 120);
-        await using var vm = new RecordingReviewViewModel(
-            reader, catalog, recordingDirectory: "_temp/follow-source-fixture",
-            analysisCoordinators: [coordinator], algorithmClient: client, registeredAnalysisRecording: registered);
+        await using var vm = CursorReview(client, provider: new PanelProvider("rbp") { WindowSeconds = 10 });
         await vm.InitializeAsync();
         await vm.SeekAsync(30);
 
@@ -215,7 +235,7 @@ public sealed partial class RecordingReviewViewModelTests
         var initialCalls = client.Calls;
 
         // Link connectivity to follow rbp time window
-        var snap = vm.CaptureLinkSnapshot("rbp", new ReviewLinkedWindow(40, 60, 8000, 12000, 200, "test"));
+        var snap = vm.CaptureLinkSnapshot("rbp", new ReviewLinkedWindow(40, 60, 20000, 30000, 500, "test"));
         var preview = ReviewLinkCapabilities.EvaluateTarget("connectivity", snap, vm.BuildTargetRuntimeInfo("connectivity"), LinkFieldScope.TimeWindow);
         await vm.ApplyLinkBatchAsync(snap, [preview], LinkApplyMode.FollowSource, LinkFieldScope.TimeWindow);
         Assert.Equal(initialCalls + 1, client.Calls);
@@ -225,7 +245,9 @@ public sealed partial class RecordingReviewViewModelTests
         await vm.SeekAsync(70);
         await vm.NotifyLinkSourceChangedAsync("rbp");
         Assert.Equal(initialCalls + 2, client.Calls);
-        Assert.NotEqual(40.0d, client.LastRequest!.StartSeconds);
+        Assert.True(vm.HasAcceptedLinkSource("rbp"));
+        Assert.Equal(60.0d, client.LastRequest!.StartSeconds);
+        Assert.Equal(10.0d, client.LastRequest.WindowSeconds);
         Assert.False(connSlot.IsFollowCursorEnabled);
     }
 }

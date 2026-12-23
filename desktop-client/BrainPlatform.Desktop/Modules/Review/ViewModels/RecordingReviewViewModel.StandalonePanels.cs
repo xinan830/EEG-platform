@@ -5,7 +5,7 @@ namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
 public sealed partial class RecordingReviewViewModel
 {
     internal static bool IsStandalonePanelId(string algorithmId) =>
-        algorithmId is ConnectivityPanelId or SleepStagingPanelId or MicrostatesPanelId or SpecparamPanelId or EntropyPanelId or PacPanelId or DynamicConnectivityPanelId or EnvelopeCapPanelId or GaussianHmmPanelId or SourceLocalizationPanelId;
+        ReviewPanelCursorPolicy.IsStandalone(algorithmId);
 
     internal ReviewAnalysisCardViewModel CreateStandaloneSlot(string algorithmId)
     {
@@ -41,32 +41,31 @@ public sealed partial class RecordingReviewViewModel
         return false;
     }
 
-    internal bool TryCancelStandaloneRequest(ReviewAnalysisCardViewModel slot)
+    internal bool TryCancelStandaloneRequest(ReviewAnalysisCardViewModel slot, string? reason = null)
     {
-        if (slot.IsConnectivity) { CancelConnectivityRequest(); return true; }
-        if (slot.IsMicrostates) { CancelMicrostatesRequest(); return true; }
-        if (slot.IsSpecparam) { CancelSpecparamRequest(); return true; }
-        if (slot.IsEntropy) { CancelEntropyRequest(); return true; }
-        if (slot.IsPac) { CancelPacRequest(); return true; }
-        if (slot.IsDynamicConnectivity) { CancelDynamicConnectivityRequest(); return true; }
-        if (slot.IsEnvelopeCap) { CancelEnvelopeCapRequest(); return true; }
-        if (slot.IsGaussianHmm) { CancelGaussianHmmRequest(); return true; }
-        if (slot.IsSourceLocalization) { CancelSourceLocalizationRequest(); return true; }
+        // Cancellation also revokes the result owned by the panel itself.
+        reason ??= "分析输入已失效，等待重新计算。";
+        if (slot.IsConnectivity)
+        {
+            CancelConnectivityRequest(reason);
+            ConnectivityAnalysis.Clear(reason);
+            return true;
+        }
+        if (slot.IsMicrostates) { CancelMicrostatesRequest(reason); return true; }
+        if (slot.IsSpecparam) { CancelSpecparamRequest(reason); return true; }
+        if (slot.IsEntropy) { CancelEntropyRequest(reason); return true; }
+        if (slot.IsPac) { CancelPacRequest(reason); return true; }
+        if (slot.IsDynamicConnectivity) { CancelDynamicConnectivityRequest(reason); return true; }
+        if (slot.IsEnvelopeCap) { CancelEnvelopeCapRequest(reason); return true; }
+        if (slot.IsGaussianHmm) { CancelGaussianHmmRequest(reason); return true; }
+        if (slot.IsSourceLocalization) { CancelSourceLocalizationRequest(reason); return true; }
         return false;
     }
 
     internal Task<bool> TryRefreshStandaloneSlotAsync(ReviewAnalysisCardViewModel slot, CancellationToken token = default)
     {
-        if (slot.IsConnectivity) return RunTrueAsync(RefreshConnectivitySlotAsync(slot, externalToken: token));
         if (slot.IsSleepStaging) return RunTrueAsync(RefreshSleepStagingSlotAsync(slot, externalToken: token));
-        if (slot.IsMicrostates) return RunTrueAsync(RefreshMicrostatesSlotAsync(slot, externalToken: token));
-        if (slot.IsSpecparam) return RunTrueAsync(RefreshSpecparamSlotAsync(slot, externalToken: token));
-        if (slot.IsEntropy) return RunTrueAsync(RefreshEntropySlotAsync(slot, externalToken: token));
-        if (slot.IsPac) return RunTrueAsync(RefreshPacSlotAsync(slot, externalToken: token));
-        if (slot.IsDynamicConnectivity) return RunTrueAsync(RefreshDynamicConnectivitySlotAsync(slot, externalToken: token));
-        if (slot.IsEnvelopeCap) return RunTrueAsync(RefreshEnvelopeCapSlotAsync(slot, externalToken: token));
-        if (slot.IsGaussianHmm) return RunTrueAsync(RefreshGaussianHmmSlotAsync(slot, externalToken: token));
-        if (slot.IsSourceLocalization) return RunTrueAsync(RefreshSourceLocalizationSlotAsync(slot, externalToken: token));
+        if (slot.SupportsWindowCursorControl) return RunTrueAsync(RefreshWindowedSlotForCursorAsync(slot, token: token));
         return Task.FromResult(false);
     }
 

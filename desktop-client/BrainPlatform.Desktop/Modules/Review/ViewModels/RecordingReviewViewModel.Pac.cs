@@ -10,11 +10,6 @@ public sealed partial class RecordingReviewViewModel
 {
     internal const string PacPanelId = "pac";
 
-    private CancellationTokenSource? pacCancellation;
-    private long pacRevision;
-    private sealed record PendingPacRefresh(ReviewAnalysisCardViewModel Slot, bool Debounce,
-        bool PlaybackAdvance, bool ForceRefresh, CancellationToken ExternalToken);
-    private PendingPacRefresh? pacPendingRefresh;
 
     public PacReviewAnalysisViewModel PacAnalysis { get; } = new();
     public ICommand OpenPacAnalysisCommand { get; private set; } = null!;
@@ -53,7 +48,6 @@ public sealed partial class RecordingReviewViewModel
     private void ClearPacSlot(ReviewAnalysisCardViewModel slot)
     {
         CancelPacRequest();
-        if (ReferenceEquals(pacPendingRefresh?.Slot, slot)) pacPendingRefresh = null;
         PacAnalysis.Clear("PAC 相位—幅值耦合面板已关闭。");
         ResetFollowCursorOnSlotClear(PacPanelId);
         slot.ClearComputedWindowRange();
@@ -62,130 +56,91 @@ public sealed partial class RecordingReviewViewModel
 
     private void CancelPacRequest(string? pendingMessage = null)
     {
-        Interlocked.Increment(ref pacRevision);
-        pacCancellation?.Cancel();
-        pacPendingRefresh = null;
+        SolverLane(PacPanelId).Cancel();
+        MarkPacPending(pendingMessage);
+    }
+
+    private void MarkPacPending(string? pendingMessage)
+    {
         if (!string.IsNullOrEmpty(pendingMessage))
             PacAnalysis.SetLoadingStatus(pendingMessage);
     }
 
-    internal async Task RefreshPacSlotAsync(
+    internal Task RefreshPacSlotAsync(
         ReviewAnalysisCardViewModel slot,
         bool debounce = false,
         bool playbackAdvance = false,
         bool forceRefresh = false,
         CancellationToken externalToken = default)
     {
-        if (slot.IsClosed || slot.AlgorithmId != PacPanelId || isTimelineDragging) return;
-        if (playbackAdvance && !forceRefresh && (IsPlaying || !slot.NeedsCursorCatchUp(PositionSeconds)))
-            return;
-
-        slot.ClearComputedWindowRange();
+        if (!CanScheduleWindow(slot, PacPanelId, playbackAdvance, forceRefresh)) return Task.CompletedTask;
         if (analysisAlgorithmClient is not IPacClient client)
         {
             PacAnalysis.Clear("当前客户端未配置 PAC 计算服务。");
             slot.AnalysisPreparationText = "当前客户端未配置 PAC 服务。";
+            slot.ReportDispatchFailure(slot.AnalysisPreparationText);
             RaiseActiveSlotPreparationIfSame(slot);
-            return;
+            return Task.CompletedTask;
         }
 
-        if (Preprocessing.AreScientificInputsBlocked)
-        {
-            CancelPacRequest();
-            var blocked = Preprocessing.HasUnsavedChannelIdentities ? "通道身份尚未保存，分析已暂停。" : Preprocessing.ReferenceStatusText;
-            PacAnalysis.Clear(blocked);
-            slot.AnalysisPreparationText = blocked;
-            RaiseActiveSlotPreparationIfSame(slot);
-            return;
-        }
+        return ScheduleWindowAsync(slot, debounce, forceRefresh, externalToken, message => PacAnalysis.Clear(message), ComputeAsync);
 
-        if (pacCancellation is not null)
+        async Task ComputeAsync(CancellationToken token)
         {
-            if (playbackAdvance && pacPendingRefresh is { PlaybackAdvance: false }) return;
-            pacPendingRefresh = new(slot, debounce, playbackAdvance, forceRefresh, externalToken);
-            if (!playbackAdvance)
+            MarkPacPending("正在计算 Tort MI 与循环移位 Surrogate…");
+            using var loading = slot.BeginLoading("正在计算 PAC 相位耦合…");
+
+            try
             {
-                Interlocked.Increment(ref pacRevision);
-                pacCancellation.Cancel();
-            }
-            return;
-        }
+                if (debounce) await Task.Delay(160, token);
+                token.ThrowIfCancellationRequested();
 
-        CancelPacRequest("正在计算 Tort MI 与循环移位 Surrogate…");
-        var revision = Volatile.Read(ref pacRevision);
-        var cts = CancellationTokenSource.CreateLinkedTokenSource(analysisLifetime.Token, externalToken);
-        pacCancellation = cts;
-        var token = cts.Token;
-
-        try
-        {
-            if (debounce) await Task.Delay(160, token);
-            token.ThrowIfCancellationRequested();
-
-            slot.AnalysisPreparationText = "正在计算 PAC 相位—幅值耦合…";
-            RaiseActiveSlotPreparationIfSame(slot);
-
-            var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
-            token.ThrowIfCancellationRequested();
-
-            var montage = ResolveRequiredAnalysisMontage(recorded);
-
-            if (DurationSeconds < 10d)
-            {
-                PacAnalysis.Clear("PAC 至少需要 10 秒录音。");
-                slot.AnalysisPreparationText = "有效录音不足 10 秒。";
+                slot.AnalysisPreparationText = "正在计算 PAC 相位—幅值耦合…";
                 RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
 
-            PacAnalysis.PrepareForMontage(montage?.Id);
-            var (startSeconds, _, windowSeconds) = BeginCenteredWindow(slot);
-            IReadOnlyList<string>? targetChannels = string.IsNullOrWhiteSpace(PacAnalysis.SelectedChannel)
-                ? null
-                : [PacAnalysis.SelectedChannel];
+                var recorded = analysisRecording ?? await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
+                token.ThrowIfCancellationRequested();
 
-            var request = new PacAnalyzeRequest(
-                StartSeconds: startSeconds,
-                WindowSeconds: windowSeconds,
-                Channels: targetChannels,
-                SurrogateCount: PacAnalysis.SelectedSurrogateCount,
-                MontageId: montage?.Id,
-                Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true),
-                LowHz: 1.0d,
-                HighHz: 50.0d,
-                NotchHz: 50.0d);
+                var montage = ResolveRequiredAnalysisMontage(recorded);
 
-            var response = await client.ComputePacAsync(recorded.Id, request, token);
-            if (token.IsCancellationRequested || revision != Volatile.Read(ref pacRevision) || slot.IsClosed) return;
+                PacAnalysis.PrepareForMontage(montage?.Id);
+                var (startSeconds, _, windowSeconds) = BeginCenteredWindow(slot);
+                IReadOnlyList<string>? targetChannels = string.IsNullOrWhiteSpace(PacAnalysis.SelectedChannel)
+                    ? null
+                    : [PacAnalysis.SelectedChannel];
 
-            PacAnalysis.ApplyResponse(response);
-            // An all-channel request selects its first displayed channel only after the response.
-            if (targetChannels is null) slot.RequestedInputs = CaptureWindowInputs(slot);
-            slot.IsStale = false;
-            RememberLinkResult(PacPanelId, slot, response.StartSeconds, response.EndSeconds);
-            slot.AnalysisPreparationText = $"PAC 就绪 ({response.StartSeconds:F1}–{response.EndSeconds:F1}s)";
-            RaiseActiveSlotPreparationIfSame(slot);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex)
-        {
-            if (revision == Volatile.Read(ref pacRevision) && !slot.IsClosed)
-            {
-                PacAnalysis.SetCalculationError($"PAC 计算失败：{ex.Message}");
-                slot.ClearComputedWindowRange();
-                slot.AnalysisPreparationText = "PAC 计算不可用";
+                var request = new PacAnalyzeRequest(
+                    StartSeconds: startSeconds,
+                    WindowSeconds: windowSeconds,
+                    Channels: targetChannels,
+                    SurrogateCount: PacAnalysis.SelectedSurrogateCount,
+                    MontageId: montage?.Id,
+                    Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true),
+                    LowHz: 1.0d,
+                    HighHz: 50.0d,
+                    NotchHz: 50.0d);
+
+                var response = await client.ComputePacAsync(recorded.Id, request, token).WaitAsync(token);
+                if (token.IsCancellationRequested || slot.IsClosed) return;
+
+                using (LinkCoordinator.BeginProgrammaticSync()) PacAnalysis.ApplyResponse(response);
+                // An all-channel request selects its first displayed channel only after the response.
+                if (targetChannels is null) slot.RequestedInputs = CaptureWindowInputs(slot);
+                slot.IsStale = false;
+                RememberLinkResult(PacPanelId, slot, response.StartSeconds, response.EndSeconds);
+                slot.AnalysisPreparationText = $"PAC 就绪 ({response.StartSeconds:F1}–{response.EndSeconds:F1}s)";
                 RaiseActiveSlotPreparationIfSame(slot);
             }
-        }
-        finally
-        {
-            if (ReferenceEquals(pacCancellation, cts)) pacCancellation = null;
-            cts.Dispose();
-            if (pacPendingRefresh is { Slot.IsClosed: false } pending && !analysisLifetime.IsCancellationRequested)
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
             {
-                pacPendingRefresh = null;
-                _ = RefreshPacSlotAsync(pending.Slot, pending.Debounce, pending.PlaybackAdvance,
-                    pending.ForceRefresh, pending.ExternalToken);
+                if (!token.IsCancellationRequested && !slot.IsClosed)
+                {
+                    PacAnalysis.SetCalculationError($"PAC 计算失败：{ex.Message}");
+                    slot.ClearComputedWindowRange();
+                    slot.AnalysisPreparationText = "PAC 计算不可用";
+                    RaiseActiveSlotPreparationIfSame(slot);
+                }
             }
         }
     }

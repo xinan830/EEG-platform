@@ -60,6 +60,8 @@ public sealed partial class ReviewAnalysisBinding : INotifyPropertyChanged, IAsy
         private set => Set(ref currentWindow, value, nameof(CurrentWindow));
     }
 
+    internal string? LoadFailure { get; private set; }
+
     public bool IsLoading
     {
         get => isLoading;
@@ -203,6 +205,7 @@ public sealed partial class ReviewAnalysisBinding : INotifyPropertyChanged, IAsy
         var generation = Interlocked.Increment(ref loadGeneration);
         var loadStarted = Stopwatch.GetTimestamp();
         TargetCursorSample = sample;
+        LoadFailure = null;
         IsLoading = true;
         StatusText = $"正在读取 {coordinator.AlgorithmDisplayName} 窗口…";
         try
@@ -226,11 +229,12 @@ public sealed partial class ReviewAnalysisBinding : INotifyPropertyChanged, IAsy
                     ? coordinator.LoadOnDemandAtSampleAsync(recordingId,
                         snapshot with { CursorSample = sample }, sample, linked.Token, progress)
                     : coordinator.LoadAtSampleAsync(recordingId, runId!, sample, linked.Token);
-            var (result, completedAt) = await AlgorithmWindowPerformanceDiagnostics.WithCompletionTimeAsync(resultTask);
+            var (result, completedAt) = await AlgorithmWindowPerformanceDiagnostics.WithCompletionTimeAsync(resultTask).WaitAsync(linked.Token);
             var continuationMs = Stopwatch.GetElapsedTime(completedAt).TotalMilliseconds;
             linked.Token.ThrowIfCancellationRequested();
             if (result is null || !IsCurrent(generation, linked)) return;
             var bindStarted = Stopwatch.GetTimestamp();
+            if (result.Status == "failed") LoadFailure = $"{coordinator.AlgorithmDisplayName} 窗口计算失败。";
             CurrentWindow = result;
             AlgorithmWindowPerformanceDiagnostics.RecordResultBound(
                 recordingId, coordinator.AlgorithmId, result.Window?.WindowId, sample,
@@ -256,6 +260,7 @@ public sealed partial class ReviewAnalysisBinding : INotifyPropertyChanged, IAsy
         catch (Exception exception)
         {
             if (!IsCurrent(generation, linked)) return;
+            LoadFailure = exception.Message;
             CurrentWindow = null;
             StatusText = $"{coordinator.AlgorithmDisplayName} 结果读取失败：{exception.Message}";
         }
