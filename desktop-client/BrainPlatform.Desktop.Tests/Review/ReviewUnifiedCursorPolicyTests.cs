@@ -142,4 +142,90 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.False(vm.RbpAnalysis.IsWindowLocked);
         Assert.Equal(ReviewPanelExecutionMode.FullRunLookup, rbpSlot.ExecutionMode);
     }
+
+    [Fact]
+    public async Task FollowCursor_DefersDuringPlaybackWithBanner_AndCatchesUpOnPause()
+    {
+        var configuration = Configuration();
+        var profile = Profile("采集导联", configuration);
+        var catalog = new RecordingMontageCatalogResult(profile, AcquisitionMontageStatus.Available,
+            new RawSignalViewDefinition(["F3"]), [new CompatibleRecordingMontage(profile)], []);
+        var montage = new HistoricalMontageDescriptor(profile.Id, "r1", "fingerprint", profile.Name, true,
+            true, null, [new("F3-REF", "F3-REF", "F3", "V", true, null)], profile.Id);
+        var client = new FakeConnectivityAlgorithmClient();
+        var coordinator = new ReviewAnalysisCoordinator(new PanelProvider("rbp") { MontageCatalogue = [montage] });
+        var registered = new RegisteredRecording(
+            Guid.NewGuid().ToString("N"), "conn-pause.edf", ".edf", "sha", 200.0, 120.0, ["O1", "O2", "Fz"], "r1", [montage]);
+        var reader = new FakeReader(Manifest(configuration), 120);
+        await using var vm = new RecordingReviewViewModel(
+            reader, catalog, recordingDirectory: "_temp/pause-catchup-fixture",
+            analysisCoordinators: [coordinator], algorithmClient: client, registeredAnalysisRecording: registered);
+        await vm.InitializeAsync();
+        await vm.SeekAsync(29.01d);
+
+        await vm.OpenAnalysisAsync(RecordingReviewViewModel.ConnectivityPanelId);
+        var slot = vm.GetOpenSlot(RecordingReviewViewModel.ConnectivityPanelId)!;
+        Assert.Equal(1, client.Calls);
+        Assert.Equal(14.01d, client.LastRequest!.StartSeconds, 2);
+
+        // Toggle FollowCursor on at exact window center: no redundant recompute
+        slot.FollowCursor = true;
+        Assert.Equal(1, client.Calls);
+
+        // Start playback and move cursor to 34.4s: must NOT recompute during playback,
+        // MUST show playback-deferred banner
+        vm.TogglePlayback();
+        vm.PreviewSeek(34.4d);
+        Assert.True(vm.HandleWindowedSlotPlaybackAdvance(slot));
+        Assert.Equal(1, client.Calls);
+        Assert.True(slot.IsCursorResultExpired);
+        Assert.Contains("暂停后", slot.ExpiredBannerText);
+
+        // Pausing playback automatically catches up to [19.4, 49.4) and clears banner
+        vm.TogglePlayback();
+        await Task.Delay(60);
+        Assert.Equal(2, client.Calls);
+        Assert.Equal(19.4d, client.LastRequest!.StartSeconds, 2);
+        Assert.False(slot.IsCursorResultExpired);
+    }
+
+    [Fact]
+    public async Task FollowSource_RbpWindowUpdatesFollowTarget_AndResetClearsSpecparamFollowCursor()
+    {
+        var configuration = Configuration();
+        var profile = Profile("采集导联", configuration);
+        var catalog = new RecordingMontageCatalogResult(profile, AcquisitionMontageStatus.Available,
+            new RawSignalViewDefinition(["F3"]), [new CompatibleRecordingMontage(profile)], []);
+        var montage = new HistoricalMontageDescriptor(profile.Id, "r1", "fingerprint", profile.Name, true,
+            true, null, [new("F3-REF", "F3-REF", "F3", "V", true, null)], profile.Id);
+        var client = new FakeConnectivityAlgorithmClient();
+        var coordinator = new ReviewAnalysisCoordinator(new PanelProvider("rbp") { MontageCatalogue = [montage] });
+        var registered = new RegisteredRecording(
+            Guid.NewGuid().ToString("N"), "follow-src.edf", ".edf", "sha", 200.0, 120.0, ["O1", "O2", "Fz"], "r1", [montage]);
+        var reader = new FakeReader(Manifest(configuration), 120);
+        await using var vm = new RecordingReviewViewModel(
+            reader, catalog, recordingDirectory: "_temp/follow-source-fixture",
+            analysisCoordinators: [coordinator], algorithmClient: client, registeredAnalysisRecording: registered);
+        await vm.InitializeAsync();
+        await vm.SeekAsync(30);
+
+        await vm.OpenAnalysisAsync("rbp");
+        await vm.OpenAnalysisAsync(RecordingReviewViewModel.ConnectivityPanelId);
+        var connSlot = vm.GetOpenSlot(RecordingReviewViewModel.ConnectivityPanelId)!;
+        var initialCalls = client.Calls;
+
+        // Link connectivity to follow rbp time window
+        var snap = vm.CaptureLinkSnapshot("rbp", new ReviewLinkedWindow(40, 60, 8000, 12000, 200, "test"));
+        var preview = ReviewLinkCapabilities.EvaluateTarget("connectivity", snap, vm.BuildTargetRuntimeInfo("connectivity"), LinkFieldScope.TimeWindow);
+        await vm.ApplyLinkBatchAsync(snap, [preview], LinkApplyMode.FollowSource, LinkFieldScope.TimeWindow);
+        Assert.Equal(initialCalls + 1, client.Calls);
+        Assert.Equal(40.0d, client.LastRequest!.StartSeconds, 2);
+
+        // Move cursor and notify source changed: follower receives new window automatically
+        await vm.SeekAsync(70);
+        await vm.NotifyLinkSourceChangedAsync("rbp");
+        Assert.Equal(initialCalls + 2, client.Calls);
+        Assert.NotEqual(40.0d, client.LastRequest!.StartSeconds);
+        Assert.False(connSlot.IsFollowCursorEnabled);
+    }
 }

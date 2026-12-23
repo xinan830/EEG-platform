@@ -11,6 +11,7 @@ from typing import Any, Callable
 import numpy as np
 
 from app.core.provenance import implementation_version
+from app.core.recording_time import floor_sample
 from app.models.signal_quality import (
     SignalQualityAssessRequest,
     SignalQualityAssessResponse,
@@ -84,9 +85,9 @@ class SignalQualityService:
             check_cancelled()
             sfreq = float(session.sampling_rate_hz)
             total_samples = int(session.sample_count)
-            start_sample = int(np.floor(request.start_s * sfreq))
+            start_sample = floor_sample(request.start_s, sfreq)
             req_end_s = request.end_s if request.end_s is not None else float(total_samples / sfreq)
-            end_sample = total_samples if request.end_s is None else int(np.floor(req_end_s * sfreq))
+            end_sample = total_samples if request.end_s is None else floor_sample(req_end_s, sfreq)
             if start_sample >= total_samples or end_sample <= start_sample or end_sample > total_samples:
                 raise ValueError("质量评估时间区间超出录音有效范围。")
             raw_names = [n for n in session.channel_names if n.casefold() in scientific]

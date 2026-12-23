@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 
+from app.core.recording_time import floor_sample
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
 from app.scientific.electrodes.analysis_roles import resolve_electrode_roles
 from app.scientific.electrodes.signals import ElectrodeSignalWindow, pipeline_evidence
@@ -18,7 +19,7 @@ def load_electrode_signals(
     context.validate_source_identity()
     if not np.isfinite(start_s) or not np.isfinite(window_s) or start_s < 0 or window_s <= 0:
         raise ValueError("ELECTRODE_SIGNAL_RANGE_INVALID: expected finite positive window")
-    start = int(np.floor(start_s * context.sfreq_hz))
+    start = floor_sample(start_s, context.sfreq_hz)
     end = start + int(round(window_s * context.sfreq_hz))
     if end > int(round(context.duration_s * context.sfreq_hz)) or end <= start:
         raise ValueError("ELECTRODE_SIGNAL_RANGE_INVALID: requested window exceeds recording")

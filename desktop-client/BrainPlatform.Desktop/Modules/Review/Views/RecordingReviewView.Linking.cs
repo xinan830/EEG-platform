@@ -28,8 +28,8 @@ public partial class RecordingReviewView
     private void OnOpenAnalysisLinkClick(object sender, RoutedEventArgs e)
     {
         if (ViewModel is null || !ViewModel.IsCrossPanelLinkingEnabled) return;
-        var sourceId = ViewModel.OpenAnalysisSlots.FirstOrDefault(s => s.IsFocused)?.SourceAlgorithmId
-            ?? ViewModel.OpenAnalysisSlots.FirstOrDefault()?.SourceAlgorithmId;
+        var sourceId = ViewModel.OpenAnalysisSlots.FirstOrDefault(s => s.IsFocused)?.AlgorithmId
+            ?? ViewModel.OpenAnalysisSlots.FirstOrDefault()?.AlgorithmId;
         if (sourceId is null) return;
         if (!BrainPlatform.Desktop.Modules.Review.Analysis.Linking.ReviewLinkCapabilities.IsLinkablePanel(sourceId))
         {

@@ -91,6 +91,18 @@ public static class ReviewLinkCapabilities
         return new(targetPanelId, runtime.DisplayName, decision, outcomes, summary, true, null, effWindow, effBand, effChannel, targetDigest);
     }
 
+    // Five complete epochs, matching the connectivity service's 5-cycle / 2 s rule.
+    internal static double ConnectivityEpochSeconds(string? band) =>
+        string.Equals(band, "delta", StringComparison.OrdinalIgnoreCase) ? 5d : 2d;
+
+    internal static string? ConnectivityWindowError(string? band, double span)
+    {
+        var min = 5 * ConnectivityEpochSeconds(band);
+        return span < min - 1e-9 || span > 300
+            ? $"静态功能连接当前频段需要 {min:F0}–300 s，至少包含 5 个完整分段（当前 {span:F3} s）。"
+            : null;
+    }
+
     private static (LinkFieldOutcome Outcome, ReviewLinkedWindow? Window, string? BlockReason) EvaluateTimeWindow(
         string targetPanelId, ReviewAnalysisLinkSnapshot snapshot, ReviewLinkTargetRuntimeInfo runtime, bool inheritBand)
     {
@@ -101,7 +113,8 @@ public static class ReviewLinkCapabilities
             return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, $"超出录音长度 {runtime.RecordingDurationSeconds:F1} s"), null, $"请求区间超出录音时长 {runtime.RecordingDurationSeconds:F1} s，请显式调整窗口。");
 
         var span = w.DurationSeconds;
-        var effectiveFiveBand = inheritBand ? MatchStandardFiveBandId(snapshot.Band) : runtime.CurrentBandId?.Trim().ToLowerInvariant();
+        var effectiveFiveBand = (inheritBand ? MatchStandardFiveBandId(snapshot.Band) : null)
+            ?? runtime.CurrentBandId?.Trim().ToLowerInvariant();
         switch (targetPanelId)
         {
             case "source_localization":
@@ -124,12 +137,16 @@ public static class ReviewLinkCapabilities
             case "specparam" when span < 4.0d:
                 return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, "Specparam 至少需要 4 s"), null, $"Specparam 至少需要 4.0 s（当前 {span:F1} s）。");
             case "connectivity":
-                var connMin = string.Equals(effectiveFiveBand, "delta", StringComparison.Ordinal) ? 25.0d : 2.0d;
-                if (span < connMin)
-                    return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, $"静态连接当前频段至少需要 {connMin:F0} s"), null, $"静态功能连接当前频段至少需要 {connMin:F0} s（当前 {span:F1} s）。");
-                return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, "锁定分析窗"), w, null);
+                if (ConnectivityWindowError(effectiveFiveBand, span) is { } error)
+                    return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, error), null, error);
+                var epoch = ConnectivityEpochSeconds(effectiveFiveBand);
+                var used = Math.Floor((span + 1e-9) / epoch) * epoch;
+                var label = span - used > 1e-9
+                    ? $"请求 {w.RangeLabel}，完整分段预计使用 {w.StartSeconds:F3}–{w.StartSeconds + used:F3} s，末尾 {span - used:F3} s 不参与"
+                    : w.RangeLabel;
+                return (new("时间窗", LinkFieldResolutionStatus.Applied, label, "按完整分段计算，以返回的实际窗口为准"), w, null);
             case "dynamic_connectivity":
-                var dynWinMin = string.Equals(effectiveFiveBand, "delta", StringComparison.Ordinal) ? 25.0d : Math.Max(10.0d, runtime.SlidingWindowSeconds);
+                var dynWinMin = Math.Max(5 * ConnectivityEpochSeconds(effectiveFiveBand), runtime.SlidingWindowSeconds);
                 var dynTotalMin = dynWinMin + Math.Max(1.0d, runtime.SlidingStepSeconds);
                 if (span < dynTotalMin)
                     return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, $"动态连接至少需 {dynTotalMin:F0} s（≥2 滑窗）"), null, $"动态连接至少需要 {dynTotalMin:F0} s 以形成 2 个以上滑窗（当前 {span:F1} s）。");
@@ -141,7 +158,7 @@ public static class ReviewLinkCapabilities
             case "microstates" or "pac" when span < 10.0d:
                 return (new("时间窗", LinkFieldResolutionStatus.Blocked, w.RangeLabel, "至少需要 10 s 区间"), null, $"{runtime.DisplayName} 至少需要 10 s（当前 {span:F1} s）。");
             case "psd" or "rbp" or "stft":
-                return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, "定位到对应已完成窗口（不重跑滤波或 Run）"), w, null);
+                return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, "按指定区间请求结果，输入一致时可复用缓存"), w, null);
             default:
                 return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, "锁定来源时间窗"), w, null);
         }

@@ -47,6 +47,21 @@ public sealed class PsdTopomapDensityTests
     }
 
     [Fact]
+    public void Displayed_window_range_uses_the_visible_topomap_response()
+    {
+        var model = new PsdReviewAnalysisViewModel
+        {
+            SelectedTopomapBandId = "alpha",
+            SelectedView = "脑电地形图",
+        };
+        var field = Field("psd.band-mean-density.alpha", "V^2/Hz") with { Status = "ready" };
+
+        model.ApplyTopomap(Response(field) with { Status = "ready" });
+
+        Assert.Equal((10d, 20d), model.DisplayedWindowRange);
+    }
+
+    [Fact]
     public void Presenter_keeps_five_band_fields_stable_and_clears_them_as_a_group()
     {
         var bands = new[] { (Id: "delta", Low: 1d, High: 4d), (Id: "theta", Low: 4d, High: 8d),

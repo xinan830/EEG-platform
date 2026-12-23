@@ -25,7 +25,7 @@ public partial class AnalysisLinkDialog : Window
         {
             await viewModel.ApplySelectedAsync();
             isApplying = false;
-            if (IsVisible) Close();
+            if (IsVisible && string.IsNullOrEmpty(viewModel.OverrideError)) Close();
         }
         finally
         {

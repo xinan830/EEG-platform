@@ -17,6 +17,7 @@ public sealed class StftReviewAnalysisViewModel : ObservableObject
     public StftPreview? Preview { get => preview; private set => SetProperty(ref preview, value); }
     public bool HasResult => Preview is not null;
     public bool IsFullRunLoaded => fullRunId is not null && Preview is not null;
+    public (double StartSeconds, double EndSeconds)? CurrentCursorWindowRange { get; private set; }
     public bool RetainHistory => !IsFullRunLoaded;
     public string StatusText { get => statusText; private set => SetProperty(ref statusText, value); }
     public string CurrentWindowRangeText { get => currentWindowRangeText; private set => SetProperty(ref currentWindowRangeText, value); }
@@ -50,6 +51,7 @@ public sealed class StftReviewAnalysisViewModel : ObservableObject
         if (fullRunRange is null) return;
         var fullText = $"全段 {FormatRange(fullRunRange.StartSeconds, fullRunRange.EndSeconds)}";
         var active = fullRunWindows.LastOrDefault(window => window.EndSeconds <= cursorSeconds + 1e-9);
+        CurrentCursorWindowRange = active.EndSeconds > active.StartSeconds ? (active.StartSeconds, active.EndSeconds) : null;
         CurrentWindowRangeText = active.EndSeconds > active.StartSeconds
             ? $"{fullText} · 当前窗 {FormatRange(active.StartSeconds, active.EndSeconds)}"
             : fullText;
@@ -101,6 +103,7 @@ public sealed class StftReviewAnalysisViewModel : ObservableObject
         fullRunId = null;
         fullRunRange = null;
         fullRunWindows = [];
+        CurrentCursorWindowRange = null;
     }
 
     private static IReadOnlyList<(double StartSeconds, double EndSeconds, string State)> ParseWindowBounds(

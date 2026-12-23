@@ -141,6 +141,22 @@ public sealed class RbpReviewPresentationTests
     }
 
     [Fact]
+    public void Displayed_window_range_tracks_the_visible_topomap_not_an_older_cursor_lookup()
+    {
+        var model = new RbpReviewAnalysisViewModel();
+        model.Apply(Ready(29), 29);
+        model.SelectedChart = "脑电地形图";
+        Assert.Equal((24d, 29d), model.DisplayedWindowRange);
+
+        var field = new TopomapField("rbp.relative.alpha", "alpha", "ratio", null, [], null,
+            "ready", [], [], null, null);
+        model.ApplyTopomap(new TopomapResponse("map-27-37", "recording", 27, 37,
+            "ready", "rbp-v2", "build", "montage", "surface", "m", [field], null, null));
+
+        Assert.Equal((27d, 37d), model.DisplayedWindowRange);
+    }
+
+    [Fact]
     public void Chart_selector_switches_between_stacked_history_and_topomap_pages()
     {
         var model = new RbpReviewAnalysisViewModel();

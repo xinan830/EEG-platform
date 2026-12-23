@@ -10,6 +10,7 @@ from typing import Callable, ContextManager, Mapping, Sequence
 import numpy as np
 from scipy import signal
 
+from app.core.recording_time import floor_sample, sample_coordinate
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
 from app.scientific.primitives.connectivity import BAND_RANGES_HZ
 from app.scientific.primitives.gap_filter import finite_runs
@@ -107,8 +108,8 @@ def generate_envelope_bin_grid(
     if not math.isfinite(envelope_bin_ms) or envelope_bin_ms <= 0.0:
         raise ValueError("envelope_bin_ms 必须为正有限数值。")
 
-    req_start = max(0, int(math.ceil(float(start_s) * sfreq_hz)))
-    req_end = total_samples if end_s is None else min(total_samples, int(math.floor(float(end_s) * sfreq_hz)))
+    req_start = max(0, math.ceil(sample_coordinate(float(start_s), sfreq_hz)))
+    req_end = total_samples if end_s is None else min(total_samples, floor_sample(float(end_s), sfreq_hz))
     bin_n = max(1, int(round(float(envelope_bin_ms) * 1e-3 * sfreq_hz)))
     n_bins = (req_end - req_start) // bin_n if req_end > req_start else 0
     if n_bins < 1:

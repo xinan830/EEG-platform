@@ -61,3 +61,14 @@ def test_cursor_rejects_nonfinite_and_future_coordinates():
         cursor_sample_from_seconds(float("nan"), 1000, 10000)
     with pytest.raises(ValueError):
         cursor_sample_from_seconds(10.001, 1000, 10000)
+
+
+def test_integer_sample_times_survive_seconds_round_trip_without_forward_bias():
+    import math
+    from app.scientific.contracts.types import SampleRange
+
+    for rate, index in [(1000, 32001), (1000, 64002), (500, 32001), (300, 12345), (256, 5000)]:
+        seconds = index / rate
+        assert cursor_sample_from_seconds(seconds, rate, index + rate) == index
+        assert SampleRange.from_seconds(seconds, seconds + 1, rate) == SampleRange(index, index + rate)
+    assert cursor_sample_from_seconds(math.nextafter(32.001, 0), 1000, 90000) == 32000

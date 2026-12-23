@@ -49,6 +49,7 @@ public sealed partial class RecordingReviewViewModel
         if (shouldResume && !playback.IsCompleted) playback.Play();
         PublishPlaybackChanges(wasPlaying, wasCompleted);
         FanOutCursorDragCompleted();
+        FlushDeferredLinkResults();
         FanOutPlaybackActive(playback.IsPlaying);
     }
 
@@ -95,8 +96,12 @@ public sealed partial class RecordingReviewViewModel
         if (isDisposing) return;
         var wasPlaying = playback.IsPlaying;
         var wasCompleted = playback.IsCompleted;
+        var previousPosition = PositionSeconds;
         if (playback.IsPlaying) playback.Pause();
         else { CancelEventPlacement(); playback.Play(); }
+        // Pause samples the clock once more between timer ticks. Play can wrap to zero.
+        var positionChanged = previousPosition != PositionSeconds;
+        if (positionChanged) PublishCursorPosition();
         PublishPlaybackChanges(wasPlaying, wasCompleted);
         FanOutPlaybackActive(playback.IsPlaying && !isTimelineDragging);
         if (playback.IsPlaying)
@@ -108,6 +113,13 @@ public sealed partial class RecordingReviewViewModel
         {
             foreach (var slot in OpenAnalysisSlots)
                 if (slot.IsSpectralInspection) CancelSpectralWindowLoad(slot);
+            if (wasPlaying && !isTimelineDragging && !positionChanged)
+                HandlePlaybackStoppedOrPaused();
+        }
+        if (positionChanged && !isTimelineDragging)
+        {
+            FanOutCursorSelected();
+            FlushDeferredLinkResults();
         }
     }
 
@@ -124,14 +136,14 @@ public sealed partial class RecordingReviewViewModel
         var wasPlaying = playback.IsPlaying;
         var wasCompleted = playback.IsCompleted;
         if (isDisposing || isTimelineDragging || !playback.Update()) return;
-        UpdateViewportStart(GetFollowViewportStart(playback.PositionSeconds));
-        RaisePropertyChanged(nameof(PositionSeconds));
-        RaisePropertyChanged(nameof(PositionTimeText));
+        PublishCursorPosition();
         PublishPlaybackChanges(wasPlaying, wasCompleted);
         if (!playback.IsPlaying)
         {
             foreach (var slot in OpenAnalysisSlots)
                 if (slot.IsSpectralInspection) StopSpectralPreparation(slot);
+            if (wasPlaying && !isTimelineDragging)
+                HandlePlaybackStoppedOrPaused();
         }
         FanOutPlaybackActive(playback.IsPlaying && !isTimelineDragging);
         if (isDisposing) return;
@@ -141,6 +153,13 @@ public sealed partial class RecordingReviewViewModel
             !session.TryActivateCachedViewport(ViewportStartSeconds, playback.PositionSeconds))
             StartPlaybackLoad();
         PrefetchWhenApproachingCacheEdge();
+    }
+
+    private void PublishCursorPosition()
+    {
+        UpdateViewportStart(GetFollowViewportStart(PositionSeconds));
+        RaisePropertyChanged(nameof(PositionSeconds));
+        RaisePropertyChanged(nameof(PositionTimeText));
     }
 
     private void ScheduleViewportLoad(double? requestedViewportStart = null)
@@ -200,7 +219,7 @@ public sealed partial class RecordingReviewViewModel
         {
             foreach (var slot in OpenAnalysisSlots)
             {
-                if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
+                if (HasLockedWindow(slot.AlgorithmId)) continue;
                 if (slot.SupportsWindowCursorControl) { CancelWindowedSlotForDrag(slot); continue; }
                 if (!slot.IsSpectralInspection) continue;
                 CancelSpectralWindowLoad(slot);
@@ -223,7 +242,7 @@ public sealed partial class RecordingReviewViewModel
         var generation = playback.Snapshot.Generation;
         foreach (var slot in OpenAnalysisSlots)
         {
-            if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
+            if (HasLockedWindow(slot.AlgorithmId)) continue;
             slot.Binding?.SetPlaybackActive(active, generation);
         }
     }
@@ -233,8 +252,7 @@ public sealed partial class RecordingReviewViewModel
         var generation = playback.Snapshot.Generation;
         foreach (var slot in OpenAnalysisSlots)
         {
-            if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
-            if (slot.AlgorithmId is "psd" or "rbp" or "stft" && ResolveSlotExecutionMode(slot) == BrainPlatform.Desktop.Modules.Review.Analysis.ReviewPanelExecutionMode.OnDemandWindow) continue;
+            if (HasLockedWindow(slot.AlgorithmId)) continue;
             if (HandleWindowedSlotCursorInteraction(slot)) continue;
             if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);
@@ -248,8 +266,7 @@ public sealed partial class RecordingReviewViewModel
         var generation = playback.Snapshot.Generation;
         foreach (var slot in OpenAnalysisSlots)
         {
-            if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
-            if (slot.AlgorithmId is "psd" or "rbp" or "stft" && ResolveSlotExecutionMode(slot) == BrainPlatform.Desktop.Modules.Review.Analysis.ReviewPanelExecutionMode.OnDemandWindow) continue;
+            if (HasLockedWindow(slot.AlgorithmId)) continue;
             if (HandleWindowedSlotPlaybackAdvance(slot)) continue;
             if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds, playbackAdvance: true);
@@ -263,8 +280,7 @@ public sealed partial class RecordingReviewViewModel
         var generation = playback.Snapshot.Generation;
         foreach (var slot in OpenAnalysisSlots)
         {
-            if (HasLockedWindow(slot.SourceAlgorithmId)) continue;
-            if (slot.AlgorithmId is "psd" or "rbp" or "stft" && ResolveSlotExecutionMode(slot) == BrainPlatform.Desktop.Modules.Review.Analysis.ReviewPanelExecutionMode.OnDemandWindow) continue;
+            if (HasLockedWindow(slot.AlgorithmId)) continue;
             if (HandleWindowedSlotCursorInteraction(slot)) continue;
             if (slot.IsSleepStaging) UpdateSleepStagingCursor(PositionSeconds);
             else if (slot.IsSpectralInspection) _ = RequestSpectralWindowAsync(slot, PositionSeconds);

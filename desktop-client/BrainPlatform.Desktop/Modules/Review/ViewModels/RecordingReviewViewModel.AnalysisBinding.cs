@@ -122,15 +122,16 @@ public sealed partial class RecordingReviewViewModel
     }
 
     public Task LoadAnalysisAtCurrentPositionAsync() =>
-        Task.WhenAll(OpenAnalysisSlots.Select(slot =>
-            (slot.AlgorithmId == "rbp" && RbpAnalysis.IsWindowLocked) ||
-            (slot.AlgorithmId is "psd" or "stft" && HasLockedWindow(slot.SourceAlgorithmId))
-                ? Task.CompletedTask
-                : slot.IsSpectralInspection
-                ? RequestSpectralWindowAsync(slot, PositionSeconds)
-                : slot.IsConnectivity
-                    ? RefreshConnectivitySlotAsync(slot)
-                    : slot.Binding?.LoadAtSecondsAsync(PositionSeconds) ?? Task.CompletedTask));
+        Task.WhenAll(OpenAnalysisSlots.Select(LoadCurrentSlotAsync));
+
+    private Task LoadCurrentSlotAsync(ReviewAnalysisCardViewModel slot)
+    {
+        if (HasLockedWindow(slot.AlgorithmId) || (slot.AlgorithmId == "rbp" && RbpAnalysis.IsWindowLocked))
+            return Task.CompletedTask;
+        if (slot.IsSpectralInspection) return RequestSpectralWindowAsync(slot, PositionSeconds);
+        if (slot.SupportsWindowCursorControl) return UpdateWindowFollowAsync(slot);
+        return slot.Binding?.LoadAtSecondsAsync(PositionSeconds) ?? Task.CompletedTask;
+    }
 
     private void OnSlotBindingChanged(ReviewAnalysisCardViewModel slot, ReviewAnalysisBinding sender,
         System.ComponentModel.PropertyChangedEventArgs e)
@@ -139,8 +140,10 @@ public sealed partial class RecordingReviewViewModel
         if (e.PropertyName == nameof(ReviewAnalysisBinding.CurrentWindow))
         {
             slot.ApplyPresentation(slot.CurrentWindow);
-            if (slot.AlgorithmId == "rbp" && !RbpAnalysis.IsWindowLocked && !isTimelineDragging)
-                _ = NotifyLinkSourceChangedAsync("rbp");
+            if (slot.AlgorithmId is "rbp" or "psd" or "stft" &&
+                ResolveSlotExecutionMode(slot) == ReviewPanelExecutionMode.FullRunLookup &&
+                !IsPlaying && !isTimelineDragging)
+                _ = NotifyLinkSourceChangedAsync(slot.AlgorithmId);
             if (slot.AlgorithmId == "rbp" && RbpAnalysis.IsTopomapSelected)
                 _ = RefreshRbpTopomapAsync(slot);
             if (slot.AlgorithmId == "psd" && PsdAnalysis.IsTopomapSelected)
@@ -183,6 +186,10 @@ public sealed partial class RecordingReviewViewModel
             if (!token.IsCancellationRequested && requestRevision == Volatile.Read(ref slot.TopomapRequestRevision) &&
                 ReferenceEquals(window, slot.CurrentWindow) && RbpAnalysis.ApplyTopomapIfAvailable(result))
             {
+                // The topomap endpoint owns its actual EEG window. It can differ
+                // from the cursor lookup window, so followers must be refreshed
+                // after the displayed map (not just its request) is accepted.
+                _ = NotifyLinkSourceChangedAsync("rbp");
                 var bindTimer = Stopwatch.StartNew();
                 if (DesktopLog.PerformanceDiagnosticsEnabled)
                 {
@@ -256,7 +263,10 @@ public sealed partial class RecordingReviewViewModel
                 : await provider.LoadTopomapAsync(window!, token, fieldIds);
             if (!token.IsCancellationRequested && requestRevision == Volatile.Read(ref slot.TopomapRequestRevision) &&
                 (useSummary ? PsdAnalysis.IsSummaryScopeSelected : ReferenceEquals(window, slot.CurrentWindow)))
+            {
                 PsdAnalysis.ApplyTopomap(result);
+                _ = NotifyLinkSourceChangedAsync("psd");
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception) when (!token.IsCancellationRequested)

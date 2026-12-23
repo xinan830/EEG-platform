@@ -103,7 +103,7 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
     public bool LinkTime { get => linkTime; set { if (SetProperty(ref linkTime, value)) RebuildPreviews(); } }
     public bool LinkBand { get => linkBand; set { if (SetProperty(ref linkBand, value)) RebuildPreviews(); } }
     public bool LinkChannel { get => linkChannel; set { if (SetProperty(ref linkChannel, value)) RebuildPreviews(); } }
-    public bool FollowSource { get => followSource; set => SetProperty(ref followSource, value); }
+    public bool FollowSource { get => followSource; set { if (SetProperty(ref followSource, value)) RebuildPreviews(); } }
     public string BandLowHzText
     {
         get => bandLowHzText;
@@ -120,21 +120,61 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
         (linkBand ? LinkFieldScope.FrequencyBand : LinkFieldScope.None) |
         (linkChannel ? LinkFieldScope.FocusChannel : LinkFieldScope.None);
 
+    private LinkFieldScope SourceOverrideScope =>
+        (linkTime && (snapshot.Window.StartSeconds != original.Window.StartSeconds ||
+                      snapshot.Window.EndSeconds != original.Window.EndSeconds)
+            ? LinkFieldScope.TimeWindow : LinkFieldScope.None) |
+        (linkBand && !Equals(snapshot.Band, original.Band) ? LinkFieldScope.FrequencyBand : LinkFieldScope.None);
+
+    private string? ValidateSource()
+    {
+        if (SourceOverrideScope == LinkFieldScope.None) return null;
+        var preview = ReviewLinkCapabilities.EvaluateTarget(sourcePanelId, snapshot,
+            review.BuildTargetRuntimeInfo(sourcePanelId), SourceOverrideScope);
+        return preview.CanApply ? null : $"来源面板无法应用。{preview.BlockingReason}";
+    }
+
     public async Task ApplySelectedAsync()
     {
         if (!string.IsNullOrEmpty(OverrideError)) return;
-        var chosen = Targets.Where(t => t.IsSelected && t.CanApply).Select(t => t.Preview).ToArray();
-        if (chosen.Length == 0) return;
-        var windowChanged = linkTime &&
-            (Math.Abs(snapshot.Window.StartSeconds - original.Window.StartSeconds) > 1e-6 ||
-             Math.Abs(snapshot.Window.EndSeconds - original.Window.EndSeconds) > 1e-6);
-        var bandChanged = linkBand && !Equals(snapshot.Band, original.Band);
-        var sourceOverrideScope =
-            (windowChanged ? LinkFieldScope.TimeWindow : LinkFieldScope.None) |
-            (bandChanged ? LinkFieldScope.FrequencyBand : LinkFieldScope.None);
-        if (sourceOverrideScope != LinkFieldScope.None)
-            await review.ApplySourcePanelOverrideAsync(snapshot, sourceOverrideScope);
+        var ids = Targets.Where(t => t.IsSelected && t.CanApply).Select(t => t.TargetPanelId).ToArray();
+        if (ids.Length == 0) return;
         var mode = followSource ? LinkApplyMode.FollowSource : LinkApplyMode.ApplyOnce;
+        if (ValidateSource() is { } error)
+        {
+            OverrideError = error;
+            return;
+        }
+        var chosen = review.PreviewLinks(snapshot, ids, RequestedScope);
+        if (chosen.FirstOrDefault(p => !p.CanApply) is { } invalid)
+        {
+            OverrideError = invalid.BlockingReason ?? "目标面板无法应用。";
+            return;
+        }
+        if (followSource && ids.Any(id => review.LinkCoordinator.WouldCreateCycle(sourcePanelId, id)))
+        {
+            OverrideError = "持续跟随会形成循环，请先解除已有跟随或改为单次应用。";
+            return;
+        }
+        if (SourceOverrideScope != LinkFieldScope.None)
+        {
+            if (!await review.ApplySourcePanelOverrideAsync(snapshot, SourceOverrideScope))
+            {
+                OverrideError = "来源面板未完成计算，未更新目标。请检查来源结果后重试。";
+                return;
+            }
+            if (sourcePanelId == "connectivity" && linkTime)
+            {
+                // The backend can trim an incomplete tail. Only propagate the completed interval.
+                snapshot = review.CaptureLinkSnapshot(sourcePanelId);
+                chosen = review.PreviewLinks(snapshot, ids, RequestedScope);
+                if (chosen.FirstOrDefault(p => !p.CanApply) is { } blocked)
+                {
+                    OverrideError = blocked.BlockingReason ?? "实际计算窗口无法应用到目标面板。";
+                    return;
+                }
+            }
+        }
         await review.ApplyLinkBatchAsync(snapshot, chosen, mode, RequestedScope);
     }
 
@@ -150,8 +190,7 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
             e * original.Window.SamplingRateHz < long.MaxValue)
         {
             var sfreq = snapshot.Window.SamplingRateHz;
-            winOverride = s == original.Window.StartSeconds && e == original.Window.EndSeconds ? original.Window : new(s, e, sfreq > 0 ? checked((long)Math.Floor(s * sfreq)) : null,
-                sfreq > 0 ? checked((long)Math.Floor(e * sfreq)) : null, sfreq, "用户显式调整区间");
+            winOverride = s == original.Window.StartSeconds && e == original.Window.EndSeconds ? original.Window : new(s, e, null, null, sfreq, "用户显式调整区间");
         }
         else
         {
@@ -181,6 +220,8 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
         }
 
         snapshot = review.CaptureLinkSnapshot(sourcePanelId, winOverride, bandOverride);
+        if (linkTime && !snapshot.Window.IsValid) OverrideError = "时间区间未包含可用采样点。";
+        if (string.IsNullOrEmpty(OverrideError)) OverrideError = ValidateSource() ?? string.Empty;
         var previews = review.PreviewLinks(snapshot, null, RequestedScope);
 
         Targets.Clear();

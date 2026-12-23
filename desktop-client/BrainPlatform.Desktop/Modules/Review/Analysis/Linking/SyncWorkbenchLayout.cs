@@ -8,7 +8,8 @@ public sealed record SyncWorkbenchPanelConfig(
     [property: JsonPropertyName("follow_scope")] LinkFieldScope FollowScope,
     [property: JsonPropertyName("is_locked")] bool IsLocked = false,
     [property: JsonPropertyName("window_span_s")] double? WindowSpanS = null,
-    [property: JsonPropertyName("band_id")] string? BandId = null);
+    [property: JsonPropertyName("band_id")] string? BandId = null,
+    [property: JsonPropertyName("follow_source_panel_id")] string? FollowSourcePanelId = null);
 
 /// <summary>Versioned layout storing ONLY panel list, display settings, and transferable parameters (no raw data, paths, subject IDs, ICA, or results).</summary>
 public sealed record SyncWorkbenchLayout(
@@ -60,7 +61,29 @@ public sealed record SyncWorkbenchLayout(
             if (string.IsNullOrWhiteSpace(p.PanelId) || !ReviewLinkCapabilities.IsLinkablePanel(p.PanelId))
                 return (false, $"布局包含不支持同步的面板：{p.PanelId}");
         }
+        if (InDependencyOrder().Count != Panels.Count)
+            return (false, "布局的持续跟随关系存在循环或缺少来源面板。");
         return (true, null);
+    }
+
+    // Older single-source layouts have no per-panel source field.
+    internal string? ParentOf(SyncWorkbenchPanelConfig panel) =>
+        panel.FollowScope == LinkFieldScope.None ? null : panel.FollowSourcePanelId ?? TimeSourcePanelId;
+
+    internal IReadOnlyList<SyncWorkbenchPanelConfig> InDependencyOrder()
+    {
+        var ordered = new List<SyncWorkbenchPanelConfig>();
+        var ready = new HashSet<string>(StringComparer.Ordinal);
+        var pending = Panels.OrderByDescending(p => p.PanelId == TimeSourcePanelId).ToList();
+        while (pending.Count > 0)
+        {
+            var i = pending.FindIndex(p => ParentOf(p) is not { } parent || ready.Contains(parent));
+            if (i < 0) break;
+            ordered.Add(pending[i]);
+            ready.Add(pending[i].PanelId);
+            pending.RemoveAt(i);
+        }
+        return ordered;
     }
 
     public static bool ContainsForbiddenPayload(string json)

@@ -2,6 +2,7 @@
 
 import sqlite3
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -55,6 +56,27 @@ def test_next_check_observes_external_cancellation_or_lease_change(running, dama
                 connection.execute(f"UPDATE dynamic_analysis_attempts SET {column}=? WHERE attempt_id=?",
                                    (value, attempt.attempt_id))
         assert reader.read() == ("cancelled" if damage == "cancelled" else "lease_lost")
+    finally:
+        reader.close()
+
+
+def test_parallel_filter_workers_share_live_cancellation_checks(running):
+    service, response, attempt = running
+    reader = DynamicExecutionStateReader(service.repository.database_path, response["window_id"],
+                                         attempt.attempt_id, attempt.lease_token)
+    barrier = threading.Barrier(4, timeout=5)
+
+    def check():
+        barrier.wait()
+        return [reader.read() for _ in range(5)]
+
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            calls = [pool.submit(check) for _ in range(4)]
+            for call in calls:
+                assert call.result() == ["active"] * 5
+            service.cancel_subscription(response["subscription_id"])
+            assert pool.submit(reader.read).result() == "cancelled"
     finally:
         reader.close()
 

@@ -19,8 +19,10 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
     private bool isFocused;
     private ReviewTargetLinkState? linkState;
     private bool followCursor;
-    private double? computedStartSeconds;
-    private double? computedEndSeconds;
+    internal string? AppliedResultDigest { get; set; }
+    internal ReviewWindowInputs? RequestedInputs { get; set; }
+    internal ReviewLinkedWindow? CompletedWindow { get; private set; }
+    internal (double Start, double End)? RequestedRange { get; set; }
     private bool isCursorResultExpired;
     private string expiredBannerText = string.Empty;
 
@@ -44,11 +46,11 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
         DockCommand = new RelayCommand(() => owner.ToggleFloatingSlot(AlgorithmId));
         MaximizeCommand = new RelayCommand(() => owner.ToggleMaximizeSlot(AlgorithmId));
         FocusCommand = new RelayCommand(() => owner.FocusAnalysisSlot(AlgorithmId));
-        LinkCommand = new RelayCommand(() => owner.RequestOpenLinkDialog(SourceAlgorithmId), () => owner.IsCrossPanelLinkingEnabled);
-        UnlinkTimeCommand = new AsyncRelayCommand(() => owner.UnlinkTargetFieldAsync(SourceAlgorithmId, LinkFieldScope.TimeWindow), owner.ReportAnalysisCommandError);
-        UnlinkBandCommand = new AsyncRelayCommand(() => owner.UnlinkTargetFieldAsync(SourceAlgorithmId, LinkFieldScope.FrequencyBand), owner.ReportAnalysisCommandError);
-        UnlinkChannelCommand = new AsyncRelayCommand(() => owner.UnlinkTargetFieldAsync(SourceAlgorithmId, LinkFieldScope.FocusChannel), owner.ReportAnalysisCommandError);
-        UnlinkAllCommand = new AsyncRelayCommand(() => owner.UnlinkTargetAsync(SourceAlgorithmId), owner.ReportAnalysisCommandError);
+        LinkCommand = new RelayCommand(() => owner.RequestOpenLinkDialog(AlgorithmId), () => owner.IsCrossPanelLinkingEnabled && ReviewLinkCapabilities.IsLinkablePanel(AlgorithmId));
+        UnlinkTimeCommand = new AsyncRelayCommand(() => owner.UnlinkTargetFieldAsync(AlgorithmId, LinkFieldScope.TimeWindow), owner.ReportAnalysisCommandError);
+        UnlinkBandCommand = new AsyncRelayCommand(() => owner.UnlinkTargetFieldAsync(AlgorithmId, LinkFieldScope.FrequencyBand), owner.ReportAnalysisCommandError);
+        UnlinkChannelCommand = new AsyncRelayCommand(() => owner.UnlinkTargetFieldAsync(AlgorithmId, LinkFieldScope.FocusChannel), owner.ReportAnalysisCommandError);
+        UnlinkAllCommand = new AsyncRelayCommand(() => owner.UnlinkTargetAsync(AlgorithmId), owner.ReportAnalysisCommandError);
     }
 
     public string AlgorithmId { get; }
@@ -169,36 +171,59 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
 
     internal void SetComputedWindowRange(double startSeconds, double endSeconds, double currentCursorSeconds)
     {
-        if (!double.IsFinite(startSeconds) || !double.IsFinite(endSeconds) || endSeconds <= startSeconds) return;
-        computedStartSeconds = startSeconds;
-        computedEndSeconds = endSeconds;
-        UpdateCursorExpiration(currentCursorSeconds);
+        if (!double.IsFinite(startSeconds) || !double.IsFinite(endSeconds) || endSeconds <= startSeconds)
+        {
+            ClearComputedWindowRange();
+            return;
+        }
+        CompletedWindow = new(startSeconds, endSeconds, null, null, owner.AnalysisSampleRate, "已完成分析窗");
+        UpdateCursorExpiration(currentCursorSeconds, owner.IsPlaying);
     }
 
     internal void ClearComputedWindowRange()
     {
-        computedStartSeconds = null;
-        computedEndSeconds = null;
+        CompletedWindow = null;
+        RequestedRange = null;
+        RequestedInputs = null;
+        AppliedResultDigest = null;
         IsCursorResultExpired = false;
         ExpiredBannerText = string.Empty;
     }
 
-    internal void UpdateCursorExpiration(double currentCursorSeconds)
+    internal bool HasComputedWindowRange => CompletedWindow is not null;
+
+    internal bool NeedsCursorCatchUp(double cursorSeconds) =>
+        SupportsWindowCursorControl && !CanUnlinkTime && owner.NeedsWindowRefresh(this, cursorSeconds);
+
+    internal void UpdateCursorExpiration(double currentCursorSeconds, bool isPlaying = false)
     {
-        var shouldExpire = SupportsWindowCursorControl &&
-                           computedStartSeconds is double s &&
-                           computedEndSeconds is double e &&
-                           !CanUnlinkTime &&
-                           !followCursor &&
-                           ReviewPanelCursorPolicy.IsCursorOutsideResultRange(currentCursorSeconds, s, e);
+        if (!SupportsWindowCursorControl || !HasComputedWindowRange || CanUnlinkTime)
+        {
+            IsCursorResultExpired = false;
+            ExpiredBannerText = string.Empty;
+            return;
+        }
+        var s = CompletedWindow!.StartSeconds;
+        var e = CompletedWindow.EndSeconds;
+        if (followCursor)
+        {
+            var deferred = isPlaying && NeedsCursorCatchUp(currentCursorSeconds);
+            IsCursorResultExpired = deferred;
+            ExpiredBannerText = deferred
+                ? ReviewPanelCursorPolicy.FormatPlaybackDeferredBannerText(currentCursorSeconds, s, e)
+                : string.Empty;
+            return;
+        }
+        var shouldExpire = ReviewPanelCursorPolicy.IsCursorOutsideResultRange(currentCursorSeconds, s, e);
         IsCursorResultExpired = shouldExpire;
         ExpiredBannerText = shouldExpire
-            ? ReviewPanelCursorPolicy.FormatExpiredBannerText(currentCursorSeconds, computedStartSeconds!.Value, computedEndSeconds!.Value)
+            ? ReviewPanelCursorPolicy.FormatExpiredBannerText(currentCursorSeconds, s, e)
             : string.Empty;
     }
 
     internal void RefreshLinkState(ReviewTargetLinkState? state)
     {
+        if (state?.LastInputDigest != AppliedResultDigest) AppliedResultDigest = null;
         linkState = state;
         RaisePropertyChanged(nameof(HasLinkBanner));
         RaisePropertyChanged(nameof(LinkBannerText));
@@ -210,7 +235,7 @@ public sealed class ReviewAnalysisCardViewModel : ObservableObject
         RaisePropertyChanged(nameof(InteractionClass));
         RaisePropertyChanged(nameof(IsFollowCursorEnabled));
         RaisePropertyChanged(nameof(FollowCursorToolTip));
-        UpdateCursorExpiration(owner.PositionSeconds);
+        UpdateCursorExpiration(owner.PositionSeconds, owner.IsPlaying);
     }
 
     public bool CanMaximize => !IsBottomPreferred && !IsFloating;

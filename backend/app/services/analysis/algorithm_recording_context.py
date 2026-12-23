@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 import numpy as np
+from app.core.recording_time import floor_sample
 from app.scientific.primitives import SpectralEstimate
 from app.algorithm_runtime.execution_control import ExecutionControl
 from app.algorithm_runtime.signal_source import SignalSourceData, SignalSourceRequest, SpectralSourceRequest
@@ -171,7 +172,7 @@ class _RecordingAlgorithmContext:
 
     def load_spectrum(self, *, start_s: float, window_s: float, channels: list[str], low_hz: float = 1.0, high_hz: float = 50.0, notch_hz: float | None = 50.0, filter_low_hz: float | None = None, filter_high_hz: float | None = None, output_low_hz: float | None = None, output_high_hz: float | None = None, preprocessing_scope: str = "configured_continuous_before_slice", quality_policy: str = "strict", include_welch_segments: bool = False) -> SpectralEstimate:
         sfreq = self.sfreq_hz
-        start_sample = max(0, int(np.floor(start_s * sfreq)))
+        start_sample = max(0, floor_sample(start_s, sfreq))
         end_sample = min(int(round(self.duration_s * sfreq)), start_sample + int(round(window_s * sfreq)))
         filter_low = low_hz if filter_low_hz is None else filter_low_hz
         filter_high = high_hz if filter_high_hz is None else filter_high_hz
@@ -264,7 +265,7 @@ class _RecordingAlgorithmContext:
     def load_spectrogram(self, *, start_s: float, window_s: float, channels: list[str], low_hz: float = 1.0, high_hz: float = 50.0, notch_hz: float | None = 50.0, output_low_hz: float | None = None, output_high_hz: float | None = None) -> dict[str, object]:
         """Build a typed finite-context request for the current STFT service."""
         sfreq = self.sfreq_hz
-        start_sample = max(0, int(np.floor(start_s * sfreq)))
+        start_sample = max(0, floor_sample(start_s, sfreq))
         end_sample = min(int(round(self.duration_s * sfreq)), start_sample + int(round(window_s * sfreq)))
         montage_id, montage_fingerprint = self.signal_source_identity()
         request = SpectralSourceRequest(
@@ -289,7 +290,7 @@ class _RecordingAlgorithmContext:
         except KeyError as exc:
             raise ValueError(f"FAA source channel does not exist: {exc.args[0]}") from exc
         sfreq = self.sfreq_hz
-        start_index = max(0, int(np.floor(start_s * sfreq)))
+        start_index = max(0, floor_sample(start_s, sfreq))
         end_index = min(int(round(self.duration_s * sfreq)), int(round(end_s * sfreq)))
         if end_index <= start_index:
             raise ValueError("FAA analysis range is outside recording duration")
@@ -379,7 +380,7 @@ class _RecordingAlgorithmContext:
             notch_hz=request.notch_hz,
         )
         values = np.column_stack((left, right)).astype(np.float64, copy=False)
-        actual_start = int(np.floor(start_s * sfreq))
+        actual_start = floor_sample(start_s, sfreq)
         actual_end = min(int(round(self.duration_s * sfreq)), int(round(end_s * sfreq)))
         if values.shape[0] != actual_end - actual_start:
             raise ValueError("FAA source returned sample count inconsistent with its actual bounds")

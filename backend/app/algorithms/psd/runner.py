@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 
+from app.core.recording_time import floor_sample, sample_coordinate
 from app.algorithm_runtime.contracts import (
     AlgorithmConfigBase,
     AlgorithmExecutionSnapshot,
@@ -82,8 +83,8 @@ class PsdAlgorithm:
                 end_s = inputs.duration_s
             return DynamicWindowPlan(
                 session_identity=session_identity, cursor_sample=cursor_sample, cursor_s=cursor_s,
-                start_sample=int(np.floor(start_s * inputs.sfreq_hz)),
-                end_sample=max(int(np.ceil(end_s * inputs.sfreq_hz)), int(np.floor(start_s * inputs.sfreq_hz)) + 1),
+                start_sample=floor_sample(start_s, inputs.sfreq_hz),
+                end_sample=max(int(np.ceil(sample_coordinate(end_s, inputs.sfreq_hz))), floor_sample(start_s, inputs.sfreq_hz) + 1),
                 start_s=start_s, end_s=end_s,
                 state="insufficient_data", reason="cursor has no policy-eligible PSD frame",
             )

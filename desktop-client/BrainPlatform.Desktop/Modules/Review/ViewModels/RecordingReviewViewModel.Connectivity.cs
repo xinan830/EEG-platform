@@ -1,5 +1,5 @@
+using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 using System.ComponentModel;
-using System.Text.Json;
 using System.Windows.Input;
 using BrainPlatform.Desktop.Modules.Algorithms.Api;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
@@ -13,9 +13,7 @@ public sealed partial class RecordingReviewViewModel
 
     private CancellationTokenSource? connectivityCancellation;
     private long connectivityRevision;
-    private double? lastConnectivityCursorSeconds;
     private ReviewAnalysisCardViewModel? connectivityPendingSlot;
-    private string? lastConnectivityRequestKey;
 
     public ConnectivityReviewAnalysisViewModel ConnectivityAnalysis { get; } = new();
     public ICommand OpenConnectivityAnalysisCommand { get; private set; } = null!;
@@ -37,6 +35,8 @@ public sealed partial class RecordingReviewViewModel
     private void OnConnectivityAnalysisPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(ConnectivityPanelId) is not { } slot || slot.IsClosed) return;
+        if (e.PropertyName == nameof(ConnectivityReviewAnalysisViewModel.SelectedBand))
+            ReleaseEditedLink(slot);
         if (e.PropertyName is nameof(ConnectivityReviewAnalysisViewModel.SelectedMetric) or
             nameof(ConnectivityReviewAnalysisViewModel.SelectedBand) or
             nameof(ConnectivityReviewAnalysisViewModel.SelectedWindowSeconds))
@@ -48,8 +48,6 @@ public sealed partial class RecordingReviewViewModel
     private void ClearConnectivitySlot(ReviewAnalysisCardViewModel slot)
     {
         CancelConnectivityRequest();
-        lastConnectivityRequestKey = null;
-        lastConnectivityCursorSeconds = null;
         if (ReferenceEquals(connectivityPendingSlot, slot)) connectivityPendingSlot = null;
         ConnectivityAnalysis.Clear("功能连接面板已关闭。");
         slot.ClearComputedWindowRange();
@@ -73,9 +71,10 @@ public sealed partial class RecordingReviewViewModel
         bool forceRefresh = false)
     {
         if (slot.IsClosed || slot.AlgorithmId != ConnectivityPanelId || isTimelineDragging) return;
-        if (playbackAdvance && !forceRefresh && lastConnectivityCursorSeconds is { } prev && Math.Abs(PositionSeconds - prev) < 1.0d)
+        if (playbackAdvance && !forceRefresh && (IsPlaying || !slot.NeedsCursorCatchUp(PositionSeconds)))
             return;
 
+        slot.ClearComputedWindowRange();
         if (analysisAlgorithmClient is not IConnectivityClient client)
         {
             ConnectivityAnalysis.Clear("当前客户端未配置功能连接计算服务。");
@@ -123,12 +122,11 @@ public sealed partial class RecordingReviewViewModel
 
             var montage = ResolveRequiredAnalysisMontage(recorded);
 
-            var (startSeconds, _, windowSeconds) = ResolveCenteredOrLockedWindow(
-                ConnectivityPanelId, ConnectivityAnalysis.SelectedWindowSeconds, 2d);
-            if (ConnectivityAnalysis.SelectedBand == "delta" && (windowSeconds < 25d || (!HasLockedWindow(ConnectivityPanelId) && DurationSeconds < 25d)))
+            var (startSeconds, _, windowSeconds) = BeginCenteredWindow(slot);
+            if (ReviewLinkCapabilities.ConnectivityWindowError(ConnectivityAnalysis.SelectedBand, windowSeconds) is { } error)
             {
-                ConnectivityAnalysis.Clear("Delta 至少需要 25 秒窗口和 25 秒有效录音。");
-                slot.AnalysisPreparationText = "Delta 至少需要 25 秒窗口和 25 秒有效录音。";
+                ConnectivityAnalysis.Clear(error);
+                slot.AnalysisPreparationText = error;
                 RaiseActiveSlotPreparationIfSame(slot);
                 return;
             }
@@ -145,23 +143,10 @@ public sealed partial class RecordingReviewViewModel
                 HighHz: 50.0d,
                 NotchHz: 50.0d);
 
-            var requestKey = recorded.SamplingRateHz is { } sampleRate && sampleRate > 0d
-                ? $"{recorded.Id}:{Math.Floor(request.StartSeconds * sampleRate)}:{Math.Round(request.WindowSeconds * sampleRate)}:{request.Metric}:{request.Band}:{request.MontageId}:{JsonSerializer.Serialize(request.Preprocessing)}"
-                : $"{recorded.Id}:{JsonSerializer.Serialize(request)}";
-            if (playbackAdvance && !forceRefresh && requestKey == lastConnectivityRequestKey)
-            {
-                lastConnectivityCursorSeconds = PositionSeconds;
-                ConnectivityAnalysis.SetLoadingStatus(string.Empty);
-                slot.AnalysisPreparationText = string.Empty;
-                RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
             var response = await client.ComputeConnectivityWindowAsync(recorded.Id, request, token);
             if (token.IsCancellationRequested || slot.IsClosed || revision != Volatile.Read(ref connectivityRevision))
                 return;
 
-            lastConnectivityRequestKey = requestKey;
-            lastConnectivityCursorSeconds = PositionSeconds;
             ConnectivityAnalysis.ApplyResponse(response, TimeDisplay);
             slot.IsStale = false;
             RememberLinkResult(ConnectivityPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
@@ -173,6 +158,7 @@ public sealed partial class RecordingReviewViewModel
         {
             if (slot.IsClosed || revision != Volatile.Read(ref connectivityRevision)) return;
             ConnectivityAnalysis.Clear($"功能连接不可用：{ex.Message}");
+            slot.ClearComputedWindowRange();
             slot.AnalysisPreparationText = $"功能连接不可用：{ex.Message}";
             RaiseActiveSlotPreparationIfSame(slot);
         }

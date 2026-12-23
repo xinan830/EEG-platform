@@ -146,7 +146,7 @@ public sealed partial class RecordingReviewViewModel
         Action<ReviewAnalysisBinding, double, long> fallback)
     {
         if (slot.AlgorithmId == "rbp" && RbpAnalysis.IsWindowLocked) return true;
-        if (slot.AlgorithmId is "psd" or "stft" && HasLockedWindow(slot.SourceAlgorithmId)) return true;
+        if (slot.AlgorithmId is "psd" or "stft" && HasLockedWindow(slot.AlgorithmId)) return true;
         if (slot.Binding?.RunId is null) return false;
         switch (slot.AlgorithmId)
         {
@@ -158,12 +158,16 @@ public sealed partial class RecordingReviewViewModel
                 return true;
             case "stft" when StftAnalysis.IsFullRunLoaded:
                 StftAnalysis.UpdateCursor(seconds);
+                if (!IsPlaying && !isTimelineDragging && !HasLockedWindow(slot.AlgorithmId))
+                    _ = NotifyLinkSourceChangedAsync(slot.AlgorithmId);
                 return true;
 
             case "rbp" when RbpAnalysis.IsFullRunLoaded:
                 RbpAnalysis.UpdateCursor(seconds);
                 if (RbpAnalysis.IsTopomapSelected)
                     fallback(slot.Binding, seconds, generation);
+                else if (!IsPlaying && !isTimelineDragging && !HasLockedWindow(slot.AlgorithmId))
+                    _ = NotifyLinkSourceChangedAsync(slot.AlgorithmId);
                 return true;
 
             case "psd" when PsdAnalysis.IsFullRunSummaryLoaded && PsdAnalysis.IsSummaryScopeSelected:

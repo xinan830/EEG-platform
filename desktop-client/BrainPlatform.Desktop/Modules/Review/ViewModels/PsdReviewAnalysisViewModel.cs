@@ -114,6 +114,20 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
         ? Topomap?.Fields.FirstOrDefault(item => item.FieldId == fieldId)
         : null;
     public string CurrentRangeText => IsTopomapSelected ? topomapRangeText : analysisRangeText;
+    public (double StartSeconds, double EndSeconds)? DisplayedWindowRange
+    {
+        get
+        {
+            if (IsTopomapSelected && Topomap is { Status: "ready" } map)
+                return ValidRange(map.WindowStartSeconds, map.WindowEndSeconds);
+            var range = IsSummaryScopeSelected
+                ? fullRunSummary?.ActualRange ?? fullRunSummary?.RequestedRange
+                : lastWindowResponse?.WindowStartSeconds is double start && lastWindowResponse.WindowEndSeconds is double end
+                    ? new TimeRange(start, end)
+                    : null;
+            return range is { } value ? ValidRange(value.StartSeconds, value.EndSeconds) : null;
+        }
+    }
 
     public void SetChannels(IEnumerable<string> value)
     {
@@ -363,6 +377,11 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
             TopomapBands.RemoveAt(TopomapBands.Count - 1);
     }
     public void SetTopomapStatus(string value) => SetProperty(ref topomapStatus, value, nameof(StatusText));
+
+    private static (double StartSeconds, double EndSeconds)? ValidRange(double startSeconds, double endSeconds) =>
+        double.IsFinite(startSeconds) && double.IsFinite(endSeconds) && startSeconds >= 0.0d && endSeconds > startSeconds
+            ? (startSeconds, endSeconds)
+            : null;
 
     private static IReadOnlyList<string> ReadChannels(DynamicWindowResponse response)
     {

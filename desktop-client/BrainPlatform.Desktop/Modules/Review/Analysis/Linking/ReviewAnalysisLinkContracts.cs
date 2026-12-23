@@ -1,3 +1,4 @@
+using BrainPlatform.Desktop.Shared.Time;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -52,7 +53,20 @@ public sealed record ReviewLinkedWindow(
 {
     public double DurationSeconds => Math.Max(0.0d, EndSeconds - StartSeconds);
     public bool IsValid => double.IsFinite(StartSeconds) && double.IsFinite(EndSeconds) && EndSeconds > StartSeconds && StartSeconds >= 0.0d;
-    public string RangeLabel => $"{StartSeconds:F2}–{EndSeconds:F2} s ({DurationSeconds:F1} s)";
+    public string RangeLabel => $"{StartSeconds:0.00####}–{EndSeconds:0.00####} s ({DurationSeconds:0.0#####} s)";
+
+    // Resolve once before digesting or dispatching. Match SampleRange.from_seconds.
+    internal ReviewLinkedWindow OnSampleGrid()
+    {
+        if (!IsValid || !double.IsFinite(SamplingRateHz) || SamplingRateHz <= 0) return this;
+        var first = RecordingTimeMapper.FloorSample(StartSeconds, SamplingRateHz);
+        var stop = checked((long)Math.Round(EndSeconds * SamplingRateHz, MidpointRounding.ToEven));
+        return this with
+        {
+            StartSeconds = first / SamplingRateHz, EndSeconds = stop / SamplingRateHz,
+            StartSample = first, EndSample = stop
+        };
+    }
 }
 
 public sealed record ReviewLinkedBand(

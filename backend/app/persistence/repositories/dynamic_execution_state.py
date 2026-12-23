@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from threading import Lock
 from typing import Literal
 
 from app.persistence import connect_database
@@ -11,16 +12,22 @@ from .dynamic_attempt import _utc_timestamp
 
 
 class DynamicExecutionStateReader:
-    """One worker thread owns this connection; each SELECT sees current commits."""
+    """One attempt owns the connection, including its parallel filter checkpoints."""
 
     def __init__(self, database_path: Path, window_id: str,
                  attempt_id: str, lease_token: str) -> None:
         self._identity = (attempt_id, window_id)
         self._lease_token = lease_token
-        self._connection = connect_database(database_path, autocommit=True)
+        self._lock = Lock()
+        self._connection = connect_database(database_path, autocommit=True, check_same_thread=False)
+        self._connection.execute("PRAGMA query_only = ON")
 
     def read(self) -> Literal["active", "cancelled", "lease_lost"]:
         """Check the exact window/attempt/token together, including UTC expiry."""
+        with self._lock:
+            return self._read_locked()
+
+    def _read_locked(self) -> Literal["active", "cancelled", "lease_lost"]:
         row = self._connection.execute(
             """SELECT w.state AS window_state, a.state AS attempt_state,
                       a.lease_token, a.lease_expires_at
@@ -40,4 +47,5 @@ class DynamicExecutionStateReader:
         return "active"
 
     def close(self) -> None:
-        self._connection.close()
+        with self._lock:
+            self._connection.close()

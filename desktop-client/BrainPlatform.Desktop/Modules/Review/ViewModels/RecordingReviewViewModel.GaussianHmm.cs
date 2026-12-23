@@ -42,6 +42,8 @@ public sealed partial class RecordingReviewViewModel
     private void OnGaussianHmmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(GaussianHmmPanelId) is not { } slot || slot.IsClosed) return;
+        if (e.PropertyName == nameof(GaussianHmmReviewViewModel.SelectedBand))
+            ReleaseEditedLink(slot);
         if (e.PropertyName is nameof(GaussianHmmReviewViewModel.SelectedBand) or
             nameof(GaussianHmmReviewViewModel.SelectedIntervalSeconds) or
             nameof(GaussianHmmReviewViewModel.SelectedBinMs) or
@@ -82,8 +84,10 @@ public sealed partial class RecordingReviewViewModel
         bool forceRefresh = false,
         CancellationToken externalToken = default)
     {
-        if (slot.IsClosed || slot.AlgorithmId != GaussianHmmPanelId) return;
+        if (slot.IsClosed || slot.AlgorithmId != GaussianHmmPanelId || isTimelineDragging) return;
 
+        var previousWindow = slot.CompletedWindow;
+        slot.ClearComputedWindowRange();
         if (analysisAlgorithmClient is not IGaussianHmmClient client)
         {
             GaussianHmmAnalysis.Clear("当前客户端未配置 Gaussian-HMM 服务。");
@@ -134,8 +138,7 @@ public sealed partial class RecordingReviewViewModel
 
             var montage = ResolveRequiredAnalysisMontage(recorded);
 
-            var (startSeconds, endSeconds) = ResolveIntervalOrLockedWindow(
-                GaussianHmmPanelId, GaussianHmmAnalysis.SelectedIntervalSeconds);
+            var (startSeconds, endSeconds) = BeginStateInterval(slot);
 
             var request = new GaussianHmmAnalyzeRequest(
                 StartSeconds: startSeconds,
@@ -153,9 +156,10 @@ public sealed partial class RecordingReviewViewModel
                 NotchHz: 50.0d);
 
             var reqKey = $"{recorded.Id}|{JsonSerializer.Serialize(request)}";
-            if (!forceRefresh && canReuseCurrentResult && string.Equals(reqKey, lastHmmRequestKey, StringComparison.Ordinal))
+            if (!forceRefresh && previousWindow is not null && canReuseCurrentResult && string.Equals(reqKey, lastHmmRequestKey, StringComparison.Ordinal))
             {
                 GaussianHmmAnalysis.MarkCurrent();
+                slot.SetComputedWindowRange(previousWindow.StartSeconds, previousWindow.EndSeconds, PositionSeconds);
                 slot.AnalysisPreparationText = "Gaussian-HMM 就绪";
                 RaiseActiveSlotPreparationIfSame(slot);
                 return;
@@ -181,6 +185,7 @@ public sealed partial class RecordingReviewViewModel
             if (revision == Volatile.Read(ref hmmRevision) && !slot.IsClosed)
             {
                 GaussianHmmAnalysis.Clear($"Gaussian-HMM 不可用：{ex.Message}");
+                slot.ClearComputedWindowRange();
                 slot.AnalysisPreparationText = "Gaussian-HMM 未收敛或不可用";
                 RaiseActiveSlotPreparationIfSame(slot);
             }

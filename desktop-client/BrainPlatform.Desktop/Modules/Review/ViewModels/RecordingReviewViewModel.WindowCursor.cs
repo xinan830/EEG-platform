@@ -1,3 +1,4 @@
+using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 using System.Windows.Input;
 using BrainPlatform.Desktop.Modules.Review.Analysis;
 
@@ -9,12 +10,8 @@ public sealed partial class RecordingReviewViewModel
 
     internal ReviewPanelExecutionMode ResolveSlotExecutionMode(ReviewAnalysisCardViewModel slot)
     {
-        var isExplicitWindowLocked =
-            HasLockedWindow(slot.SourceAlgorithmId) ||
-            (slot.AlgorithmId == "rbp" && RbpAnalysis.IsWindowLocked) ||
-            slot.UnlockedPsdRunRequest is not null ||
-            slot.UnlockedRbpRunRequest is not null ||
-            slot.UnlockedStftRunRequest is not null;
+        var isExplicitWindowLocked = HasLockedWindow(slot.AlgorithmId) ||
+            (slot.AlgorithmId == "rbp" && RbpAnalysis.IsWindowLocked);
         return ReviewPanelCursorPolicy.ResolveExecutionMode(slot.AlgorithmId, isExplicitWindowLocked);
     }
 
@@ -56,12 +53,7 @@ public sealed partial class RecordingReviewViewModel
             syncingFollowCursorFlag = false;
         }
 
-        slot.UpdateCursorExpiration(PositionSeconds);
-        if (follow && !slot.IsClosed && !HasLockedWindow(slot.SourceAlgorithmId) &&
-            !isTimelineDragging && !LinkCoordinator.IsProgrammaticSyncActive)
-        {
-            _ = RefreshWindowedSlotForCursorAsync(slot);
-        }
+        UpdateWindowFollow(slot);
     }
 
     internal void SyncFollowCursorFromViewModel(ReviewAnalysisCardViewModel slot, bool follow)
@@ -77,11 +69,37 @@ public sealed partial class RecordingReviewViewModel
             syncingFollowCursorFlag = false;
         }
 
-        slot.UpdateCursorExpiration(PositionSeconds);
-        if (follow && !slot.IsClosed && !HasLockedWindow(slot.SourceAlgorithmId) &&
-            !isTimelineDragging && !LinkCoordinator.IsProgrammaticSyncActive)
+        UpdateWindowFollow(slot);
+    }
+
+    private void UpdateWindowFollow(ReviewAnalysisCardViewModel slot) => _ = UpdateWindowFollowAsync(slot);
+
+    private Task UpdateWindowFollowAsync(ReviewAnalysisCardViewModel slot)
+    {
+        slot.UpdateCursorExpiration(PositionSeconds, IsPlaying);
+        if (slot.FollowCursor && !slot.IsClosed && !isDisposing && !HasLockedWindow(slot.AlgorithmId) &&
+            !isTimelineDragging && !IsPlaying && !LinkCoordinator.IsProgrammaticSyncActive &&
+            !Preprocessing.AreScientificInputsBlocked && slot.NeedsCursorCatchUp(PositionSeconds))
+            return RefreshWindowedSlotForCursorAsync(slot);
+        return Task.CompletedTask;
+    }
+
+    internal void ResetFollowCursorOnSlotClear(string algorithmId)
+    {
+        if (syncingFollowCursorFlag) return;
+        syncingFollowCursorFlag = true;
+        try
         {
-            _ = RefreshWindowedSlotForCursorAsync(slot);
+            switch (algorithmId)
+            {
+                case SpecparamPanelId: SpecparamAnalysis.FollowCursor = false; break;
+                case EntropyPanelId: EntropyAnalysis.FollowCursor = false; break;
+                case PacPanelId: PacAnalysis.FollowCursor = false; break;
+            }
+        }
+        finally
+        {
+            syncingFollowCursorFlag = false;
         }
     }
 
@@ -101,7 +119,9 @@ public sealed partial class RecordingReviewViewModel
 
     internal void CancelWindowedSlotForDrag(ReviewAnalysisCardViewModel slot)
     {
-        if (HasLockedWindow(slot.SourceAlgorithmId) || !slot.FollowCursor) return;
+        if (HasLockedWindow(slot.AlgorithmId) || !slot.FollowCursor ||
+            !HasPendingWindowRequest(slot.AlgorithmId)) return;
+        slot.ClearComputedWindowRange();
         const string message = "游标拖动中，等待目标窗口。";
         switch (slot.AlgorithmId)
         {
@@ -131,23 +151,37 @@ public sealed partial class RecordingReviewViewModel
     internal bool HandleWindowedSlotCursorInteraction(ReviewAnalysisCardViewModel slot)
     {
         if (!slot.SupportsWindowCursorControl) return false;
-        if (HasLockedWindow(slot.SourceAlgorithmId)) return true;
+        if (HasLockedWindow(slot.AlgorithmId)) return true;
         if (ReviewPanelCursorPolicy.IsIntervalStatePanel(slot.AlgorithmId))
             UpdateIntervalStateChartCursor(slot, PositionSeconds);
-        if (slot.FollowCursor)
-            _ = RefreshWindowedSlotForCursorAsync(slot);
-        else
-            slot.UpdateCursorExpiration(PositionSeconds);
+        UpdateWindowFollow(slot);
         return true;
     }
 
     internal bool HandleWindowedSlotPlaybackAdvance(ReviewAnalysisCardViewModel slot)
     {
         if (!slot.SupportsWindowCursorControl) return false;
-        if (HasLockedWindow(slot.SourceAlgorithmId)) return true;
+        if (HasLockedWindow(slot.AlgorithmId)) return true;
         if (ReviewPanelCursorPolicy.IsIntervalStatePanel(slot.AlgorithmId))
             UpdateIntervalStateChartCursor(slot, PositionSeconds);
-        slot.UpdateCursorExpiration(PositionSeconds);
+        slot.UpdateCursorExpiration(PositionSeconds, IsPlaying);
         return true;
+    }
+
+    internal void HandlePlaybackStoppedOrPaused()
+    {
+        foreach (var slot in OpenAnalysisSlots)
+        {
+            if (slot.IsClosed || !slot.SupportsWindowCursorControl || HasLockedWindow(slot.AlgorithmId))
+                continue;
+            UpdateWindowFollow(slot);
+        }
+        foreach (var source in LinkCoordinator.SnapshotAllStates().Values
+                     .Where(s => s.FollowScope != LinkFieldScope.None)
+                     .Select(s => s.SourcePanelId).Distinct(StringComparer.Ordinal))
+            if (GetOpenSlot(source) is { IsClosed: false } slot &&
+                ResolveSlotExecutionMode(slot) == ReviewPanelExecutionMode.FullRunLookup)
+                _ = NotifyLinkSourceChangedAsync(source);
+        FlushDeferredLinkResults();
     }
 }

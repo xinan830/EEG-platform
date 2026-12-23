@@ -15,6 +15,7 @@ import numpy as np
 from scipy import signal
 
 from app.core.provenance import sha256_json
+from app.core.recording_time import floor_sample
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
 from app.models.recording import RecordingSummary
 from app.models.run import ValidationCreateRequest, ValidationRun
@@ -207,7 +208,7 @@ class IndependentSpectralReferenceService:
         except ValueError as exc:
             raise ValueError("记录太短，无法完成独立零相位滤波") from exc
 
-        start_index = int(np.floor(request.start_s * sfreq))
+        start_index = floor_sample(request.start_s, sfreq)
         start_index = max(0, min(start_index, len(filtered_all)))
         requested_samples = int(round((request.end_s - request.start_s) * sfreq))
         stop_index = min(len(filtered_all), start_index + requested_samples)

@@ -92,6 +92,13 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
     public string WindowText { get => windowText; private set => SetProperty(ref windowText, value); }
     public string CurrentWindowRangeText { get => currentWindowRangeText; private set => SetProperty(ref currentWindowRangeText, value); }
     public bool IsWindowLocked => lockedStartSeconds is not null && lockedEndSeconds is not null;
+    public (double StartSeconds, double EndSeconds)? CurrentCursorWindowRange { get; private set; }
+    public (double StartSeconds, double EndSeconds)? DisplayedWindowRange =>
+        IsTopomapSelected && Topomap is { Status: "ready" } map &&
+        double.IsFinite(map.WindowStartSeconds) && double.IsFinite(map.WindowEndSeconds) &&
+        map.WindowStartSeconds >= 0.0d && map.WindowEndSeconds > map.WindowStartSeconds
+            ? (map.WindowStartSeconds, map.WindowEndSeconds)
+            : CurrentCursorWindowRange;
     public string LockedWindowText => !IsWindowLocked
         ? string.Empty
         : isLockedRangeExact
@@ -193,6 +200,7 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
     {
         this.cursorSeconds = cursorSeconds;
         var latest = preview.Windows.LastOrDefault(window => window.EndSeconds <= cursorSeconds + 1e-9);
+        CurrentCursorWindowRange = latest is not null ? (latest.StartSeconds, latest.EndSeconds) : null;
         WindowText = latest is null
             ? "尚未到达分析窗口"
             : $"{latest.StartSeconds:0.###}–{latest.EndSeconds:0.###} s · {latest.State}";
@@ -218,6 +226,7 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
             channelHistories = [];
             isFullRunLoaded = false;
             fullRunRange = null;
+            CurrentCursorWindowRange = null;
             RaisePropertyChanged(nameof(ChannelHistories));
             RaisePropertyChanged(nameof(IsFullRunLoaded));
             RaisePropertyChanged(nameof(FullRunVisibleStartSeconds));
@@ -241,6 +250,7 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
             TopomapColorScales.Reset();
             isFullRunLoaded = false;
             fullRunRange = null;
+            CurrentCursorWindowRange = null;
             RaisePropertyChanged(nameof(IsFullRunLoaded));
             RaisePropertyChanged(nameof(FullRunVisibleStartSeconds));
         }
@@ -274,6 +284,7 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
             RbpHistoryProjection.AppendVisited(channelHistories, current, RbpResultPreview.MaximumVisitedWindows);
         }
         var latest = preview.Windows.LastOrDefault(window => window.EndSeconds <= cursorSeconds + 1e-9);
+        CurrentCursorWindowRange = latest is not null ? (latest.StartSeconds, latest.EndSeconds) : null;
         WindowText = latest is null
             ? "尚未到达分析窗口"
             : $"{latest.StartSeconds:0.###}–{latest.EndSeconds:0.###} s · {latest.State}";

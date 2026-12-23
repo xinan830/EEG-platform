@@ -42,6 +42,8 @@ public sealed partial class RecordingReviewViewModel
     private void OnDynamicConnectivityPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(DynamicConnectivityPanelId) is not { } slot || slot.IsClosed) return;
+        if (e.PropertyName == nameof(DynamicConnectivityReviewViewModel.SelectedBand))
+            ReleaseEditedLink(slot);
         if (e.PropertyName is nameof(DynamicConnectivityReviewViewModel.SelectedMetric) or
             nameof(DynamicConnectivityReviewViewModel.SelectedBand) or
             nameof(DynamicConnectivityReviewViewModel.SelectedIntervalSeconds) or
@@ -83,8 +85,10 @@ public sealed partial class RecordingReviewViewModel
         bool forceRefresh = false,
         CancellationToken externalToken = default)
     {
-        if (slot.IsClosed || slot.AlgorithmId != DynamicConnectivityPanelId) return;
+        if (slot.IsClosed || slot.AlgorithmId != DynamicConnectivityPanelId || isTimelineDragging) return;
 
+        var previousWindow = slot.CompletedWindow;
+        slot.ClearComputedWindowRange();
         if (analysisAlgorithmClient is not IDynamicConnectivityClient client)
         {
             DynamicConnectivityAnalysis.Clear("当前客户端未配置动态连接状态服务。");
@@ -135,8 +139,7 @@ public sealed partial class RecordingReviewViewModel
 
             var montage = ResolveRequiredAnalysisMontage(recorded);
 
-            var (startSeconds, endSeconds) = ResolveIntervalOrLockedWindow(
-                DynamicConnectivityPanelId, DynamicConnectivityAnalysis.SelectedIntervalSeconds);
+            var (startSeconds, endSeconds) = BeginStateInterval(slot);
 
             var request = new DynamicConnectivityStatesRequest(
                 StartSeconds: startSeconds,
@@ -155,9 +158,10 @@ public sealed partial class RecordingReviewViewModel
                 NotchHz: 50.0d);
 
             var reqKey = $"{recorded.Id}|{JsonSerializer.Serialize(request)}";
-            if (!forceRefresh && canReuseCurrentResult && string.Equals(reqKey, lastDynConnRequestKey, StringComparison.Ordinal))
+            if (!forceRefresh && previousWindow is not null && canReuseCurrentResult && string.Equals(reqKey, lastDynConnRequestKey, StringComparison.Ordinal))
             {
                 DynamicConnectivityAnalysis.MarkCurrent("动态连接状态就绪");
+                slot.SetComputedWindowRange(previousWindow.StartSeconds, previousWindow.EndSeconds, PositionSeconds);
                 slot.AnalysisPreparationText = "动态连接状态就绪";
                 RaiseActiveSlotPreparationIfSame(slot);
                 return;
@@ -183,6 +187,7 @@ public sealed partial class RecordingReviewViewModel
             if (revision == Volatile.Read(ref dynConnRevision) && !slot.IsClosed)
             {
                 DynamicConnectivityAnalysis.Clear($"动态连接计算失败：{ex.Message}");
+                slot.ClearComputedWindowRange();
                 slot.AnalysisPreparationText = "动态连接不可用";
                 RaiseActiveSlotPreparationIfSame(slot);
             }

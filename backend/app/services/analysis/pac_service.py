@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.core.recording_time import floor_sample
 from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 import hashlib
 from contextlib import nullcontext
@@ -136,7 +137,7 @@ class PacService:
 
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
-        start_sample = int(np.floor(request.start_s * sfreq))
+        start_sample = floor_sample(request.start_s, sfreq)
         end_sample = min(total_samples, start_sample + int(round(request.window_s * sfreq)))
         if start_sample >= total_samples or end_sample <= start_sample:
             raise PacUnavailableError("WINDOW_OUT_OF_RANGE", "请求的 PAC 分析时间窗超出记录有效范围。")

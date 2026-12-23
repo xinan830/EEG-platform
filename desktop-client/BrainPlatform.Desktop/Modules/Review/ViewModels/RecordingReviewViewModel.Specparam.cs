@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using System.Windows.Input;
 using BrainPlatform.Desktop.Modules.Algorithms.Api;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
@@ -13,9 +12,7 @@ public sealed partial class RecordingReviewViewModel
 
     private CancellationTokenSource? specparamCancellation;
     private long specparamRevision;
-    private double? lastSpecparamCursorSeconds;
     private SpecparamPendingRefresh? specparamPendingRefresh;
-    private string? lastSpecparamRequestKey;
 
     private sealed record SpecparamPendingRefresh(
         ReviewAnalysisCardViewModel Slot, bool Debounce, bool PlaybackAdvance,
@@ -57,10 +54,9 @@ public sealed partial class RecordingReviewViewModel
     private void ClearSpecparamSlot(ReviewAnalysisCardViewModel slot)
     {
         CancelSpecparamRequest();
-        lastSpecparamRequestKey = null;
-        lastSpecparamCursorSeconds = null;
         if (specparamPendingRefresh?.Slot == slot) specparamPendingRefresh = null;
         SpecparamAnalysis.Clear("FOOOF 谱分解面板已关闭。");
+        ResetFollowCursorOnSlotClear(SpecparamPanelId);
         slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
     }
@@ -82,9 +78,10 @@ public sealed partial class RecordingReviewViewModel
         CancellationToken externalToken = default)
     {
         if (slot.IsClosed || slot.AlgorithmId != SpecparamPanelId || isTimelineDragging) return;
-        if (playbackAdvance && !forceRefresh && lastSpecparamCursorSeconds is { } prev && Math.Abs(PositionSeconds - prev) < 1.0d)
+        if (playbackAdvance && !forceRefresh && (IsPlaying || !slot.NeedsCursorCatchUp(PositionSeconds)))
             return;
 
+        slot.ClearComputedWindowRange();
         if (analysisAlgorithmClient is not ISpecparamClient client)
         {
             SpecparamAnalysis.Clear("当前客户端未配置 FOOOF 谱分解计算服务。");
@@ -146,8 +143,7 @@ public sealed partial class RecordingReviewViewModel
                 return;
             }
 
-            var (startSeconds, _, windowSeconds) = ResolveCenteredOrLockedWindow(
-                SpecparamPanelId, SpecparamAnalysis.SelectedWindowSeconds, 4d);
+            var (startSeconds, _, windowSeconds) = BeginCenteredWindow(slot);
             var (fMin, fMax) = SpecparamAnalysis.ResolveSelectedFreqBounds();
 
             var request = new SpecparamAnalyzeRequest(
@@ -163,24 +159,10 @@ public sealed partial class RecordingReviewViewModel
                 HighHz: 50.0d,
                 NotchHz: 50.0d);
 
-            var requestKey = recorded.SamplingRateHz is { } sampleRate && sampleRate > 0d
-                ? $"{recorded.Id}:{Math.Floor(request.StartSeconds * sampleRate)}:{Math.Round(request.WindowSeconds * sampleRate)}:{request.FreqMinHz}:{request.FreqMaxHz}:{request.AperiodicMode}:{request.MaxPeaks}:{request.MontageId}:{JsonSerializer.Serialize(request.Preprocessing)}"
-                : $"{recorded.Id}:{JsonSerializer.Serialize(request)}";
-            if (playbackAdvance && !forceRefresh && requestKey == lastSpecparamRequestKey)
-            {
-                lastSpecparamCursorSeconds = PositionSeconds;
-                SpecparamAnalysis.SetLoadingStatus(string.Empty);
-                slot.AnalysisPreparationText = string.Empty;
-                RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
-
             var response = await client.ComputeSpecparamAsync(recorded.Id, request, token);
             if (token.IsCancellationRequested || slot.IsClosed || revision != Volatile.Read(ref specparamRevision))
                 return;
 
-            lastSpecparamRequestKey = requestKey;
-            lastSpecparamCursorSeconds = PositionSeconds;
             SpecparamAnalysis.ApplyResponse(response);
             slot.IsStale = false;
             RememberLinkResult(SpecparamPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
@@ -192,6 +174,7 @@ public sealed partial class RecordingReviewViewModel
         {
             if (slot.IsClosed || revision != Volatile.Read(ref specparamRevision)) return;
             SpecparamAnalysis.Clear($"FOOOF 谱分解失败：{ex.Message}");
+            slot.ClearComputedWindowRange();
             slot.AnalysisPreparationText = $"FOOOF 谱分解失败：{ex.Message}";
             RaiseActiveSlotPreparationIfSame(slot);
         }

@@ -9,7 +9,7 @@ namespace BrainPlatform.Desktop.Tests.Review;
 
 public sealed partial class RecordingReviewViewModelTests
 {
-    private sealed class FakeConnectivityAlgorithmClient : IAlgorithmClient, IConnectivityClient
+    private class FakeConnectivityAlgorithmClient : IAlgorithmClient, IConnectivityClient
     {
         public int Calls { get; private set; }
         public ConnectivityWindowRequest? LastRequest { get; private set; }
@@ -222,11 +222,12 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.Equal(30.0d, client.LastRequest.WindowSeconds, 3);
         Assert.False(slot.IsCursorResultExpired);
 
-        // Enabling FollowCursor=true follows subsequent seek automatically
-        // (1 initial + 1 manual recompute + 1 on enabling FollowCursor at 70s + 1 on seek to 50s = 4)
+        // Enabling FollowCursor=true when cursor is already centered does NOT waste a duplicate request;
+        // subsequent seek to 50s automatically recomputes [35, 65).
         slot.FollowCursor = true;
+        Assert.Equal(2, client.Calls);
         await vm.SeekAsync(50);
-        Assert.Equal(4, client.Calls);
+        Assert.Equal(3, client.Calls);
         Assert.Equal(35.0d, client.LastRequest!.StartSeconds, 3);
         Assert.Equal(30.0d, client.LastRequest.WindowSeconds, 3);
     }

@@ -3,6 +3,7 @@ import hashlib
 
 import numpy as np
 
+from app.core.recording_time import floor_sample
 from app.models.connectivity import ConnectivityWindowRequest
 from app.models.specparam_panel import SpecparamAnalyzeRequest
 from app.models.source_localization import SourceLocalizationRequest
@@ -113,7 +114,7 @@ def welch(recordings, prep, side, *, target=None, check=None):
                                        notch_hz=side.notch_hz, preprocessing_spec=spec,
                                        execution_context=EnvelopeAnalysisExecutionControl(check) if check else None)
     rate = float(prepared.sfreq)
-    start, stop = (int(np.floor(t*rate)) for t in (side.start_s, side.end_s))
+    start, stop = floor_sample(side.start_s, rate), round(side.end_s * rate)
     if stop > len(prepared.data) or stop <= start:
         raise ValueError("有效样本范围与冻结窗口不匹配")
     indices = selected_indices(prepared.channel_names, side.channel_names)

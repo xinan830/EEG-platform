@@ -47,6 +47,18 @@ public sealed class ReviewAnalysisLinkCoordinator
         return results;
     }
 
+    // Only live follow edges participate. A one-off time lock never propagates changes.
+    public bool WouldCreateCycle(string source, string target)
+    {
+        while (source != target)
+        {
+            if (!targetStates.TryGetValue(source, out var state) || !state.IsLinked ||
+                state.FrozenBySourceClose || state.FollowScope == LinkFieldScope.None) return false;
+            source = state.SourcePanelId;
+        }
+        return true;
+    }
+
     public ReviewTargetLinkState Apply(
         ReviewAnalysisLinkSnapshot snapshot,
         ReviewLinkTargetPreview preview,
@@ -58,6 +70,9 @@ public sealed class ReviewAnalysisLinkCoordinator
         if (!preview.CanApply)
             throw new InvalidOperationException(preview.BlockingReason ?? "当前预览不可应用。");
 
+        if (mode == LinkApplyMode.FollowSource && followScope != LinkFieldScope.None &&
+            WouldCreateCycle(snapshot.SourcePanelId, preview.TargetPanelId))
+            throw new InvalidOperationException("持续跟随会形成循环，请先解除已有跟随。");
         var rev = NextRevision();
         ActiveSourcePanelId = snapshot.SourcePanelId;
         LastSnapshot = snapshot;

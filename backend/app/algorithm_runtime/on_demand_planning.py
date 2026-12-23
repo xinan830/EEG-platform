@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from app.core.recording_time import floor_sample, sample_coordinate
 from app.algorithm_runtime.on_demand import DynamicWindowPlan
 from app.algorithm_runtime.windows import latest_dynamic_analysis_frame_at_or_before
 from app.scientific.contracts.types import SampleRange
@@ -25,11 +26,11 @@ def plan_policy_window(inputs, config, cursor_sample, session_identity, policy):
         if end_s <= start_s:
             start_s = max(0.0, inputs.duration_s - 1.0 / inputs.sfreq_hz)
             end_s = inputs.duration_s
-        start_sample = int(np.floor(start_s * inputs.sfreq_hz))
+        start_sample = floor_sample(start_s, inputs.sfreq_hz)
         return DynamicWindowPlan(
             session_identity=session_identity, cursor_sample=cursor_sample, cursor_s=cursor_s,
             start_sample=start_sample,
-            end_sample=max(int(np.ceil(end_s * inputs.sfreq_hz)), start_sample + 1),
+            end_sample=max(int(np.ceil(sample_coordinate(end_s, inputs.sfreq_hz))), start_sample + 1),
             start_s=start_s, end_s=end_s, state="insufficient_data",
             reason=f"cursor has no policy-eligible {session_identity.algorithm_id.upper()} frame",
         )

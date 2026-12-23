@@ -187,6 +187,9 @@ public sealed class ConnectivityReviewAnalysisViewModel : ObservableObject
         CurrentRangeText = timeDisplay is not null
             ? timeDisplay.FormatRange(response.ActualStartSeconds, response.ActualEndSeconds)
             : $"{response.ActualStartSeconds:0.0}–{response.ActualEndSeconds:0.0} s";
+        var unused = response.RequestedStartSeconds + response.RequestedWindowSeconds - response.ActualEndSeconds;
+        if (unused > 1e-6)
+            CurrentRangeText += $"（实际计算，末尾 {unused:0.###} s 未参与）";
         SummaryText = $"{response.BandLabel} · {ChannelAndEpochText} · 均值 {MeanStrengthText} · 峰值 {MaxStrengthText}";
         if (!string.IsNullOrEmpty(ExcludedChannelsWarningText))
             SummaryText += $" · {ExcludedChannelsWarningText}";

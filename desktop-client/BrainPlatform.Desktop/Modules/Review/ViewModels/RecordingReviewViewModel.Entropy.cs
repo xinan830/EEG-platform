@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using System.Windows.Input;
 using BrainPlatform.Desktop.Modules.Algorithms.Api;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
@@ -13,9 +12,7 @@ public sealed partial class RecordingReviewViewModel
 
     private CancellationTokenSource? entropyCancellation;
     private long entropyRevision;
-    private double? lastEntropyCursorSeconds;
     private EntropyPendingRefresh? entropyPendingRefresh;
-    private string? lastEntropyRequestKey;
 
     private sealed record EntropyPendingRefresh(
         ReviewAnalysisCardViewModel Slot, bool Debounce, bool PlaybackAdvance,
@@ -50,10 +47,9 @@ public sealed partial class RecordingReviewViewModel
     private void ClearEntropySlot(ReviewAnalysisCardViewModel slot)
     {
         CancelEntropyRequest();
-        lastEntropyRequestKey = null;
-        lastEntropyCursorSeconds = null;
         if (entropyPendingRefresh?.Slot == slot) entropyPendingRefresh = null;
         EntropyAnalysis.Clear("熵值与复杂度面板已关闭。");
+        ResetFollowCursorOnSlotClear(EntropyPanelId);
         slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
     }
@@ -75,9 +71,10 @@ public sealed partial class RecordingReviewViewModel
         CancellationToken externalToken = default)
     {
         if (slot.IsClosed || slot.AlgorithmId != EntropyPanelId || isTimelineDragging) return;
-        if (playbackAdvance && !forceRefresh && lastEntropyCursorSeconds is { } prev && Math.Abs(PositionSeconds - prev) < 1.0d)
+        if (playbackAdvance && !forceRefresh && (IsPlaying || !slot.NeedsCursorCatchUp(PositionSeconds)))
             return;
 
+        slot.ClearComputedWindowRange();
         if (analysisAlgorithmClient is not IEntropyClient client)
         {
             EntropyAnalysis.Clear("当前客户端未配置熵值复杂度计算服务。");
@@ -139,8 +136,7 @@ public sealed partial class RecordingReviewViewModel
                 return;
             }
 
-            var (startSeconds, _, windowSeconds) = ResolveCenteredOrLockedWindow(
-                EntropyPanelId, EntropyAnalysis.SelectedWindowSeconds, 20d);
+            var (startSeconds, _, windowSeconds) = BeginCenteredWindow(slot);
 
             var request = new EntropyAnalyzeRequest(
                 StartSeconds: startSeconds,
@@ -151,19 +147,9 @@ public sealed partial class RecordingReviewViewModel
                 HighHz: 50.0d,
                 NotchHz: 50.0d);
 
-            var reqKey = $"{recorded.Id}|{montage?.Id}|{startSeconds:F2}|{windowSeconds:F2}|{JsonSerializer.Serialize(request.Preprocessing)}";
-            if (!forceRefresh && string.Equals(reqKey, lastEntropyRequestKey, StringComparison.Ordinal) && EntropyAnalysis.HasData)
-            {
-                slot.AnalysisPreparationText = "熵值复杂度地图就绪";
-                RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
-
             var response = await client.ComputeEntropyAsync(recorded.Id, request, token);
             if (token.IsCancellationRequested || revision != Volatile.Read(ref entropyRevision) || slot.IsClosed) return;
 
-            lastEntropyRequestKey = reqKey;
-            lastEntropyCursorSeconds = PositionSeconds;
             EntropyAnalysis.ApplyResponse(response);
             slot.IsStale = false;
             RememberLinkResult(EntropyPanelId, slot, response.StartSeconds, response.EndSeconds);
@@ -176,6 +162,7 @@ public sealed partial class RecordingReviewViewModel
             if (revision == Volatile.Read(ref entropyRevision) && !slot.IsClosed)
             {
                 EntropyAnalysis.Clear($"熵值计算失败：{ex.Message}");
+                slot.ClearComputedWindowRange();
                 slot.AnalysisPreparationText = "熵值计算不可用";
                 RaiseActiveSlotPreparationIfSame(slot);
             }

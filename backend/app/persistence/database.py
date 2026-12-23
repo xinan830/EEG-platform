@@ -14,12 +14,14 @@ def connect_database(
     *,
     foreign_keys: bool = False,
     autocommit: bool = False,
+    check_same_thread: bool = True,
 ) -> sqlite3.Connection:
     """Open one SQLite connection with the platform's common timeout policy.
 
     Callers opt into foreign-key enforcement because legacy recording services
     intentionally preserve their historical no-cascade behaviour. Migrations
     opt into autocommit so they can explicitly own each ``BEGIN IMMEDIATE``.
+    A caller disabling thread affinity must serialize all access including close.
     """
     trace = current_performance_trace()
     started = perf_counter() if trace is not None else 0.0
@@ -28,6 +30,7 @@ def connect_database(
     connection = sqlite3.connect(
         path,
         timeout=5.0,
+        check_same_thread=check_same_thread,
         isolation_level=None if autocommit else "DEFERRED",
     )
     connection.row_factory = sqlite3.Row

@@ -42,6 +42,8 @@ public sealed partial class RecordingReviewViewModel
     private void OnEnvelopeCapPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(EnvelopeCapPanelId) is not { } slot || slot.IsClosed) return;
+        if (e.PropertyName == nameof(EnvelopeCapReviewViewModel.SelectedBand))
+            ReleaseEditedLink(slot);
         if (e.PropertyName is nameof(EnvelopeCapReviewViewModel.SelectedBand) or
             nameof(EnvelopeCapReviewViewModel.SelectedIntervalSeconds) or
             nameof(EnvelopeCapReviewViewModel.SelectedBinMs) or
@@ -82,8 +84,10 @@ public sealed partial class RecordingReviewViewModel
         bool forceRefresh = false,
         CancellationToken externalToken = default)
     {
-        if (slot.IsClosed || slot.AlgorithmId != EnvelopeCapPanelId) return;
+        if (slot.IsClosed || slot.AlgorithmId != EnvelopeCapPanelId || isTimelineDragging) return;
 
+        var previousWindow = slot.CompletedWindow;
+        slot.ClearComputedWindowRange();
         if (analysisAlgorithmClient is not IEnvelopeCapClient client)
         {
             EnvelopeCapAnalysis.Clear("当前客户端未配置包络共激活模式服务。");
@@ -134,8 +138,7 @@ public sealed partial class RecordingReviewViewModel
 
             var montage = ResolveRequiredAnalysisMontage(recorded);
 
-            var (startSeconds, endSeconds) = ResolveIntervalOrLockedWindow(
-                EnvelopeCapPanelId, EnvelopeCapAnalysis.SelectedIntervalSeconds);
+            var (startSeconds, endSeconds) = BeginStateInterval(slot);
 
             var request = new EnvelopeCapAnalyzeRequest(
                 StartSeconds: startSeconds,
@@ -154,9 +157,10 @@ public sealed partial class RecordingReviewViewModel
                 NotchHz: 50.0d);
 
             var reqKey = $"{recorded.Id}|{JsonSerializer.Serialize(request)}";
-            if (!forceRefresh && canReuseCurrentResult && string.Equals(reqKey, lastEnvCapRequestKey, StringComparison.Ordinal))
+            if (!forceRefresh && previousWindow is not null && canReuseCurrentResult && string.Equals(reqKey, lastEnvCapRequestKey, StringComparison.Ordinal))
             {
                 EnvelopeCapAnalysis.MarkCurrent();
+                slot.SetComputedWindowRange(previousWindow.StartSeconds, previousWindow.EndSeconds, PositionSeconds);
                 slot.AnalysisPreparationText = "探索性包络 CAP 就绪";
                 RaiseActiveSlotPreparationIfSame(slot);
                 return;
@@ -182,6 +186,7 @@ public sealed partial class RecordingReviewViewModel
             if (revision == Volatile.Read(ref envCapRevision) && !slot.IsClosed)
             {
                 EnvelopeCapAnalysis.Clear($"包络 CAP 计算失败：{ex.Message}");
+                slot.ClearComputedWindowRange();
                 slot.AnalysisPreparationText = "包络 CAP 不可用";
                 RaiseActiveSlotPreparationIfSame(slot);
             }

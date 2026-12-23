@@ -33,6 +33,8 @@ public sealed partial class RecordingReviewViewModel
     private void OnMicrostatesAnalysisPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (LinkCoordinator.IsProgrammaticSyncActive || GetOpenSlot(MicrostatesPanelId) is not { } slot || slot.IsClosed) return;
+        if (e.PropertyName == nameof(MicrostatesReviewAnalysisViewModel.SelectedBandpass))
+            ReleaseEditedLink(slot);
         if (e.PropertyName is nameof(MicrostatesReviewAnalysisViewModel.SelectedClusterCount) or
             nameof(MicrostatesReviewAnalysisViewModel.SelectedBandpass) or
             nameof(MicrostatesReviewAnalysisViewModel.SelectedWindowSeconds) or
@@ -76,8 +78,9 @@ public sealed partial class RecordingReviewViewModel
         bool debounce = false,
         CancellationToken externalToken = default)
     {
-        if (slot.IsClosed || slot.AlgorithmId != MicrostatesPanelId) return;
+        if (slot.IsClosed || slot.AlgorithmId != MicrostatesPanelId || isTimelineDragging) return;
 
+        slot.ClearComputedWindowRange();
         if (analysisAlgorithmClient is not IMicrostatesClient client)
         {
             MicrostatesAnalysis.Clear("当前客户端未配置脑电微状态计算服务。");
@@ -122,8 +125,7 @@ public sealed partial class RecordingReviewViewModel
                 return;
             }
 
-            var (startSeconds, _, windowSeconds) = ResolveCenteredOrLockedWindow(
-                MicrostatesPanelId, MicrostatesAnalysis.SelectedWindowSeconds, 10d);
+            var (startSeconds, _, windowSeconds) = BeginCenteredWindow(slot);
 
             var request = new MicrostatesAnalyzeRequest(
                 StartSeconds: startSeconds,
@@ -154,6 +156,7 @@ public sealed partial class RecordingReviewViewModel
             if (token.IsCancellationRequested || slot.IsClosed || revision != Volatile.Read(ref microstatesRevision))
                 return;
             MicrostatesAnalysis.Clear($"微状态计算失败：{ex.Message}");
+            slot.ClearComputedWindowRange();
             slot.AnalysisPreparationText = $"微状态计算失败：{ex.Message}";
             RaiseActiveSlotPreparationIfSame(slot);
         }

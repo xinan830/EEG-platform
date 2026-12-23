@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using System.Windows.Input;
 using BrainPlatform.Desktop.Modules.Algorithms.Api;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
@@ -13,11 +12,9 @@ public sealed partial class RecordingReviewViewModel
 
     private CancellationTokenSource? pacCancellation;
     private long pacRevision;
-    private double? lastPacCursorSeconds;
     private sealed record PendingPacRefresh(ReviewAnalysisCardViewModel Slot, bool Debounce,
         bool PlaybackAdvance, bool ForceRefresh, CancellationToken ExternalToken);
     private PendingPacRefresh? pacPendingRefresh;
-    private string? lastPacRequestKey;
 
     public PacReviewAnalysisViewModel PacAnalysis { get; } = new();
     public ICommand OpenPacAnalysisCommand { get; private set; } = null!;
@@ -39,6 +36,8 @@ public sealed partial class RecordingReviewViewModel
     private void OnPacAnalysisPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (LinkCoordinator.IsProgrammaticSyncActive || PacAnalysis.IsUpdatingChannels || GetOpenSlot(PacPanelId) is not { } slot || slot.IsClosed) return;
+        if (e.PropertyName == nameof(PacReviewAnalysisViewModel.SelectedChannel))
+            ReleaseEditedLink(slot, channel: true);
         if (e.PropertyName == nameof(PacReviewAnalysisViewModel.SelectedChannel) &&
             PacAnalysis.ActiveChannelResult is { } active &&
             string.Equals(active.Channel, PacAnalysis.SelectedChannel, StringComparison.OrdinalIgnoreCase))
@@ -54,10 +53,9 @@ public sealed partial class RecordingReviewViewModel
     private void ClearPacSlot(ReviewAnalysisCardViewModel slot)
     {
         CancelPacRequest();
-        lastPacRequestKey = null;
-        lastPacCursorSeconds = null;
         if (ReferenceEquals(pacPendingRefresh?.Slot, slot)) pacPendingRefresh = null;
         PacAnalysis.Clear("PAC 相位—幅值耦合面板已关闭。");
+        ResetFollowCursorOnSlotClear(PacPanelId);
         slot.ClearComputedWindowRange();
         slot.AnalysisPreparationText = string.Empty;
     }
@@ -79,9 +77,10 @@ public sealed partial class RecordingReviewViewModel
         CancellationToken externalToken = default)
     {
         if (slot.IsClosed || slot.AlgorithmId != PacPanelId || isTimelineDragging) return;
-        if (playbackAdvance && !forceRefresh && lastPacCursorSeconds is { } prev && Math.Abs(PositionSeconds - prev) < 1.0d)
+        if (playbackAdvance && !forceRefresh && (IsPlaying || !slot.NeedsCursorCatchUp(PositionSeconds)))
             return;
 
+        slot.ClearComputedWindowRange();
         if (analysisAlgorithmClient is not IPacClient client)
         {
             PacAnalysis.Clear("当前客户端未配置 PAC 计算服务。");
@@ -140,8 +139,7 @@ public sealed partial class RecordingReviewViewModel
             }
 
             PacAnalysis.PrepareForMontage(montage?.Id);
-            var (startSeconds, _, windowSeconds) = ResolveCenteredOrLockedWindow(
-                PacPanelId, PacAnalysis.SelectedWindowSeconds, 10d);
+            var (startSeconds, _, windowSeconds) = BeginCenteredWindow(slot);
             IReadOnlyList<string>? targetChannels = string.IsNullOrWhiteSpace(PacAnalysis.SelectedChannel)
                 ? null
                 : [PacAnalysis.SelectedChannel];
@@ -157,20 +155,12 @@ public sealed partial class RecordingReviewViewModel
                 HighHz: 50.0d,
                 NotchHz: 50.0d);
 
-            var reqKey = $"{recorded.Id}|{JsonSerializer.Serialize(request)}";
-            if (!forceRefresh && string.Equals(reqKey, lastPacRequestKey, StringComparison.Ordinal) && PacAnalysis.HasData)
-            {
-                slot.AnalysisPreparationText = "PAC Comodulogram 就绪";
-                RaiseActiveSlotPreparationIfSame(slot);
-                return;
-            }
-
             var response = await client.ComputePacAsync(recorded.Id, request, token);
             if (token.IsCancellationRequested || revision != Volatile.Read(ref pacRevision) || slot.IsClosed) return;
 
-            lastPacRequestKey = reqKey;
-            lastPacCursorSeconds = PositionSeconds;
             PacAnalysis.ApplyResponse(response);
+            // An all-channel request selects its first displayed channel only after the response.
+            if (targetChannels is null) slot.RequestedInputs = CaptureWindowInputs(slot);
             slot.IsStale = false;
             RememberLinkResult(PacPanelId, slot, response.StartSeconds, response.EndSeconds);
             slot.AnalysisPreparationText = $"PAC 就绪 ({response.StartSeconds:F1}–{response.EndSeconds:F1}s)";
@@ -182,6 +172,7 @@ public sealed partial class RecordingReviewViewModel
             if (revision == Volatile.Read(ref pacRevision) && !slot.IsClosed)
             {
                 PacAnalysis.SetCalculationError($"PAC 计算失败：{ex.Message}");
+                slot.ClearComputedWindowRange();
                 slot.AnalysisPreparationText = "PAC 计算不可用";
                 RaiseActiveSlotPreparationIfSame(slot);
             }

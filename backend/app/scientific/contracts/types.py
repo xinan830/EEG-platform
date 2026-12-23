@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 import math
 from typing import Literal
 
+from app.core.recording_time import floor_sample
+
 
 ScientificUnit = Literal["V", "V^2/Hz", "V^2", "Hz", "s", "ratio", "count"]
 QualityStatus = Literal["pass", "warn", "fail", "unavailable"]
@@ -96,7 +98,7 @@ class SampleRange:
             raise ValueError("sample range conversion values must be finite")
         if sfreq_hz <= 0 or start_s < 0 or end_s <= start_s:
             raise ValueError("sample range conversion requires 0 <= start < end and positive sampling rate")
-        start_sample = math.floor(start_s * sfreq_hz)
+        start_sample = floor_sample(start_s, sfreq_hz)
         end_sample = round(end_s * sfreq_hz)
         if end_sample <= start_sample:
             raise ValueError("requested time range is shorter than one sample")

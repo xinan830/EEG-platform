@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from app.core.recording_time import floor_sample
 from app.services.analysis.cortical_inputs import select_cortical_channels
 from app.models.connectivity import (
     ConnectivityEdge,
@@ -73,7 +74,7 @@ class ConnectivityService:
         check()
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
-        start_sample = int(np.floor(request.start_s * sfreq))
+        start_sample = floor_sample(request.start_s, sfreq)
         end_sample = min(total_samples, start_sample + int(round(request.window_s * sfreq)))
         if start_sample >= total_samples or end_sample <= start_sample:
             raise ConnectivityUnavailableError(

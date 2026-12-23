@@ -14,273 +14,118 @@ public sealed partial class RecordingReviewViewModel
     {
         var targetId = preview.TargetPanelId;
         var slot = GetOpenSlot(targetId);
-        if (slot is null)
+        var opening = slot is null;
+        if (opening && IsStandalonePanelId(targetId))
         {
+            // Apply the linked band/channel before the first solver request.
+            if (analysisCoordinators.Count == 0) throw new InvalidOperationException("回放页未配置后端分析协调器。");
+            slot = ShowNewAnalysisSlot(targetId);
+        }
+        else if (opening)
+        {
+            // PrepareSlotAsync already applies the current link to PSD, RBP and STFT.
             await OpenAnalysisAsync(targetId);
             slot = GetOpenSlot(targetId);
         }
         if (slot is null || slot.IsClosed || LinkCoordinator.GetTargetState(targetId) != state) return;
 
-        using var _ = LinkCoordinator.BeginProgrammaticSync();
-        slot.RefreshLinkState(state);
-        SyncLinkedDurationOption(targetId, preview.EffectiveWindow);
+        // A preview can remain open while the target is edited or recomputed.
+        var reuse = !opening && preview.Decision == LinkTargetDecision.ReuseResult &&
+            slot.AppliedResultDigest == preview.TargetInputDigest && CanFreezeDisplayedResult(slot);
+        var recompute = !reuse && (preview.Decision != LinkTargetDecision.UpdateDisplayOnly ||
+            !CanFreezeDisplayedResult(slot));
 
-        if (preview.Decision == LinkTargetDecision.ReuseResult && targetId == "psd")
+        // Only synchronous property writes are programmatic. Awaiting a solver inside
+        // this scope would also suppress unrelated user input on every other panel.
+        using (LinkCoordinator.BeginProgrammaticSync())
         {
-            if (!string.IsNullOrWhiteSpace(preview.EffectiveFocusChannel))
-                PsdAnalysis.SelectedChannel = preview.EffectiveFocusChannel;
-            if (preview.EffectiveBand?.BandId is { } displayBandId)
-                PsdAnalysis.SelectedTopomapBandId = displayBandId;
-            PsdAnalysis.RefreshDisplayedSpectrum();
-            if (PsdAnalysis.IsTopomapSelected) await RefreshPsdTopomapAsync(slot);
-            return;
+            slot.RefreshLinkState(state);
+            SyncLinkedDurationOption(targetId, preview.EffectiveWindow);
+            ApplyLinkedParameters(preview);
         }
 
-        if (preview.Decision == LinkTargetDecision.ReuseResult && targetId != "rbp")
+        if (targetId == "psd")
         {
-            if (targetId == "source_localization" && SourceLocalizationAnalysis.HasData)
-                SourceLocalizationAnalysis.MarkCurrent("已沿用当前源定位结果（输入一致）");
-            return;
-        }
-
-        switch (targetId)
-        {
-            case "source_localization":
-                await ApplyToSourceLocalizationAsync(slot, preview);
-                break;
-            case "psd":
-                await ApplyToPsdAsync(slot, preview);
-                break;
-            case "rbp":
-                await ApplyToRbpAsync(slot, preview);
-                break;
-            case "stft":
-                if (!string.IsNullOrWhiteSpace(preview.EffectiveFocusChannel))
-                    StftParameters.Channel = preview.EffectiveFocusChannel;
-                await ApplyToStftAsync(slot, preview);
-                break;
-            case "specparam":
-                if (!string.IsNullOrWhiteSpace(preview.EffectiveFocusChannel))
-                    SpecparamAnalysis.SelectedChannel = preview.EffectiveFocusChannel;
-                if (preview.Decision == LinkTargetDecision.RecomputeRequired)
-                    await RefreshSpecparamSlotAsync(slot, debounce: false, forceRefresh: true);
-                break;
-            case "connectivity":
-                if (preview.EffectiveBand?.BandId is { } cBand)
-                    ConnectivityAnalysis.SelectedBand = cBand;
-                await RefreshConnectivitySlotAsync(slot, debounce: false);
-                break;
-            case "dynamic_connectivity":
-                if (preview.EffectiveBand?.BandId is { } dcBand)
-                    DynamicConnectivityAnalysis.SelectedBand = dcBand;
-                await RefreshDynamicConnectivitySlotAsync(slot, debounce: false, forceRefresh: true);
-                break;
-            case "envelope_cap":
-                if (preview.EffectiveBand?.BandId is { } capBand)
-                    EnvelopeCapAnalysis.SelectedBand = capBand;
-                await RefreshEnvelopeCapSlotAsync(slot, debounce: false, forceRefresh: true);
-                break;
-            case "gaussian_hmm":
-                if (preview.EffectiveBand?.BandId is { } hmmBand)
-                    GaussianHmmAnalysis.SelectedBand = hmmBand;
-                await RefreshGaussianHmmSlotAsync(slot, debounce: false, forceRefresh: true);
-                break;
-            case "entropy":
-                if (!string.IsNullOrWhiteSpace(preview.EffectiveFocusChannel))
-                    EntropyAnalysis.SelectedChannel = preview.EffectiveFocusChannel;
-                if (preview.Decision == LinkTargetDecision.RecomputeRequired)
-                    await RefreshEntropySlotAsync(slot, debounce: false, forceRefresh: true);
-                break;
-            case "microstates":
-                if (preview.EffectiveBand?.BandId is ("2-20" or "1-40"))
-                    MicrostatesAnalysis.SelectedBandpass = preview.EffectiveBand.BandId;
-                await RefreshMicrostatesSlotAsync(slot, debounce: false);
-                break;
-            case "pac":
-                if (!string.IsNullOrWhiteSpace(preview.EffectiveFocusChannel))
-                    PacAnalysis.SelectedChannel = preview.EffectiveFocusChannel;
-                await RefreshPacSlotAsync(slot, debounce: false, forceRefresh: true);
-                break;
-        }
-    }
-
-    private async Task ApplyToSourceLocalizationAsync(ReviewAnalysisCardViewModel slot, ReviewLinkTargetPreview preview)
-    {
-        if (preview.EffectiveBand is { HasExplicitBounds: true } band)
-        {
-            var bandId = band.BandId ?? "custom";
-            SourceLocalizationAnalysis.SelectedBandId = bandId;
-            if (string.Equals(bandId, "custom", StringComparison.Ordinal))
+            if (!opening && !reuse && (preview.EffectiveWindow is not null || slot.UnlockedPsdRunRequest is not null))
+                await RebindLinkedRunAsync(slot);
+            else
             {
-                SourceLocalizationAnalysis.CustomLowHzText = band.LowHz!.Value.ToString("R", CultureInfo.InvariantCulture);
-                SourceLocalizationAnalysis.CustomHighHzText = band.HighHz!.Value.ToString("R", CultureInfo.InvariantCulture);
+                PsdAnalysis.RefreshDisplayedSpectrum();
+                if (PsdAnalysis.IsTopomapSelected) await RefreshPsdTopomapAsync(slot);
             }
         }
-        if (preview.Decision == LinkTargetDecision.RecomputeRequired)
-            await RefreshSourceLocalizationSlotAsync(slot, debounce: false, forceRefresh: false);
+        else if (targetId == "rbp")
+        {
+            if (!opening && (preview.EffectiveWindow is not null || slot.UnlockedRbpRunRequest is not null))
+                await RebindLinkedRunAsync(slot);
+        }
+        else if (targetId == "stft")
+        {
+            if (!opening && !reuse && (preview.EffectiveWindow is not null ||
+                preview.EffectiveFocusChannel is not null || slot.UnlockedStftRunRequest is not null))
+                await RebindLinkedRunAsync(slot);
+        }
+        else if (recompute)
+        {
+            await RefreshWindowedSlotForCursorAsync(slot);
+        }
+        else if (targetId == SourceLocalizationPanelId && reuse)
+        {
+            SourceLocalizationAnalysis.MarkCurrent("已沿用当前源定位结果（输入一致）");
+        }
+
+        if (LinkCoordinator.GetTargetState(targetId) == state && CanFreezeDisplayedResult(slot))
+            slot.AppliedResultDigest = preview.TargetInputDigest;
     }
 
-    private async Task ApplyToPsdAsync(ReviewAnalysisCardViewModel slot, ReviewLinkTargetPreview preview)
+    private void ApplyLinkedParameters(ReviewLinkTargetPreview preview)
     {
-        if (!string.IsNullOrWhiteSpace(preview.EffectiveFocusChannel))
-            PsdAnalysis.SelectedChannel = preview.EffectiveFocusChannel;
-        if (preview.EffectiveBand?.BandId is { } bandId)
-            PsdAnalysis.SelectedTopomapBandId = bandId;
-        if (preview.EffectiveWindow is { } win)
+        var channel = preview.EffectiveFocusChannel;
+        var band = preview.EffectiveBand;
+        switch (preview.TargetPanelId)
         {
-            var source = slot.UnlockedPsdRunRequest ?? slot.ActiveRunRequest ??
-                slot.Coordinator.CurrentSnapshot?.ToRunRequest();
-            if (source is null)
-                throw new InvalidOperationException("当前 PSD 缺少可恢复的科学配置快照，无法安全锁定联动区间。");
-            slot.UnlockedPsdRunRequest ??= source;
-            slot.UnlockedPsdScope ??= PsdAnalysis.SelectedScope;
-            PsdAnalysis.SelectedScope = PsdReviewAnalysisViewModel.ScopeWindow;
-            var linked = ReviewExactLinkedWindowRequest.Create(source, "psd", win.StartSeconds, win.EndSeconds);
-            await DetachSlotAsync(slot);
-            await AttachOnDemandSlotAsync(slot, linked, analysisLifetime.Token, win.EndSeconds);
-            return;
-        }
-
-        PsdAnalysis.RefreshDisplayedSpectrum();
-        if (PsdAnalysis.IsTopomapSelected) await RefreshPsdTopomapAsync(slot);
-    }
-
-    private async Task ApplyToStftAsync(ReviewAnalysisCardViewModel slot, ReviewLinkTargetPreview preview)
-    {
-        if (preview.EffectiveWindow is null && string.IsNullOrWhiteSpace(preview.EffectiveFocusChannel)) return;
-        var source = slot.UnlockedStftRunRequest ?? slot.ActiveRunRequest ??
-            slot.Coordinator.CurrentSnapshot?.ToRunRequest();
-        if (source is null)
-            throw new InvalidOperationException("当前 STFT 缺少可恢复的科学配置快照，无法安全应用通道或时间联动。");
-        slot.UnlockedStftRunRequest ??= source;
-
-        if (preview.EffectiveWindow is { } window)
-        {
-            var linked = ReviewExactLinkedWindowRequest.Create(source, "stft", window.StartSeconds,
-                window.EndSeconds, preview.EffectiveFocusChannel);
-            await DetachSlotAsync(slot);
-            await AttachOnDemandSlotAsync(slot, linked, analysisLifetime.Token, window.EndSeconds);
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(preview.EffectiveFocusChannel))
-        {
-            var linked = ReviewExactLinkedWindowRequest.WithStftChannel(source, preview.EffectiveFocusChannel);
-            await DetachSlotAsync(slot);
-            await AttachOnDemandSlotAsync(slot, linked, analysisLifetime.Token, PositionSeconds);
-        }
-    }
-
-    private async Task RestorePsdDynamicWindowAsync(ReviewAnalysisCardViewModel slot)
-    {
-        var remaining = LinkCoordinator.GetTargetState(slot.SourceAlgorithmId);
-        var request = slot.UnlockedPsdRunRequest;
-        if (remaining?.LockedWindow is { } lockedWindow)
-        {
-            var source = request ?? slot.ActiveRunRequest ?? slot.Coordinator.CurrentSnapshot?.ToRunRequest();
-            if (source is null)
-                throw new InvalidOperationException("当前 PSD 缺少科学配置快照，无法保留剩余的锁定时间窗。");
-            slot.UnlockedPsdRunRequest ??= source;
-            slot.UnlockedPsdScope ??= PsdAnalysis.SelectedScope;
-            PsdAnalysis.SelectedScope = PsdReviewAnalysisViewModel.ScopeWindow;
-            var linked = ReviewExactLinkedWindowRequest.Create(source, "psd", lockedWindow.StartSeconds, lockedWindow.EndSeconds);
-            await DetachSlotAsync(slot);
-            await AttachOnDemandSlotAsync(slot, linked, analysisLifetime.Token, lockedWindow.EndSeconds);
-            return;
-        }
-
-        slot.UnlockedPsdRunRequest = null;
-        if (request is null)
-        {
-            if (slot.Binding is not null) await slot.Binding.LoadAtSecondsAsync(PositionSeconds);
-            return;
-        }
-        PsdAnalysis.SelectedScope = slot.UnlockedPsdScope ?? PsdReviewAnalysisViewModel.ScopeSummary;
-        slot.UnlockedPsdScope = null;
-        await DetachSlotAsync(slot);
-        await AttachFullRunSlotAsync(slot, request, analysisLifetime.Token);
-    }
-
-    private async Task RestoreStftDynamicWindowAsync(ReviewAnalysisCardViewModel slot)
-    {
-        var request = slot.UnlockedStftRunRequest;
-        slot.UnlockedStftRunRequest = null;
-        if (request is null)
-        {
-            if (slot.Binding is not null) await slot.Binding.LoadAtSecondsAsync(PositionSeconds);
-            return;
-        }
-        var remaining = LinkCoordinator.GetTargetState(slot.SourceAlgorithmId);
-        var focusChannel = remaining?.FocusChannel;
-        if (remaining?.LockedWindow is { } lockedWindow)
-        {
-            var linked = ReviewExactLinkedWindowRequest.Create(request, "stft", lockedWindow.StartSeconds,
-                lockedWindow.EndSeconds, focusChannel);
-            if (linked.Config.TryGetProperty("channel", out var linkedChannel) && linkedChannel.ValueKind == System.Text.Json.JsonValueKind.String)
-                StftParameters.Channel = linkedChannel.GetString();
-            slot.UnlockedStftRunRequest = request;
-            await DetachSlotAsync(slot);
-            await AttachOnDemandSlotAsync(slot, linked, analysisLifetime.Token, lockedWindow.EndSeconds);
-            return;
-        }
-        if (!string.IsNullOrWhiteSpace(focusChannel))
-        {
-            var linked = ReviewExactLinkedWindowRequest.WithStftChannel(request, focusChannel);
-            StftParameters.Channel = focusChannel;
-            slot.UnlockedStftRunRequest = request;
-            await DetachSlotAsync(slot);
-            await AttachOnDemandSlotAsync(slot, linked, analysisLifetime.Token, PositionSeconds);
-            return;
-        }
-        if (request.Config.TryGetProperty("channel", out var channel) && channel.ValueKind == System.Text.Json.JsonValueKind.String)
-            StftParameters.Channel = channel.GetString();
-        await DetachSlotAsync(slot);
-        await AttachFullRunSlotAsync(slot, request, analysisLifetime.Token);
-    }
-
-    private async Task ApplyToRbpAsync(ReviewAnalysisCardViewModel slot, ReviewLinkTargetPreview preview)
-    {
-        if (!string.IsNullOrWhiteSpace(preview.EffectiveFocusChannel))
-            RbpParameters.Channel = preview.EffectiveFocusChannel;
-        if (preview.EffectiveBand?.BandId is { } bandId)
-            RbpAnalysis.SelectedTopomapBandId = bandId;
-        if (preview.EffectiveWindow is { } win)
-        {
-            var source = slot.UnlockedRbpRunRequest ?? slot.ActiveRunRequest ??
-                slot.Coordinator.CurrentSnapshot?.ToRunRequest();
-            if (source is null)
-                throw new InvalidOperationException("当前 RBP 缺少可恢复的科学配置快照，无法安全锁定联动区间。");
-            slot.UnlockedRbpRunRequest ??= source;
-            var linked = ReviewRbpLinkedWindowRequest.Create(source, win.StartSeconds, win.EndSeconds);
-            RbpAnalysis.LockWindow(win.StartSeconds, win.EndSeconds);
-            slot.RaiseWindowStateChanged();
-            await DetachSlotAsync(slot);
-            await AttachOnDemandSlotAsync(slot, linked, analysisLifetime.Token, win.EndSeconds);
+            case "psd":
+                if (!string.IsNullOrWhiteSpace(channel)) PsdAnalysis.SelectedChannel = channel;
+                if (band?.BandId is { } psdBand) PsdAnalysis.SelectedTopomapBandId = psdBand;
+                break;
+            case "rbp":
+                if (!string.IsNullOrWhiteSpace(channel)) RbpParameters.Channel = channel;
+                if (band?.BandId is { } rbpBand) RbpAnalysis.SelectedTopomapBandId = rbpBand;
+                break;
+            case SpecparamPanelId when !string.IsNullOrWhiteSpace(channel):
+                SpecparamAnalysis.SelectedChannel = channel;
+                break;
+            case EntropyPanelId when !string.IsNullOrWhiteSpace(channel):
+                EntropyAnalysis.SelectedChannel = channel;
+                break;
+            case PacPanelId when !string.IsNullOrWhiteSpace(channel):
+                PacAnalysis.SelectedChannel = channel;
+                break;
+            case SourceLocalizationPanelId when band is { HasExplicitBounds: true }:
+                SourceLocalizationAnalysis.SelectedBandId = band.BandId ?? "custom";
+                if (SourceLocalizationAnalysis.IsCustomBandSelected)
+                {
+                    SourceLocalizationAnalysis.CustomLowHzText = band.LowHz!.Value.ToString("R", CultureInfo.InvariantCulture);
+                    SourceLocalizationAnalysis.CustomHighHzText = band.HighHz!.Value.ToString("R", CultureInfo.InvariantCulture);
+                }
+                break;
+            default:
+                if (band?.BandId is { } id) SetWindowPanelBand(preview.TargetPanelId, id);
+                break;
         }
     }
 
-    private async Task RestoreRbpDynamicWindowAsync(ReviewAnalysisCardViewModel slot)
+    private void SetWindowPanelBand(string panel, string band)
     {
-        var request = slot.UnlockedRbpRunRequest;
-        slot.UnlockedRbpRunRequest = null;
-        if (!RbpAnalysis.IsWindowLocked)
+        switch (panel)
         {
-            if (request is null) return;
-            await DetachSlotAsync(slot);
-            await AttachOnDemandSlotAsync(slot, request, analysisLifetime.Token);
-            slot.RaiseWindowStateChanged();
-            return;
+            case ConnectivityPanelId: ConnectivityAnalysis.SelectedBand = band; break;
+            case DynamicConnectivityPanelId: DynamicConnectivityAnalysis.SelectedBand = band; break;
+            case EnvelopeCapPanelId: EnvelopeCapAnalysis.SelectedBand = band; break;
+            case GaussianHmmPanelId: GaussianHmmAnalysis.SelectedBand = band; break;
+            case SourceLocalizationPanelId: SourceLocalizationAnalysis.SelectedBandId = band; break;
+            case MicrostatesPanelId when band is "2-20" or "1-40": MicrostatesAnalysis.SelectedBandpass = band; break;
         }
-        RbpAnalysis.UnlockWindow();
-        slot.RaiseWindowStateChanged();
-        if (request is null)
-        {
-            RbpAnalysis.SetStatus("无法恢复动态窗口：原 RBP 配置快照缺失，请重新打开分析面板。");
-            return;
-        }
-        await DetachSlotAsync(slot);
-        await AttachOnDemandSlotAsync(slot, request, analysisLifetime.Token);
-        slot.RaiseWindowStateChanged();
     }
 
     internal static bool TryMatchPresetDuration(IEnumerable<double> presetSeconds, double durationSeconds, out double matched)
@@ -358,17 +203,12 @@ public sealed partial class RecordingReviewViewModel
         }
     }
 
-    private static Task RequestSlotWindowIfBoundAsync(ReviewAnalysisCardViewModel slot, double startSeconds) =>
-        slot.Binding is not null ? slot.Binding.LoadAtSecondsAsync(startSeconds) : Task.CompletedTask;
-
     private Task RefreshUnlinkedTargetAsync(ReviewAnalysisCardViewModel slot)
     {
-        RestoreLinkedDurationOption(slot.SourceAlgorithmId);
-        return slot.SourceAlgorithmId switch
+        using (LinkCoordinator.BeginProgrammaticSync()) RestoreLinkedDurationOption(slot.AlgorithmId);
+        return slot.AlgorithmId switch
         {
-        "rbp" => RestoreRbpDynamicWindowAsync(slot),
-        "psd" => RestorePsdDynamicWindowAsync(slot),
-        "stft" => RestoreStftDynamicWindowAsync(slot),
+        "rbp" or "psd" or "stft" => RebindLinkedRunAsync(slot),
         "source_localization" => RefreshSourceLocalizationSlotAsync(slot, debounce: false),
         "specparam" => RefreshSpecparamSlotAsync(slot, debounce: false),
         "connectivity" => RefreshConnectivitySlotAsync(slot, debounce: false),

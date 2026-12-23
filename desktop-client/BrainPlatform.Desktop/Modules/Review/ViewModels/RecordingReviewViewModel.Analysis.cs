@@ -37,6 +37,12 @@ public sealed partial class RecordingReviewViewModel
             return;
         }
 
+        var slot = ShowNewAnalysisSlot(algorithmId);
+        await PrepareSlotAsync(slot, analysisLifetime.Token);
+    }
+
+    private ReviewAnalysisCardViewModel ShowNewAnalysisSlot(string algorithmId)
+    {
         var slot = CreateSlot(algorithmId);
         if (!slot.IsBottomPreferred && RightDockedAnalysisSlots.Count >= MaxRightDockedPanels)
         {
@@ -53,7 +59,7 @@ public sealed partial class RecordingReviewViewModel
         RebuildDockCollections();
         SetActiveSlot(slot);
         fallbackAnalysisPanelStartSeconds = slot.AnalysisPanelStartSeconds;
-        await PrepareSlotAsync(slot, analysisLifetime.Token);
+        return slot;
     }
 
     internal async Task CloseAnalysisAsync()
@@ -140,9 +146,10 @@ public sealed partial class RecordingReviewViewModel
         if (slot.AlgorithmId == SpectralValuesPanelId) ClearSpectralValuesSlot(slot);
         if (slot.AlgorithmId == CustomFrequencyInspectionPanelId) ClearCustomFrequencySlot(slot);
         TryClearStandaloneSlot(slot);
-        RestoreLinkedDurationOption(slot.SourceAlgorithmId);
-        LinkCoordinator.OnSourcePanelClosed(slot.SourceAlgorithmId);
-        LinkCoordinator.OnTargetPanelClosed(slot.SourceAlgorithmId);
+        RestoreLinkedDurationOption(slot.AlgorithmId);
+        deferredLinkResults.Remove(slot.AlgorithmId);
+        LinkCoordinator.OnSourcePanelClosed(slot.AlgorithmId);
+        LinkCoordinator.OnTargetPanelClosed(slot.AlgorithmId);
         RefreshAllSlotLinkBanners();
         slot.ApplyPresentation(null);
     }
@@ -223,14 +230,8 @@ public sealed partial class RecordingReviewViewModel
                     RaiseAnalysisPropertiesChanged();
                     await RequestSpectralWindowAsync(slot, PositionSeconds, cancellationToken: token);
                 }
-                else if (slot.Coordinator.SupportsFullRunReview)
-                {
-                    await AttachFullRunSlotAsync(slot, request, token);
-                }
                 else
-                {
-                    await AttachOnDemandSlotAsync(slot, request, token);
-                }
+                    await AttachPreparedRunAsync(slot, request, token);
 
                 token.ThrowIfCancellationRequested();
                 slot.AnalysisPreparationText = slot.CurrentWindow is null && !HasFullRunPresentation(slot)
@@ -342,6 +343,7 @@ public sealed partial class RecordingReviewViewModel
                 SleepStagingAnalysis.Clear(slot.AnalysisPreparationText);
             }
             slot.ConfigurationRevision++;
+            slot.ClearComputedWindowRange();
             slot.IsStale = true;
             slot.ApplyPresentation(null);
             if (blocked is not null || analysisLifetime.IsCancellationRequested)

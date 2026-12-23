@@ -417,6 +417,11 @@
       "decision": "keep",
       "max_lines": 410,
       "reason": "Review 分析槽位生命周期、准备与绑定拥有同一状态机。本轮仅补充 RBP 解锁和联动时长清理，并已将录音注册、联动运行态等职责拆到独立 partial；继续扩展前评估按槽位工厂与准备流程拆分。"
+    },
+    "desktop-client/BrainPlatform.Desktop/Modules/Review/ViewModels/PsdReviewAnalysisViewModel.cs": {
+      "decision": "keep",
+      "max_lines": 420,
+      "reason": "This ViewModel owns PSD result projection for summary, window and topomap views. The displayed-window projection is required to link the exact visible result; keep it with its presentation state and reassess before adding another PSD view mode."
     }
   }
 }

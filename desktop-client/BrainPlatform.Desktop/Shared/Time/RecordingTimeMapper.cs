@@ -3,6 +3,14 @@ namespace BrainPlatform.Desktop.Shared.Time;
 /// <summary>Maps immutable recording sample coordinates to estimated clock time.</summary>
 public static class RecordingTimeMapper
 {
+    // Match backend sample_coordinate. Never promote a genuinely earlier cursor via an epsilon.
+    public static long FloorSample(double seconds, double rateHz)
+    {
+        var product = seconds * rateHz;
+        var nearest = Math.Round(product);
+        return checked((long)(nearest / rateHz == seconds ? nearest : Math.Floor(product)));
+    }
+
     /// <summary>Maps a cursor boundary without forward rounding or closing recorded gaps.</summary>
     public static long ToCursorSample(double elapsedSeconds, int samplingRateHz, long durationSamples)
     {
@@ -14,7 +22,7 @@ public static class RecordingTimeMapper
         // long.MaxValue rounds to 2^63 as double; never cast that boundary silently.
         if (!double.IsFinite(product) || product >= 9223372036854775808d)
             throw new ArgumentOutOfRangeException(nameof(elapsedSeconds));
-        var sample = checked((long)Math.Floor(product));
+        var sample = FloorSample(elapsedSeconds, samplingRateHz);
         if (sample > durationSamples) throw new ArgumentOutOfRangeException(nameof(elapsedSeconds));
         return sample;
     }

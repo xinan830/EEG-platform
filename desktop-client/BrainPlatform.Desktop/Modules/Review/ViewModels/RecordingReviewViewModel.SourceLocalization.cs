@@ -48,6 +48,17 @@ public sealed partial class RecordingReviewViewModel
     {
         if (LinkCoordinator.IsProgrammaticSyncActive) return;
         if (GetOpenSlot(SourceLocalizationPanelId) is not { } slot || slot.IsClosed) return;
+        if (e.PropertyName == nameof(SourceLocalizationReviewViewModel.SelectedBandId) || (SourceLocalizationAnalysis.IsCustomBandSelected &&
+            e.PropertyName is nameof(SourceLocalizationReviewViewModel.CustomLowHzText) or nameof(SourceLocalizationReviewViewModel.CustomHighHzText)))
+            ReleaseEditedLink(slot);
+        if (SourceLocalizationAnalysis.IsCustomBandSelected &&
+            e.PropertyName is nameof(SourceLocalizationReviewViewModel.CustomLowHzText) or nameof(SourceLocalizationReviewViewModel.CustomHighHzText))
+        {
+            CancelSourceLocalizationRequest();
+            slot.ClearComputedWindowRange();
+            SourceLocalizationAnalysis.MarkStale("自定义频段已变化，请重新计算。");
+            return;
+        }
         if (e.PropertyName is nameof(SourceLocalizationReviewViewModel.SelectedIntervalSeconds) or
             nameof(SourceLocalizationReviewViewModel.SelectedMaxTimePoints) or
             nameof(SourceLocalizationReviewViewModel.SelectedSnr) or
@@ -56,6 +67,8 @@ public sealed partial class RecordingReviewViewModel
             if (SourceLocalizationAnalysis.IsCustomBandSelected &&
                 !SourceLocalizationAnalysis.TryGetRequestedBand(out _, out _, out _, out var err))
             {
+                CancelSourceLocalizationRequest();
+                slot.ClearComputedWindowRange();
                 SourceLocalizationAnalysis.MarkStale(err);
                 return;
             }
@@ -91,8 +104,10 @@ public sealed partial class RecordingReviewViewModel
         bool forceRefresh = false,
         CancellationToken externalToken = default)
     {
-        if (slot.IsClosed || slot.AlgorithmId != SourceLocalizationPanelId) return;
+        if (slot.IsClosed || slot.AlgorithmId != SourceLocalizationPanelId || isTimelineDragging) return;
 
+        var previousWindow = slot.CompletedWindow;
+        slot.ClearComputedWindowRange();
         if (analysisAlgorithmClient is not ISourceLocalizationClient client)
         {
             SourceLocalizationAnalysis.Clear("当前客户端未配置源定位服务。");
@@ -160,11 +175,7 @@ public sealed partial class RecordingReviewViewModel
                 return;
             }
 
-            var (startSeconds, endSeconds, _) = ResolveCenteredOrLockedWindow(
-                SourceLocalizationPanelId,
-                Math.Clamp(SourceLocalizationAnalysis.SelectedIntervalSeconds, 4.0d, 60.0d),
-                4.0d,
-                60.0d);
+            var (startSeconds, endSeconds, _) = BeginCenteredWindow(slot);
             var channelNames = montage.Outputs.Where(o => o.Available).Select(o => o.Label).Where(n => !string.IsNullOrWhiteSpace(n)).ToArray();
             var selectedRef = ResolveStructuredRecordingReference(montage);
 
@@ -194,9 +205,10 @@ public sealed partial class RecordingReviewViewModel
                 Preprocessing: Preprocessing.BuildPayload(allowArtifactRemoval: true));
 
             var reqKey = $"{recorded.Id}|{gate.ModelVersion}|{gate.ManifestSha256}|{JsonSerializer.Serialize(request)}";
-            if (!forceRefresh && canReuseCurrentResult && string.Equals(reqKey, lastSourceLocRequestKey, StringComparison.Ordinal))
+            if (!forceRefresh && previousWindow is not null && canReuseCurrentResult && string.Equals(reqKey, lastSourceLocRequestKey, StringComparison.Ordinal))
             {
                 SourceLocalizationAnalysis.MarkCurrent();
+                slot.SetComputedWindowRange(previousWindow.StartSeconds, previousWindow.EndSeconds, PositionSeconds);
                 slot.AnalysisPreparationText = "模板源定位就绪";
                 RaiseActiveSlotPreparationIfSame(slot);
                 return;
@@ -232,7 +244,10 @@ public sealed partial class RecordingReviewViewModel
             SourceLocalizationAnalysis.Individual.Bind(analysisAlgorithmClient as IIndividualSourceClient, request, response);
             SourceLocalizationAnalysis.ApplyResponse(response, surface, recorded.Id, montage.Id, lastFsaverageCortexJson);
             slot.IsStale = false;
-            RememberLinkResult(SourceLocalizationPanelId, slot, response.StartSeconds, response.EndSeconds);
+            if (SourceLocalizationAnalysis.HasData)
+                RememberLinkResult(SourceLocalizationPanelId, slot, response.StartSeconds, response.EndSeconds);
+            else
+                slot.ClearComputedWindowRange();
             slot.AnalysisPreparationText = SourceLocalizationAnalysis.HasData
                 ? "模板源定位就绪"
                 : $"不可用（{(string.IsNullOrWhiteSpace(SourceLocalizationAnalysis.CompatibilityError) ? response.Code : "SURFACE_INCOMPATIBLE")}）";
