@@ -13,6 +13,7 @@ using BrainPlatform.Desktop.Modules.Settings.Api;
 using BrainPlatform.Desktop.Modules.Settings.Services;
 using BrainPlatform.Desktop.Modules.Settings.ViewModels;
 using BrainPlatform.Desktop.Modules.Projects.Api;
+using BrainPlatform.Desktop.Modules.Projects.Stores;
 using BrainPlatform.Desktop.Shared.Controls.Topomap;
 
 namespace BrainPlatform.Desktop.Application;
@@ -161,6 +162,9 @@ public sealed class DesktopWorkspaceViewModel : ObservableObject, IAsyncDisposab
         BackendState = await backendHealthClient.CheckAsync(CancellationToken.None);
     }
 
+    public Task<BuiltInDemoBootstrapResult> EnsureBuiltInDemoAsync(CancellationToken cancellationToken = default) =>
+        new BuiltInDemoProjectBootstrapper(new ResearchProjectStore()).EnsureInstalledAsync(cancellationToken);
+
     private void ReportCommandError(Exception exception)
     {
         BackendState = BackendConnectionState.Unavailable(exception.Message, DateTimeOffset.Now);
@@ -250,10 +254,17 @@ public sealed class DesktopWorkspaceViewModel : ObservableObject, IAsyncDisposab
     {
         Acquisition.PropertyChanged -= OnAcquisitionPropertyChanged;
         MontageConfigurations.AvailableForAcquisition.CollectionChanged -= OnAvailableMontagesChanged;
-        await AlgorithmCatalog.DisposeAsync();
-        await RecordingSessions.DisposeAsync();
-        maintenanceTransport?.Dispose();
-        Overview.Dispose();
-        await Acquisition.DisposeAsync();
+        Exception? firstFailure = null;
+        try { await AlgorithmCatalog.DisposeAsync(); }
+        catch (Exception exception) { firstFailure ??= exception; }
+        try { await RecordingSessions.DisposeAsync(); }
+        catch (Exception exception) { firstFailure ??= exception; }
+        try { maintenanceTransport?.Dispose(); }
+        catch (Exception exception) { firstFailure ??= exception; }
+        try { Overview.Dispose(); }
+        catch (Exception exception) { firstFailure ??= exception; }
+        try { await Acquisition.DisposeAsync(); }
+        catch (Exception exception) { firstFailure ??= exception; }
+        if (firstFailure is not null) throw firstFailure;
     }
 }

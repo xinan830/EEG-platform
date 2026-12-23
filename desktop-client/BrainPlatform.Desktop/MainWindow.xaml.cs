@@ -15,6 +15,8 @@ public partial class MainWindow : Window, IDesktopNavigation
     private bool isApprovedClose;
     private bool isConfirmingChannelDraftExit;
     private bool isWindowCloseConfirmationPending;
+    private bool isApplicationShuttingDown;
+    private Func<Task>? applicationShutdownAsync;
     private AcquisitionPreparationView? acquisitionPreparationView;
     private DeviceOverviewView? overviewView;
     private ProjectListView? projectListView;
@@ -58,6 +60,11 @@ public partial class MainWindow : Window, IDesktopNavigation
         MainContentHost.Content = projectListView;
         SelectNavigation(NavProjectsBtn);
     }
+
+    public bool IsApplicationShuttingDown => isApplicationShuttingDown;
+
+    public void SetApplicationShutdownHandler(Func<Task> shutdownAsync) =>
+        applicationShutdownAsync = shutdownAsync ?? throw new ArgumentNullException(nameof(shutdownAsync));
 
     public void ShowChannelListView()
     {
@@ -216,6 +223,7 @@ public partial class MainWindow : Window, IDesktopNavigation
             () =>
             {
                 acquisitionSessionWindow = null;
+                if (IsApplicationShuttingDown) return;
                 workspace.Projects.RefreshRecordings();
                 ShowProjectDetailView();
             });
@@ -298,10 +306,13 @@ public partial class MainWindow : Window, IDesktopNavigation
         if (DataContext is DesktopWorkspaceViewModel viewModel)
         {
             await viewModel.RefreshBackendAsync();
+            var builtInDemo = await viewModel.EnsureBuiltInDemoAsync();
             await viewModel.Projects.RefreshAsync();
             await viewModel.ChannelConfigurations.RefreshAsync();
             await viewModel.MontageConfigurations.RefreshAsync();
             await viewModel.EventDefinitions.RefreshAsync();
+            if (builtInDemo.WasInstalled)
+                ShowProjectDetailView();
         }
     }
 
@@ -332,9 +343,7 @@ public partial class MainWindow : Window, IDesktopNavigation
 
     private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (isApprovedClose || DataContext is not DesktopWorkspaceViewModel workspace ||
-            (!workspace.Acquisition.CanStop &&
-             (!ReferenceEquals(MainContentHost.Content, channelDetailView) || !workspace.ChannelConfigurations.IsDraftOpen)))
+        if (isApprovedClose)
         {
             return;
         }
@@ -346,19 +355,24 @@ public partial class MainWindow : Window, IDesktopNavigation
         }
 
         isWindowCloseConfirmationPending = true;
-        Dispatcher.BeginInvoke(() => _ = ConfirmCloseAfterClosingAsync(workspace));
+        Dispatcher.BeginInvoke(() => _ = ConfirmCloseAfterClosingAsync(DataContext as DesktopWorkspaceViewModel));
     }
 
-    private async Task ConfirmCloseAfterClosingAsync(DesktopWorkspaceViewModel workspace)
+    private async Task ConfirmCloseAfterClosingAsync(DesktopWorkspaceViewModel? workspace)
     {
         try
         {
-            if (await ConfirmChannelDraftLeaveAsync())
+            if (workspace is null || await ConfirmChannelDraftLeaveAsync())
             {
-                if (workspace.Acquisition.CanStop)
+                if (workspace?.Acquisition.CanStop == true)
                 {
                     if (!SessionCloseConfirmationDialog.Confirm(this, SessionCloseRequest.Acquisition)) return;
                     await workspace.Acquisition.FinishAcquisitionAsync();
+                }
+                isApplicationShuttingDown = true;
+                if (applicationShutdownAsync is not null)
+                {
+                    await applicationShutdownAsync();
                 }
                 isApprovedClose = true;
                 Close();
@@ -366,12 +380,16 @@ public partial class MainWindow : Window, IDesktopNavigation
         }
         catch (Exception exception)
         {
-            workspace.Notifications.PublishError($"无法关闭窗口：{exception.Message}");
+            if (workspace is not null)
+                workspace.Notifications.PublishError($"无法关闭窗口：{exception.Message}");
+            else
+                MessageBox.Show(this, exception.Message, "无法关闭窗口", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {
             if (!isApprovedClose)
             {
+                isApplicationShuttingDown = false;
                 isWindowCloseConfirmationPending = false;
             }
         }

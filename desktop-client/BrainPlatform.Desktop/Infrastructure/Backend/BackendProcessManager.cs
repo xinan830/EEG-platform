@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Text.Json;
 using BrainPlatform.Desktop.Infrastructure.Diagnostics;
 
 namespace BrainPlatform.Desktop.Infrastructure.Backend;
@@ -18,8 +19,10 @@ public sealed class BackendProcessManager : IDisposable
     private const int PollIntervalMs = 300;
 
     private Process? _process;
+    private bool _ownsProcess;
+    private int? _ownedProcessId;
     private bool _disposed;
-    public bool OwnsBackendProcess => _process is not null;
+    public bool OwnsBackendProcess => _process is not null && _ownsProcess;
 
     /// <summary>
     /// 如果打包后的后端可执行文件存在，启动它并等待就绪。
@@ -35,10 +38,13 @@ public sealed class BackendProcessManager : IDisposable
             return false;
         }
 
-        // Reuse an already running local backend instead of starting a second
-        // server on port 8000 or terminating a development process on exit.
         if (await IsHealthyAsync(cancellationToken))
+        {
+            _process = TryRecoverOwnedProcess(exePath);
+            _ownsProcess = _process is not null;
+            _ownedProcessId = _process?.Id;
             return true;
+        }
 
         var psi = new ProcessStartInfo(exePath)
         {
@@ -49,6 +55,9 @@ public sealed class BackendProcessManager : IDisposable
 
         _process = Process.Start(psi)
             ?? throw new InvalidOperationException("无法启动后端进程");
+        _ownsProcess = true;
+        _ownedProcessId = _process.Id;
+        WriteOwnershipMarker(exePath, _process.Id);
 
         var ready = await WaitForHealthyAsync(cancellationToken);
         DesktopLog.Info($"backend_start_completed ready={ready}");
@@ -111,18 +120,81 @@ public sealed class BackendProcessManager : IDisposable
         return File.Exists(candidate) ? candidate : null;
     }
 
+    private static Process? TryRecoverOwnedProcess(string executablePath)
+    {
+        var markerPath = GetOwnershipMarkerPath();
+        if (!File.Exists(markerPath)) return null;
+        try
+        {
+            var marker = JsonSerializer.Deserialize<BackendOwnershipMarker>(File.ReadAllText(markerPath));
+            if (marker is null || marker.ProcessId <= 0 ||
+                !string.Equals(marker.ExecutablePath, executablePath, StringComparison.OrdinalIgnoreCase))
+                return null;
+            var process = Process.GetProcessById(marker.ProcessId);
+            if (process.HasExited) return null;
+            if (!string.Equals(process.MainModule?.FileName, executablePath, StringComparison.OrdinalIgnoreCase))
+            {
+                process.Dispose();
+                return null;
+            }
+            return process;
+        }
+        catch (Exception exception) when (exception is IOException or JsonException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            DesktopLog.Warning("backend_ownership_recovery_failed");
+            return null;
+        }
+    }
+
+    private static string GetOwnershipMarkerPath() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "BrainPlatform", "backend-owner.json");
+
+    private static void WriteOwnershipMarker(string executablePath, int processId)
+    {
+        var path = GetOwnershipMarkerPath();
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var marker = new BackendOwnershipMarker(processId, executablePath);
+        File.WriteAllText(path, JsonSerializer.Serialize(marker));
+    }
+
+    private void ClearOwnershipMarkerIfOwnedProcessStopped()
+    {
+        if (!_ownedProcessId.HasValue) return;
+        var path = GetOwnershipMarkerPath();
+        try
+        {
+            if (!File.Exists(path)) return;
+            var marker = JsonSerializer.Deserialize<BackendOwnershipMarker>(File.ReadAllText(path));
+            if (marker?.ProcessId == _ownedProcessId.Value) File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or JsonException)
+        {
+            DesktopLog.Warning("backend_ownership_marker_cleanup_failed");
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
 
+        var stopped = !_ownsProcess || _process is null;
         try
         {
-            if (_process is { HasExited: false })
+            if (_ownsProcess && _process is { HasExited: false })
             {
                 _process.Kill(entireProcessTree: true);
-                _process.WaitForExit(3000);
+                if (!_process.WaitForExit(10_000))
+                {
+                    DesktopLog.Warning("backend_process_exit_timeout");
+                    try { _process.Kill(entireProcessTree: true); }
+                    catch (InvalidOperationException) { }
+                    _process.WaitForExit(2_000);
+                }
+                stopped = _process.HasExited;
             }
+            else if (_ownsProcess) stopped = true;
         }
         catch
         {
@@ -131,8 +203,13 @@ public sealed class BackendProcessManager : IDisposable
         }
         finally
         {
+            if (stopped) ClearOwnershipMarkerIfOwnedProcessStopped();
             _process?.Dispose();
             _process = null;
+            _ownsProcess = false;
+            _ownedProcessId = null;
         }
     }
+
+    private sealed record BackendOwnershipMarker(int ProcessId, string ExecutablePath);
 }

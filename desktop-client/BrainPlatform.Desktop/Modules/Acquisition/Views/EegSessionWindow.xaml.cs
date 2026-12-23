@@ -174,6 +174,11 @@ public partial class EegSessionWindow : Window
     {
         closed?.Invoke();
 
+        if (ownerWindow is BrainPlatform.Desktop.MainWindow mainWindow && mainWindow.IsApplicationShuttingDown)
+        {
+            return;
+        }
+
         // The session window is owned by the main platform window. Restore the
         // owner explicitly so closing a maximized session cannot leave the
         // platform minimized or hidden behind other windows.

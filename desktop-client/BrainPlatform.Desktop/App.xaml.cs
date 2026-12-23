@@ -14,6 +14,8 @@ public partial class App : System.Windows.Application
     private BackendProcessManager? _backendProcess;
     private DesktopWorkspaceViewModel? workspace;
     private Modules.Acquisition.Session.DeviceSessionAvailabilityMonitor? deviceAvailabilityMonitor;
+    private Task? _shutdownTask;
+    private bool _shutdownCompleted;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -110,25 +112,21 @@ public partial class App : System.Windows.Application
         };
 
         MainWindow = window;
+        window.SetApplicationShutdownHandler(() => ShutdownResourcesAsync(window));
         deviceAvailabilityMonitor.Attach(window);
         window.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
-        if (singleInstanceGuard is null)
+        // Normal shutdown is completed asynchronously from MainWindow. OnExit
+        // is only a synchronous safety net and must never wait on Dispatcher
+        // continuations, otherwise WPF can deadlock while closing.
+        if (!_shutdownCompleted)
         {
-            base.OnExit(e);
-            return;
-        }
-
-        try
-        {
-            deviceAvailabilityMonitor?.Dispose();
-            workspace?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        }
-        finally
-        {
+            DesktopLog.Warning("desktop_exit_before_async_cleanup_completed");
+            try { deviceAvailabilityMonitor?.Dispose(); }
+            catch (Exception exception) { DesktopLog.Error("device_availability_shutdown_failed", exception); }
             try
             {
                 Modules.Devices.Drivers.AntEego.AntEegoNativeRuntime.Shutdown();
@@ -138,12 +136,45 @@ public partial class App : System.Windows.Application
                 DesktopLog.Error("ant_eego_sdk_shutdown_failed", exception);
             }
 
-            // 关闭后端进程（打包模式下）
-            _backendProcess?.Dispose();
-            singleInstanceGuard.Dispose();
-            singleInstanceGuard = null;
-            DesktopLog.Info("desktop_stopped");
-            base.OnExit(e);
+            try { _backendProcess?.Dispose(); }
+            catch (Exception exception) { DesktopLog.Error("backend_shutdown_failed", exception); }
+        }
+
+        singleInstanceGuard?.Dispose();
+        singleInstanceGuard = null;
+        DesktopLog.Info("desktop_stopped");
+        base.OnExit(e);
+    }
+
+    private Task ShutdownResourcesAsync(BrainPlatform.Desktop.MainWindow mainWindow)
+    {
+        if (_shutdownTask is not null) return _shutdownTask;
+        _shutdownTask = ShutdownResourcesCoreAsync(mainWindow);
+        return _shutdownTask;
+    }
+
+    private async Task ShutdownResourcesCoreAsync(BrainPlatform.Desktop.MainWindow mainWindow)
+    {
+        try
+        {
+            try { deviceAvailabilityMonitor?.Dispose(); }
+            catch (Exception exception) { DesktopLog.Error("device_availability_shutdown_failed", exception); }
+
+            try { await mainWindow.DisposeActiveSessionsAsync(); }
+            catch (Exception exception) { DesktopLog.Error("active_session_shutdown_failed", exception); }
+
+            try { if (workspace is not null) await workspace.DisposeAsync(); }
+            catch (Exception exception) { DesktopLog.Error("workspace_shutdown_failed", exception); }
+
+            try { Modules.Devices.Drivers.AntEego.AntEegoNativeRuntime.Shutdown(); }
+            catch (Exception exception) { DesktopLog.Error("ant_eego_sdk_shutdown_failed", exception); }
+
+            try { _backendProcess?.Dispose(); }
+            catch (Exception exception) { DesktopLog.Error("backend_shutdown_failed", exception); }
+        }
+        finally
+        {
+            _shutdownCompleted = true;
         }
     }
 

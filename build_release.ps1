@@ -10,7 +10,9 @@
 param(
     [string]$OutputDirectory = "",
     [string]$SdkSourcePath = "",
-    [switch]$IncludeSourceModel
+    [switch]$IncludeSourceModel,
+    [switch]$IncludeBuiltInDemo,
+    [string]$BuiltInRecordingSourcePath = ""
 )
 
 Set-StrictMode -Version Latest
@@ -38,6 +40,7 @@ $SourceModelVerifier = Join-Path $BackendDir "scripts\verify_source_model_bundle
 $CsprojPath    = Join-Path $DesktopDir "BrainPlatform.Desktop\BrainPlatform.Desktop.csproj"
 $DefaultSdk    = Join-Path $Root "..\ANT-Amplify\Ant SDK\windows\64bit\eego-SDK.dll"
 $SdkPath       = if ([string]::IsNullOrWhiteSpace($SdkSourcePath)) { $DefaultSdk } else { [System.IO.Path]::GetFullPath($SdkSourcePath) }
+$BuiltInDemoSource = if ([string]::IsNullOrWhiteSpace($BuiltInRecordingSourcePath)) { "" } else { [System.IO.Path]::GetFullPath($BuiltInRecordingSourcePath) }
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -77,6 +80,9 @@ if ($IncludeSourceModel) {
 }
 
 Require $SdkPath     "Provide -SdkSourcePath with the licensed x64 eego-SDK.dll"
+if ($IncludeBuiltInDemo) {
+    Require $BuiltInDemoSource "Provide -BuiltInRecordingSourcePath with one complete WPF recording directory"
+}
 
 & $VenvPython -c "import sys, pyedflib; assert (3, 10) <= sys.version_info[:2] < (3, 13); assert pyedflib.__version__ == '0.1.42'"
 if ($LASTEXITCODE -ne 0) { throw "Backend requires Python 3.10-3.12 and pyEDFlib 0.1.42; run uv sync --project backend --python 3.12 --extra dev" }
@@ -231,7 +237,8 @@ $SmokeInfo.UseShellExecute = $false
 $SmokeInfo.CreateNoWindow = $true
 $SmokeInfo.RedirectStandardOutput = $true
 $SmokeInfo.RedirectStandardError = $true
-$SmokeInfo.Environment["BRAIN_BACKEND_PORT"] = "$SmokePort"
+$SmokeInfo.EnvironmentVariables["BRAIN_BACKEND_PORT"] = "$SmokePort"
+$SmokeInfo.EnvironmentVariables["BRAIN_STORAGE_ROOT"] = $StorageOutDir
 $BackendProcess = [System.Diagnostics.Process]::Start($SmokeInfo)
 $BackendStdoutTask = $BackendProcess.StandardOutput.ReadToEndAsync()
 $BackendStderrTask = $BackendProcess.StandardError.ReadToEndAsync()
@@ -284,6 +291,33 @@ dotnet publish $CsprojPath `
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 
 Write-Host "WPF published -> $OutDir" -ForegroundColor Green
+
+if ($IncludeBuiltInDemo) {
+    Step "Include built-in demo project and recording"
+    $demoRecordingName = Split-Path -Leaf $BuiltInDemoSource
+    $demoDestination = Join-Path $OutDir ("built-in-demo\recordings\" + $demoRecordingName)
+    if (Test-Path $demoDestination) { Remove-Item -Recurse -Force $demoDestination }
+    New-Item -ItemType Directory -Force -Path (Split-Path $demoDestination -Parent) | Out-Null
+    Copy-Item -LiteralPath $BuiltInDemoSource -Destination $demoDestination -Recurse -Force
+    Require (Join-Path $demoDestination "manifest.json") "Built-in demo recording is missing manifest.json"
+    Require (Join-Path $demoDestination "samples-000001.bin") "Built-in demo recording is missing sample data"
+    # Windows PowerShell 5.1 can select the wrong Concat overload for chars;
+    # joining an explicit char array is stable and keeps the script UTF-8-safe.
+    $builtInRecordingName = -join @([char]0x5185, [char]0x7F6E, [char]0x6570, [char]0x636E)
+    $builtInDisplay = [ordered]@{
+        displayName = $builtInRecordingName
+        subjectCode = ""
+        subjectName = ""
+        subjectId = $null
+        subjectSex = $null
+        ageAtRecordingYears = $null
+    } | ConvertTo-Json
+    [System.IO.File]::WriteAllText(
+        (Join-Path $demoDestination "recording-display.json"),
+        $builtInDisplay,
+        [System.Text.UTF8Encoding]::new($false))
+    Write-Host "Built-in demo -> $demoDestination" -ForegroundColor Green
+}
 
 # ---------------------------------------------------------------------------
 # Step 3: Cleanup temp files

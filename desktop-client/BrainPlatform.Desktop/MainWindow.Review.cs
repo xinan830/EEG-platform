@@ -1,4 +1,5 @@
 using System.Windows;
+using BrainPlatform.Desktop.Infrastructure.Diagnostics;
 using BrainPlatform.Desktop.Modules.Acquisition.Views;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Modules.Projects.Api;
@@ -110,6 +111,7 @@ public partial class MainWindow
                 () =>
                 {
                     reviewSessionWindow = null;
+                    if (IsApplicationShuttingDown) return;
                     ShowProjectDetailView();
                 });
             reviewSessionWindow = openedWindow;
@@ -130,19 +132,72 @@ public partial class MainWindow
 
     private async Task DisposeRecordingReviewAsync()
     {
-        if (recordingReviewViewModel is { } viewModel)
-        {
-            recordingReviewViewModel = null;
-            await viewModel.DisposeAsync();
-        }
-
-        if (recordingReviewRecording is { } loadedRecording)
-        {
-            recordingReviewRecording = null;
-            await loadedRecording.DisposeAsync();
-        }
-
-        recordingReviewPlayback?.Dispose();
+        var viewModel = recordingReviewViewModel;
+        var loadedRecording = recordingReviewRecording;
+        var playback = recordingReviewPlayback;
+        recordingReviewViewModel = null;
+        recordingReviewRecording = null;
         recordingReviewPlayback = null;
+
+        Exception? firstFailure = null;
+        if (viewModel is not null)
+        {
+            try { await viewModel.DisposeAsync(); }
+            catch (Exception exception) { firstFailure ??= exception; }
+        }
+
+        if (loadedRecording is not null)
+        {
+            try { await loadedRecording.DisposeAsync(); }
+            catch (Exception exception) { firstFailure ??= exception; }
+        }
+
+        if (playback is not null)
+        {
+            try { playback.Dispose(); }
+            catch (Exception exception) { firstFailure ??= exception; }
+        }
+
+        if (firstFailure is not null) throw firstFailure;
+    }
+
+    /// <summary>
+    /// Closes any child session and releases its recording handles before the
+    /// application tears down the shared workspace and backend process.
+    /// </summary>
+    public async Task DisposeActiveSessionsAsync()
+    {
+        try
+        {
+            if (DataContext is DesktopWorkspaceViewModel workspace && workspace.Acquisition.CanStop)
+            {
+                await workspace.Acquisition.FinishAcquisitionAsync();
+            }
+        }
+        catch (Exception exception)
+        {
+            DesktopLog.Error("acquisition_shutdown_failed", exception);
+        }
+
+        try
+        {
+            await DisposeRecordingReviewAsync();
+        }
+        catch (Exception exception)
+        {
+            DesktopLog.Error("recording_review_shutdown_failed", exception);
+        }
+
+        if (reviewSessionWindow is { IsLoaded: true } reviewWindow)
+        {
+            reviewSessionWindow = null;
+            reviewWindow.CloseCompletedSession();
+        }
+
+        if (acquisitionSessionWindow is { IsLoaded: true } acquisitionWindow)
+        {
+            acquisitionSessionWindow = null;
+            acquisitionWindow.CloseCompletedSession();
+        }
     }
 }
