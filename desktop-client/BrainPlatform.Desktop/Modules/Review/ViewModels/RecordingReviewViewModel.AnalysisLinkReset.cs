@@ -7,6 +7,8 @@ public sealed partial class RecordingReviewViewModel
     internal void ResetAllAnalysisLinks()
     {
         ++syncGeneration;
+        PublishSession(null);
+        detachedSpectra.Clear();
         activeSyncLayout = null;
         LinkCoordinator.ResetSession();
         if (RbpAnalysis.IsWindowLocked)
@@ -19,6 +21,7 @@ public sealed partial class RecordingReviewViewModel
     {
         ++syncGeneration;
         activeSyncLayout = null;
+        PublishSession(null);
         var slotsToRestore = OpenAnalysisSlots
             .Where(slot => !slot.IsClosed &&
                 (LinkCoordinator.GetTargetState(slot.AlgorithmId) is not null ||

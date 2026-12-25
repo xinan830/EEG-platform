@@ -6,6 +6,7 @@ from collections.abc import Iterable, Sequence
 import hashlib
 import json
 
+from app.scientific.electrodes.common_reference import common_channel_sites, registered_spatial_sites
 from app.scientific.primitives import MicrostatesUnavailableError
 
 
@@ -223,6 +224,19 @@ def resolve_microstates_reference(
     return False, mean_groups[0], "recording_montage_snapshot"
 
 
+def microstate_sites(provenance: dict, outputs: Sequence[str]) -> dict[str, str]:
+    rows = provenance.get("formulas")
+    if not rows and provenance.get("signal_mode") != "acquisition_montage":
+        return {}
+    sites = registered_spatial_sites(rows, outputs, allow_pair=True)
+    if not sites:
+        raise MicrostatesUnavailableError(
+            "MICROSTATES_REQUIRES_COMMON_REFERENCE",
+            "微状态需要完整的共同参考、唯一的物理正端及一致的参考权重。",
+        )
+    return sites
+
+
 def resolve_selected_microstates_reference(
     formulas: Sequence[dict | None],
 ) -> tuple[bool, tuple[str, ...], str, str]:
@@ -288,10 +302,10 @@ def resolve_selected_microstates_reference(
             )
         mode = "specified_pair_reference"
     elif kind == "channel":
-        if len(labels) != 1:
+        if not common_channel_sites(formulas):
             raise MicrostatesUnavailableError(
                 "INVALID_SELECTED_MONTAGE_REFERENCE",
-                "通道参考必须包含一个共同参考通道。",
+                "通道参考需要可验证的共同负端及不同的物理正端。",
             )
         mode = "channel_reference"
     else:

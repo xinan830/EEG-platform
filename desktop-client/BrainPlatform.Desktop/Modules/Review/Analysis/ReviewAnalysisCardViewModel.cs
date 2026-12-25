@@ -22,7 +22,7 @@ public sealed partial class ReviewAnalysisCardViewModel : ObservableObject
     internal string? AppliedResultDigest { get; set; }
     internal ReviewWindowInputs? RequestedInputs { get; set; }
     internal ReviewLinkedWindow? CompletedWindow { get; private set; }
-    internal (double Start, double End)? RequestedRange { get; set; }
+    internal ReviewLinkedWindow? RequestedRange { get; set; }
     private bool isCursorResultExpired;
     private string expiredBannerText = string.Empty;
 

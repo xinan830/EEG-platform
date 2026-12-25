@@ -40,7 +40,8 @@ public sealed partial class RecordingReviewViewModel
             throw new InvalidOperationException($"面板 {active.AlgorithmId} 不支持冻结至 A/B 对比工作台。");
         if (!CanFreezeDisplayedResult(active))
             throw new InvalidOperationException("当前结果尚未就绪或已失效，请完成计算后再固定对比。");
-        var snap = CaptureLinkSnapshot(active.AlgorithmId);
+        // A/B freezes the displayed coverage; ordinary links carry the outer selection.
+        var snap = CaptureLinkSnapshot(active.AlgorithmId, active.CompletedWindow);
         if (!snap.Window.IsValid)
             throw new InvalidOperationException("当前面板没有可冻结的分析窗，请先完成分析。");
         var band = snap.Band?.BandId;
@@ -138,6 +139,7 @@ public sealed partial class RecordingReviewViewModel
             LinkCoordinator.WouldCreateCycle(snapshot.SourcePanelId, p.TargetPanelId)))
             throw new InvalidOperationException("持续跟随会形成循环，请先解除已有跟随。");
         var updates = targets.Select(p => (Preview: p, State: LinkCoordinator.Apply(snapshot, p, mode, followScope))).ToArray();
+        RefreshWaveformLinkHighlight();
         if (!propagation) RefreshAllSlotLinkBanners();
         try
         {
@@ -168,17 +170,30 @@ public sealed partial class RecordingReviewViewModel
     {
         var state = LinkCoordinator.GetTargetState(slot.AlgorithmId);
         if (state is null || (channel ? !state.HasLockedChannel : !state.HasLockedBand)) return;
+        if (!channel && state.SourcePanelId == SessionOwner) independentSessionBands.Add(slot.AlgorithmId);
         var field = channel ? LinkFieldScope.FocusChannel : LinkFieldScope.FrequencyBand;
         slot.RefreshLinkState(LinkCoordinator.UnlinkField(slot.AlgorithmId, field));
+        if (!channel) ReconcileSessionResult(slot);
+        RefreshWaveformLinkHighlight();
     }
 
     public async Task UnlinkTargetFieldAsync(string targetPanelId, LinkFieldScope field)
     {
+        if (Session?.Members.Contains(targetPanelId) == true)
+        {
+            if (field.HasFlag(LinkFieldScope.TimeWindow))
+            {
+                await UnlinkTargetAsync(targetPanelId);
+                return;
+            }
+            if (field.HasFlag(LinkFieldScope.FrequencyBand)) independentSessionBands.Add(targetPanelId);
+        }
         InvalidateLinkedSourceMotion(targetPanelId);
         LinkCoordinator.UnlinkField(targetPanelId, field);
         RefreshAllSlotLinkBanners();
         if (GetOpenSlot(targetPanelId) is { IsClosed: false } slot)
         {
+            if (field.HasFlag(LinkFieldScope.FrequencyBand)) ReconcileSessionResult(slot);
             if (field.HasFlag(LinkFieldScope.TimeWindow) ||
                 (targetPanelId is "psd" or "stft" && field.HasFlag(LinkFieldScope.FocusChannel)))
                 await RefreshUnlinkedTargetAsync(slot);
@@ -187,10 +202,26 @@ public sealed partial class RecordingReviewViewModel
 
     public async Task UnlinkTargetAsync(string targetPanelId)
     {
+        var leaving = RemoveMember(targetPanelId);
         var hadLinkedState = LinkCoordinator.GetTargetState(targetPanelId) is not null;
         InvalidateLinkedSourceMotion(targetPanelId);
         LinkCoordinator.UnlinkTarget(targetPanelId);
         RefreshAllSlotLinkBanners();
+        if (leaving && GetOpenSlot(targetPanelId) is { SupportsWindowCursorControl: false } spectrum &&
+            CanFreezeDisplayedResult(spectrum))
+        {
+            detachedSpectra.Add(targetPanelId);
+            if (targetPanelId == "rbp") RbpAnalysis.UnlockWindow();
+            return;
+        }
+        if (leaving && GetOpenSlot(targetPanelId) is { SupportsWindowCursorControl: true } independent)
+        {
+            if (HasPendingWindowRequest(targetPanelId)) TryCancelStandaloneRequest(independent);
+            independent.SetFollowCursorSilently(false);
+            OnSlotFollowCursorChanged(independent, false);
+            linkedDurationRestoreValues.Remove(targetPanelId);
+            return;
+        }
         if (hadLinkedState && GetOpenSlot(targetPanelId) is { IsClosed: false } slot)
         {
             await RefreshUnlinkedTargetAsync(slot);
@@ -201,12 +232,14 @@ public sealed partial class RecordingReviewViewModel
     {
         foreach (var slot in OpenAnalysisSlots)
             slot.RefreshLinkState(LinkCoordinator.GetTargetState(slot.AlgorithmId));
+        RefreshWaveformLinkHighlight();
     }
 
     internal void RefreshSlotLinkBanner(string panelId, ReviewTargetLinkState? state)
     {
         if (GetOpenSlot(panelId) is { } slot)
             slot.RefreshLinkState(state);
+        RefreshWaveformLinkHighlight();
     }
 
     private void FlushDeferredLinkResults()
@@ -261,7 +294,7 @@ public sealed partial class RecordingReviewViewModel
                     blocked.Binding?.DetachRun();
                     blocked.IsStale = true;
                     blocked.AnalysisPreparationText = preview.BlockingReason ?? "当前联动输入不可用";
-                    blocked.ReportDispatchFailure(blocked.AnalysisPreparationText);
+                    blocked.ReportInputBlock(blocked.AnalysisPreparationText);
                 }
                 return;
             }
@@ -276,7 +309,7 @@ public sealed partial class RecordingReviewViewModel
                     GetOpenSlot(f.TargetPanelId) is { } failed)
                 {
                     failed.IsStale = true;
-                    failed.ReportDispatchFailure(error.Message);
+                    failed.ReportDispatchFailure(error);
                     failed.AnalysisPreparationText = $"联动计算失败：{error.Message}";
                 }
                 return;
@@ -288,18 +321,6 @@ public sealed partial class RecordingReviewViewModel
     }
 
     internal double AnalysisSampleRate => analysisRecording?.SamplingRateHz ?? samplingRateHz;
-
-    private void RememberLinkResult(string panel, ReviewAnalysisCardViewModel slot, double start, double end)
-    {
-        if (slot.IsClosed) return;
-        slot.SetComputedWindowRange(start, end, PositionSeconds);
-        if (!slot.HasComputedWindowRange) return;
-        if (IsPlaying || isTimelineDragging) LinkDispatch.Defer(panel);
-        else
-        {
-            _ = NotifyLinkSourceChangedAsync(panel);
-        }
-    }
 
     private ReviewLinkedWindow ResolveSourceWindow(string sourcePanelId, ReviewAnalysisCardViewModel? sourceSlot)
     {
@@ -324,7 +345,7 @@ public sealed partial class RecordingReviewViewModel
             return new(startS, endS, win.StartSample, win.EndSample, sfreq, $"{sourcePanelId} 已完成分析窗");
         }
         if (sourceSlot is { IsStale: false, CompletedWindow: { } completed })
-            return completed;
+            return sourceSlot.RequestedRange ?? completed;
 
         if (TryGetLockedWindow(sourcePanelId, out var locked) && locked is not null) return locked;
         return new(0, 0, null, null, sfreq, "尚无已确认的结果窗口");

@@ -41,7 +41,7 @@ public sealed partial class RecordingReviewViewModel
         await slot.PendingTopomap;
         if (slot.IsClosed || link != LinkCoordinator.GetTargetState(slot.AlgorithmId)) return;
         if (CanFreezeDisplayedResult(slot)) await NotifyLinkSourceChangedAsync(slot.AlgorithmId);
-        else slot.ReportDispatchFailure(SourceFailureMessage(slot.AlgorithmId));
+        else if (!slot.DispatchFailed) slot.ReportDispatchFailure(SourceFailureMessage(slot.AlgorithmId));
     }
 
     internal ReviewPanelExecutionMode ResolveSlotExecutionMode(ReviewAnalysisCardViewModel slot)
@@ -240,6 +240,11 @@ public sealed partial class RecordingReviewViewModel
         ReviewCursorDispatchEvent dispatchEvent,
         long generation)
     {
+        if (detachedSpectra.Remove(slot.AlgorithmId) && !HasLockedWindow(slot.AlgorithmId))
+        {
+            _ = RetryDetachedSpectrumAsync(slot);
+            return;
+        }
         if (HasLockedWindow(slot.AlgorithmId))
         {
             slot.UpdateLinkedPlayback(IsPlaying);

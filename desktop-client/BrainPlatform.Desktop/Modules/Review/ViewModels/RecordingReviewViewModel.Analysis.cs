@@ -136,6 +136,7 @@ public sealed partial class RecordingReviewViewModel
 
     private void MarkSlotClosed(ReviewAnalysisCardViewModel slot)
     {
+        RemoveMember(slot.AlgorithmId);
         InvalidateLinkedSourceMotion(slot.AlgorithmId);
         if (slot.AlgorithmId == "iapf") IapfAnalysis.Fit.Clear();
         slot.IsClosed = true;
@@ -253,7 +254,7 @@ public sealed partial class RecordingReviewViewModel
             if (slot.AlgorithmId == SpectralValuesPanelId) SpectralValues.Clear($"数值准备失败：{exception.Message}");
             if (slot.AlgorithmId == CustomFrequencyInspectionPanelId) CustomFrequencyInspection.Clear($"数值准备失败：{exception.Message}");
             slot.AnalysisPreparationText = $"算法准备失败：{exception.Message}";
-            slot.ReportDispatchFailure(exception.Message);
+            slot.ReportDispatchFailure(exception);
             RaiseActiveSlotPreparationIfSame(slot);
             throw;
         }
@@ -351,6 +352,9 @@ public sealed partial class RecordingReviewViewModel
         if (!shouldSchedule) return;
         analysisUpdater.Schedule(TimeSpan.FromMilliseconds(300), async token =>
         {
+            token.ThrowIfCancellationRequested();
+            // Session members share one input snapshot; only independent panels prepare individually.
+            var sessionRefresh = RefreshPendingSessionAsync();
             var snapshots = pendingAnalysisRefreshes
                 .Where(entry => !entry.Key.IsClosed && entry.Value == entry.Key.ConfigurationRevision)
                 .Select(entry => (Slot: entry.Key, Revision: entry.Value))
@@ -376,7 +380,7 @@ public sealed partial class RecordingReviewViewModel
                     }
                 }
             });
-            await Task.WhenAll(pending);
+            await Task.WhenAll(pending.Append(sessionRefresh));
         });
     }
 }

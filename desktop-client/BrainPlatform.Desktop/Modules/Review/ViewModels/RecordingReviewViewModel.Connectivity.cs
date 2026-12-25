@@ -126,7 +126,7 @@ public sealed partial class RecordingReviewViewModel
             catch (Exception ex)
             {
                 if (slot.IsClosed || token.IsCancellationRequested) return;
-                slot.ReportDispatchFailure(ex.Message);
+                slot.ReportDispatchFailure(ex);
                 ConnectivityAnalysis.Clear($"功能连接不可用：{ex.Message}");
                 slot.ClearComputedWindowRange();
                 slot.AnalysisPreparationText = $"功能连接不可用：{ex.Message}";

@@ -46,6 +46,7 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
                 !SetProperty(ref selectedChart, value == "单窗占比图" ? "堆叠历史图" : value)) return;
             RaisePropertyChanged(nameof(IsStackedChartSelected));
             RaisePropertyChanged(nameof(IsTopomapSelected));
+            RaisePropertyChanged(nameof(StatusText));
         }
     }
     public bool IsStackedChartSelected => selectedChart == "堆叠历史图";
@@ -89,8 +90,13 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
     public string TopomapWindowText => Topomap is { } map
         ? FormatRange(map.WindowStartSeconds, map.WindowEndSeconds)
         : "分析范围不可用";
-    public string TopomapStatusText => Topomap?.Status == "ready" ? $"标准模板位置 · {TopomapWindowText}" : "暂无地形图";
-    public string StatusText { get => statusText; private set => SetProperty(ref statusText, value); }
+    public string TopomapStatusText => Topomap?.Status == "ready" ? $"标准模板位置 · {TopomapWindowText}" :
+        Analysis.ReviewInputNotice.ForTopomap(Topomap) ?? "暂无地形图";
+    public string StatusText
+    {
+        get => IsTopomapSelected ? Analysis.ReviewInputNotice.ForTopomap(Topomap) ?? statusText : statusText;
+        private set => SetProperty(ref statusText, value);
+    }
     public string WindowText { get => windowText; private set => SetProperty(ref windowText, value); }
     public string CurrentWindowRangeText { get => currentWindowRangeText; private set => SetProperty(ref currentWindowRangeText, value); }
     public bool IsWindowLocked => lockedStartSeconds is not null && lockedEndSeconds is not null;
@@ -167,7 +173,7 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
     {
         if (response is null) return false;
         ApplyTopomap(response);
-        return true;
+        return response.Status == "ready";
     }
 
     public void ClearTopomap() => SetTopomap(null);
@@ -175,25 +181,11 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
     private void SetTopomap(TopomapResponse? response)
     {
         Topomap = response;
-        UpdateTopomapBands(response?.Fields ?? Array.Empty<TopomapField>());
-            RaisePropertyChanged(nameof(SelectedTopomapField));
+        TopomapBandDisplayItem.Synchronize(TopomapBands, response?.Fields ?? []);
+        RaisePropertyChanged(nameof(SelectedTopomapField));
         RaisePropertyChanged(nameof(TopomapWindowText));
         RaisePropertyChanged(nameof(TopomapStatusText));
-    }
-
-    private void UpdateTopomapBands(IReadOnlyList<TopomapField> bands)
-    {
-        for (var index = 0; index < bands.Count; index++)
-        {
-            if (index < TopomapBands.Count)
-            {
-            TopomapBands[index].Field = bands[index];
-            }
-            else
-                TopomapBands.Add(new TopomapBandDisplayItem(bands[index]));
-        }
-        while (TopomapBands.Count > bands.Count)
-            TopomapBands.RemoveAt(TopomapBands.Count - 1);
+        RaisePropertyChanged(nameof(StatusText));
     }
 
     public void ApplyFullRun(string runId, StructuredPreviewResponse structured, double cursorSeconds)
@@ -384,15 +376,4 @@ public sealed record TopomapBandOption(string Id, string Label)
 public sealed record TopomapPowerTypeOption(string Id, string Label)
 {
     public override string ToString() => Label;
-}
-
-public sealed class TopomapBandDisplayItem(TopomapField band) : ObservableObject
-{
-    private TopomapField band = band;
-
-    public TopomapField Field
-    {
-        get => band;
-        set => SetProperty(ref band, value);
-    }
 }

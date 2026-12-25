@@ -4,7 +4,6 @@ using System.Text.Json;
 using System.Windows.Input;
 using BrainPlatform.Desktop.Modules.Algorithms.Api;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
-using BrainPlatform.Desktop.Modules.Montages.Domain;
 using BrainPlatform.Desktop.Modules.Review.Analysis;
 using BrainPlatform.Desktop.Modules.Review.Views.SourceLocalization;
 using BrainPlatform.Desktop.Shared.Controls.Topomap;
@@ -148,6 +147,16 @@ public sealed partial class RecordingReviewViewModel
                     return;
                 }
 
+                if (AnalysisMontageEligibility.BlockReason(SourceLocalizationPanelId, montage) is { } reason)
+                {
+                    SourceLocalizationAnalysis.Clear(reason);
+                    slot.ClearComputedWindowRange();
+                    slot.ReportInputBlock(reason);
+                    slot.AnalysisPreparationText = reason;
+                    RaiseActiveSlotPreparationIfSame(slot);
+                    return;
+                }
+
                 var (startSeconds, endSeconds, _) = BeginCenteredWindow(slot);
                 var channelNames = montage.Outputs.Where(o => o.Available).Select(o => o.Label).Where(n => !string.IsNullOrWhiteSpace(n)).ToArray();
                 var selectedRef = ResolveStructuredRecordingReference(montage);
@@ -232,7 +241,7 @@ public sealed partial class RecordingReviewViewModel
             {
                 if (!token.IsCancellationRequested && !slot.IsClosed)
                 {
-                    slot.ReportDispatchFailure(ex.Message);
+                    slot.ReportDispatchFailure(ex);
                     SourceLocalizationAnalysis.Clear($"模板源定位不可用：{ex.Message}");
                     slot.AnalysisPreparationText = $"不可用（{ex.Code}）";
                     RaiseActiveSlotPreparationIfSame(slot);
@@ -249,7 +258,7 @@ public sealed partial class RecordingReviewViewModel
             {
                 if (!token.IsCancellationRequested && !slot.IsClosed)
                 {
-                    slot.ReportDispatchFailure(ex.Message);
+                    slot.ReportDispatchFailure(ex);
                     SourceLocalizationAnalysis.Clear($"模板源定位不可用：{ex.Message}");
                     slot.AnalysisPreparationText = "源定位不可用";
                     RaiseActiveSlotPreparationIfSame(slot);
@@ -258,51 +267,6 @@ public sealed partial class RecordingReviewViewModel
         }
     }
 
-    private string ResolveStructuredRecordingReference(HistoricalMontageDescriptor montage)
-    {
-        var selectedProfile = montageSelection.Capture().SelectedMontage;
-        if (selectedProfile is not null &&
-            (string.Equals(selectedProfile.Id, montage.Id, StringComparison.Ordinal) ||
-             string.Equals(selectedProfile.Id, montage.SourceProfileId, StringComparison.Ordinal)))
-        {
-            var eegChannels = selectedProfile.DerivedChannels;
-            if (eegChannels.Count > 0)
-            {
-                var kinds = eegChannels.Select(c => c.NegativeKind).Distinct().ToArray();
-                if (kinds.Length == 1)
-                {
-                    if (kinds[0] == MontageNegativeKind.OriginalHardwareReference)
-                        return "REF";
-                    if (kinds[0] == MontageNegativeKind.Mean)
-                    {
-                        var firstNegs = eegChannels[0].NegativeLabels;
-                        var isStandard19Avg = firstNegs.Count == 19 && firstNegs.All(l => Standard19CorticalKeys.Contains(l.Trim()));
-                        return isStandard19Avg ? "AVG" : $"MEAN({string.Join(",", firstNegs)})";
-                    }
-                    if (kinds[0] == MontageNegativeKind.Channel)
-                    {
-                        var neg = eegChannels[0].NegativeLabels.FirstOrDefault();
-                        if (!string.IsNullOrWhiteSpace(neg))
-                            return $"REF({neg})";
-                    }
-                }
-            }
-        }
-
-        if (montage.IsAcquisitionDefault) return "REF";
-        var availableLabels = montage.Outputs.Where(o => o.Available).Select(o => o.Label).ToArray();
-        if (availableLabels.Length > 0 && availableLabels.All(l => l.EndsWith("-AVG", StringComparison.OrdinalIgnoreCase)))
-            return "AVG";
-        if (availableLabels.Length > 0 && availableLabels.All(l => l.EndsWith("-REF", StringComparison.OrdinalIgnoreCase)))
-            return "REF";
-        return montage.Label;
-    }
-
-    private static readonly HashSet<string> Standard19CorticalKeys = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Fp1", "Fp2", "F7", "F3", "Fz", "F4", "F8",
-        "T3", "C3", "Cz", "C4", "T4",
-        "T5", "P3", "Pz", "P4", "T6",
-        "O1", "O2", "T7", "T8", "P7", "P8",
-    };
+    private string ResolveStructuredRecordingReference(HistoricalMontageDescriptor montage) =>
+        AnalysisMontageEligibility.Reference(montage, montageSelection.Capture().SelectedMontage);
 }

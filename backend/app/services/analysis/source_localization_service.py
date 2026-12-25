@@ -208,10 +208,12 @@ class SourceLocalizationService:
             sampled_window = window.sampled
             effective_sfreq = window.effective_hz
             slots = sampled_window.slots
+            # Values stay in prepared column order; the solver expects physical site names.
+            sensor_names = [label_map[name] for name in kept_names]
             if individual is not None:
                 response = solve_individual(
                     individual, recording_id, request_id, sampled_window, effective_sfreq,
-                    [label_map[name] for name in kept_names], source_id, montage_sha, check_cancelled,
+                    sensor_names, source_id, montage_sha, check_cancelled,
                 )
                 verify_assets()
                 check_cancelled()
@@ -219,7 +221,7 @@ class SourceLocalizationService:
 
         # Yield to interactive work between the existing inverse batches.
         result, window_summary = solve_source_window(
-            solver_fn, sampled_window, effective_sfreq, kept_names,
+            solver_fn, sampled_window, effective_sfreq, sensor_names,
             asset_dir=self._asset_dir, snr=request.snr,
             check_cancelled=check_cancelled, chunk_lease=control.batch_chunk_lease,
         )

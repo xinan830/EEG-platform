@@ -10,6 +10,7 @@ from app.services.analysis.spectrum_contract import validate_spectrum_request
 from app.scientific.electrodes.roles import (
     PosteriorRoiPlan,
     formula_role_matcher,
+    formula_reference_matcher,
     resolve_posterior_roi,
     synthesize_posterior_roi_signals,
 )
@@ -18,7 +19,7 @@ from app.scientific.primitives import SpectralEstimate, call_spectrum_estimator
 from app.scientific.quality import SpectralQualityGateError
 
 
-def _offline_role_matcher(context: Any):
+def _offline_formulas(context: Any):
     recordings = getattr(context, "_recordings", None)
     recording = getattr(context, "_recording", None)
     if recordings is None or recording is None or not hasattr(recordings, "analysis_signal_provenance"):
@@ -27,7 +28,22 @@ def _offline_role_matcher(context: Any):
     formulas = provenance.get("formulas") if isinstance(provenance, dict) else None
     if not isinstance(formulas, list) or not formulas:
         return None
-    return formula_role_matcher(formulas)
+    return formulas
+
+
+def _offline_role_matcher(context: Any):
+    formulas = _offline_formulas(context)
+    return formula_role_matcher(formulas) if formulas else None
+
+
+def resolve_offline_roi(context: Any, preferred_channel: str | None) -> PosteriorRoiPlan:
+    """Use one complete snapshot for single-window and batch ROI selection."""
+    formulas = _offline_formulas(context)
+    return resolve_posterior_roi(
+        context.channel_names, preferred_channel=preferred_channel,
+        role_matcher=formula_role_matcher(formulas) if formulas else None,
+        reference_matcher=formula_reference_matcher(formulas) if formulas else None,
+    )
 
 
 def load_posterior_roi_spectrum(
@@ -44,11 +60,7 @@ def load_posterior_roi_spectrum(
     quality_policy: str = "strict",
 ) -> tuple[SpectralEstimate, PosteriorRoiPlan]:
     """Load posterior ROI spectrum; synthesize Oz_virtual(t) = 0.5*(O1(t)+O2(t)) when Oz is absent."""
-    plan = resolve_posterior_roi(
-        context.channel_names,
-        preferred_channel=preferred_channel,
-        role_matcher=_offline_role_matcher(context),
-    )
+    plan = resolve_offline_roi(context, preferred_channel)
     default_low, default_high = ANALYSIS_CONTRACT["bandpass_hz"]
     filter_low = float(default_low if filter_low_hz is None else filter_low_hz)
     filter_high = float(default_high if filter_high_hz is None else filter_high_hz)

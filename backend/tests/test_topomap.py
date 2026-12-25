@@ -116,7 +116,7 @@ def test_topomap_quality_excludes_only_unavailable_channels():
     }
 
     points, usable = service._build_points(
-        ["Fz", "Cz", "Pz"], [1.0, 2.0, 3.0], {}, positions,
+        ["Fz", "Cz", "Pz"], [1.0, 2.0, 3.0], None, positions,
         {"Fz": {"status": "warning", "reasons": ["amplitude_warning"]},
          "Cz": {"status": "unavailable", "reasons": ["gap"]},
          "Pz": {"status": "clean", "reasons": []}},

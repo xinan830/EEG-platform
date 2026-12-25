@@ -29,8 +29,7 @@ public sealed partial class RecordingReviewViewModelTests
             vm.Preprocessing.PeakToPeakUv = 120;
         }
         await vm.SeekAsync(32);
-        var source = solver ? "rbp" : "connectivity";
-        var snap = vm.CaptureLinkSnapshot(source, new ReviewLinkedWindow(50, 80, null, null, 500, "test"));
+        var snap = vm.SessionSnapshot(50, 80, null);
         Assert.Equal(reference == "Cz" ? "REF(Cz)" : reference, snap.SelectedReference);
         using var payload = System.Text.Json.JsonDocument.Parse(snap.PreprocessingIdentity);
         var rejection = payload.RootElement.GetProperty("artifact_rejection");
@@ -38,7 +37,7 @@ public sealed partial class RecordingReviewViewModelTests
         if (reject) Assert.Equal(120, rejection.GetProperty("peak_to_peak_uv").GetDouble());
         var preview = Assert.Single(vm.PreviewLinks(snap, [panel], LinkFieldScope.TimeWindow));
         Assert.True(preview.CanApply, preview.BlockingReason);
-        await vm.ApplyLinkBatchAsync(snap, [preview], LinkApplyMode.ApplyOnce, LinkFieldScope.None);
+        await vm.ApplySessionAsync(50, 80, false, [panel], null);
         var slot = vm.GetOpenSlot(panel)!;
         Assert.Equal(ReviewTimeControl.Locked, slot.TimeControl);
         if (panel == "source_localization")
@@ -60,7 +59,7 @@ public sealed partial class RecordingReviewViewModelTests
         await vm.SeekAsync(290);
         await vm.SetTemporaryWaveformMontageAsync(TemporaryMontageFixture.Create(vm.OnlineMontageSource));
         Assert.NotNull(vm.TemporaryWaveformMontage);
-        var after = vm.CaptureLinkSnapshot(source, snap.Window);
+        var after = vm.SessionSnapshot(50, 80, null);
         Assert.Equal(snap.InputDigest, after.InputDigest);
         var locked = vm.LinkCoordinator.GetTargetState(panel)!.LockedWindow!;
         Assert.Equal((50d, 80d), (locked.StartSeconds, locked.EndSeconds));
@@ -118,7 +117,7 @@ public sealed partial class RecordingReviewViewModelTests
         await vm.InitializeAsync();
         await vm.SeekAsync(30);
         await vm.OpenAnalysisAsync("connectivity");
-        Assert.Equal(15, vm.CaptureFrozenComparisonSide("A").StartSeconds);
+        Assert.Equal(0, vm.CaptureFrozenComparisonSide("A").StartSeconds);
         vm.ConnectivityAnalysis.SelectedWindowSeconds = 10;
         vm.ConnectivityAnalysis.SelectedBand = "delta";
         Assert.Throws<InvalidOperationException>(() => vm.CaptureFrozenComparisonSide("A"));
@@ -126,7 +125,7 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.Throws<InvalidOperationException>(() => vm.CaptureFrozenComparisonSide("A"));
         vm.ConnectivityAnalysis.SelectedBand = "alpha";
         await WaitForCursorStateAsync(() => vm.ConnectivityAnalysis.HasData);
-        Assert.Equal(25, vm.CaptureFrozenComparisonSide("A").StartSeconds);
+        Assert.Equal(20, vm.CaptureFrozenComparisonSide("A").StartSeconds);
     }
 
     [Fact]
@@ -173,7 +172,8 @@ public sealed partial class RecordingReviewViewModelTests
             prep.GetProperty("artifact_rejection").GetProperty("peak_to_peak_uv").GetDouble() == 310);
         Assert.True(vm.HasLockedWindow(panel));
         var locked = slot.ActiveRunRequest!.Config;
-        Assert.Equal(20, locked.GetProperty("dynamic_window_s").GetDouble());
+        Assert.Equal("exact", locked.GetProperty("mode").GetString());
+        Assert.False(locked.TryGetProperty("dynamic_window_s", out _));
         Assert.Equal(50, locked.GetProperty("time").GetProperty("start_s").GetDouble());
         Assert.Equal(70, locked.GetProperty("time").GetProperty("end_s").GetDouble());
 
@@ -182,6 +182,7 @@ public sealed partial class RecordingReviewViewModelTests
         var unlocked = slot.ActiveRunRequest!.Config;
         Assert.Equal(original.GetProperty("time").GetRawText(), unlocked.GetProperty("time").GetRawText());
         Assert.Equal(5, unlocked.GetProperty("dynamic_window_s").GetDouble());
+        Assert.Equal("dynamic", unlocked.GetProperty("mode").GetString());
         Assert.Equal(locked.GetProperty("preprocessing").GetRawText(), unlocked.GetProperty("preprocessing").GetRawText());
     }
 
@@ -268,7 +269,8 @@ public sealed partial class RecordingReviewViewModelTests
     }
 
     private static RecordingReviewViewModel CursorReview(IAlgorithmClient client, string adapter = "rbp", PanelProvider? provider = null,
-        Func<double>? clock = null, string reference = "REF", PanelProvider? second = null)
+        Func<double>? clock = null, string reference = "REF", PanelProvider? second = null,
+        HistoricalMontageDescriptor? registeredMontage = null, bool lazyRegistration = false)
     {
         var configuration = Configuration();
         var profile = Profile("采集导联", configuration);
@@ -286,7 +288,7 @@ public sealed partial class RecordingReviewViewModelTests
         }
         var catalog = new RecordingMontageCatalogResult(profile, AcquisitionMontageStatus.Available,
             new RawSignalViewDefinition(["F3"]), [new CompatibleRecordingMontage(profile)], []);
-        var montage = new HistoricalMontageDescriptor(profile.Id, "r1", "fingerprint", profile.Name, true,
+        var montage = registeredMontage ?? new HistoricalMontageDescriptor(profile.Id, "r1", "fingerprint", profile.Name, true,
             true, null, [new(label, label, "F3", "V", true, null)], profile.Id);
         var coordinator = new ReviewAnalysisCoordinator(provider ?? new PanelProvider(adapter) { MontageCatalogue = [montage] });
         var recording = new RegisteredRecording(Guid.NewGuid().ToString("N"), "cursor.edf", ".edf", "now", 500, 300,
@@ -294,7 +296,7 @@ public sealed partial class RecordingReviewViewModelTests
         return new RecordingReviewViewModel(new FakeReader(Manifest(configuration), 300), catalog,
             playbackClockSeconds: clock, recordingDirectory: "_temp/unified-cursor-fixture", analysisCoordinators:
                 second == null ? [coordinator] : [coordinator, new ReviewAnalysisCoordinator(second)],
-            algorithmClient: client, registeredAnalysisRecording: recording)
+            algorithmClient: client, registeredAnalysisRecording: lazyRegistration ? null : recording)
         {
             LoadSourceCortexAsync = _ => Task.FromResult(SampleCortexPayload(BuildSampleFsaverageSurface()))
         };

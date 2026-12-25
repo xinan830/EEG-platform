@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from app.core.recording_time import floor_sample, sample_coordinate
+from app.core.recording_time import covers_duration, floor_sample, sample_coordinate
 from app.algorithm_runtime.contracts import (
     AlgorithmConfigBase,
     AlgorithmExecutionSnapshot,
@@ -255,7 +255,7 @@ class PsdAlgorithm:
         ordered = [str(item) for item in selected]
         if config.end_s > float(recording.duration_s):
             raise ValueError("PSD 分析范围超出记录时长")
-        if config.end_s - config.start_s < 4.0:
+        if not covers_duration(config.start_s, config.end_s, 4.0):
             raise ValueError("PSD 分析区间至少需要 4 秒")
         if config.high_hz >= float(recording.sfreq_hz) / 2.0:
             raise ValueError(f"PSD 最高频率必须低于奈奎斯特频率（{float(recording.sfreq_hz) / 2:g}Hz）")

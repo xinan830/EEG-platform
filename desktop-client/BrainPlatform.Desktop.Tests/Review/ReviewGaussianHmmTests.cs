@@ -154,6 +154,7 @@ public sealed partial class RecordingReviewViewModelTests
             analysisCoordinators: [coordinator], algorithmClient: client, registeredAnalysisRecording: registered);
         await vm.InitializeAsync();
         await vm.SeekAsync(30);
+        vm.GaussianHmmAnalysis.SelectedIntervalSeconds = 60;
 
         await vm.OpenAnalysisAsync(RecordingReviewViewModel.GaussianHmmPanelId);
         Assert.True(vm.IsGaussianHmmAnalysisPanelOpen);

@@ -10,6 +10,7 @@ from typing import Callable
 import numpy as np
 from scipy.signal import resample_poly
 
+from app.core.recording_time import analysis_samples
 from app.scientific.primitives import SourceLocalizationUnavailableError
 
 
@@ -60,17 +61,9 @@ def validate_and_slice_window(
     end_s: float,
 ) -> tuple[int, int, float, float]:
     """Enforce half-open [start_s, end_s) inside recording bounds with no pre-window bleed."""
-    if total_samples <= 0 or not math.isfinite(orig_sfreq) or orig_sfreq <= 0.0:
-        raise ValueError("录音采样率或总样本数无效。")
-    duration_s = float(total_samples) / float(orig_sfreq)
-    if start_s < 0.0 or end_s <= start_s:
-        raise ValueError("分析时间窗必须满足 0 <= start_s < end_s。")
-    if start_s >= duration_s or end_s > duration_s + 1e-6:
-        raise ValueError(
-            f"指定时间范围 [{start_s:.3f}, {end_s:.3f}) s 超出录音总时长 {duration_s:.3f} s。"
-        )
-    start_sample = max(0, int(math.ceil(start_s * orig_sfreq - 1e-9)))
-    end_sample = min(total_samples, int(math.ceil(end_s * orig_sfreq - 1e-9)))
+    start_sample, end_sample = analysis_samples(
+        start_s, orig_sfreq, total_samples, end_s=end_s, include_partial_last_sample=True,
+    )
     if end_sample <= start_sample:
         raise SourceLocalizationUnavailableError(
             "SOURCE_LOCALIZATION_TIME_RANGE_EMPTY",

@@ -5,16 +5,15 @@ namespace BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 /// <summary>Recording-absolute half-open sample windows for navigation and link commits.</summary>
 internal static class ReviewWindowResolver
 {
-    internal static ReviewLinkedWindow Centered(double cursor, double span, double duration, double rate)
+    internal static ReviewLinkedWindow FromCursor(double cursor, double span, double duration, double rate)
     {
-        var stop = span <= 0 ? duration : Math.Min(span, duration);
-        var window = new ReviewLinkedWindow(0, stop, null, null, rate, "游标对齐窗");
-        return CenterAt(window, cursor, duration) with { OriginDescription = window.OriginDescription };
+        var window = new ReviewLinkedWindow(0, span, null, null, rate, "游标对齐窗");
+        return MoveToCursor(window, cursor, duration) with { OriginDescription = window.OriginDescription };
     }
 
-    // Translate the entire interval in samples so a fractional cursor cannot
-    // change its length or shorten the analysis at either recording boundary.
-    internal static ReviewLinkedWindow CenterAt(ReviewLinkedWindow window, double cursor, double recordingDuration)
+    // Move the window end to the cursor in samples. The interval length is
+    // preserved and the whole window is translated at recording boundaries.
+    internal static ReviewLinkedWindow MoveToCursor(ReviewLinkedWindow window, double cursor, double recordingDuration)
     {
         var current = Align(window);
         var rate = window.SamplingRateHz;
@@ -23,13 +22,11 @@ internal static class ReviewWindowResolver
         var count = stop - first;
         var total = (long)Math.Round(recordingDuration * rate);
         if (count > total) return window;
-        // Work in half-samples for odd lengths. Subtracting seconds first
-        // can move an exact sample one position earlier (15.004 - 15 at 500 Hz).
-        var center = RecordingTimeMapper.FloorSample(Math.Clamp(cursor, 0, recordingDuration), 2 * rate);
-        var start = Math.Clamp((center - count) / 2, 0L, total - count);
+        var cursorSample = RecordingTimeMapper.FloorSample(Math.Clamp(cursor, 0, recordingDuration), rate);
+        var start = Math.Clamp(cursorSample - count, 0L, total - count);
         if (start == first) return current;
         return new(start / rate, (start + count) / rate,
-            start, start + count, rate, "持续联动游标窗");
+            start, start + count, rate, "游标终点联动窗");
     }
 
     // Resolve once before digesting or dispatching. Match SampleRange.from_seconds.
@@ -53,6 +50,7 @@ internal static class ReviewWindowResolver
         var epochMinimum = 5 * ReviewLinkCapabilities.ConnectivityEpochSeconds(band);
         var (minimum, maximum, title) = id switch
         {
+            "psd" or "rbp" or "stft" => (4d, double.PositiveInfinity, $"{id.ToUpperInvariant()} 频谱分析"),
             "source_localization" => (band switch { "delta" => 10d, "theta" => 5d, _ => 4d },
                 60d, $"3D 源定位 {band} 频段"),
             "connectivity" => (epochMinimum, 300d, "静态功能连接当前频段"),

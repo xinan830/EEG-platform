@@ -150,7 +150,7 @@ public class ReviewWindowAnalysisAdapter : IReviewAlgorithmAdapter
         return new WindowPreviewResponse(
             response.SessionId, recordingId, cursorSample, cursorSeconds, state, reasons,
             new WindowPreviewWindow(response.WindowId, 0, startSample, endSample,
-                response.State, response.Quality ?? "unknown", reasons, result?.Provenance), false,
+                response.State, result?.Quality ?? response.Quality ?? "unknown", reasons, result?.Provenance), false,
             result is null ? null : JsonSerializer.SerializeToElement(new { kind = result.OutputKind }),
             JsonSerializer.SerializeToElement(new { status = result?.Quality ?? response.Quality,
                 state = result?.State ?? response.State, failure }),

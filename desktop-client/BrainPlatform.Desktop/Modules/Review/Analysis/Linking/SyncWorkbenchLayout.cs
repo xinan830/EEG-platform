@@ -14,7 +14,14 @@ public sealed record SyncWorkbenchPanelConfig(
     [property: JsonPropertyName("psd_scope")] string? PsdScope = null,
     [property: JsonPropertyName("focus_channel")] string? FocusChannel = null,
     [property: JsonPropertyName("custom_low_hz")] double? CustomLowHz = null,
-    [property: JsonPropertyName("custom_high_hz")] double? CustomHighHz = null);
+    [property: JsonPropertyName("custom_high_hz")] double? CustomHighHz = null)
+{
+    [JsonPropertyName("session_independent_band"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SessionIndependentBand { get; init; }
+
+    [JsonPropertyName("specparam_fit_range"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SpecparamFitRange { get; init; }
+}
 
 /// <summary>Versioned layout storing ONLY panel list, display settings, and transferable parameters (no raw data, paths, subject IDs, ICA, or results).</summary>
 public sealed record SyncWorkbenchLayout(
@@ -25,6 +32,9 @@ public sealed record SyncWorkbenchLayout(
     [property: JsonPropertyName("optional_band_id")] string? OptionalBandId,
     [property: JsonPropertyName("panels")] IReadOnlyList<SyncWorkbenchPanelConfig> Panels)
 {
+    [JsonPropertyName("session_v1_follow")]
+    public bool? SessionFollow { get; init; }
+
     public const string CurrentSchemaVersion = "sync-workbench-layout-v1";
 
     private static readonly string[] ForbiddenTokens =

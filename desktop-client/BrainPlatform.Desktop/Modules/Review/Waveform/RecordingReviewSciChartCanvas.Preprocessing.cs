@@ -9,26 +9,46 @@ namespace BrainPlatform.Desktop.Modules.Review.Waveform;
 
 public sealed partial class RecordingReviewSciChartCanvas
 {
+    private ReviewLinkedWindowLayer linkedWindowLayer = null!;
     private ReviewArtifactSegmentLayer artifactSegments = null!;
     private ReviewPreprocessingOverlayLayer preprocessingOverlay = null!;
 
     private void InitializePreprocessingLayers()
     {
+        linkedWindowLayer = new ReviewLinkedWindowLayer(surface, chartHost);
         artifactSegments = new ReviewArtifactSegmentLayer(surface, chartHost);
         preprocessingOverlay = new ReviewPreprocessingOverlayLayer(surface);
+        chartHost.Children.Add(linkedWindowLayer.Canvas);
         chartHost.Children.Add(artifactSegments.Canvas);
     }
 
     private void SubscribePreprocessing(RecordingReviewViewModel? viewModel)
     {
         if (viewModel is not null)
+        {
             viewModel.Preprocessing.VisualStateChanged += OnPreprocessingVisualStateChanged;
+            viewModel.PropertyChanged += OnLinkedWindowViewModelPropertyChanged;
+        }
     }
 
     private void UnsubscribePreprocessing(RecordingReviewViewModel? viewModel)
     {
         if (viewModel is not null)
+        {
             viewModel.Preprocessing.VisualStateChanged -= OnPreprocessingVisualStateChanged;
+            viewModel.PropertyChanged -= OnLinkedWindowViewModelPropertyChanged;
+        }
+    }
+
+    private void OnLinkedWindowViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(RecordingReviewViewModel.ActiveLinkedWindowHighlight)) return;
+        if (Dispatcher.CheckAccess())
+        {
+            linkedWindowLayer.Update((sender as RecordingReviewViewModel)?.ActiveLinkedWindowHighlight);
+            return;
+        }
+        _ = Dispatcher.InvokeAsync(() => linkedWindowLayer.Update((sender as RecordingReviewViewModel)?.ActiveLinkedWindowHighlight));
     }
 
     private void OnPreprocessingVisualStateChanged(object? sender, EventArgs e)
@@ -74,6 +94,7 @@ public sealed partial class RecordingReviewSciChartCanvas
 
     private void RefreshPreprocessingVisuals(RecordingReviewViewModel? viewModel)
     {
+        linkedWindowLayer.Update(viewModel?.ActiveLinkedWindowHighlight);
         artifactSegments.Rebuild(viewModel);
         var plotArea = WaveformPlotLayout.GetPlotArea(surface);
         viewModel?.Preprocessing.UpdatePlotWidth(plotArea.Width);
@@ -88,13 +109,20 @@ public sealed partial class RecordingReviewSciChartCanvas
         RefreshSampleMarkers(renderedFrame, viewModel);
     }
 
+    private void UpdateOverlayPositions()
+    {
+        linkedWindowLayer.UpdatePositions();
+        artifactSegments.UpdatePositions();
+    }
+
     private void UpdatePreprocessingOnViewportChanged(RecordingReviewViewModel? viewModel)
     {
-        artifactSegments.UpdatePositions();
+        UpdateOverlayPositions();
     }
 
     private void ClearPreprocessingVisuals()
     {
+        linkedWindowLayer.Clear();
         artifactSegments.Clear();
         preprocessingOverlay.Clear();
     }

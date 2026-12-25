@@ -59,7 +59,7 @@ public sealed partial class RecordingReviewViewModel
         catch (Exception ex)
         {
             if (token.IsCancellationRequested || slot.IsClosed) return;
-            slot.ReportDispatchFailure(ex.Message);
+            slot.ReportDispatchFailure(ex);
             throw;
         }
         finally
@@ -109,9 +109,7 @@ public sealed partial class RecordingReviewViewModel
             slot.UnlockedRbpRunRequest = request;
             RbpAnalysis.LockWindow(window.StartSeconds, window.EndSeconds);
         }
-        var linked = slot.AlgorithmId == "rbp"
-            ? ReviewRbpLinkedWindowRequest.Create(request, window.StartSeconds, window.EndSeconds)
-            : ReviewExactLinkedWindowRequest.Create(request, slot.AlgorithmId, window.StartSeconds, window.EndSeconds);
+        var linked = ReviewExactLinkedWindowRequest.Create(request, slot.AlgorithmId, window.StartSeconds, window.EndSeconds);
         return AttachOnDemandSlotAsync(slot, linked, token, window.EndSeconds);
     }
 

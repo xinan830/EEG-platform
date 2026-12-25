@@ -31,8 +31,9 @@ public sealed class ReviewRbpLinkedWindowRequestTests
         Assert.Null(linked.IdempotencyKey);
         Assert.Equal(50, config.GetProperty("time").GetProperty("start_s").GetDouble());
         Assert.Equal(70, config.GetProperty("time").GetProperty("end_s").GetDouble());
-        Assert.Equal(20, config.GetProperty("dynamic_window_s").GetDouble());
-        Assert.Equal(1, config.GetProperty("refresh_step_s").GetDouble());
+        Assert.Equal("exact", config.GetProperty("mode").GetString());
+        Assert.False(config.TryGetProperty("dynamic_window_s", out _));
+        Assert.False(config.TryGetProperty("refresh_step_s", out _));
         Assert.Equal(50, config.GetProperty("preprocessing").GetProperty("filter").GetProperty("notch_hz").GetDouble());
         if (algorithmId == "stft") Assert.Equal("O2", config.GetProperty("channel").GetString());
         else Assert.Equal(new[] { "O1", "O2" }, config.GetProperty("channels").EnumerateArray().Select(item => item.GetString()));
@@ -62,7 +63,7 @@ public sealed class ReviewRbpLinkedWindowRequestTests
             """);
         var source = new AnalysisRunRequest("recording", "official_algorithm", document.RootElement, "stable-key");
 
-        var linked = ReviewRbpLinkedWindowRequest.Create(source, 50, 70);
+        var linked = ReviewExactLinkedWindowRequest.Create(source, "rbp", 50, 90);
 
         Assert.Null(linked.IdempotencyKey);
         Assert.Equal("O1-AVG", linked.Config.GetProperty("channel").GetString());
@@ -72,9 +73,10 @@ public sealed class ReviewRbpLinkedWindowRequestTests
         Assert.Equal(new[] { "O1-AVG", "O2-AVG" }, linked.Config.GetProperty("channels").EnumerateArray()
             .Select(channel => channel.GetString()).ToArray());
         Assert.Equal(50, linked.Config.GetProperty("time").GetProperty("start_s").GetDouble());
-        Assert.Equal(70, linked.Config.GetProperty("time").GetProperty("end_s").GetDouble());
-        Assert.Equal(20, linked.Config.GetProperty("dynamic_window_s").GetDouble());
-        Assert.Equal(1, linked.Config.GetProperty("refresh_step_s").GetDouble());
+        Assert.Equal(90, linked.Config.GetProperty("time").GetProperty("end_s").GetDouble());
+        Assert.Equal("exact", linked.Config.GetProperty("mode").GetString());
+        Assert.False(linked.Config.TryGetProperty("dynamic_window_s", out _));
+        Assert.False(linked.Config.TryGetProperty("refresh_step_s", out _));
         Assert.Equal(0, source.Config.GetProperty("time").GetProperty("start_s").GetDouble());
         Assert.Equal(10, source.Config.GetProperty("dynamic_window_s").GetDouble());
     }
@@ -83,12 +85,13 @@ public sealed class ReviewRbpLinkedWindowRequestTests
     [InlineData(double.NaN, 20)]
     [InlineData(20, 20)]
     [InlineData(-1, 20)]
+    [InlineData(50, 53.998)]
     public void Invalid_linked_interval_is_rejected(double startSeconds, double endSeconds)
     {
         using var document = JsonDocument.Parse("{\"algorithm_id\":\"rbp\",\"mode\":\"dynamic\"}");
         var source = new AnalysisRunRequest("recording", "official_algorithm", document.RootElement);
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            ReviewRbpLinkedWindowRequest.Create(source, startSeconds, endSeconds));
+            ReviewExactLinkedWindowRequest.Create(source, "rbp", startSeconds, endSeconds));
     }
 }

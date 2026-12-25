@@ -344,12 +344,13 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
     public void ApplyTopomap(TopomapResponse response)
     {
         var receivedFieldIds = response.Fields.Select(field => field.FieldId).ToArray();
-        if (!receivedFieldIds.SequenceEqual(SelectedTopomapFieldIds, StringComparer.Ordinal) ||
-            response.Fields.Any(field => field.Unit != "V^2/Hz"))
+        if ((response.Status == "ready" || response.Fields.Count > 0) &&
+            (!receivedFieldIds.SequenceEqual(SelectedTopomapFieldIds, StringComparer.Ordinal) ||
+            response.Fields.Any(field => field.Unit != "V^2/Hz")))
             throw new InvalidOperationException("PSD 地形图返回的字段必须与当前选择的频带及功率谱密度单位（V²/Hz）一致。");
         Topomap = response;
-        SetTopomapStatus(string.Empty);
-        UpdateTopomapBands(response.Fields);
+        SetTopomapStatus(Analysis.ReviewInputNotice.ForTopomap(response) ?? string.Empty);
+        TopomapBandDisplayItem.Synchronize(TopomapBands, response.Fields);
         topomapRangeText = FormatRange(response.WindowStartSeconds, response.WindowEndSeconds);
         RaisePropertyChanged(nameof(TopomapField));
         RaisePropertyChanged(nameof(CurrentRangeText));
@@ -359,24 +360,12 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
     {
         SetTopomapStatus(string.Empty);
         TopomapColorScales.Reset();
-        UpdateTopomapBands([]);
+        TopomapBands.Clear();
         Topomap = null;
         topomapRangeText = "分析范围不可用";
         RaisePropertyChanged(nameof(CurrentRangeText));
     }
 
-    private void UpdateTopomapBands(IReadOnlyList<TopomapField> fields)
-    {
-        for (var index = 0; index < fields.Count; index++)
-        {
-            if (index < TopomapBands.Count)
-                TopomapBands[index].Field = fields[index];
-            else
-                TopomapBands.Add(new TopomapBandDisplayItem(fields[index]));
-        }
-        while (TopomapBands.Count > fields.Count)
-            TopomapBands.RemoveAt(TopomapBands.Count - 1);
-    }
     public void SetTopomapStatus(string value) => SetProperty(ref topomapStatus, value, nameof(StatusText));
 
     private static (double StartSeconds, double EndSeconds)? ValidRange(double startSeconds, double endSeconds) =>

@@ -61,7 +61,7 @@ public sealed partial class RecordingReviewViewModelTests
         }
         var frozen = vm.CaptureFrozenComparisonSide("A");
         Assert.Equal(action == "band" ? "beta" : "alpha", client.LastRequest!.Band);
-        Assert.Equal(action == "band" ? 15d : 105d, client.LastRequest.StartSeconds);
+        Assert.Equal(action == "band" ? 0d : 90d, client.LastRequest.StartSeconds);
         Assert.Equal(client.LastRequest.Band, frozen.Band);
         Assert.Equal(client.LastRequest.StartSeconds, frozen.StartSeconds);
     }
@@ -99,8 +99,8 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.Equal(20, client.LastRequest.WindowSeconds);
         var frozen = vm.CaptureFrozenComparisonSide("A");
         Assert.Equal("beta", frozen.Band);
-        Assert.Equal(50, frozen.StartSeconds);
-        Assert.Equal(70, frozen.EndSeconds);
+        Assert.Equal(40, frozen.StartSeconds);
+        Assert.Equal(60, frozen.EndSeconds);
     }
 
     [Fact]

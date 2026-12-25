@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.core.recording_time import covers_duration
 from app.scientific.contracts.preprocessing import (
     ArtifactRejectionSpec,
     ArtifactRemovalSpec,
@@ -114,7 +115,7 @@ class AnalysisTimeRange(BaseModel):
     def validate_duration(self) -> "AnalysisTimeRange":
         if self.end_s <= self.start_s:
             raise ValueError("分析结束时间必须大于开始时间")
-        if self.end_s - self.start_s < 4.0:
+        if not covers_duration(self.start_s, self.end_s, 4.0):
             raise ValueError("频谱分析区间至少需要 4 秒")
         return self
 

@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from app.core.recording_time import floor_sample
+from app.core.recording_time import analysis_samples
 from app.services.analysis.cortical_inputs import select_cortical_channels, spatial_cache_inputs
 from app.models.specparam_panel import (
     SpecparamAnalyzeRequest,
@@ -132,8 +132,9 @@ class SpecparamService:
 
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
-        start_sample = floor_sample(request.start_s, sfreq)
-        end_sample = min(total_samples, start_sample + int(round(request.window_s * sfreq)))
+        start_sample, end_sample = analysis_samples(
+            request.start_s, sfreq, total_samples, window_s=request.window_s,
+        )
         if start_sample >= total_samples or end_sample <= start_sample:
             raise SpecparamUnavailableError("WINDOW_OUT_OF_RANGE", "请求的谱分解时间窗超出记录有效范围。")
 

@@ -55,7 +55,7 @@
                           SelectedValue="{Binding ConnectivityAnalysis.SelectedWindowSeconds, UpdateSourceTrigger=PropertyChanged}"
                           IsEnabled="{Binding IsTimeWindowEditable}" Visibility="{Binding IsTimeWindowEditable, Converter={StaticResource BoolToVis}}"
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="84"
-                          ToolTip="以当前游标为中心的窗口。Delta 至少需要 25 秒，其余频段至少需要 10 秒。" />
+                          ToolTip="从当前游标向前回看的窗口。Delta 至少需要 25 秒，其余频段至少需要 10 秒。" />
                 <CheckBox Content="跟随游标" IsChecked="{Binding DisplayFollowCursor, Mode=TwoWay}"
                           IsEnabled="{Binding IsFollowCursorEnabled}" ToolTip="{Binding FollowCursorToolTip}"
                           ToolTipService.ShowOnDisabled="True"

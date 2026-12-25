@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from app.core.recording_time import floor_sample
+from app.core.recording_time import analysis_samples
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.models.microstates import (
     MicrostateClassSummary,
@@ -27,6 +27,7 @@ from app.scientific.primitives import (
     compute_microstates,
 )
 from app.services.analysis.microstates_reference import (
+    microstate_sites,
     microstates_reference_identity,
     microstates_reference_profile_id,
     resolve_selected_microstates_reference,
@@ -135,6 +136,7 @@ class MicrostatesService:
             configured_labels = ()
             reference_source = "microstates_algorithm_fallback"
             reference_mode = "algorithm_average_reference"
+        shared = microstate_sites(provenance_info, target_recording.channels)
         reference_identity = microstates_reference_identity(
             effective_montage_id, montage_catalogue, configured_labels,
         )
@@ -170,8 +172,9 @@ class MicrostatesService:
 
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
-        start_sample = floor_sample(request.start_s, sfreq)
-        end_sample = min(total_samples, start_sample + int(round(request.window_s * sfreq)))
+        start_sample, end_sample = analysis_samples(
+            request.start_s, sfreq, total_samples, window_s=request.window_s,
+        )
         if start_sample >= total_samples or end_sample <= start_sample:
             raise MicrostatesUnavailableError(
                 "WINDOW_OUT_OF_RANGE",
@@ -197,13 +200,12 @@ class MicrostatesService:
                 if ch_fold not in seen_excluded:
                     excluded_non_cortical.append(ch_name)
                 continue
-            if canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
+            electrode_label = shared.get(ch_fold, ch_name)
+            if canonical_channel_key(electrode_label) in NON_CORTICAL_CHANNEL_KEYS:
                 if ch_fold not in seen_excluded:
                     excluded_non_cortical.append(ch_name)
                 continue
-            electrode_label = ch_name
-
-            pos = map_positions.get(electrode_label) or map_positions_ci.get(electrode_label.casefold())
+            pos = map_positions_ci.get(electrode_label.casefold()) or map_positions_ci.get(ch_fold)
             xy_pair: tuple[float, float] | None = None
             if isinstance(pos, dict) and pos.get("status") == "available":
                 x, y = pos.get("x"), pos.get("y")

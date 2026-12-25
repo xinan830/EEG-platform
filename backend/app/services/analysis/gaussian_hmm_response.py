@@ -104,7 +104,7 @@ def build_gaussian_hmm_response(
         requested_start_s=float(request.start_s),
         requested_end_s=float(request.end_s) if request.end_s is not None else None,
         effective_start_s=float(grid.start_sample / sfreq),
-        effective_end_s=float(grid.end_sample / sfreq),
+        effective_end_s=float(feature_set.bins[-1].end_sample / sfreq),
         original_sfreq_hz=float(sfreq),
         effective_sfreq_hz=float(sfreq),
         effective_channels=cortical_channels,
@@ -118,7 +118,8 @@ def build_gaussian_hmm_response(
         unit="posterior_prob",
         quality_status="valid" if valid_cnt > 0 else "invalid",
         sample_start=int(grid.start_sample),
-        sample_end=int(grid.end_sample),
+        sample_end=int(feature_set.bins[-1].end_sample),
+        effective_clean_duration_s=float(fit_result.valid_duration_s),
         request_id=request_id,
     )
     return GaussianHmmAnalyzeResponse(

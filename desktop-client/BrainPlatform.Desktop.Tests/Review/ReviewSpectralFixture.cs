@@ -12,9 +12,19 @@ internal static class ReviewSpectralFixture
     internal static readonly string[] ChannelNames = ["F3", "F7"];
     internal static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
 
+    private static double Span(JsonElement config, double fallback)
+    {
+        if (config.TryGetProperty("mode", out var mode) && mode.GetString() == "exact")
+        {
+            var time = config.GetProperty("time");
+            return time.GetProperty("end_s").GetDouble() - time.GetProperty("start_s").GetDouble();
+        }
+        return config.TryGetProperty("dynamic_window_s", out var duration) ? duration.GetDouble() : fallback;
+    }
+
     internal static WindowPreviewResponse PanelWindow(string algorithm, string recordingId, JsonElement config, long cursor)
     {
-        var span = config.TryGetProperty("dynamic_window_s", out var duration) ? duration.GetDouble() : 5d;
+        var span = Span(config, 5d);
         var start = Math.Max(0, cursor - (long)Math.Round(span * 500));
         var canonical = JsonSerializer.Serialize(new
             { scientific_configuration_contract = "scientific-config-v1", config, context = new { } });
@@ -41,8 +51,7 @@ internal static class ReviewSpectralFixture
         string recordingId = "registered")
     {
         channels ??= ChannelNames;
-        var span = config is { } cfg && cfg.TryGetProperty("dynamic_window_s", out var duration)
-            ? duration.GetDouble() : 10d;
+        var span = config is { } cfg ? Span(cfg, 10d) : 10d;
         var start = cursor - (long)Math.Round(span * 500);
         var canonical = JsonSerializer.Serialize(new
         {

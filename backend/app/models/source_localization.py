@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.recording_time import exceeds_duration
 from app.models.analysis_config import OfflinePreprocessingRequest
 from app.services.analysis.source_localization_bands import (
     SOURCE_LOCALIZATION_BAND_PRESETS,
@@ -93,7 +94,7 @@ class SourceLocalizationRequest(BaseModel):
                 raise ValueError(f"{name} 必须为有限数值。")
         if self.end_s <= self.start_s:
             raise ValueError("结束时间必须严格大于开始时间。")
-        if (self.end_s - self.start_s) > MAX_SOURCE_LOCALIZATION_DURATION_S:
+        if exceeds_duration(self.start_s, self.end_s, MAX_SOURCE_LOCALIZATION_DURATION_S):
             raise ValueError(f"单次源定位分析时长不得超过 {MAX_SOURCE_LOCALIZATION_DURATION_S:.0f} 秒。")
         resolved = resolve_frequency_band(self.frequency_band, self.low_hz, self.high_hz)
         self.frequency_band = resolved.band_id  # type: ignore[assignment]

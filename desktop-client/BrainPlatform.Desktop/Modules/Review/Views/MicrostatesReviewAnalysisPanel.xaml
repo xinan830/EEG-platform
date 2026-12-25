@@ -54,7 +54,7 @@
                           SelectedValue="{Binding MicrostatesAnalysis.SelectedWindowSeconds, UpdateSourceTrigger=PropertyChanged}"
                           IsEnabled="{Binding IsTimeWindowEditable}" Visibility="{Binding IsTimeWindowEditable, Converter={StaticResource BoolToVis}}"
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="74" Margin="0,0,6,0"
-                          ToolTip="以当前游标为中心的分析时间段长度" />
+                          ToolTip="从当前游标向前回看的分析时间段长度" />
                 <CheckBox Content="跟随游标" IsChecked="{Binding DisplayFollowCursor, Mode=TwoWay}"
                           IsEnabled="{Binding IsFollowCursorEnabled}" ToolTip="{Binding FollowCursorToolTip}"
                           ToolTipService.ShowOnDisabled="True"

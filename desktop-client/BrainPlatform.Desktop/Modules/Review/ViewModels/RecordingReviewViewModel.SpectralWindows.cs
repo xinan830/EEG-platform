@@ -121,7 +121,7 @@ public sealed partial class RecordingReviewViewModel
                     CustomFrequencyInspection.Clear($"窗口数值不可用：{exception.Message}");
                 if (slot.AlgorithmId == SpectralValuesPanelId)
                     SpectralValues.Clear($"窗口数值不可用：{exception.Message}");
-                slot.ReportDispatchFailure(exception.Message);
+                slot.ReportDispatchFailure(exception);
                 DesktopLog.Error($"review_spectral_publication_failed review_session_id={ReviewSessionId:N} recording_id={recordingId}", exception);
             }
         }

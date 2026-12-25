@@ -363,7 +363,7 @@ def test_service_uses_selected_ref_montage_for_preprocessing_and_microstates(mon
                 "average_reference_labels": [],
                 "map_positions": positions,
                 "formulas": [
-                    {"name": name, "positive": name, "negative_kind": "originalhardwarereference", "negative_labels": []}
+                    {"name": f"{name}-REF", "positive": name, "negative_kind": "originalhardwarereference", "negative_labels": []}
                     for name in CHANNELS_19
                 ],
             }
@@ -458,7 +458,7 @@ def test_service_uses_selected_average_montage_without_second_car(monkeypatch):
             return {
                 "average_reference_labels": list(CHANNELS_19), "map_positions": positions,
                 "formulas": [
-                    {"name": name, "positive": name, "negative_kind": "mean", "negative_labels": list(CHANNELS_19)}
+                    {"name": f"{name}-AVG", "positive": name, "negative_kind": "mean", "negative_labels": list(CHANNELS_19)}
                     for name in CHANNELS_19
                 ],
             }

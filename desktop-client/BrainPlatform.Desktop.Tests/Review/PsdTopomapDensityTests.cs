@@ -18,7 +18,10 @@ public sealed class PsdTopomapDensityTests
         model.SelectedView = "脑电地形图";
         model.SetTopomapStatus("地图加载失败");
         Assert.Equal("地图加载失败", model.StatusText);
-        model.ApplyTopomap(Response(Field("psd.band-mean-density.alpha", "V^2/Hz")));
+        var field = Field("psd.band-mean-density.alpha", "V^2/Hz");
+        model.ApplyTopomap(Response(field));
+        Assert.Contains("地形图不可用", model.StatusText);
+        model.ApplyTopomap(Response(field with { Status = "ready" }) with { Status = "ready" });
         Assert.Empty(model.StatusText);
         model.SelectedView = "频谱";
         Assert.Equal(spectrumMessage, model.StatusText);
@@ -28,6 +31,21 @@ public sealed class PsdTopomapDensityTests
         Assert.Equal("O2", model.SelectedChannel);
         model.SetChannels(["O2-REF", "O2-AVG"]);
         Assert.Equal("O2", model.SelectedChannel);
+    }
+
+    [Fact]
+    public void Failed_projection_without_fields_clears_the_previous_map_and_explains_why()
+    {
+        var model = new PsdReviewAnalysisViewModel { SelectedTopomapBandId = "alpha", SelectedView = "脑电地形图" };
+        var field = Field("psd.band-mean-density.alpha", "V^2/Hz") with { Status = "ready" };
+        model.ApplyTopomap(Response(field) with { Status = "ready" });
+        model.ApplyTopomap(Response() with
+        {
+            Failure = System.Text.Json.JsonSerializer.SerializeToElement(new { message = "当前区间无可用数据" })
+        });
+        Assert.Empty(model.TopomapBands);
+        Assert.Null(model.TopomapField);
+        Assert.Contains("当前区间无可用数据", model.StatusText);
     }
 
     [Fact]

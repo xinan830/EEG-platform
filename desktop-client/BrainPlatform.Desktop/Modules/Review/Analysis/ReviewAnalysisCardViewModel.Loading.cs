@@ -1,3 +1,5 @@
+using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
+
 namespace BrainPlatform.Desktop.Modules.Review.Analysis;
 
 public enum ReviewResultState
@@ -21,10 +23,12 @@ public sealed partial class ReviewAnalysisCardViewModel
     internal bool AwaitingTopomap { get; set; }
     internal bool PlaybackDeferred { get; private set; }
     public bool ShowDispatchNotice => ResultState is ReviewResultState.Failed or ReviewResultState.Deferred ||
-        ResultState == ReviewResultState.Expired;
-    public string DispatchNotice => DispatchFailed ? $"计算失败 · {dispatchFailure} · 请重试" :
+        ResultState == ReviewResultState.Expired ||
+        ResultState != ReviewResultState.Computing && ReviewInputNotice.ForWindow(CurrentWindow) != null;
+    public string DispatchNotice => DispatchFailed ? dispatchFailure ?? TopomapFailure! :
         PlaybackDeferred && CanUnlinkTime ? "播放中暂不重算 · 暂停后跟随主游标更新" :
-        IsStale ? "分析输入已更改，当前结果不可用。" : ExpiredBannerText;
+        IsStale ? "分析输入已更改，当前结果不可用。" :
+        IsCursorResultExpired ? ExpiredBannerText : ReviewInputNotice.ForWindow(CurrentWindow) ?? ExpiredBannerText;
 
     internal void UpdateLinkedPlayback(bool playing)
     {
@@ -35,16 +39,40 @@ public sealed partial class ReviewAnalysisCardViewModel
     }
 
     private string? dispatchFailure;
-    public bool DispatchFailed => dispatchFailure != null;
-    internal void ReportDispatchFailure(string reason)
+    internal string? TopomapFailure { get; private set; }
+    public bool DispatchFailed => dispatchFailure != null || TopomapFailure != null;
+
+    // The map may fail independently of the numeric result for the same window.
+    internal void SetTopomapFailure(string? reason)
     {
-        dispatchFailure = string.IsNullOrWhiteSpace(reason) ? "未返回有效窗口" : reason;
+        if (TopomapFailure == reason) return;
+        TopomapFailure = reason;
+        RaiseDispatchState();
+    }
+    internal void ReportDispatchFailure(Exception error)
+    {
+        var code = error switch
+        {
+            AlgorithmApiException api => api.Code,
+            ReviewInputMappingException mapping => mapping.Code,
+            _ => null
+        };
+        if (ReviewInputNotice.FromCode(code, error.Message) is { } notice) ReportInputBlock(notice);
+        else ReportDispatchFailure(error.Message);
+    }
+
+    internal void ReportDispatchFailure(string reason) =>
+        ReportInputBlock($"计算失败 · {(string.IsNullOrWhiteSpace(reason) ? "未返回有效窗口" : reason)} · 请重试");
+
+    internal void ReportInputBlock(string reason)
+    {
+        dispatchFailure = reason;
         RaiseDispatchState();
     }
 
     internal void ClearDispatchFailure()
     {
-        if (!DispatchFailed) return;
+        if (dispatchFailure == null) return;
         dispatchFailure = null;
         RaiseDispatchState();
     }

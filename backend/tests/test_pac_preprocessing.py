@@ -53,6 +53,7 @@ def test_real_edf_pipeline_never_filters_rejected_impulse_into_valid_data(tmp_pa
     service = PacService(recordings, prep)
     before, after = (service.analyze(r.id, request) for r in (clean, dirty))
     assert before.channels == after.channels
+    assert before.provenance["effective_evidence"]["effective_clean_duration_s"] == 19.8
     assert before.provenance["source_sha256"] != after.provenance["source_sha256"]
     assert before.provenance["preprocessing_scope"] == "contiguous_clean_segments"
 

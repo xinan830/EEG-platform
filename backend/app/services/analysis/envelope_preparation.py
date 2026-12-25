@@ -13,6 +13,7 @@ from app.models.envelope_cap import EnvelopeCapAnalyzeRequest
 from app.models.gaussian_hmm import GaussianHmmAnalyzeRequest
 from app.scientific.contracts.preprocessing import STANDARD_MONTAGE_NAME
 from app.scientific.primitives import (
+    EnvelopeCapUnavailableError,
     EnvelopeBinGridSpec,
     EnvelopeFeatureSet,
     TopomapGeometryContext,
@@ -22,7 +23,7 @@ from app.scientific.primitives import (
     validate_envelope_band_and_filter,
 )
 from app.services.analysis.envelope_execution import EnvelopeAnalysisExecutionControl
-from app.services.analysis.network_preparation import network_spec
+from app.services.analysis.network_preparation import network_provenance, network_spec
 from app.services.preprocessing.analysis_preprocess_cache import PreprocessedRecording
 from app.services.recordings.electrode_locations import recording_map_coordinates, resolve_montage_2d_coordinates
 from app.services.recordings.recording_channel_roles import (
@@ -96,6 +97,7 @@ def prepare_envelope_input(
                 envelope_bin_ms=request.envelope_bin_ms,
             )
 
+    provenance_info = network_provenance(recordings, target_recording, EnvelopeCapUnavailableError)
     prep_spec = network_spec(request)
     bad_spec = prep_spec.bad_channels
     art_spec = prep_spec.artifact_rejection
@@ -115,7 +117,6 @@ def prepare_envelope_input(
     control.check_cancelled()
 
     scientific = {name.casefold() for name in scientific_channel_names(recordings, target_recording)}
-    provenance_info = recordings.analysis_signal_provenance(target_recording)
     storage_dir = getattr(recordings, "storage_dir", None)
     roles = (
         resolve_recording_roles(storage_dir, target_recording)

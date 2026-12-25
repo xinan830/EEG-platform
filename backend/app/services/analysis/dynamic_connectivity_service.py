@@ -14,7 +14,7 @@ from app.models.dynamic_connectivity import (
 )
 from app.services.analysis.dynamic_connectivity_response import build_dynamic_connectivity_response
 from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
-from app.services.analysis.network_preparation import network_spec, validate_connectivity_band
+from app.services.analysis.network_preparation import network_provenance, network_spec, validate_connectivity_band
 from app.scientific.primitives import (
     BAND_LABELS,
     ConnectivityUnavailableError,
@@ -144,6 +144,7 @@ class DynamicConnectivityService:
                     step_s=request.step_s,
                 )
 
+        provenance_info = network_provenance(self._recordings, target_recording)
         prep_spec = network_spec(request)
         bad_spec, art_spec, rem_spec = prep_spec.bad_channels, prep_spec.artifact_rejection, prep_spec.artifact_removal
         control = DynamicConnectivityExecutionControl(check_cancelled, request_id=request_id)
@@ -163,7 +164,6 @@ class DynamicConnectivityService:
             check_cancelled()
 
             scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
-            provenance_info = self._recordings.analysis_signal_provenance(target_recording)
             storage_dir = getattr(self._recordings, "storage_dir", None)
             roles = (
                 resolve_recording_roles(storage_dir, target_recording)

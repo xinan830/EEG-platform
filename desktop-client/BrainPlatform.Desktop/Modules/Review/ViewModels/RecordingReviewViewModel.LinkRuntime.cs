@@ -1,3 +1,4 @@
+using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 
 namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
@@ -10,11 +11,11 @@ public sealed partial class RecordingReviewViewModel
         var montage = analysisRecording is not null ? ResolveRequiredAnalysisMontage(analysisRecording) : null;
         var allOutputs = montage?.Outputs.Where(o => o.Available).Select(o => o.Label).ToArray() ?? [];
         var outputIds = montage?.Outputs.Where(o => o.Available).Select(o => o.Id).ToArray() ?? [];
-        var cortical = allOutputs.Where(l => !l.StartsWith("EOG", StringComparison.OrdinalIgnoreCase) &&
-                                             !l.StartsWith("ECG", StringComparison.OrdinalIgnoreCase) &&
-                                             !l.StartsWith("EMG", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var cortical = montage?.Outputs.Where(AnalysisMontageEligibility.IsCorticalCandidate)
+            .Select(o => o.Label).ToArray() ?? [];
         var excluded = allOutputs.Except(cortical, StringComparer.OrdinalIgnoreCase).ToArray();
         var locked = LinkCoordinator.GetTargetState(targetPanelId)?.LockedWindow;
+        var fit = targetPanelId == SpecparamPanelId ? SpecparamAnalysis.ResolveSelectedFreqBounds() : default;
 
         ReviewLinkTargetRuntimeInfo info = targetPanelId switch
         {
@@ -51,7 +52,7 @@ public sealed partial class RecordingReviewViewModel
                 Preprocessing.AreScientificInputsBlocked, Preprocessing.ReferenceStatusText,
                 SpecparamAnalysis.AvailableChannels.Count > 0 ? SpecparamAnalysis.AvailableChannels : cortical, cortical, excluded,
                 locked?.StartSeconds, locked?.EndSeconds,
-                SpecparamAnalysis.SelectedFreqRangeId, null, null, SpecparamAnalysis.SelectedChannel,
+                SpecparamAnalysis.SelectedFreqRangeId, fit.MinHz, fit.MaxHz, SpecparamAnalysis.SelectedChannel,
                 slot?.AppliedResultDigest),
             "connectivity" => new(targetPanelId, "静态功能连接", slot is not null, ConnectivityAnalysis.HasData, DurationSeconds,
                 Preprocessing.AreScientificInputsBlocked, Preprocessing.ReferenceStatusText,
@@ -86,6 +87,8 @@ public sealed partial class RecordingReviewViewModel
                 null, null, null, PacAnalysis.SelectedChannel, slot?.AppliedResultDigest),
             _ => new(targetPanelId, targetPanelId, slot is not null, false, DurationSeconds, false, null, allOutputs, cortical, excluded, null, null, null, null, null, null, null),
         };
+        if (!info.IsScientificInputBlocked && AnalysisMontageEligibility.BlockReason(targetPanelId, montage) is { } reason)
+            return info with { IsScientificInputBlocked = true, ScientificBlockReason = reason, HasExistingResult = false, LastInputDigest = null };
         return slot is { IsStale: false } && (!slot.SupportsWindowCursorControl || HasCurrentWindowInputs(slot)) ? info : info with { HasExistingResult = false, LastInputDigest = null };
     }
 

@@ -140,7 +140,7 @@ public sealed partial class RecordingReviewViewModel
             {
                 if (token.IsCancellationRequested || slot.IsClosed)
                     return;
-                slot.ReportDispatchFailure(ex.Message);
+                slot.ReportDispatchFailure(ex);
                 MicrostatesAnalysis.Clear($"微状态计算失败：{ex.Message}");
                 slot.ClearComputedWindowRange();
                 slot.AnalysisPreparationText = $"微状态计算失败：{ex.Message}";

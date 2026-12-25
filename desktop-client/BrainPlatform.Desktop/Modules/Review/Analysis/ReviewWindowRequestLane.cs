@@ -1,3 +1,4 @@
+using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 using BrainPlatform.Desktop.Modules.Review.ViewModels;
 
 namespace BrainPlatform.Desktop.Modules.Review.Analysis;
@@ -5,7 +6,7 @@ namespace BrainPlatform.Desktop.Modules.Review.Analysis;
 /// <summary>One UI-owned lane per solver. Only its running job and newest replacement can exist.</summary>
 internal sealed class ReviewWindowRequestLane
 {
-    internal sealed record Key(ReviewAnalysisCardViewModel Slot, (double Start, double End) Range,
+    internal sealed record Key(ReviewAnalysisCardViewModel Slot, ReviewLinkedWindow Range,
         ReviewWindowInputs Inputs, CancellationToken ExternalToken);
 
     private sealed record Job(Key Key, bool Debounce, CancellationToken Lifetime,
@@ -20,7 +21,7 @@ internal sealed class ReviewWindowRequestLane
 
     internal bool IsBusy => pending != null || cancellation is { IsCancellationRequested: false };
 
-    internal bool Matches(ReviewAnalysisCardViewModel slot, (double Start, double End) range) =>
+    internal bool Matches(ReviewAnalysisCardViewModel slot, ReviewLinkedWindow range) =>
         (pending ?? active)?.Key is { } key && key.Slot == slot && key.Range == range;
 
     internal void Cancel()
@@ -73,7 +74,7 @@ internal sealed class ReviewWindowRequestLane
         catch (Exception ex)
         {
             if (!cts.IsCancellationRequested && !slot.IsClosed)
-                slot.ReportDispatchFailure(ex.Message);
+                slot.ReportDispatchFailure(ex);
         }
         finally
         {

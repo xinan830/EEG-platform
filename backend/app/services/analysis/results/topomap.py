@@ -10,10 +10,10 @@ from typing import Any
 
 import numpy as np
 
-from app.scientific.primitives import idw_geometry
+from app.scientific.primitives import NON_CORTICAL_CHANNEL_KEYS, idw_geometry
 from app.models.topomap import TopomapField, TopomapGrid, TopomapPoint, TopomapResponse
 from app.services.analysis.results.psd_summary import normalize_window_axes, psd_summary_topomap_payload
-from app.services.analysis.results.topomap_context import DynamicTopomapContextError, resolve_dynamic_signal_provenance
+from app.services.analysis.results.topomap_context import DynamicTopomapContextError, resolve_dynamic_signal_provenance, topomap_sites
 from app.services.analysis.results.result_scalar_inputs import (
     RESULT_SCALAR_ADAPTERS, ResultScalarInput,
     ResultProjectionUnavailable, resolve_rbp_field_ids,
@@ -205,8 +205,7 @@ class TopomapService:
             request_id=request_id, window_id=run_id, stage="signal_provenance",
             total_ms=(perf_counter() - provenance_started) * 1000,
         )
-        formulas = {str(item.get("name")): item for item in signal_provenance.get("formulas", [])
-                    if isinstance(item, dict) and item.get("name")}
+        sites = topomap_sites(signal_provenance.get("formulas") or [])
         fields = []
         for band_id, values in spatial_input.values_by_band.items():
             if failure := (spatial_input.failures_by_field or {}).get(band_id):
@@ -228,7 +227,7 @@ class TopomapService:
                 **(spatial_input.provenance_by_field or {}).get(band_id, {}),
             }
             band = self._build_band(band_id, spatial_input.units_by_band.get(band_id, "ratio"), values,
-                spatial_input.channel_order, formulas, signal_provenance.get("map_positions") or {},
+                spatial_input.channel_order, sites, signal_provenance.get("map_positions") or {},
                 field_provenance, (spatial_input.metadata_by_field or {}).get(band_id, {}),
                 spatial_input.quality_by_channel or {})
             grid_cells = band.grid.width * band.grid.height if band.grid is not None else 0
@@ -263,12 +262,12 @@ class TopomapService:
         logger.info("topomap_stage_perf %s", " ".join(fields))
 
     def _build_band(self, band_id: str, unit: str, values: list[object], channels: list[str],
-                    formulas: dict[str, dict[str, object]], map_positions: dict[str, dict[str, object]],
+                    sites: dict[str, str] | None, map_positions: dict[str, dict[str, object]],
                     provenance: dict[str, object], metadata: dict[str, object],
                     quality_by_channel: dict[str, dict[str, object]]) -> TopomapField:
         field_metadata = dict(metadata)
         label = str(field_metadata.pop("label", band_id))
-        points, usable = self._build_points(channels, values, formulas, map_positions, quality_by_channel)
+        points, usable = self._build_points(channels, values, sites, map_positions, quality_by_channel)
         included = [item.channel for item in points if item.status == "included"]
         excluded = [item.channel for item in points if item.status == "excluded"]
         if len(usable) < self.MINIMUM_POINTS:
@@ -295,25 +294,19 @@ class TopomapService:
         self,
         channels: list[str],
         values: list[object],
-        formulas: dict[str, dict[str, object]],
+        sites: dict[str, str] | None,
         map_positions: dict[str, dict[str, object]],
         quality_by_channel: dict[str, dict[str, object]] | None = None,
     ) -> tuple[list[TopomapPoint], list[tuple[str, float, float, float]]]:
-        labels = []
-        for channel in channels:
-            formula = formulas.get(channel)
-            if formula is None:
-                labels.append(channel)
-            elif str(formula.get("negative_kind", "")).casefold() in {"originalhardwarereference", "mean"}:
-                labels.append(str(formula.get("positive", channel)))
-            else:
-                labels.append("")
+        positions = {name.strip().casefold(): entry for name, entry in map_positions.items()}
+        quality_by_channel = quality_by_channel or {}
         points: list[TopomapPoint] = []
         usable: list[tuple[str, float, float, float]] = []
         coordinates: set[tuple[float, float]] = set()
-        for index, (channel, label) in enumerate(zip(channels, labels, strict=True)):
+        for index, channel in enumerate(channels):
+            label = channel if sites is None else sites.get(channel.strip().casefold(), "")
             value = values[index] if index < len(values) else None
-            location = map_positions.get(label) if label else None
+            location = positions.get(label.strip().casefold()) if label else None
             reason = None
             x = y = None
             numeric = float(value) if isinstance(value, (int, float)) and math.isfinite(float(value)) else None
@@ -322,13 +315,15 @@ class TopomapService:
             quality_reasons = [str(item) for item in quality.get("reasons", [])]
             if not label:
                 reason = "bipolar_or_derived_output_has_no_spatial_rule"
+            elif label.strip().upper() in NON_CORTICAL_CHANNEL_KEYS:
+                reason = "non_cortical_electrode"
             elif not location or location.get("status") != "available":
                 reason = "electrode_location_unavailable"
             elif location.get("enabled") is False:
                 reason = "channel_not_enabled"
             elif numeric is None:
                 reason = "channel_value_unavailable"
-            elif quality_by_channel is not None and quality_status == "unavailable":
+            elif quality_status == "unavailable":
                 reason = quality_reasons[0] if quality_reasons else "channel_quality_unavailable"
             else:
                 x, y = float(location["x"]), float(location["y"])

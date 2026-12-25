@@ -173,8 +173,14 @@ def service_fixture(monkeypatch):
 
     coordinator = ScientificComputeCoordinator()
     service = PacService(recordings, SimpleNamespace(prepare_continuous=prepare), compute_coordinator=coordinator)
-    request = PacAnalyzeRequest(phase_freqs_hz=[6], amp_freqs_hz=[32], n_surrogates=0, channel_scope="selected")
+    request = PacAnalyzeRequest(window_s=20, phase_freqs_hz=[6], amp_freqs_hz=[32], n_surrogates=0, channel_scope="selected")
     return service, request, captured, coordinator
+
+
+def test_explicit_pac_window_cannot_silently_clip_to_a_shorter_recording(monkeypatch):
+    service, request, _, _ = service_fixture(monkeypatch)
+    with pytest.raises(ValueError, match="超出"):
+        service.analyze("recording", request.model_copy(update={"window_s": 20.005}))
 
 
 def test_cache_identity_request_id_ownership_and_selected_channel_scope(monkeypatch):

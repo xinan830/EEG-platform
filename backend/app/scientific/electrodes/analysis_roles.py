@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from .common_reference import common_channel_sites
 from .roles import canonical_electrode_role
 
 
@@ -70,6 +71,7 @@ def resolve_electrode_roles(
     if len({name.casefold() for name in available}) != len(available):
         raise ValueError("ELECTRODE_ROLES_INVALID: duplicate channel names")
     formula_rows = tuple(formulas or ())
+    shared = common_channel_sites(formula_rows)
     by_name = {str(row.get("name", "")).strip().casefold(): row for row in formula_rows}
     if len(by_name) != len(formula_rows):
         raise ValueError("ELECTRODE_FORMULAS_INVALID: duplicate formula names")
@@ -85,6 +87,8 @@ def resolve_electrode_roles(
             negatives = tuple(sorted(str(item).strip().casefold() for item in row.get("negative_labels") or ()))
             if kind == "originalhardwarereference" and not negatives:
                 key = json.dumps([kind, row.get("hardware_reference", hardware_key)], sort_keys=True)
+            elif channel.casefold() in shared:
+                key = json.dumps([kind, negatives])
             elif (kind in {"mean", "specifiedpair"} and len(set(negatives)) == len(negatives)
                   and len(negatives) >= 2 and all(negatives)
                   and (kind != "specifiedpair" or len(negatives) == 2)):

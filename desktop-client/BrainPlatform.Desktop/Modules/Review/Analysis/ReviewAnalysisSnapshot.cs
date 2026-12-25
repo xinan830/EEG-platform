@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
+using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 
 namespace BrainPlatform.Desktop.Modules.Review.Analysis;
 
@@ -16,6 +17,8 @@ public sealed record ReviewAnalysisSnapshot(
     string? ImplementationIdentity = null,
     ReviewScientificConfigurationSnapshot? ScientificConfiguration = null)
 {
+    internal ReviewLinkedWindow? ExactInterval { get; private init; }
+
     public static ReviewAnalysisSnapshot From(AnalysisRunRequest request, RegisteredRecording recording,
         long cursorSample, AlgorithmCatalogItem? algorithm = null)
     {
@@ -40,9 +43,19 @@ public sealed record ReviewAnalysisSnapshot(
         if (algorithm is not null && !string.Equals(algorithm.Id, algorithmValue.GetString(), StringComparison.Ordinal))
             throw new ArgumentException("算法目录项与请求 algorithm_id 不匹配。", nameof(algorithm));
 
+        ReviewLinkedWindow? interval = null;
+        if (request.Config.TryGetProperty("mode", out var mode) && mode.GetString() == "exact")
+        {
+            if (recording.SamplingRateHz is not double rate || !double.IsFinite(rate) || rate <= 0)
+                throw new InvalidOperationException("录音缺少有效采样率，无法核验精确区间。");
+            var time = request.Config.GetProperty("time");
+            interval = new ReviewLinkedWindow(time.GetProperty("start_s").GetDouble(),
+                time.GetProperty("end_s").GetDouble(), null, null, rate, "指定分析区间").OnSampleGrid();
+        }
         return new ReviewAnalysisSnapshot(request.RecordingId, recording.SourceSha256, algorithmValue.GetString()!,
             cursorSample, request.Config.Clone(), request.IdempotencyKey,
-            algorithm?.DefinitionId, algorithm?.DefinitionVersion, algorithm?.ImplementationIdentity);
+            algorithm?.DefinitionId, algorithm?.DefinitionVersion, algorithm?.ImplementationIdentity)
+            { ExactInterval = interval };
     }
 
     public AnalysisRunRequest ToRunRequest() =>

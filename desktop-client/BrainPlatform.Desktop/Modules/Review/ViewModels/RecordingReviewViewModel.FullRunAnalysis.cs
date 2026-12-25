@@ -80,7 +80,7 @@ public sealed partial class RecordingReviewViewModel
                 if (PsdAnalysis.IsWindowScopeSelected)
                     await binding.LoadAtSecondsAsync(PositionSeconds, cancellationToken);
                 else if (PsdAnalysis.IsTopomapSelected)
-                    _ = RefreshPsdTopomapAsync(slot);
+                    slot.PendingTopomap = RefreshPsdTopomapAsync(slot);
                 break;
 
             case "rbp":

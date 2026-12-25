@@ -1,10 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
+using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 
 namespace BrainPlatform.Desktop.Modules.Review.Analysis;
 
-/// <summary>Creates an on-demand request whose policy window matches a linked absolute interval.</summary>
+/// <summary>One absolute interval; the original playback schedule stays on the unlocked request.</summary>
 internal static class ReviewExactLinkedWindowRequest
 {
     public static AnalysisRunRequest Create(
@@ -20,20 +21,21 @@ internal static class ReviewExactLinkedWindowRequest
 
         var configuration = JsonNode.Parse(source.Config.GetRawText()) as JsonObject
             ?? throw new InvalidOperationException("分析配置快照不是 JSON 对象。");
-        if (configuration["algorithm_id"]?.GetValue<string>() != algorithmId ||
+        if (algorithmId is not ("rbp" or "psd" or "stft") ||
+            configuration["algorithm_id"]?.GetValue<string>() != algorithmId ||
             configuration["mode"]?.GetValue<string>() != "dynamic")
             throw new InvalidOperationException($"当前 {algorithmId.ToUpperInvariant()} 配置不支持按需联动窗口。");
-        if (configuration["refresh_step_s"] is null)
-            throw new InvalidOperationException("分析配置快照缺少动态刷新步长，无法创建联动请求。");
+        if (ReviewWindowResolver.DurationError(algorithmId, endSeconds - startSeconds) is { } error)
+            throw new ArgumentOutOfRangeException(nameof(endSeconds), error);
 
-        var durationSeconds = endSeconds - startSeconds;
+        configuration["mode"] = "exact";
         configuration["time"] = new JsonObject
         {
             ["start_s"] = startSeconds,
             ["end_s"] = endSeconds,
         };
-        configuration["dynamic_window_s"] = durationSeconds;
-        if (configuration.ContainsKey("window_s")) configuration["window_s"] = durationSeconds;
+        foreach (var field in new[] { "dynamic_window_s", "window_s", "refresh_step_s", "step_s" })
+            configuration.Remove(field);
         if (!string.IsNullOrWhiteSpace(focusChannel))
         {
             if (algorithmId == "stft") configuration["channel"] = focusChannel;

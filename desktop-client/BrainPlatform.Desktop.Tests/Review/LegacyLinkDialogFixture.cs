@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using BrainPlatform.Desktop.Shared.Mvvm;
 using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 
 namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
@@ -46,6 +47,7 @@ public sealed class LinkTargetPreviewItem : ObservableObject
     }
 }
 
+// Compatibility harness for legacy source-driven layouts; never included in the desktop app.
 public sealed class AnalysisLinkDialogViewModel : ObservableObject
 {
     private readonly RecordingReviewViewModel review;
@@ -179,6 +181,7 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
             OverrideError = "持续跟随会形成循环，请先解除已有跟随或改为单次应用。";
             return;
         }
+        var cursorAtApply = review.PositionSeconds;
         if (SourceOverrideScope != LinkFieldScope.None)
         {
             if (!await review.ApplySourcePanelOverrideAsync(snapshot, SourceOverrideScope))
@@ -189,12 +192,12 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
             }
             if (linkTime)
             {
-                // The backend can trim an incomplete tail. Only propagate the completed interval.
+                // Re-read the accepted selection, including any incomplete segment tail.
                 snapshot = review.CaptureLinkSnapshot(sourcePanelId);
                 chosen = review.PreviewLinks(snapshot, ids, RequestedScope);
                 if (chosen.FirstOrDefault(p => !p.CanApply) is { } blocked)
                 {
-                    OverrideError = blocked.BlockingReason ?? "实际计算窗口无法应用到目标面板。";
+                    OverrideError = blocked.BlockingReason ?? "所选区间无法应用到目标面板。";
                     return;
                 }
             }
@@ -211,6 +214,12 @@ public sealed class AnalysisLinkDialogViewModel : ObservableObject
         {
             canRetrySource = true;
             OverrideError = $"以下目标未完成：{string.Join("、", failed)}。请检查面板提示后重试。";
+        }
+        else if (linkTime && mode == LinkApplyMode.FollowSource && snapshot.Window.IsValid &&
+                 review.PositionSeconds == cursorAtApply && !review.IsPlaying &&
+                 review.LinkCoordinator.IsMovingSource(sourcePanelId))
+        {
+            await review.SeekWaveformForLinkAsync(snapshot.Window.EndSeconds);
         }
     }
 

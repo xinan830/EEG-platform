@@ -197,6 +197,13 @@ def test_service_preserves_channel_scoped_bad_intervals_and_absolute_time(monkey
     assert [c.spectral_entropy.valid_window_count for c in response.channels] == expected
     assert response.start_s == 10 and response.end_s == 40
     assert response.channel_names == ["Fp1", "C3"]
+    partial = service.analyze(recording.id, EntropyAnalyzeRequest(start_s=10, window_s=31,
+        preprocessing={"artifact_rejection": {"policy": "reject"}}))
+    assert partial.channels == response.channels
+    assert partial.end_s == 40
+    evidence = partial.provenance["effective_evidence"]
+    assert (evidence["requested_end_s"], evidence["sample_end"]) == (41, 8000)
+    assert evidence["effective_clean_duration_s"] == (30 if channels == ("EOG1",) else 18)
 
 
 def test_entropy_invalidation_during_compute_does_not_repopulate_cache(monkeypatch):

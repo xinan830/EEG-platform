@@ -57,6 +57,7 @@ class EntropyMapResult:
     spectral_low_hz: float
     spectral_high_hz: float
     total_window_count: int
+    covered_samples: int
     channels: tuple[EntropyChannelResult, ...]
 
 
@@ -237,6 +238,7 @@ def compute_entropy_complexity_map(
         spectral_low_hz=float(spectral_low_hz),
         spectral_high_hz=float(spectral_high_hz),
         total_window_count=total_windows,
+        covered_samples=window_starts[-1] + win_samples,
         channels=tuple(channel_results),
     )
 

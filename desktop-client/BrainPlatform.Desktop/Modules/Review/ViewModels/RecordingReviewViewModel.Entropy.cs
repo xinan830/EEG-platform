@@ -103,7 +103,7 @@ public sealed partial class RecordingReviewViewModel
 
                 var montage = ResolveRequiredAnalysisMontage(recorded);
 
-                var (startSeconds, _, windowSeconds) = BeginCenteredWindow(slot);
+                var (startSeconds, endSeconds, windowSeconds) = BeginCenteredWindow(slot);
 
                 var request = new EntropyAnalyzeRequest(
                     StartSeconds: startSeconds,
@@ -117,7 +117,7 @@ public sealed partial class RecordingReviewViewModel
                 var response = await client.ComputeEntropyAsync(recorded.Id, request, token).WaitAsync(token);
                 if (token.IsCancellationRequested || slot.IsClosed) return;
 
-                using (LinkCoordinator.BeginProgrammaticSync()) EntropyAnalysis.ApplyResponse(response);
+                using (LinkCoordinator.BeginProgrammaticSync()) EntropyAnalysis.ApplyResponse(response, endSeconds);
                 slot.IsStale = false;
                 RememberLinkResult(EntropyPanelId, slot, response.StartSeconds, response.EndSeconds);
                 slot.AnalysisPreparationText = $"PE / SE 已就绪 ({response.StartSeconds:F1}–{response.EndSeconds:F1}s)";
@@ -128,7 +128,7 @@ public sealed partial class RecordingReviewViewModel
             {
                 if (!token.IsCancellationRequested && !slot.IsClosed)
                 {
-                    slot.ReportDispatchFailure(ex.Message);
+                    slot.ReportDispatchFailure(ex);
                     EntropyAnalysis.Clear($"熵值计算失败：{ex.Message}");
                     slot.ClearComputedWindowRange();
                     slot.AnalysisPreparationText = "熵值计算不可用";

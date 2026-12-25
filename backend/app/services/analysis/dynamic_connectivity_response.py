@@ -67,6 +67,15 @@ def build_dynamic_connectivity_response(
         for idx, rec in enumerate(records)
     ]
     valid_cnt = sum(1 for r in records if r.available)
+    # State time uses the step. For sample coverage, count overlapping supports once.
+    coverage_end = records[-1].start_sample + support
+    clean_samples = 0
+    last_stop = grid.start_sample
+    for record in records:
+        if record.available:
+            stop = record.start_sample + support
+            clean_samples += stop - max(last_stop, record.start_sample)
+            last_stop = stop
     effective_ev = build_effective_evidence_v1(
         analysis_request=request,
         recording_id=recording_id,
@@ -76,7 +85,7 @@ def build_dynamic_connectivity_response(
         requested_start_s=float(request.start_s),
         requested_end_s=float(request.end_s) if request.end_s is not None else None,
         effective_start_s=float(grid.start_sample / sfreq),
-        effective_end_s=float(grid.end_sample / sfreq),
+        effective_end_s=float(coverage_end / sfreq),
         original_sfreq_hz=float(sfreq),
         effective_sfreq_hz=float(sfreq),
         effective_channels=cortical_channels,
@@ -90,7 +99,8 @@ def build_dynamic_connectivity_response(
         unit=str(request.metric),
         quality_status="valid" if valid_cnt > 0 else "invalid",
         sample_start=int(grid.start_sample),
-        sample_end=int(grid.end_sample),
+        sample_end=int(coverage_end),
+        effective_clean_duration_s=clean_samples / sfreq,
         request_id=request_id,
     )
     return DynamicConnectivityStatesResponse(
@@ -106,7 +116,7 @@ def build_dynamic_connectivity_response(
         requested_start_s=float(request.start_s),
         requested_end_s=float(request.end_s) if request.end_s is not None else float(total_samples / sfreq),
         actual_start_s=float(grid.start_sample / sfreq),
-        actual_end_s=float(records[-1].end_sample / sfreq),
+        actual_end_s=float(coverage_end / sfreq),
         window_s=float(request.window_s),
         step_s=float(request.step_s),
         effective_window_s=float(grid.effective_window_s),

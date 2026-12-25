@@ -126,6 +126,7 @@ public sealed partial class RecordingReviewViewModelTests
             analysisCoordinators: [coordinator], algorithmClient: client, registeredAnalysisRecording: registered);
         await vm.InitializeAsync();
         await vm.SeekAsync(30);
+        vm.DynamicConnectivityAnalysis.SelectedIntervalSeconds = 60;
 
         await vm.OpenAnalysisAsync(RecordingReviewViewModel.DynamicConnectivityPanelId);
         Assert.True(vm.IsDynamicConnectivityAnalysisPanelOpen);

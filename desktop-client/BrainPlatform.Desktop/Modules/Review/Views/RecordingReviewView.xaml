@@ -114,7 +114,16 @@
                 <!-- 1. 可自定义快捷工具栏 (完整功能集合由顶部 IDE 菜单与扩展管理器提供) -->
                 <toolbar:CustomizableSessionToolbar x:Name="ReviewToolbar" Grid.Row="0">
                     <toolbar:CustomizableSessionToolbar.LeadingContent>
-                        <analysis:ReviewAnnotationTool />
+                        <StackPanel Orientation="Horizontal">
+                            <analysis:ReviewAnnotationTool />
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding HasSession, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <Button Content="上一窗" Tag="-1" Click="StepSession" />
+                                <Button Content="{Binding SessionLabel}" Click="OnOpenAnalysisLinkClick" ToolTip="编辑区间和成员 · Shift 拖动波形框选" />
+                                <Button Content="下一窗" Tag="1" Click="StepSession" />
+                                <Button Content="解除联动" Click="EndSession" />
+                                <TextBlock Text="{Binding SessionNotice}" Foreground="#994411" MaxWidth="175" TextTrimming="CharacterEllipsis" ToolTip="{Binding SessionNotice}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </StackPanel>
                     </toolbar:CustomizableSessionToolbar.LeadingContent>
                 </toolbar:CustomizableSessionToolbar>
                 <!-- 2. 参数控制栏 (浅底边框凹槽参数框 + 右侧记录状态与项目标签) -->
@@ -226,11 +235,10 @@
                             </controls:EegParameterField>
                             <Button Content="在线导联" Click="OnOnlineMontageClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0"
                                     VerticalAlignment="Bottom" ToolTip="打开完整导联设置；保存后切换整套临时波形配置，不参与算法" />
-                            <Button Content="联动到…" Click="OnOpenAnalysisLinkClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0"
+                            <Button Content="算法联动" Click="OnOpenAnalysisLinkClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0"
                                     VerticalAlignment="Bottom"
-                                    IsEnabled="{Binding IsAnalysisPanelOpen}"
                                     Visibility="{Binding IsCrossPanelLinkingEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                    ToolTip="显式预览并将当前已选时间窗、频段与焦点通道联动到其他分析面板" />
+                                    ToolTip="创建或编辑分析会话 · Shift 拖动波形框选区间" />
                             <Button Content="质量中心" Click="OnOpenSignalQualityCenterClick"
                                     Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom"
                                     Visibility="{Binding IsSignalQualityCenterEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
@@ -484,7 +492,7 @@
 
                 <!-- 中间：时间轴拖动滑轨 -->
                 <review:ReviewTimelineNavigator x:Name="TimelineNavigator" Grid.Column="2" Height="26" VerticalAlignment="Center"
-                    ArtifactMarkers="{Binding Preprocessing.ArtifactMarkers, Mode=OneWay}" TimeDisplay="{Binding TimeDisplay, Mode=OneWay}"
+                    ArtifactMarkers="{Binding Preprocessing.ArtifactMarkers, Mode=OneWay}" LinkedWindowHighlight="{Binding ActiveLinkedWindowHighlight, Mode=OneWay}" TimeDisplay="{Binding TimeDisplay, Mode=OneWay}"
                     TimeDisplayMode="{Binding TimeDisplay.EffectiveMode, Mode=OneWay}"
                     RecordingStartUtc="{Binding RecordingStartUtc, Mode=OneWay}"
                     DurationSeconds="{Binding DurationSeconds, Mode=OneWay}"

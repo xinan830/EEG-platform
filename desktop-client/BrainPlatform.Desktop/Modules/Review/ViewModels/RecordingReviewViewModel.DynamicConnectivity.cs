@@ -157,7 +157,7 @@ public sealed partial class RecordingReviewViewModel
             {
                 if (!token.IsCancellationRequested && !slot.IsClosed)
                 {
-                    slot.ReportDispatchFailure(ex.Message);
+                    slot.ReportDispatchFailure(ex);
                     DynamicConnectivityAnalysis.Clear($"动态连接计算失败：{ex.Message}");
                     slot.ClearComputedWindowRange();
                     slot.AnalysisPreparationText = "动态连接不可用";

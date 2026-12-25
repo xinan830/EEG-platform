@@ -16,8 +16,11 @@ class BrainbeatConfig(AlgorithmConfigBase):
     def validate_pair(self) -> "BrainbeatConfig":
         if self.channel.casefold() == self.pz_channel.casefold():
             raise ValueError("Brainbeat Fz and Pz source channels must be different")
-        # REF and average-reference outputs preserve the named electrode role.
-        # Bipolar outputs (e.g. Fz-Pz) do not represent the same Fz/Pz inputs.
-        if self.channel.casefold() not in FZ_SOURCE_CHANNELS or self.pz_channel.casefold() not in PZ_SOURCE_CHANNELS:
+        # This checks syntax only. A named negative requires montage proof in resolve_inputs.
+        fz, pz = self.channel.casefold(), self.pz_channel.casefold()
+        if (fz, pz) == ("fz", "pz"):
+            return self
+        if (not fz.startswith("fz-") or not pz.startswith("pz-") or fz[3:] != pz[3:]
+                or fz[3:] in {"", "fz", "pz"}):
             raise ValueError("Brainbeat requires Fz as the primary channel and Pz as the secondary channel")
         return self

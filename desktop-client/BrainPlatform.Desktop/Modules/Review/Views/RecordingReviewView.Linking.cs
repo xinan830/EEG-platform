@@ -14,10 +14,16 @@ public partial class RecordingReviewView
         openQualityWindow?.Close();
         openComparisonWindow?.Close();
         if (subscribedLinkViewModel is not null)
-            subscribedLinkViewModel.LinkDialogRequested -= OnLinkDialogRequested;
+            {
+                subscribedLinkViewModel.LinkDialogRequested -= OnLinkDialogRequested;
+                subscribedLinkViewModel.SessionRangeRequested -= OpenRange;
+            }
         subscribedLinkViewModel = viewModel;
         if (subscribedLinkViewModel is not null)
-            subscribedLinkViewModel.LinkDialogRequested += OnLinkDialogRequested;
+            {
+                subscribedLinkViewModel.LinkDialogRequested += OnLinkDialogRequested;
+                subscribedLinkViewModel.SessionRangeRequested += OpenRange;
+            }
     }
 
     private void OnLinkDialogRequested(string sourcePanelId) => OpenAnalysisLinkDialog(sourcePanelId);
@@ -28,23 +34,38 @@ public partial class RecordingReviewView
     private void OnOpenAnalysisLinkClick(object sender, RoutedEventArgs e)
     {
         if (ViewModel is null || !ViewModel.IsCrossPanelLinkingEnabled) return;
-        var sourceId = ViewModel.OpenAnalysisSlots.FirstOrDefault(s => s.IsFocused)?.AlgorithmId
-            ?? ViewModel.OpenAnalysisSlots.FirstOrDefault()?.AlgorithmId;
-        if (sourceId is null) return;
-        if (!BrainPlatform.Desktop.Modules.Review.Analysis.Linking.ReviewLinkCapabilities.IsLinkablePanel(sourceId))
-        {
-            MessageBox.Show($"当前面板（{sourceId}）为固定参数/整段专用分析，不支持跨面板联动。", "无法联动");
-            return;
-        }
-        OpenAnalysisLinkDialog(sourceId);
+        OpenAnalysisLinkDialog(null);
     }
 
-    private void OpenAnalysisLinkDialog(string sourcePanelId)
+    private void OpenRange(double start, double end) => OpenAnalysisLinkDialog(null, start, end);
+
+    private async void OpenAnalysisLinkDialog(string? sourcePanelId, double? start = null, double? end = null)
     {
-        if (ViewModel is null || !ViewModel.IsCrossPanelLinkingEnabled) return;
-        var vm = new AnalysisLinkDialogViewModel(ViewModel, sourcePanelId);
-        var dialog = new AnalysisLinkDialog(vm) { Owner = Window.GetWindow(this) };
-        dialog.ShowDialog();
+        if (ViewModel is not { IsCrossPanelLinkingEnabled: true } vm) return;
+        try
+        {
+            await vm.PrepareSessionAsync();
+            if (ViewModel != vm || !IsLoaded) return;
+            new ReviewSessionEditor(vm, sourcePanelId, start, end) { Owner = Window.GetWindow(this) }.ShowDialog();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { MessageBox.Show(error.Message, "联动分析"); }
+    }
+
+    private async void StepSession(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { Session: { } s } vm) return;
+        var width = s.Window.DurationSeconds;
+        var direction = ((Button)sender).Tag as string == "1" ? 1 : -1;
+        var start = Math.Clamp(s.Window.StartSeconds + direction * width, 0, Math.Max(0, vm.DurationSeconds - width));
+        try { await vm.ApplySessionAsync(start, Math.Min(vm.DurationSeconds, start + width), s.Follow, s.Members, s.Band); }
+        catch (Exception error) { MessageBox.Show(error.Message, "联动分析"); }
+    }
+
+    private async void EndSession(object sender, RoutedEventArgs e)
+    {
+        try { if (ViewModel is { } vm) await vm.EndSessionAsync(); }
+        catch (Exception error) { MessageBox.Show(error.Message, "解除联动"); }
     }
 
     private void OnComparisonMenuClick(object sender, RoutedEventArgs e)

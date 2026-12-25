@@ -5,8 +5,10 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping, Sequence
 
+from app.scientific.electrodes.common_reference import registered_spatial_sites
 from app.scientific.primitives import (
     MIN_CORTICAL_CHANNELS,
+    STANDARD_19_EEG_CHANNELS,
     NON_CORTICAL_CHANNEL_KEYS,
     SourceLocalizationUnavailableError,
     canonical_channel_key,
@@ -45,7 +47,8 @@ def _reference_signature(
             f"通道 {channel_name} 缺少物理正端电极定义。",
         )
     positive_key = canonical_channel_key(positive_raw)
-    if positive_key != canonical_channel_key(channel_name):
+    channel_ref = str(formula.get("negative_kind", "")).casefold() == "channel"
+    if positive_key != canonical_channel_key(channel_name) and not channel_ref:
         raise SourceLocalizationUnavailableError(
             "SOURCE_LOCALIZATION_REFERENCE_INVALID",
             f"通道 {channel_name} 的正端电极（{positive_raw}）与输出通道名不一致。",
@@ -68,7 +71,8 @@ def _reference_signature(
         return positive_key, (kind, "", (), ())
     if kind == "mean" and len(negatives) >= 2:
         return positive_key, (kind, "", negatives, weights)
-    if kind == "channel" and len(negatives) == 1 and negatives[0] and negatives[0] != positive_key:
+    if (kind == "channel" and len(negatives) == 1 and negatives[0] and negatives[0] != positive_key
+            and weights == (1.0,) and channel_name.upper() in {positive_key, f"{positive_key}-{negatives[0]}"}):
         return positive_key, (kind, negatives[0], negatives, weights)
     raise SourceLocalizationUnavailableError(
         "SOURCE_LOCALIZATION_REFERENCE_INVALID",
@@ -181,6 +185,13 @@ def resolve_ordered_template_channels(
     roles_sig = str(role_fingerprint(storage_dir, target_recording) or "") if roles else ""
     non_primary = {r.name.strip().casefold() for r in roles if not r.identity.is_eeg_primary}
 
+    rows = provenance_info.get("formulas") or ()
+    outputs = getattr(target_recording, "channels", prepared_channel_names)
+    if rows and not registered_spatial_sites(rows, outputs):
+        raise SourceLocalizationUnavailableError(
+            "SOURCE_LOCALIZATION_REFERENCE_INVALID", "模板源定位需要完整且可验证的共同参考，不能使用混合或双极导联。",
+        )
+
     kept_indices: list[int] = []
     kept_names: list[str] = []
     label_map: dict[str, str] = {}
@@ -196,7 +207,7 @@ def resolve_ordered_template_channels(
         prep_idx, prep_name = prep_match
         if (
             fold in non_primary
-            or (scientific and fold not in scientific)
+            or fold not in scientific
             or canonical_channel_key(prep_name) in NON_CORTICAL_CHANNEL_KEYS
         ):
             excluded.append(req_name)
@@ -214,9 +225,11 @@ def resolve_ordered_template_channels(
         label_map[prep_name] = canonical
 
     if len(kept_names) != MIN_CORTICAL_CHANNELS:
+        missing = "、".join(name for name in STANDARD_19_EEG_CHANNELS if name not in seen_canonical)
         raise SourceLocalizationUnavailableError(
             "SOURCE_LOCALIZATION_CHANNELS_INSUFFICIENT",
-            f"有效标准 10-20 皮层电极必须为 {MIN_CORTICAL_CHANNELS} 个（当前 {len(kept_names)} 个），无法进行模板源定位。",
+            f"有效标准 10-20 皮层电极必须为 {MIN_CORTICAL_CHANNELS} 个（当前 {len(kept_names)} 个），"
+            f"缺少 {missing}。请选择保留完整电极的参考导联。",
         )
 
     verified_ref = validate_common_reference_group(

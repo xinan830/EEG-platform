@@ -1,8 +1,23 @@
 """Shared continuous network analysis filter and rejection contract."""
 
 from app.models.analysis_config import OfflinePreprocessingRequest
+from app.scientific.electrodes.common_reference import registered_spatial_sites
 from app.scientific.contracts.preprocessing import OfflinePreprocessingSpec, ScientificFilterSpec
 from app.scientific.primitives import BAND_RANGES_HZ, ConnectivityUnavailableError
+
+
+def network_provenance(recordings, recording, error_type=ConnectivityUnavailableError) -> dict:
+    """Reject invalid groups before any cleaning, channel selection or cache lookup."""
+    provenance = recordings.analysis_signal_provenance(recording)
+    rows = provenance.get("formulas")
+    if not rows and provenance.get("signal_mode") != "acquisition_montage" and not getattr(recording, "selected_montage_id", None):
+        return provenance  # Native recording; no software montage to interpret.
+    if not registered_spatial_sites(rows, recording.channels):
+        raise error_type(
+            "NETWORK_REQUIRES_COMMON_REFERENCE",
+            "网络分析需要不同的物理正端和统一参考。请检查导联快照，不能混用硬件、平均或不同通道参考。",
+        )
+    return provenance
 
 
 def network_spec(request) -> OfflinePreprocessingSpec:

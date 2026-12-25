@@ -92,21 +92,9 @@ public static class ReviewPanelCursorPolicy
         if (!double.IsFinite(cursorSeconds) || !double.IsFinite(resultStartSeconds) ||
             !double.IsFinite(resultEndSeconds) || resultEndSeconds <= resultStartSeconds)
             return false;
-        return cursorSeconds < resultStartSeconds || cursorSeconds >= resultEndSeconds;
+        return cursorSeconds < resultStartSeconds || cursorSeconds > resultEndSeconds;
     }
 
-    public static bool IsCursorDriftedFromWindowCenter(
-        double cursorSeconds,
-        double resultStartSeconds,
-        double resultEndSeconds,
-        double toleranceSeconds = 0.25d)
-    {
-        if (!double.IsFinite(cursorSeconds) || !double.IsFinite(resultStartSeconds) ||
-            !double.IsFinite(resultEndSeconds) || resultEndSeconds <= resultStartSeconds)
-            return false;
-        var center = (resultStartSeconds + resultEndSeconds) * 0.5d;
-        return Math.Abs(cursorSeconds - center) > toleranceSeconds;
-    }
 
     public static string FormatExpiredBannerText(
         double cursorSeconds,

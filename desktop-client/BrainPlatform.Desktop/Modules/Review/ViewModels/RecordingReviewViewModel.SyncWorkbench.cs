@@ -25,6 +25,7 @@ public sealed partial class RecordingReviewViewModel
         var panelIds = OpenAnalysisSlots
             .Select(s => s.AlgorithmId)
             .Where(ReviewLinkCapabilities.IsLinkablePanel)
+            .Where(id => Session == null || Session.Members.Contains(id))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         if (panelIds.Length == 0)
@@ -66,7 +67,11 @@ public sealed partial class RecordingReviewViewModel
                 FocusChannel: string.IsNullOrWhiteSpace(channel) ? null : channel,
                 CustomLowHz: band?.BandId == "custom" ? band.LowHz : null,
                 CustomHighHz: band?.BandId == "custom" ? band.HighHz : null,
-                FollowSourcePanelId: st is { FollowScope: not LinkFieldScope.None } ? st.SourcePanelId : null);
+                FollowSourcePanelId: st is { FollowScope: not LinkFieldScope.None } ? st.SourcePanelId : null)
+            {
+                SessionIndependentBand = Session == null ? null : independentSessionBands.Contains(pid),
+                SpecparamFitRange = pid == SpecparamPanelId ? SpecparamAnalysis.SelectedFreqRangeId : null
+            };
         }).ToArray();
 
         var layout = new SyncWorkbenchLayout(
@@ -74,8 +79,8 @@ public sealed partial class RecordingReviewViewModel
             LayoutId: $"user-{DateTime.UtcNow:yyyyMMddHHmmss}",
             Name: string.IsNullOrWhiteSpace(name) ? "自定义同步工作台" : name.Trim(),
             TimeSourcePanelId: sourceId,
-            OptionalBandId: ResolveSourceBand(sourceId)?.BandId,
-            Panels: configs);
+            OptionalBandId: Session is { } session ? session.Band : ResolveSourceBand(sourceId)?.BandId,
+            Panels: configs) { SessionFollow = Session?.Follow };
         var result = (store ?? syncLayoutStore).Save(layout);
         if (result.Saved) activeSyncLayout = layout;
         return result;
@@ -114,6 +119,15 @@ public sealed partial class RecordingReviewViewModel
         bool Current() => generation == syncGeneration && recording == analysisRecording;
         activeSyncLayout = layout;
         var source = layout.Panels.Single(p => p.PanelId == layout.TimeSourcePanelId);
+        var legacyTimeGroup = layout.Panels.Count > 1 && source.IsLocked &&
+            layout.Panels.All(p => p.PanelId == source.PanelId ||
+                (p.FollowScope.HasFlag(LinkFieldScope.TimeWindow) &&
+                 !p.FollowScope.HasFlag(LinkFieldScope.FocusChannel)));
+        if (layout.SessionFollow.HasValue || legacyTimeGroup)
+        {
+            await RestoreSessionLayoutAsync(layout, source);
+            return;
+        }
         var failures = new List<string>();
         var accepted = new HashSet<string>(StringComparer.Ordinal);
         foreach (var cfg in layout.InDependencyOrder())
@@ -151,7 +165,7 @@ public sealed partial class RecordingReviewViewModel
                 if (cfg.IsLocked && cfg.WindowSpanS is double span)
                 {
                     if (span > DurationSeconds) throw new InvalidOperationException("锁定窗超过录音长度");
-                    window = ReviewWindowResolver.Centered(PositionSeconds, span, DurationSeconds, window.SamplingRateHz)
+                    window = ReviewWindowResolver.FromCursor(PositionSeconds, span, DurationSeconds, window.SamplingRateHz)
                         with { OriginDescription = "布局锁定窗" };
                     scope |= LinkFieldScope.TimeWindow;
                 }
@@ -184,6 +198,12 @@ public sealed partial class RecordingReviewViewModel
 
     private void RestoreCalculationInputs(SyncWorkbenchPanelConfig cfg, bool useOwnBand, bool independent)
     {
+        if (cfg.PanelId == SpecparamPanelId && cfg.SpecparamFitRange is { } range)
+        {
+            if (!SpecparamAnalysis.FreqRangeOptions.Any(option => option.Id == range))
+                throw new InvalidOperationException("FOOOF 拟合范围需重新选择。");
+            SpecparamAnalysis.SelectedFreqRangeId = range;
+        }
         if (cfg.PanelId == "psd" && cfg.PsdScope is { } scope)
             PsdAnalysis.SelectedScope = scope == "window" ? PsdReviewAnalysisViewModel.ScopeWindow :
                 PsdReviewAnalysisViewModel.ScopeSummary;
@@ -223,7 +243,9 @@ public sealed partial class RecordingReviewViewModel
                 _ => MapStandardBand(band) is not null
             };
             if (!supported) throw new InvalidOperationException("频段需重新选择");
-            SetWindowPanelBand(cfg.PanelId, band);
+            if (cfg.PanelId == "psd") PsdAnalysis.SelectedTopomapBandId = band;
+            else if (cfg.PanelId == "rbp") RbpAnalysis.SelectedTopomapBandId = band;
+            else SetWindowPanelBand(cfg.PanelId, band);
         }
         if ((independent || (!cfg.IsLocked && !cfg.FollowScope.HasFlag(LinkFieldScope.TimeWindow))) &&
             cfg.WindowSpanS is double span && TryMatchPanelDuration(cfg.PanelId, span, out var matched))
@@ -281,6 +303,7 @@ public sealed partial class RecordingReviewViewModel
     /// <summary>Guard against exporting panels produced under mismatched input revisions.</summary>
     public bool CanExportSynchronizedBatch(IEnumerable<string> panelIds)
     {
+        if (Session is { } session) return CanExportSession(session, panelIds);
         var source = LinkCoordinator.LastSnapshot;
         if (source is null || source.RecordingId != analysisRecording?.Id ||
             source.SourceSha256 != analysisRecording.SourceSha256 || Preprocessing.AreScientificInputsBlocked ||

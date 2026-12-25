@@ -19,7 +19,7 @@ from app.algorithms.spectral_snapshot import spectral_execution_snapshot
 from app.algorithms.iapf.official import model_evidence
 
 from .compute import compute_brainbeat
-from .config import BrainbeatConfig
+from .config import BrainbeatConfig, FZ_SOURCE_CHANNELS
 from .manifest import MANIFEST
 from .signal_source import load_brainbeat_spectrum
 from .window import BrainbeatWindowCapability
@@ -64,6 +64,12 @@ class BrainbeatAlgorithm(BrainbeatWindowCapability):
             raise ValueError("Brainbeat Fz/Pz source channel does not exist")
         fz_channel = lookup[config.channel.casefold()]
         pz_channel = lookup[config.pz_channel.casefold()]
+        if fz_channel.casefold() not in FZ_SOURCE_CHANNELS:
+            resolve = getattr(recording, "common_channel_sites", None)
+            sites = resolve() if resolve else {}
+            if (sites.get(fz_channel.casefold(), "").casefold() != "fz"
+                    or sites.get(pz_channel.casefold(), "").casefold() != "pz"):
+                raise ValueError("Brainbeat 需要经导联快照验证的同参考 Fz 和 Pz。")
         # Persist the recording's canonical spelling for the downstream loader;
         # role selection remains explicit and case-insensitive at the boundary.
         config.pz_channel = pz_channel

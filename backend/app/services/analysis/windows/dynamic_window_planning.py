@@ -22,6 +22,7 @@ from app.persistence.repositories.dynamic_window import DynamicSessionRecord, Dy
 from app.services.analysis.algorithm_recording_context import _RecordingAlgorithmContext
 from app.services.analysis.windows.dynamic_window_identity import DynamicWindowIdentityResolver
 from app.services.analysis.windows.dynamic_window_responses import plan_from_records
+from app.services.analysis.windows.exact_spectral_interval import ExactSpectralInterval
 from app.services.workspace.projects import ProjectService
 from app.services.recordings.recordings import RecordingService
 from app.services.analysis.spectral_analysis import SpectralAnalysisService
@@ -97,11 +98,22 @@ class DynamicWindowPlanner:
                 raise DynamicWindowProjectForbiddenError("记录不属于请求的项目。")
         if not recording.source_sha256 or not recording.sfreq or not recording.duration_s:
             raise ValueError("recording scientific identity or metadata is unavailable")
-        official = OfficialAlgorithmRunConfig.model_validate(self._official_payload(payload))
+        raw = self._official_payload(payload)
+        exact = None
+        if raw.get("mode") == "exact":
+            exact = ExactSpectralInterval.resolve(
+                raw, sfreq=recording.sfreq, duration_s=recording.duration_s,
+                cursor_sample=payload.cursor_sample, minimum_s=module.manifest.dynamic_policy.minimum_window_s,
+            )
+            raw = exact.execution_config(raw)
+        official = OfficialAlgorithmRunConfig.model_validate(raw)
         if official.preprocessing is not None:
             official.preprocessing.validate_capabilities(module.manifest.signal_requirements)
         typed_config = module.config_model.model_validate(official.runtime_config())
-        typed_config = self._runtime_validate(module, typed_config)
+        if exact is None:
+            self._runtime_validate(module, typed_config)
+        elif not capability.can_execute_window(typed_config):
+            raise ValueError("当前算法配置不支持精确区间。")
         montage_snapshot = official.montage_snapshot()
         if montage_snapshot is not None:
             catalogue = {str(item.get("id")): item for item in getattr(recording, "montage_catalogue", ())}
@@ -181,6 +193,8 @@ class DynamicWindowPlanner:
             # snapshot and the public canonical configuration payload.
             signal_source = {key: value for key, value in signal_source.items() if key != "montage_label"}
             execution_snapshot = module.execution_snapshot(typed_config)
+            if exact is not None:
+                exact.record(config, execution_snapshot.window)
             filters = execution_snapshot.filters
             filters = with_offline_preprocessing(filters, config)
             channel_mapping = {
@@ -227,7 +241,8 @@ class DynamicWindowPlanner:
                 configuration={**config, "_scientific_context": scientific_context},
             )
             window_planning_started = time.perf_counter()
-            plan = capability.plan_window(inputs, typed_config, payload.cursor_sample, session_identity)
+            plan = (exact.plan(session_identity) if exact is not None else
+                    capability.plan_window(inputs, typed_config, payload.cursor_sample, session_identity))
             window_planning_ms = (time.perf_counter() - window_planning_started) * 1000
         finally:
             context.close()

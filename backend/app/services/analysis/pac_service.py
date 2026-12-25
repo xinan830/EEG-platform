@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from app.core.recording_time import floor_sample
+from app.core.recording_time import analysis_samples
+from app.services.analysis.window_rejections import WindowRejections
 from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 import hashlib
 from contextlib import nullcontext
@@ -18,6 +19,7 @@ from typing import Any
 import numpy as np
 
 from app.models.pac import PacAnalyzeRequest, PacAnalyzeResponse, PacChannelResultDto
+from app.services.analysis.cortical_inputs import select_cortical_channels
 from app.scientific.primitives import NON_CORTICAL_CHANNEL_KEYS, canonical_channel_key
 from app.scientific.primitives import PAC_ALGORITHM_VERSION, compute_pac_comodulogram
 from app.services.recordings.recording_channel_roles import (
@@ -137,25 +139,20 @@ class PacService:
 
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
-        start_sample = floor_sample(request.start_s, sfreq)
-        end_sample = min(total_samples, start_sample + int(round(request.window_s * sfreq)))
+        start_sample, end_sample = analysis_samples(
+            request.start_s, sfreq, total_samples, window_s=request.window_s,
+        )
         if start_sample >= total_samples or end_sample <= start_sample:
             raise PacUnavailableError("WINDOW_OUT_OF_RANGE", "请求的 PAC 分析时间窗超出记录有效范围。")
 
-        cortical_indices: list[int] = []
-        cortical_channels: list[str] = []
-        excluded_non_cortical: list[str] = [r.name for r in roles if not r.identity.is_eeg_primary]
-        seen_excluded = {c.casefold() for c in excluded_non_cortical}
-
-        for idx, ch_name in enumerate(prepared.channel_names):
-            ch_fold = ch_name.casefold()
-            if ch_fold not in scientific or canonical_channel_key(ch_name) in NON_CORTICAL_CHANNEL_KEYS:
-                if ch_fold not in seen_excluded:
-                    excluded_non_cortical.append(ch_name)
-                    seen_excluded.add(ch_fold)
-                continue
-            cortical_indices.append(idx)
-            cortical_channels.append(ch_name)
+        provenance_info = self._recordings.analysis_signal_provenance(target_recording)
+        selection = select_cortical_channels(
+            prepared.channel_names, scientific, provenance_info,
+            (r.name for r in roles if not r.identity.is_eeg_primary),
+            require_single=False, check_cancelled=control.check_cancelled,
+        )
+        cortical_indices, cortical_channels = selection.indices, selection.channels
+        excluded_non_cortical = selection.excluded
 
         if not cortical_channels:
             raise PacUnavailableError("INSUFFICIENT_CORTICAL_CHANNELS", "未检测到已确认的皮层 EEG 通道。")
@@ -175,31 +172,19 @@ class PacService:
             selected_indices = cortical_indices[:1] if request.channel_scope == "selected" else cortical_indices
             selected_channels = cortical_channels[:1] if request.channel_scope == "selected" else cortical_channels
 
-        selected_set = {c.casefold() for c in selected_channels}
         reject_active = art_spec is not None and art_spec.policy == "reject"
-        rejected_rel: list[tuple[int, int]] = []
-        channel_rejected_rel: dict[str, list[tuple[int, int]]] = {}
-        for seg in getattr(prepared, "artifact_intervals", ()) or ():
-            seg_chs = {str(c).casefold() for c in (getattr(seg, "channels", ()) or ())}
-            if seg_chs and not (seg_chs & selected_set):
-                continue
-            if reject_active:
-                s = max(0, int(seg.start_sample) - start_sample)
-                e = min(end_sample - start_sample, int(seg.end_sample) - start_sample)
-                if e > s:
-                    if not seg_chs:
-                        rejected_rel.append((s, e))
-                    else:
-                        for ch in seg_chs & selected_set:
-                            channel_rejected_rel.setdefault(ch, []).append((s, e))
+        rejected = WindowRejections.resolve(
+            (getattr(prepared, "artifact_intervals", ()) or ()) if reject_active else (),
+            selected_channels, start_sample, end_sample,
+        )
 
         window_values_v = np.asarray(prepared.data[start_sample:end_sample, selected_indices], dtype=np.float64)
         res = compute_pac_comodulogram(
             window_values_v,
             sfreq,
             selected_channels,
-            bad_intervals_samples=rejected_rel,
-            channel_bad_intervals_samples=channel_rejected_rel,
+            bad_intervals_samples=rejected.shared,
+            channel_bad_intervals_samples=rejected.by_channel,
             phase_freqs_hz=request.phase_freqs_hz,
             amp_freqs_hz=request.amp_freqs_hz,
             phase_bandwidth_hz=request.phase_bandwidth_hz,
@@ -215,7 +200,6 @@ class PacService:
             check_cancelled=control.check_cancelled,
         )
 
-        provenance_info = self._recordings.analysis_signal_provenance(target_recording)
         warnings: list[str] = []
         if not any(spec is not None and spec.is_active for spec in (bad_spec, art_spec, rem_spec)):
             warnings.append("当前未启用坏导/坏段/ICA 清洗，伪迹可能产生虚假相位—幅值耦合。")
@@ -251,7 +235,10 @@ class PacService:
         ]
 
         sig_count = sum(sum(1 for row in c.significant_matrix for s in row if s) for c in res.channels)
+        clean_count = rejected.common_clean_samples(window_values_v[:end_sample - start_sample])
         effective_ev = build_effective_evidence_v1(
+            effective_clean_duration_s=clean_count / sfreq,
+            extra={"clean_duration_basis": "common_finite_unrejected_input"},
             analysis_request=request,
             recording_id=recording_id, source_sha256=getattr(target_recording, "source_sha256", None),
             algorithm_id="pac", algorithm_version=res.algorithm_version,

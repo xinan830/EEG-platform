@@ -13,6 +13,7 @@ public sealed partial class RecordingReviewViewModelTests
     {
         public int Calls { get; private set; }
         public ConnectivityWindowRequest? LastRequest { get; private set; }
+        public double UnusedTailSeconds { get; init; }
         public TaskCompletionSource<ConnectivityWindowResponse>? FirstRequestCompletion { get; set; }
 
         public Task<IReadOnlyList<AlgorithmCatalogItem>> ListAlgorithmsAsync(CancellationToken ct) =>
@@ -43,7 +44,7 @@ public sealed partial class RecordingReviewViewModelTests
                 RequestedStartSeconds: request.StartSeconds,
                 RequestedWindowSeconds: request.WindowSeconds,
                 ActualStartSeconds: request.StartSeconds,
-                ActualEndSeconds: request.StartSeconds + request.WindowSeconds,
+                ActualEndSeconds: request.StartSeconds + request.WindowSeconds - UnusedTailSeconds,
                 SamplingRateHz: 200.0,
                 Channels: ["O1", "O2", "Fz"],
                 ExcludedNonCorticalChannels: ["A1"],
@@ -172,7 +173,7 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.True(vm.IsConnectivityAnalysisPanelOpen);
         Assert.True(vm.IsConnectivitySlotOpen);
         Assert.Equal(1, client.Calls);
-        Assert.Equal(5.0d, client.LastRequest!.StartSeconds, 3);
+        Assert.Equal(0.0d, client.LastRequest!.StartSeconds, 3);
         Assert.Equal(30.0d, client.LastRequest.WindowSeconds, 3);
         Assert.Equal(3, vm.ConnectivityAnalysis.HubRows.Count);
         Assert.NotNull(vm.ConnectivityAnalysis.ConnectomePayload);
@@ -205,7 +206,7 @@ public sealed partial class RecordingReviewViewModelTests
         await vm.OpenAnalysisAsync(RecordingReviewViewModel.ConnectivityPanelId);
         var slot = vm.GetOpenSlot(RecordingReviewViewModel.ConnectivityPanelId)!;
         Assert.Equal(1, client.Calls);
-        Assert.Equal(20.0d, client.LastRequest!.StartSeconds, 3);
+        Assert.Equal(5.0d, client.LastRequest!.StartSeconds, 3);
         Assert.Equal(30.0d, client.LastRequest.WindowSeconds, 3);
         Assert.False(slot.FollowCursor);
 
@@ -218,17 +219,17 @@ public sealed partial class RecordingReviewViewModelTests
         slot.RecomputeCommand!.Execute(null);
         await Task.Delay(60);
         Assert.Equal(2, client.Calls);
-        Assert.Equal(55.0d, client.LastRequest!.StartSeconds, 3);
+        Assert.Equal(40.0d, client.LastRequest!.StartSeconds, 3);
         Assert.Equal(30.0d, client.LastRequest.WindowSeconds, 3);
         Assert.False(slot.IsCursorResultExpired);
 
-        // Enabling FollowCursor=true when cursor is already centered does NOT waste a duplicate request;
-        // subsequent seek to 50s automatically recomputes [35, 65).
+        // Enabling FollowCursor=true when cursor is already at the window end does NOT waste a duplicate request;
+        // subsequent seek to 50s automatically recomputes [20, 50).
         slot.FollowCursor = true;
         Assert.Equal(2, client.Calls);
         await vm.SeekAsync(50);
         Assert.Equal(3, client.Calls);
-        Assert.Equal(35.0d, client.LastRequest!.StartSeconds, 3);
+        Assert.Equal(20.0d, client.LastRequest!.StartSeconds, 3);
         Assert.Equal(30.0d, client.LastRequest.WindowSeconds, 3);
     }
 
@@ -250,13 +251,13 @@ public sealed partial class RecordingReviewViewModelTests
             reader, catalog, recordingDirectory: "_temp/connectivity-dedup-fixture",
             analysisCoordinators: [coordinator], algorithmClient: client, registeredAnalysisRecording: registered);
         await vm.InitializeAsync();
-        await vm.SeekAsync(2);
+        await vm.SeekAsync(42);
 
         await vm.OpenAnalysisAsync(RecordingReviewViewModel.ConnectivityPanelId);
         Assert.Equal(1, client.Calls);
         Assert.Equal(string.Empty, vm.ConnectivityAnalysis.StatusText);
 
-        vm.PreviewSeek(4);
+        vm.PreviewSeek(42.001); // Same start sample at 200 Hz.
         await vm.RefreshConnectivitySlotAsync(vm.ActiveAnalysisSlot!, playbackAdvance: true);
         Assert.Equal(1, client.Calls);
         Assert.Equal(string.Empty, vm.ConnectivityAnalysis.StatusText);

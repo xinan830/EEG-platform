@@ -98,7 +98,7 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
         {
             SyncLabelPlotArea();
             UpdatePlaybackCursor(DataContext as RecordingReviewViewModel);
-            artifactSegments.UpdatePositions();
+            UpdateOverlayPositions();
         };
     }
 

@@ -8,16 +8,20 @@ namespace BrainPlatform.Desktop.Tests.Review;
 
 public sealed partial class RecordingReviewViewModelTests
 {
-    [Theory]
-    [InlineData(0.001, 0, 15001)]
-    [InlineData(15.005, 2, 15003)]
-    [InlineData(299.998, 134999, 150000)]
-    public void Independent_and_linked_windows_share_sample_boundaries(double cursor, long start, long stop)
+    [Fact]
+    public void Cursor_windows_use_end_anchor_and_preserve_length_at_head()
     {
-        var ordinary = ReviewWindowResolver.Centered(cursor, 30.002, 300, 500);
-        var linked = new ReviewLinkedWindow(30, 60.002, null, null, 500, "test").CenterAt(cursor, 300);
-        Assert.Equal((start, stop), (ordinary.StartSample!.Value, ordinary.EndSample!.Value));
-        Assert.Equal((linked.StartSample, linked.EndSample), (ordinary.StartSample, ordinary.EndSample));
+        var initial = ReviewWindowResolver.FromCursor(80, 50, 100, 1);
+        var moved = initial.MoveToCursor(81, 100);
+        var tail = ReviewWindowResolver.FromCursor(80, 30, 100, 1);
+
+        Assert.Equal((30d, 80d), (initial.StartSeconds, initial.EndSeconds));
+        Assert.Equal((31d, 81d), (moved.StartSeconds, moved.EndSeconds));
+        Assert.Equal((50d, 80d), (tail.StartSeconds, tail.EndSeconds));
+        var head = ReviewWindowResolver.FromCursor(10, 30, 100, 500);
+        Assert.Equal((0d, 30d), (head.StartSeconds, head.EndSeconds));
+        Assert.Equal(50d, moved.DurationSeconds);
+        Assert.Equal(30d, tail.DurationSeconds);
         Assert.NotNull(ReviewWindowResolver.DurationError("source_localization", 9.998, "delta"));
         Assert.Null(ReviewWindowResolver.DurationError("source_localization", 10, "delta"));
     }
@@ -196,9 +200,9 @@ public sealed partial class RecordingReviewViewModelTests
         await vm.OpenAnalysisAsync(RecordingReviewViewModel.ConnectivityPanelId);
         var slot = vm.GetOpenSlot(RecordingReviewViewModel.ConnectivityPanelId)!;
         Assert.Equal(1, client.Calls);
-        Assert.Equal(14.01d, client.LastRequest!.StartSeconds, 2);
+        Assert.Equal(0d, client.LastRequest!.StartSeconds, 2);
 
-        // Toggle FollowCursor on at exact window center: no redundant recompute
+        // Toggle FollowCursor on at exact same clamped window: no redundant recompute
         slot.FollowCursor = true;
         Assert.Equal(1, client.Calls);
 
@@ -211,11 +215,11 @@ public sealed partial class RecordingReviewViewModelTests
         Assert.True(slot.IsCursorResultExpired);
         Assert.Contains("暂停后", slot.ExpiredBannerText);
 
-        // Pausing playback automatically catches up to [19.4, 49.4) and clears banner
+        // Pausing playback automatically catches up to [4.4, 34.4) and clears banner
         vm.TogglePlayback();
         await Task.Delay(60);
         Assert.Equal(2, client.Calls);
-        Assert.Equal(19.4d, client.LastRequest!.StartSeconds, 2);
+        Assert.Equal(4.4d, client.LastRequest!.StartSeconds, 2);
         Assert.False(slot.IsCursorResultExpired);
     }
 

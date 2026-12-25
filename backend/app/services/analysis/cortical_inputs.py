@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Iterable, Sequence
 
+from app.scientific.electrodes.common_reference import common_channel_sites
 from app.scientific.primitives import NON_CORTICAL_CHANNEL_KEYS, canonical_channel_key
 from app.services.analysis.montage_formula_validation import (
     index_montage_formulas, is_single_electrode_formula,
@@ -25,6 +26,7 @@ def select_cortical_channels(
     check_cancelled: Callable[[], None],
 ) -> CorticalSelection:
     """Keep prepared column order. Derived leads may have spectra but no scalp site."""
+    shared = common_channel_sites(provenance.get("formulas"))
     indexed, duplicates = index_montage_formulas(provenance)
     has_formulas = bool(provenance.get("formulas"))
     excluded = list(excluded_roles)
@@ -33,9 +35,9 @@ def select_cortical_channels(
     for idx, name in enumerate(channel_names):
         check_cancelled()
         key = name.casefold()
-        cortical = key in scientific and canonical_channel_key(name) not in NON_CORTICAL_CHANNEL_KEYS
+        cortical = key in scientific and canonical_channel_key(shared.get(key, name)) not in NON_CORTICAL_CHANNEL_KEYS
         formula = indexed.get(key)
-        single = not has_formulas or (
+        single = not has_formulas or key in shared or (
             key not in duplicates and formula is not None and is_single_electrode_formula(name, formula)
         )
         if not cortical or (require_single and not single):

@@ -244,6 +244,8 @@ def test_dynamic_connectivity_bad_segment_isolation_slice_offset_and_cache_race(
     res_mut = dyn_svc.compute_states(s_mut.id, req_payload, request_id="r-mut")
 
     assert res_base.provenance["filter"]["scope"] == "contiguous_clean_segments"
+    # Two overlapping 10 s windows touch [15,20); usable supports span [0,15) and [20,50).
+    assert res_base.provenance["effective_evidence"]["effective_clean_duration_s"] == 45
     for w_b, w_m in zip(res_base.windows, res_mut.windows, strict=True):
         assert w_b.available == w_m.available
         if w_b.available:

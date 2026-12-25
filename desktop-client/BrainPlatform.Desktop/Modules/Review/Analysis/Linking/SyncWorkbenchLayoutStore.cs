@@ -40,6 +40,13 @@ public sealed class SyncWorkbenchLayoutStore
 
         var dir = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+        if (layout.SessionFollow.HasValue && File.Exists(filePath) && new FileInfo(filePath).Length > 0)
+        {
+            var existing = Load();
+            if (existing.Layout is null) return (false, "原布局无法安全迁移，已保留原文件。");
+            if (!existing.Layout.SessionFollow.HasValue && !File.Exists(filePath + ".legacy"))
+                File.Copy(filePath, filePath + ".legacy");
+        }
         var tmp = filePath + ".tmp";
         File.WriteAllText(tmp, json, new UTF8Encoding(false));
         File.Move(tmp, filePath, overwrite: true);

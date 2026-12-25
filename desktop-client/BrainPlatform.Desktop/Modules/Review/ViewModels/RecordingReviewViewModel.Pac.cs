@@ -136,6 +136,7 @@ public sealed partial class RecordingReviewViewModel
             {
                 if (!token.IsCancellationRequested && !slot.IsClosed)
                 {
+                    slot.ReportDispatchFailure(ex);
                     PacAnalysis.SetCalculationError($"PAC 计算失败：{ex.Message}");
                     slot.ClearComputedWindowRange();
                     slot.AnalysisPreparationText = "PAC 计算不可用";

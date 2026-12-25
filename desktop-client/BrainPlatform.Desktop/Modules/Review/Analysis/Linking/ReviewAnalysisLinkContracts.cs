@@ -56,8 +56,8 @@ public sealed record ReviewLinkedWindow(
     public bool IsValid => double.IsFinite(StartSeconds) && double.IsFinite(EndSeconds) && EndSeconds > StartSeconds && StartSeconds >= 0.0d;
     public string RangeLabel => $"{StartSeconds:0.00####}–{EndSeconds:0.00####} s ({DurationSeconds:0.0#####} s)";
 
-    internal ReviewLinkedWindow CenterAt(double cursor, double recordingDuration) =>
-        ReviewWindowResolver.CenterAt(this, cursor, recordingDuration);
+    internal ReviewLinkedWindow MoveToCursor(double cursor, double recordingDuration) =>
+        ReviewWindowResolver.MoveToCursor(this, cursor, recordingDuration);
 
     internal ReviewLinkedWindow OnSampleGrid() => ReviewWindowResolver.Align(this);
 }

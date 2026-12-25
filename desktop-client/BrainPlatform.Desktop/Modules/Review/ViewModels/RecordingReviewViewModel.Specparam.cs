@@ -140,7 +140,7 @@ public sealed partial class RecordingReviewViewModel
             catch (Exception ex)
             {
                 if (slot.IsClosed || token.IsCancellationRequested) return;
-                slot.ReportDispatchFailure(ex.Message);
+                slot.ReportDispatchFailure(ex);
                 SpecparamAnalysis.Clear($"FOOOF 谱分解失败：{ex.Message}");
                 slot.ClearComputedWindowRange();
                 slot.AnalysisPreparationText = $"FOOOF 谱分解失败：{ex.Message}";

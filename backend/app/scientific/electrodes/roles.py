@@ -8,6 +8,8 @@ from typing import Any
 
 import numpy as np
 
+from .common_reference import common_channel_sites
+
 _SUPPORTED_ROLES = {
     "pz": "Pz", "oz": "Oz", "o1": "O1", "o2": "O2", "fz": "Fz", "f3": "F3", "f4": "F4",
 }
@@ -30,7 +32,8 @@ def canonical_electrode_role(label: str) -> tuple[str | None, str]:
 
 
 def formula_role_matcher(formulas: Sequence[dict[str, Any]]):
-    """Build the existing single-electrode formula check from signal provenance."""
+    """Match a physical role against the full recording snapshot."""
+    shared = common_channel_sites(formulas)
     by_name = {
         str(row.get("name", "")).strip().casefold(): row
         for row in formulas
@@ -39,21 +42,27 @@ def formula_role_matcher(formulas: Sequence[dict[str, Any]]):
 
     def matches(channel: str, role: str) -> bool:
         entry = by_name.get(str(channel).strip().casefold())
-        if entry is None:
+        if entry is None or len(by_name) != len(formulas):
             return False
         positive = str(entry.get("positive", "")).strip()
         kind = str(entry.get("negative_kind", "")).strip().casefold()
         negatives = tuple(entry.get("negative_labels") or ())
-        return positive.casefold() == role.casefold() and (
-            (kind == "originalhardwarereference" and not negatives)
-            or (kind == "mean" and len(negatives) >= 2)
-        )
+        if positive.casefold() != role.casefold():
+            return False
+        key = channel.strip().casefold()
+        if key in shared:
+            return True
+        base = positive.casefold()
+        if kind == "originalhardwarereference" and not negatives:
+            return key in (base, base + "-ref")
+        return kind == "mean" and len(negatives) >= 2 and key in (base, base + "-avg")
 
     return matches
 
 
 def formula_reference_matcher(formulas: Sequence[dict[str, Any]]):
     """Return a strict same-reference check, or None when formulas are unavailable."""
+    shared = common_channel_sites(formulas)
     by_name = {
         str(row.get("name", "")).strip().casefold(): row
         for row in formulas
@@ -68,6 +77,8 @@ def formula_reference_matcher(formulas: Sequence[dict[str, Any]]):
             return None
         kind = str(entry.get("negative_kind", "")).strip().casefold()
         negatives = tuple(sorted(str(label).strip().casefold() for label in entry.get("negative_labels") or ()))
+        if channel.strip().casefold() in shared:
+            return kind, negatives
         if kind == "originalhardwarereference" and not negatives:
             return kind, ()
         if kind == "mean" and len(negatives) >= 2:
@@ -124,6 +135,8 @@ def resolve_posterior_roi(
     by_suffix: dict[str, dict[str, str]] = {suffix: {} for suffix in _SUFFIXES}
     for name in preserved:
         role, suffix = canonical_electrode_role(name)
+        if role is None and role_matcher is not None:
+            role = next((r for r in ("Pz", "Oz", "O1", "O2") if role_matcher(name, r)), None)
         if role in {"Pz", "Oz", "O1", "O2"} and role not in by_suffix[suffix]:
             if role_matcher is not None and not role_matcher(name, role):
                 continue
@@ -173,7 +186,7 @@ def resolve_posterior_roi(
                     virtual_oz_sources=None,
                     label=oz,
                 )
-            if o1 and o2:
+            if o1 and o2 and compatible(o1, o2):
                 return PosteriorRoiPlan(
                     mode="posterior_roi_virtual_oz_only",
                     source_channels=(o1, o2),
@@ -198,11 +211,7 @@ def resolve_posterior_roi(
     if allow_single_channel_fallback and preferred_channel:
         matched = by_folded.get(str(preferred_channel).strip().casefold())
         if matched is not None:
-            fallback_role = matched
-            for suffix in ("-ref", "-avg"):
-                if fallback_role.casefold().endswith(suffix):
-                    fallback_role = fallback_role[:-len(suffix)]
-                    break
+            fallback_role = matched.partition("-")[0]  # candidate only; matcher verifies the complete formula
             if role_matcher is not None and not role_matcher(matched, fallback_role):
                 raise ValueError(f"单通道回退来源未通过电极与参考公式校验：{matched}")
             return PosteriorRoiPlan(

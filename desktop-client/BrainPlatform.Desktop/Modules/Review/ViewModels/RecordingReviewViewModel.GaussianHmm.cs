@@ -155,7 +155,7 @@ public sealed partial class RecordingReviewViewModel
             {
                 if (!token.IsCancellationRequested && !slot.IsClosed)
                 {
-                    slot.ReportDispatchFailure(ex.Message);
+                    slot.ReportDispatchFailure(ex);
                     GaussianHmmAnalysis.Clear($"Gaussian-HMM 不可用：{ex.Message}");
                     slot.ClearComputedWindowRange();
                     slot.AnalysisPreparationText = "Gaussian-HMM 未收敛或不可用";

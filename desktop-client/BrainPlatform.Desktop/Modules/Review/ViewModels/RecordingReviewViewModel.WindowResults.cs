@@ -1,3 +1,4 @@
+using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Modules.Review.Analysis;
 using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 
@@ -9,6 +10,19 @@ internal sealed record ReviewWindowInputs(long ConfigurationRevision, long Monta
 
 public sealed partial class RecordingReviewViewModel
 {
+    private void RememberLinkResult(string panel, ReviewAnalysisCardViewModel slot, double start, double end)
+    {
+        if (slot.IsClosed) return;
+        slot.SetComputedWindowRange(start, end, PositionSeconds);
+        if (!slot.HasComputedWindowRange) return;
+        ReconcileSessionResult(slot);
+        if (IsPlaying || isTimelineDragging) LinkDispatch.Defer(panel);
+        else
+        {
+            _ = NotifyLinkSourceChangedAsync(panel);
+        }
+    }
+
     private bool MatchesLockedRange(ReviewAnalysisCardViewModel slot, double? start, double? end) =>
         !TryGetLockedWindow(slot.AlgorithmId, out var locked) || locked is null ||
         (start is double from && end is double to &&
@@ -32,6 +46,9 @@ public sealed partial class RecordingReviewViewModel
 
     internal string SourceFailureMessage(string panelId)
     {
+        if (GetOpenSlot(panelId) is { } source && ReviewInputNotice.ForWindow(source.CurrentWindow) is { } notice
+            && source.CurrentWindow?.Status != "available") return notice;
+        if (GetOpenSlot(panelId)?.TopomapFailure is { } mapNotice) return mapNotice;
         if (panelId == "rbp" && GetOpenSlot(panelId) is { } slot)
         {
             var reason = slot.CurrentWindow is null ? slot.AnalysisStatusText :
@@ -67,27 +84,27 @@ public sealed partial class RecordingReviewViewModel
         };
     }
 
-    // A solver can trim a recording or return only complete epochs. Compare the
-    // requested interval for scheduling, but show and freeze the returned interval.
-    private (double Start, double End) ResolveCursorRange(string panel, double cursor)
+    // Keep the requested sample grid through dispatch, including fractional offsets.
+    private ReviewLinkedWindow ResolveCursorRange(string panel, double cursor)
     {
         if (TryGetLockedWindow(panel, out var locked) && locked is not null)
-            return (locked.StartSeconds, locked.EndSeconds);
+            return locked.OnSampleGrid();
         var span = panel switch
         {
-            ConnectivityPanelId => Math.Max(2d, ConnectivityAnalysis.SelectedWindowSeconds),
-            SpecparamPanelId => Math.Max(4d, SpecparamAnalysis.SelectedWindowSeconds),
-            EntropyPanelId => Math.Max(20d, EntropyAnalysis.SelectedWindowSeconds),
-            PacPanelId => Math.Max(10d, PacAnalysis.SelectedWindowSeconds),
-            SourceLocalizationPanelId => Math.Clamp(SourceLocalizationAnalysis.SelectedIntervalSeconds, 4d, 60d),
-            MicrostatesPanelId => Math.Max(10d, MicrostatesAnalysis.SelectedWindowSeconds),
+            ConnectivityPanelId => ConnectivityAnalysis.SelectedWindowSeconds,
+            SpecparamPanelId => SpecparamAnalysis.SelectedWindowSeconds,
+            EntropyPanelId => EntropyAnalysis.SelectedWindowSeconds,
+            PacPanelId => PacAnalysis.SelectedWindowSeconds,
+            SourceLocalizationPanelId => SourceLocalizationAnalysis.SelectedIntervalSeconds,
+            MicrostatesPanelId => MicrostatesAnalysis.SelectedWindowSeconds,
             DynamicConnectivityPanelId => DynamicConnectivityAnalysis.SelectedIntervalSeconds,
             EnvelopeCapPanelId => EnvelopeCapAnalysis.SelectedIntervalSeconds,
             GaussianHmmPanelId => GaussianHmmAnalysis.SelectedIntervalSeconds,
             _ => throw new ArgumentException("未知按窗分析面板。", nameof(panel)),
         };
-        var resolved = ReviewWindowResolver.Centered(cursor, span, DurationSeconds, AnalysisSampleRate);
-        return (resolved.StartSeconds, resolved.EndSeconds);
+        if (span == 0 && panel is DynamicConnectivityPanelId or EnvelopeCapPanelId or GaussianHmmPanelId)
+            span = DurationSeconds;
+        return ReviewWindowResolver.FromCursor(cursor, span, DurationSeconds, AnalysisSampleRate);
     }
 
     private ReviewWindowInputs CaptureWindowInputs(ReviewAnalysisCardViewModel slot) =>
@@ -120,22 +137,24 @@ public sealed partial class RecordingReviewViewModel
     private bool HasCurrentWindowInputs(ReviewAnalysisCardViewModel slot) =>
         slot.HasComputedWindowRange && slot.RequestedInputs == CaptureWindowInputs(slot) &&
         (!TryGetLockedWindow(slot.AlgorithmId, out var locked) || locked is null ||
-            slot.RequestedRange == (locked.StartSeconds, locked.EndSeconds));
+            slot.RequestedRange is { } requested && requested.StartSeconds == locked.StartSeconds &&
+            requested.EndSeconds == locked.EndSeconds);
 
-    private static (double Start, double End) BeginWindowRequest(ReviewAnalysisCardViewModel slot) =>
+    private static ReviewLinkedWindow BeginWindowRequest(ReviewAnalysisCardViewModel slot) =>
         slot.RequestedRange ?? throw new InvalidOperationException("分析请求已失效。");
 
     private (double Start, double End, double Span) BeginCenteredWindow(ReviewAnalysisCardViewModel slot)
     {
         var range = BeginWindowRequest(slot);
-        return (range.Start, range.End, range.End - range.Start);
+        return (range.StartSeconds, range.EndSeconds, range.DurationSeconds);
     }
 
     private (double Start, double? End) BeginStateInterval(ReviewAnalysisCardViewModel slot)
     {
         var range = BeginWindowRequest(slot);
-        var wholeRecording = !HasLockedWindow(slot.AlgorithmId) && range == (0d, DurationSeconds);
-        return (range.Start, wholeRecording ? null : range.End);
+        var wholeRecording = !HasLockedWindow(slot.AlgorithmId) &&
+            range.StartSeconds == 0 && range.EndSeconds == DurationSeconds;
+        return (range.StartSeconds, wholeRecording ? null : range.EndSeconds);
     }
 
     private readonly Dictionary<string, ReviewWindowRequestLane> solverLanes = new(StringComparer.Ordinal);
@@ -161,20 +180,43 @@ public sealed partial class RecordingReviewViewModel
         var range = ResolveCursorRange(panel, PositionSeconds);
         var error = Preprocessing.AreScientificInputsBlocked
             ? (Preprocessing.HasUnsavedChannelIdentities ? "通道身份尚未保存，分析已暂停。" : Preprocessing.ReferenceStatusText)
-            : ReviewWindowResolver.DurationError(panel, range.End - range.Start, ResolveSourceBand(panel)?.BandId,
+            : range.EndSeconds > DurationSeconds
+            ? $"所选窗口 {range.DurationSeconds:0.######} s 超出录音时长 {DurationSeconds:0.######} s，请缩短窗口。"
+            : ReviewWindowResolver.DurationError(panel, range.DurationSeconds, ResolveSourceBand(panel)?.BandId,
                 DynamicConnectivityAnalysis.SelectedWindowSeconds, DynamicConnectivityAnalysis.SelectedStepSeconds);
+        string? CheckMontage(RegisteredRecording recording)
+        {
+            try { return AnalysisMontageEligibility.BlockReason(panel, ResolveRequiredAnalysisMontage(recording)); }
+            catch (ReviewInputMappingException ex) { return ex.Message; }
+        }
+        void Block(string reason)
+        {
+            slot.ClearComputedWindowRange();
+            clear(reason);
+            slot.AnalysisPreparationText = reason;
+            slot.ReportInputBlock(reason);
+            RaiseActiveSlotPreparationIfSame(slot);
+        }
+        if (error == null && analysisRecording != null) error = CheckMontage(analysisRecording);
         if (error != null)
         {
             lane.Cancel();
-            slot.ClearComputedWindowRange();
-            clear(error);
-            slot.AnalysisPreparationText = error;
-            slot.ReportDispatchFailure(error);
-            RaiseActiveSlotPreparationIfSame(slot);
+            Block(error);
             return Task.CompletedTask;
         }
         var key = new ReviewWindowRequestLane.Key(slot, range, CaptureWindowInputs(slot), external);
-        return lane.Schedule(key, force, debounce, analysisLifetime.Token, compute);
+        // Source localization registers only after its independent model gate opens.
+        var lazyCheck = analysisRecording == null && panel != SourceLocalizationPanelId &&
+            AnalysisMontageEligibility.MinimumSites(panel) > 0;
+        return lane.Schedule(key, force, debounce, analysisLifetime.Token, lazyCheck ? RegisterAndCompute : compute);
+
+        async Task RegisterAndCompute(CancellationToken token)
+        {
+            var recording = await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
+            if (slot.IsClosed || token.IsCancellationRequested) return;
+            if (CheckMontage(recording) is { } reason) Block(reason);
+            else await compute(token);
+        }
     }
 
     internal bool NeedsWindowRefresh(ReviewAnalysisCardViewModel slot, double cursor)

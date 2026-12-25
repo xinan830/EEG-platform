@@ -81,11 +81,11 @@ def test_connectivity_formula_gate_accepts_electrodes_and_rejects_bipolar_name_a
     })
 
 
-def test_connectivity_service_excludes_bipolar_formula_even_when_named_like_average_reference(monkeypatch):
+@pytest.mark.parametrize("mixed", [False, True])
+def test_connectivity_service_checks_whole_reference_before_preprocessing(monkeypatch, mixed):
     sfreq = 200.0
     rng = np.random.default_rng(19)
     channels = ("Fz-AVG", "Cz-AVG", "Fz-REF", "O1", "O2")
-    recording = SimpleNamespace(source_sha256="fixture-sha256")
     formulas = [
         {"name": "Fz-AVG", "positive": "Fz", "negative_kind": "Mean", "negative_labels": ["A1", "A2"]},
         {"name": "Cz-AVG", "positive": "Cz", "negative_kind": "Channel", "negative_labels": ["Fz"]},
@@ -93,6 +93,10 @@ def test_connectivity_service_excludes_bipolar_formula_even_when_named_like_aver
         {"name": "O1", "positive": "O1", "negative_kind": "Channel", "negative_labels": ["Cz"]},
         {"name": "O2", "positive": "O2", "negative_kind": "Mean", "negative_labels": ["A1"]},
     ]
+    if not mixed:
+        channels = ("Fz-AVG", "Cz-AVG", "O1-AVG", "M2-AVG")
+        formulas = [dict(formulas[0], name=name, positive=name[:-4]) for name in channels]
+    recording = SimpleNamespace(source_sha256="fixture-sha256", channels=channels)
 
     class FakeRecordings:
         storage_dir = None
@@ -105,6 +109,7 @@ def test_connectivity_service_excludes_bipolar_formula_even_when_named_like_aver
 
     class FakePreprocessing:
         def prepare_continuous(self, *_args, **_kwargs):
+            assert not mixed, "invalid groups must be rejected before preprocessing"
             return SimpleNamespace(
                 sfreq=sfreq,
                 data=rng.normal(0.0, 10e-6, (10 * int(sfreq), len(channels))),
@@ -112,12 +117,16 @@ def test_connectivity_service_excludes_bipolar_formula_even_when_named_like_aver
             )
 
     monkeypatch.setattr(connectivity_service_module, "scientific_channel_names", lambda *_: channels)
-    response = ConnectivityService(FakeRecordings(), FakePreprocessing()).compute_window(
-        "rec-1", ConnectivityWindowRequest(start_s=0.0, window_s=10.0, band="alpha")
-    )
-
-    assert response.channels == ["Fz-AVG", "Fz-REF"]
-    assert set(response.excluded_non_cortical_channels) == {"Cz-AVG", "O1", "O2"}
+    service = ConnectivityService(FakeRecordings(), FakePreprocessing())
+    request = ConnectivityWindowRequest(start_s=0.0, window_s=10.0, band="alpha")
+    if mixed:
+        with pytest.raises(ConnectivityUnavailableError) as exc:
+            service.compute_window("rec-1", request)
+        assert exc.value.code == "NETWORK_REQUIRES_COMMON_REFERENCE"
+        return
+    response = service.compute_window("rec-1", request)
+    assert response.channels == ["Fz-AVG", "Cz-AVG", "O1-AVG"]
+    assert response.excluded_non_cortical_channels == ["M2-AVG"]
     assert response.provenance["channel_formula_status"] == "validated"
     assert response.provenance["quality_control"]["primitive_peak_amplitude_limit_uv"] is None
     assert response.provenance["preprocessing"]["artifact_rejection"]["policy"] == "none"
@@ -372,6 +381,9 @@ def test_connectivity_http_endpoint_computes_real_window_and_excludes_reference_
     assert body["requested_window_s"] == 11.0
     assert body["actual_start_s"] == 1.0
     assert body["actual_end_s"] == 11.0
+    evidence = body["provenance"]["effective_evidence"]
+    assert evidence["requested_end_s"] == 12.0
+    assert (evidence["sample_start"], evidence["sample_end"]) == (200, 2200)
     assert body["provenance"]["channel_formula_status"] == "unavailable"
 
     assert missing_resp.status_code == 404

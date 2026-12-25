@@ -156,7 +156,7 @@ public sealed partial class RecordingReviewViewModel
             {
                 if (!token.IsCancellationRequested && !slot.IsClosed)
                 {
-                    slot.ReportDispatchFailure(ex.Message);
+                    slot.ReportDispatchFailure(ex);
                     EnvelopeCapAnalysis.Clear($"包络 CAP 计算失败：{ex.Message}");
                     slot.ClearComputedWindowRange();
                     slot.AnalysisPreparationText = "包络 CAP 不可用";

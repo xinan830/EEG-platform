@@ -7,7 +7,7 @@ namespace BrainPlatform.Desktop.Tests.Review;
 
 public sealed partial class RecordingReviewViewModelTests
 {
-    private sealed class RbpLinkClient : FakeConnectivityAlgorithmClient, ISourceLocalizationClient
+    private class RbpLinkClient : FakeConnectivityAlgorithmClient, ISourceLocalizationClient
     {
         public List<SourceLocalizationRequest> SourceRequests { get; } = [];
         public List<CancellationToken> SourceTokens { get; } = [];
@@ -43,10 +43,17 @@ public sealed partial class RecordingReviewViewModelTests
     {
         public TaskCompletionSource<TopomapResponse> Pending { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool IgnoreTopomapCancellation { get; set; }
+        public double? PendingWindowStartSeconds { get; set; }
+        public double? PendingWindowEndSeconds { get; set; }
         public Task<TopomapResponse> LoadTopomapAsync(WindowPreviewResponse window,
             CancellationToken cancellationToken, IReadOnlyList<string> fieldIds) =>
-            window.WindowEndSeconds == 80 ? IgnoreTopomapCancellation ? Pending.Task : Pending.Task.WaitAsync(cancellationToken) :
+            IsPendingWindow(window) ? IgnoreTopomapCancellation ? Pending.Task : Pending.Task.WaitAsync(cancellationToken) :
                 Task.FromResult(Map(window.WindowStartSeconds!.Value, window.WindowEndSeconds!.Value));
+
+        private bool IsPendingWindow(WindowPreviewResponse window) =>
+            PendingWindowStartSeconds is { } start && PendingWindowEndSeconds is { } end
+                ? window.WindowStartSeconds == start && window.WindowEndSeconds == end
+                : window.WindowStartSeconds == 50 && window.WindowEndSeconds == 80;
 
         public static TopomapResponse Map(double start, double end) => new("id", "recording", start, end,
             "ready", "v1", "build", "montage", "surface", "m",
@@ -62,8 +69,10 @@ public sealed partial class RecordingReviewViewModelTests
         return dialog;
     }
 
-    [Fact]
-    public async Task Locked_rbp_links_both_targets_and_freezes_the_correct_window_before_its_end()
+    [Theory]
+    [InlineData(80)]
+    [InlineData(90)]
+    public async Task Locked_rbp_links_both_targets_and_freezes_the_correct_window_before_its_end(int end)
     {
         var client = new RbpLinkClient();
         await using var vm = CursorReview(client);
@@ -71,22 +80,42 @@ public sealed partial class RecordingReviewViewModelTests
         await vm.SeekAsync(52);
         await vm.OpenAnalysisAsync("rbp");
         var dialog = RbpDialog(vm);
+        dialog.EndSecondsText = end.ToString();
         await dialog.ApplySelectedAsync();
         Assert.True(dialog.OverrideError.Length == 0, DescribeRbp(vm, dialog));
         Assert.Equal(1, client.Calls);
         Assert.Equal(50d, client.LastRequest!.StartSeconds);
-        Assert.Equal(30d, client.LastRequest.WindowSeconds);
+        Assert.Equal(end - 50d, client.LastRequest.WindowSeconds);
         Assert.True(vm.SourceLocalizationAnalysis.CanExport, vm.SourceLocalizationAnalysis.GateReasonText);
         var source = Assert.Single(client.SourceRequests);
-        Assert.Equal((50d, 80d), (source.StartSeconds, source.EndSeconds));
+        Assert.Equal((50d, (double)end), (source.StartSeconds, source.EndSeconds));
         vm.FocusAnalysisSlot("rbp");
         await vm.SeekAsync(110);
         var frozen = vm.CaptureFrozenComparisonSide("A");
-        Assert.Equal((50d, 80d), (frozen.StartSeconds, frozen.EndSeconds));
+        Assert.Equal((50d, (double)end), (frozen.StartSeconds, frozen.EndSeconds));
         await vm.UnlinkTargetAsync("rbp");
         Assert.False(vm.RbpAnalysis.IsWindowLocked);
         Assert.Equal(110d, vm.GetOpenSlot("rbp")!.CurrentWindow!.WindowEndSeconds);
         Assert.Equal((105d, 110d), vm.RbpAnalysis.DisplayedWindowRange);
+    }
+
+    [Fact]
+    public async Task Short_spectral_source_is_blocked_in_preview_before_any_solver_runs()
+    {
+        var client = new RbpLinkClient();
+        await using var vm = CursorReview(client);
+        await vm.InitializeAsync();
+        await vm.SeekAsync(32);
+        await vm.OpenAnalysisAsync("rbp");
+        var before = vm.GetOpenSlot("rbp")!.ActiveRunRequest;
+        var dialog = RbpDialog(vm);
+        dialog.EndSecondsText = "53.998";
+        Assert.Contains("RBP", dialog.OverrideError);
+        Assert.Contains("4 s", dialog.OverrideError);
+        await dialog.ApplySelectedAsync();
+        Assert.Same(before, vm.GetOpenSlot("rbp")!.ActiveRunRequest);
+        Assert.Empty(client.SourceRequests);
+        Assert.Equal(0, client.Calls);
     }
 
     [Theory]

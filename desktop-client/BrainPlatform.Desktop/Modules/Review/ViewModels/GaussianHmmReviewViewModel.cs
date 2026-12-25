@@ -142,7 +142,8 @@ public sealed class GaussianHmmReviewViewModel : ObservableObject
         isStale = false;
         var effRef = ResearchDisplayFormatter.FormatReference(response.Provenance);
         MetadataSummaryText =
-            $"{response.ActualStartSeconds:F1}–{response.ActualEndSeconds:F1}s · 覆盖 {response.CoverageRatio * 100:F0}% · {response.Channels.Count} 导 · {effRef}";
+            ReviewIntervalText.Coverage(response.ActualStartSeconds, response.ActualEndSeconds, response.RequestedEndSeconds)
+            + $" · 覆盖率 {response.CoverageRatio * 100:F0}% · {response.Channels.Count} 导 · {effRef}";
         ConvergenceSummaryText =
             $"已收敛 ({response.Convergence.ConvergedRestartCount}/{response.Convergence.RestartCount} 次重启, iter={response.Convergence.NIterUsed}, cov={response.CovarianceType}) · LL={response.Convergence.LogLikelihood:F1} · AIC={response.Convergence.Aic:F1} · BIC={response.Convergence.Bic:F1} · ARI均值={response.Stability.MeanAri?.ToString("F3") ?? "不可评估"}";
         StatusText = "已收敛";

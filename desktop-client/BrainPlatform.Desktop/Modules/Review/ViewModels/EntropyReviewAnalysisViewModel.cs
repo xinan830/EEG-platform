@@ -121,7 +121,7 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
         RaiseFlags();
     }
 
-    public void ApplyResponse(EntropyAnalyzeResponse response)
+    public void ApplyResponse(EntropyAnalyzeResponse response, double? requestedEnd = null)
     {
         isStale = false;
         latestResponse = response;
@@ -131,9 +131,10 @@ public sealed class EntropyReviewAnalysisViewModel : ObservableObject
 
         var effRef = ResearchDisplayFormatter.FormatReference(response.Provenance);
         MetadataSummaryText =
-            $"{response.StartSeconds:F1}–{response.EndSeconds:F1}s · {response.ChannelNames.Count} 导 · {effRef}";
+            ReviewIntervalText.Coverage(response.StartSeconds, response.EndSeconds, requestedEnd)
+            + $" · {response.ChannelNames.Count} 导 · {effRef}";
         ProvenanceSummaryText =
-            $"算法 {response.AlgorithmVersion} · AntroPy {response.AntropyVersion} · 10s 窗 / 5s 步 · 有效滑窗 {response.TotalWindowCount} · 采样率 {response.SamplingRateHz:F0} Hz · 排除非皮层: {(response.ExcludedNonCorticalChannels.Count > 0 ? string.Join(", ", response.ExcludedNonCorticalChannels) : "无")}";
+            $"算法 {response.AlgorithmVersion} · AntroPy {response.AntropyVersion} · {response.SegmentWindowSeconds:g}s 窗 / {response.SegmentStepSeconds:g}s 步 · 完整滑窗 {response.TotalWindowCount} · 采样率 {response.SamplingRateHz:F0} Hz · 排除非皮层: {(response.ExcludedNonCorticalChannels.Count > 0 ? string.Join(", ", response.ExcludedNonCorticalChannels) : "无")}";
         ChannelRows.Clear();
         foreach (var ch in response.Channels)
         {

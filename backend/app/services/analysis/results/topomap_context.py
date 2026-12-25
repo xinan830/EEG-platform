@@ -6,6 +6,15 @@ import hashlib
 import json
 from typing import Any
 
+from app.scientific.electrodes.common_reference import common_spatial_sites
+
+
+def topomap_sites(rows: list[dict]) -> dict[str, str] | None:
+    """Resolve against all recorded outputs, before selecting fields or dropping bad points."""
+    if not rows:
+        return None  # Raw or legacy positions are keyed by the original channel.
+    return common_spatial_sites(rows, legacy_mean=True)
+
 
 class DynamicTopomapContextError(ValueError):
     """Raised when a dynamic window has no trustworthy spatial source context."""

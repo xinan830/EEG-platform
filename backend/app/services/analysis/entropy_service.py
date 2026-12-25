@@ -9,7 +9,8 @@ from typing import Any
 
 import numpy as np
 
-from app.core.recording_time import floor_sample
+from app.core.recording_time import analysis_samples
+from app.services.analysis.window_rejections import WindowRejections
 from app.services.analysis.cortical_inputs import select_cortical_channels, spatial_cache_inputs
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.models.entropy import (
@@ -149,8 +150,9 @@ class EntropyService:
 
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
-        start_sample = floor_sample(request.start_s, sfreq)
-        end_sample = min(total_samples, start_sample + int(round(request.window_s * sfreq)))
+        start_sample, end_sample = analysis_samples(
+            request.start_s, sfreq, total_samples, window_s=request.window_s,
+        )
         if start_sample >= total_samples or end_sample <= start_sample:
             raise EntropyUnavailableError("WINDOW_OUT_OF_RANGE", "请求的熵值分析时间窗超出记录有效范围。")
 
@@ -166,23 +168,11 @@ class EntropyService:
         if not selected_channels:
             raise EntropyUnavailableError("INSUFFICIENT_CORTICAL_CHANNELS", "未检测到已确认的皮层 EEG 通道。")
 
-        selected_set = {c.casefold() for c in selected_channels}
         reject_active = art_spec is not None and art_spec.policy == "reject"
-        rejected_rel: list[tuple[int, int]] = []
-        channel_rejected_rel: dict[str, list[tuple[int, int]]] = {}
-        for seg in getattr(prepared, "artifact_intervals", ()) or ():
-            seg_chs = {str(c).casefold() for c in (getattr(seg, "channels", ()) or ())}
-            if seg_chs and not (seg_chs & selected_set):
-                continue
-            if reject_active:
-                s = max(0, int(seg.start_sample) - start_sample)
-                e = min(end_sample - start_sample, int(seg.end_sample) - start_sample)
-                if e > s:
-                    if not seg_chs:
-                        rejected_rel.append((s, e))
-                    else:
-                        for channel in seg_chs & selected_set:
-                            channel_rejected_rel.setdefault(channel, []).append((s, e))
+        rejected = WindowRejections.resolve(
+            (getattr(prepared, "artifact_intervals", ()) or ()) if reject_active else (),
+            selected_channels, start_sample, end_sample,
+        )
 
         window_values_v = np.asarray(prepared.data[start_sample:end_sample, selected_indices], dtype=np.float64)
         try:
@@ -190,8 +180,8 @@ class EntropyService:
                 window_values_v,
                 sfreq,
                 selected_channels,
-                bad_intervals_samples=rejected_rel,
-                channel_bad_intervals_samples=channel_rejected_rel,
+                bad_intervals_samples=rejected.shared,
+                channel_bad_intervals_samples=rejected.by_channel,
                 window_s=request.segment_window_s,
                 step_s=request.segment_step_s,
                 min_valid_windows=request.min_valid_windows,
@@ -236,7 +226,12 @@ class EntropyService:
         pe_valid_chs = sum(1 for c in result.channels if c.permutation_entropy.available)
         se_valid_chs = sum(1 for c in result.channels if c.spectral_entropy.available)
 
+        # The final incomplete segment never enters either entropy estimate.
+        end_sample = start_sample + result.covered_samples
+        clean_count = rejected.common_clean_samples(window_values_v[:end_sample - start_sample])
         effective_ev = build_effective_evidence_v1(
+            effective_clean_duration_s=clean_count / sfreq,
+            extra={"clean_duration_basis": "common_finite_unrejected_input"},
             analysis_request=request,
             recording_id=recording_id,
             source_sha256=getattr(target_recording, "source_sha256", None),
@@ -244,8 +239,8 @@ class EntropyService:
             algorithm_version=result.algorithm_version,
             requested_start_s=float(request.start_s),
             requested_end_s=float(request.start_s + request.window_s),
-            effective_start_s=round(start_sample / sfreq, 4),
-            effective_end_s=round(end_sample / sfreq, 4),
+            effective_start_s=start_sample / sfreq,
+            effective_end_s=end_sample / sfreq,
             original_sfreq_hz=sfreq,
             effective_sfreq_hz=sfreq,
             effective_channels=selected_channels,
@@ -267,8 +262,8 @@ class EntropyService:
             algorithm_version=result.algorithm_version,
             implementation_version=IMPLEMENTATION_IDENTITY,
             antropy_version=result.antropy_version,
-            start_s=round(start_sample / sfreq, 4),
-            end_s=round(end_sample / sfreq, 4),
+            start_s=start_sample / sfreq,
+            end_s=end_sample / sfreq,
             sampling_rate_hz=sfreq,
             segment_window_s=result.window_s,
             segment_step_s=result.step_s,
@@ -283,8 +278,8 @@ class EntropyService:
             provenance={
                 "recording_id": recording_id,
                 "request_id": request_id,
-                "start_s": round(start_sample / sfreq, 4),
-                "end_s": round(end_sample / sfreq, 4),
+                "start_s": start_sample / sfreq,
+                "end_s": end_sample / sfreq,
                 "window_s": result.window_s,
                 "step_s": result.step_s,
                 "channel_order": selected_channels,

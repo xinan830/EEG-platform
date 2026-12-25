@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 
-from app.core.recording_time import floor_sample
+from app.core.recording_time import analysis_samples
 from app.services.analysis.cortical_inputs import select_cortical_channels
 from app.models.connectivity import (
     ConnectivityEdge,
@@ -59,10 +59,11 @@ class ConnectivityService:
             else recording
         )
 
-        from .network_preparation import network_spec, validate_connectivity_band
+        from .network_preparation import network_provenance, network_spec, validate_connectivity_band
         prep_spec = network_spec(request)
         bad_spec, art_spec, rem_spec = prep_spec.bad_channels, prep_spec.artifact_rejection, prep_spec.artifact_removal
         validate_connectivity_band(request)
+        provenance_info = network_provenance(self._recordings, target_recording)
         prepared = self._offline_preprocessing.prepare_continuous(
             target_recording,
             low_hz=request.low_hz,
@@ -74,8 +75,9 @@ class ConnectivityService:
         check()
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
-        start_sample = floor_sample(request.start_s, sfreq)
-        end_sample = min(total_samples, start_sample + int(round(request.window_s * sfreq)))
+        start_sample, end_sample = analysis_samples(
+            request.start_s, sfreq, total_samples, window_s=request.window_s,
+        )
         if start_sample >= total_samples or end_sample <= start_sample:
             raise ConnectivityUnavailableError(
                 "WINDOW_OUT_OF_RANGE",
@@ -83,7 +85,6 @@ class ConnectivityService:
             )
 
         scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
-        provenance_info = self._recordings.analysis_signal_provenance(target_recording)
         storage_dir = getattr(self._recordings, "storage_dir", None)
         roles = resolve_recording_roles(storage_dir, target_recording) if (storage_dir is not None and hasattr(target_recording, "extension")) else ()
         selection = select_cortical_channels(
@@ -127,6 +128,7 @@ class ConnectivityService:
             artifact_peak_uv=artifact_limit_uv,
         )
 
+        coverage_end = start_sample + result.epoch_count * round(result.epoch_s * sfreq)
         effective_bad = bad_spec.normalized() if bad_spec is not None else BadChannelSpec()
         effective_artifact = art_spec.normalized() if art_spec is not None else ArtifactRejectionSpec()
         effective_removal = rem_spec.normalized() if rem_spec is not None else ArtifactRemovalSpec()
@@ -139,7 +141,7 @@ class ConnectivityService:
             requested_start_s=float(request.start_s),
             requested_end_s=float(request.start_s + request.window_s),
             effective_start_s=float(start_sample / sfreq),
-            effective_end_s=float(start_sample / sfreq + result.epoch_count * result.epoch_s),
+            effective_end_s=coverage_end / sfreq,
             original_sfreq_hz=sfreq,
             effective_sfreq_hz=sfreq,
             effective_channels=list(result.channels),
@@ -153,7 +155,8 @@ class ConnectivityService:
             unit=str(request.metric),
             quality_status="valid" if result.clean_epoch_count >= MIN_CLEAN_EPOCHS else "invalid",
             sample_start=start_sample,
-            sample_end=end_sample,
+            sample_end=coverage_end,
+            effective_clean_duration_s=result.clean_epoch_count * result.epoch_s,
         )
         return ConnectivityWindowResponse(
             recording_id=recording_id,
@@ -165,7 +168,7 @@ class ConnectivityService:
             requested_start_s=float(request.start_s),
             requested_window_s=float(request.window_s),
             actual_start_s=float(start_sample / sfreq),
-            actual_end_s=float(start_sample / sfreq + result.epoch_count * result.epoch_s),
+            actual_end_s=coverage_end / sfreq,
             sfreq_hz=sfreq,
             channels=list(result.channels),
             excluded_non_cortical_channels=excluded_non_cortical,

@@ -19,13 +19,19 @@ public sealed record RegisteredRecording(
     [property: JsonPropertyName("source_sha256")] string? SourceSha256,
     [property: JsonPropertyName("montage_catalogue")] IReadOnlyList<HistoricalMontageDescriptor>? MontageCatalogue = null);
 
+public sealed record HistoricalMontageFormula(
+    [property: JsonPropertyName("positive")] string Positive,
+    [property: JsonPropertyName("negative_kind")] string NegativeKind,
+    [property: JsonPropertyName("negative_labels")] IReadOnlyList<string> NegativeLabels);
+
 public sealed record HistoricalMontageOutput(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("label")] string Label,
     [property: JsonPropertyName("role")] string Role,
     [property: JsonPropertyName("unit")] string Unit,
     [property: JsonPropertyName("available")] bool Available,
-    [property: JsonPropertyName("unavailable_reason")] string? UnavailableReason);
+    [property: JsonPropertyName("unavailable_reason")] string? UnavailableReason,
+    [property: JsonPropertyName("formula")] HistoricalMontageFormula? Formula = null);
 
 public sealed record HistoricalMontageDescriptor(
     [property: JsonPropertyName("id")] string Id,

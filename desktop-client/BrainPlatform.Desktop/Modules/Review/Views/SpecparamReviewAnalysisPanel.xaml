@@ -57,7 +57,7 @@
                           SelectedValue="{Binding SpecparamAnalysis.SelectedWindowSeconds, UpdateSourceTrigger=PropertyChanged}"
                           IsEnabled="{Binding IsTimeWindowEditable}" Visibility="{Binding IsTimeWindowEditable, Converter={StaticResource BoolToVis}}"
                           Style="{StaticResource AnalysisHeaderComboBoxStyle}" MinWidth="64"
-                          ToolTip="以当前游标为中心的分析时间段" />
+                          ToolTip="从当前游标向前回看的分析时间段" />
             </StackPanel>
         </shared:AnalysisPanelShell.HeaderContent>
 

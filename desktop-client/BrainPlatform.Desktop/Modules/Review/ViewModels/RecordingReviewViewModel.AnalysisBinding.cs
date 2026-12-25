@@ -113,6 +113,7 @@ public sealed partial class RecordingReviewViewModel
         slot.TopomapCancellation?.Dispose();
         slot.TopomapCancellation = null;
         slot.PendingTopomap = Task.CompletedTask;
+        slot.SetTopomapFailure(null);
         if (slot.AlgorithmId == "rbp") RbpAnalysis.ClearTopomap();
         if (slot.AlgorithmId == "psd") PsdAnalysis.ClearTopomap();
 
@@ -143,7 +144,9 @@ public sealed partial class RecordingReviewViewModel
         if (!ReferenceEquals(sender, slot.Binding)) return;
         if (e.PropertyName == nameof(ReviewAnalysisBinding.IsLoading) && !sender.IsLoading)
         {
-            if (sender.LoadFailure is { } error) slot.ReportDispatchFailure(error);
+            if (sender.CurrentWindow is { Status: not "available" } window && ReviewInputNotice.ForWindow(window) is { } notice)
+                slot.ReportInputBlock(notice);
+            else if (sender.LoadFailure is { } error) slot.ReportDispatchFailure(error);
             else if (sender.CurrentWindow?.Status == "available")
             {
                 slot.ClearDispatchFailure();
@@ -176,6 +179,7 @@ public sealed partial class RecordingReviewViewModel
 
     private async Task RefreshRbpTopomapAsync(ReviewAnalysisCardViewModel slot)
     {
+        slot.SetTopomapFailure(null);
         slot.TopomapCancellation?.Cancel();
         slot.TopomapCancellation?.Dispose();
         var requestRevision = Interlocked.Increment(ref slot.TopomapRequestRevision);
@@ -204,9 +208,10 @@ public sealed partial class RecordingReviewViewModel
             if (result is null || !MatchesLockedRange(slot, result.WindowStartSeconds, result.WindowEndSeconds))
             {
                 RbpAnalysis.ClearTopomap();
-                RbpAnalysis.SetStatus("地形图不可用或返回区间与锁定区间不一致。");
+                slot.SetTopomapFailure("地形图不可用或返回区间与锁定区间不一致。");
                 return;
             }
+            slot.SetTopomapFailure(ReviewInputNotice.ForTopomap(result));
             if (RbpAnalysis.ApplyTopomapIfAvailable(result))
             {
                 // The topomap endpoint owns its actual EEG window. It can differ
@@ -233,8 +238,8 @@ public sealed partial class RecordingReviewViewModel
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
-            RbpAnalysis.SetStatus($"地形图读取失败：{exception.Message}");
             RbpAnalysis.ClearTopomap();
+            slot.SetTopomapFailure($"地形图读取失败：{exception.Message}");
         }
         finally { if (slot.TopomapRequestRevision == requestRevision) slot.AwaitingTopomap = false; }
     }
@@ -261,15 +266,14 @@ public sealed partial class RecordingReviewViewModel
             }
             else
             {
-                rbpSlot.AwaitingTopomap = false;
-                Interlocked.Increment(ref rbpSlot.TopomapRequestRevision);
-                rbpSlot.TopomapCancellation?.Cancel();
+                CancelTopomapRequest(rbpSlot);
             }
         }
     }
 
     private async Task RefreshPsdTopomapAsync(ReviewAnalysisCardViewModel slot)
     {
+        slot.SetTopomapFailure(null);
         slot.TopomapCancellation?.Cancel();
         slot.TopomapCancellation?.Dispose();
         var requestRevision = Interlocked.Increment(ref slot.TopomapRequestRevision);
@@ -299,9 +303,12 @@ public sealed partial class RecordingReviewViewModel
                 {
                     PsdAnalysis.ClearTopomap();
                     PsdAnalysis.SetTopomapStatus("地形图不可用或返回区间与锁定区间不一致。");
+                    slot.SetTopomapFailure(PsdAnalysis.StatusText);
                     return;
                 }
                 PsdAnalysis.ApplyTopomap(result);
+                slot.SetTopomapFailure(ReviewInputNotice.ForTopomap(result));
+                if (result.Status != "ready") return;
                 slot.AwaitingTopomap = false;
                 _ = NotifyLinkSourceChangedAsync("psd");
             }
@@ -311,12 +318,15 @@ public sealed partial class RecordingReviewViewModel
         {
             PsdAnalysis.ClearTopomap();
             PsdAnalysis.SetTopomapStatus($"PSD 地形图读取失败：{exception.Message}");
+            slot.SetTopomapFailure(PsdAnalysis.StatusText);
         }
         finally { if (slot.TopomapRequestRevision == requestRevision) slot.AwaitingTopomap = false; }
     }
 
     private void CancelTopomapRequest(ReviewAnalysisCardViewModel slot)
     {
+        slot.SetTopomapFailure(null);
+        slot.PendingTopomap = Task.CompletedTask;
         slot.AwaitingTopomap = false;
         Interlocked.Increment(ref slot.TopomapRequestRevision);
         slot.TopomapCancellation?.Cancel();

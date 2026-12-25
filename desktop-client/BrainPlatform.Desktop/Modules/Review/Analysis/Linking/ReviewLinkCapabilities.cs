@@ -53,7 +53,16 @@ public static class ReviewLinkCapabilities
             outcomes.Add(new("时间窗", LinkFieldResolutionStatus.Independent, "保持目标独立时间窗", "未勾选时间跟随"));
         }
 
-        if (requestedScope.HasFlag(LinkFieldScope.FrequencyBand))
+        if (targetPanelId == "specparam")
+        {
+            var range = runtime.CurrentLowHz is double low && runtime.CurrentHighHz is double high
+                ? string.Create(CultureInfo.InvariantCulture, $"（{low:0.##}–{high:0.##} Hz）") : "";
+            var peak = requestedScope.HasFlag(LinkFieldScope.FrequencyBand) && snapshot.Band?.PeakCenterHz is double pk
+                ? string.Create(CultureInfo.InvariantCulture, $"，参考峰 {pk:F1} Hz") : "";
+            outcomes.Add(new("频段", LinkFieldResolutionStatus.Independent, $"保留宽频拟合域{range}{peak}",
+                "不拿窄带替代 Specparam 拟合域与峰宽质量门"));
+        }
+        else if (requestedScope.HasFlag(LinkFieldScope.FrequencyBand))
         {
             var (bandOutcome, resolvedBand, bandBlock) = EvaluateBand(targetPanelId, snapshot, runtime);
             outcomes.Add(bandOutcome);
@@ -131,7 +140,7 @@ public static class ReviewLinkCapabilities
             case "dynamic_connectivity":
                 return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, $"锁定区间（滑窗 {runtime.SlidingWindowSeconds:F0}s / 步长 {runtime.SlidingStepSeconds:F0}s 独立）"), w, null);
             case "psd" or "rbp" or "stft":
-                return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, "按指定区间请求结果，输入一致时可复用缓存"), w, null);
+                return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, "按指定区间计算，不受浏览滑窗长度限制"), w, null);
             default:
                 return (new("时间窗", LinkFieldResolutionStatus.Applied, w.RangeLabel, "锁定来源时间窗"), w, null);
         }
@@ -166,12 +175,6 @@ public static class ReviewLinkCapabilities
 
             case "stft":
                 return (new("频段", LinkFieldResolutionStatus.Independent, "固定 1–50 Hz", "STFT 时频图保留自身 1–50 Hz 与窗长参数"), null, null);
-
-            case "specparam":
-                var desc = band.PeakCenterHz is double pk
-                    ? string.Create(CultureInfo.InvariantCulture, $"保留宽频拟合域（参考峰 {pk:F1} Hz）")
-                    : "保留宽频拟合域（2–40 Hz）";
-                return (new("频段", LinkFieldResolutionStatus.Independent, desc, "不拿窄带替代 Specparam 拟合域与峰宽质量门"), null, null);
 
             case "pac":
                 return (new("频段", LinkFieldResolutionStatus.Independent, "保留双频网格", "单频段不覆盖相位/幅值双频网格与 BH-FDR 校正族"), null, null);

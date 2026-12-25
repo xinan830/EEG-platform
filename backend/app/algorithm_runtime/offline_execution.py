@@ -63,6 +63,12 @@ def scientific_context_snapshot(
             key: value for key, value in signal_source.items() if key != "montage_label"
         }
 
+        # Both full runs and on-demand windows may persist terminal role failures.
+        # Only invalidate snapshots containing named channel-reference formulas.
+        if any(isinstance(row, dict) and str(row.get("negative_kind", "")).casefold() == "channel"
+               for row in signal_source.get("formulas") or ()):
+            normalized_signal_mapping["electrode_role_policy"] = "verified-common-negative-v1"
+
     context = {
         "sampling_rate_hz": float(sampling_rate_hz),
         "signal_mapping": normalized_signal_mapping,

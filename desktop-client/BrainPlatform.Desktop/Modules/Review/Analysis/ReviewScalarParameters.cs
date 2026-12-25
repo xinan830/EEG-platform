@@ -58,6 +58,10 @@ public sealed class ReviewScalarParameters(string algorithmId, string? primaryRo
             throw new ReviewInputMappingException("required_role_unavailable",
                 $"{AlgorithmId} 无法从当前导联配置映射角色 {secondaryRole}。", secondaryRole);
 
+        if (AlgorithmId == "brainbeat" && !AnalysisMontageEligibility.IsBrainbeatPair(montage, Channel, SecondaryChannel!))
+            throw new ReviewInputMappingException("required_role_unavailable",
+                "Brainbeat 必须选择同一参考的 Fz 和 Pz 通道。", "Fz/Pz");
+
         var sources = paired ? new[] { Channel, SecondaryChannel! } : [Channel];
         var config = new Dictionary<string, object?>
         {

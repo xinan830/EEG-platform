@@ -8,7 +8,7 @@ from typing import Callable, Mapping, Sequence
 
 import numpy as np
 
-from app.core.recording_time import floor_sample, sample_coordinate
+from app.core.recording_time import analysis_samples
 from app.scientific.primitives.connectivity import (
     BAND_LABELS,
     BAND_RANGES_HZ,
@@ -88,8 +88,7 @@ def generate_sample_grid(
         raise ValueError("start_s 和 end_s 必须为有限数值。")
     if not math.isfinite(window_s) or not math.isfinite(step_s):
         raise ValueError("window_s 和 step_s 必须为有限数值。")
-    req_start = max(0, math.ceil(sample_coordinate(float(start_s), sfreq_hz)))
-    req_end = total_samples if end_s is None else min(total_samples, floor_sample(float(end_s), sfreq_hz))
+    req_start, req_end = analysis_samples(start_s, sfreq_hz, total_samples, end_s=end_s)
     win_n = int(round(float(window_s) * sfreq_hz))
     step_n = max(1, int(round(float(step_s) * sfreq_hz)))
     if win_n < 2 or req_end - req_start < win_n:

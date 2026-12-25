@@ -164,6 +164,11 @@ public sealed class ReviewAnalysisCoordinator
             throw new InvalidOperationException("算法结果记录身份与分析快照不匹配，已拒绝绑定。");
         if (result.Window is not { } window || window.StartSample < 0 || window.EndSample <= window.StartSample)
             throw new InvalidOperationException("按需结果缺少有效的后端实际样本范围，已拒绝绑定。");
+        if (snapshot.ExactInterval is { } expected &&
+            (expected.StartSample != window.StartSample || expected.EndSample != window.EndSample ||
+             result.CursorSample != expected.EndSample || snapshot.CursorSample != expected.EndSample ||
+             result.WindowStartSeconds != expected.StartSeconds || result.WindowEndSeconds != expected.EndSeconds))
+            throw new InvalidOperationException($"返回结果与指定区间 {expected.RangeLabel} 不一致，已拒绝绑定。");
         if (result.Status == "available" && result.CursorSample < window.EndSample)
             throw new InvalidOperationException("算法结果游标早于实际窗口结束位置，已拒绝绑定。");
         if (result.BackendIdentity is { ValueKind: JsonValueKind.Object } identity &&

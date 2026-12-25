@@ -15,6 +15,7 @@ from app.algorithm_runtime.contracts import (
 from app.algorithm_runtime.parameter_schema import AlgorithmParameter, ParameterOption, ParameterSchema
 from app.algorithms.spectral_snapshot import spectral_execution_snapshot
 from app.algorithm_runtime.windows import build_dynamic_analysis_frames, execute_ordered_frames
+from app.core.recording_time import covers_duration
 from app.scientific.contracts.types import SampleRange
 from app.scientific.contracts.spectrogram import stft_context_s
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
@@ -112,7 +113,7 @@ class StftAlgorithm(StftWindowCapability):
             raise ValueError(f"未知原始通道: {config.channel}")
         if config.end_s > float(recording.duration_s):
             raise ValueError("STFT 分析范围超出记录时长")
-        if config.end_s - config.start_s < 4.0:
+        if not covers_duration(config.start_s, config.end_s, 4.0):
             raise ValueError("STFT 分析区间至少需要 4 秒")
         return AlgorithmInputs(
             recording_id=str(getattr(recording, "id", "unknown")), channel=selected,

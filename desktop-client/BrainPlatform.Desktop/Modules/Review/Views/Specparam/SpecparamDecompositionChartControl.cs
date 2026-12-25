@@ -270,10 +270,24 @@ public sealed class SpecparamDecompositionChartControl : FrameworkElement
         var tip = $"{freqs[idx]:F1} Hz · 观测 {ch.OriginalLog10[idx]:F2} · 1/f {ch.AperiodicLog10[idx]:F2} · 周期残差 {ch.FlattenedLog10[idx]:+0.00;-0.00;0.00}";
         var ft = new FormattedText(tip, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface("Segoe UI"), 10, Brush("#0F172A"), dpi);
-        var boxX = Math.Clamp(cx + 8, topRect.X + 4, topRect.Right - ft.Width - 16);
-        var box = new Rect(boxX, topRect.Y + 4, ft.Width + 12, ft.Height + 6);
+        var box = LayoutHoverLabel(topRect, cx, ft);
+        if (box.IsEmpty) return;
         dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(238, 255, 255, 255)), Pen("#94A3B8", 1.0), box, 4, 4);
         dc.DrawText(ft, new Point(box.X + 6, box.Y + 3));
+    }
+
+    internal static Rect LayoutHoverLabel(Rect plot, double cursorX, FormattedText text)
+    {
+        // Allow 4 DIP on each side of the box and 6 DIP of horizontal padding.
+        var available = plot.Width - 20;
+        if (available <= 0) return Rect.Empty;
+        if (text.Width > available) text.MaxTextWidth = available;
+        var width = text.Width + 12;
+        var height = text.Height + 6;
+        var left = plot.Left + 4;
+        var right = plot.Right - width - 4;
+        if (right < left || height + 8 > plot.Height) return Rect.Empty;
+        return new Rect(Math.Clamp(cursorX + 8, left, right), plot.Top + 4, width, height);
     }
 
     private void DrawPeakLabels(
@@ -299,6 +313,7 @@ public sealed class SpecparamDecompositionChartControl : FrameworkElement
 
             var width = text.Width + 8;
             var height = text.Height + 4;
+            if (width + 4 > rect.Width || height + 4 > rect.Height) continue;
             var centerX = MapX(peak.CenterFreqHz, rect, fMin, fMax);
             var x = Math.Clamp(centerX - width * 0.5, rect.X + 2, rect.Right - width - 2);
             var curveY = MapY(localMax, rect, minY, maxY);

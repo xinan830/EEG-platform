@@ -134,8 +134,6 @@ class OfficialAlgorithmRunConfig(BaseModel):
                 raise ValueError("numerator band must satisfy high_hz > low_hz")
             if self.denominator_high_hz <= self.denominator_low_hz:
                 raise ValueError("denominator band must satisfy high_hz > low_hz")
-        if self.mode == "dynamic" and self.time.end_s - self.time.start_s < 4.0:
-            raise ValueError("dynamic official analysis requires at least 4 seconds")
         return self
 
     def runtime_config(self) -> dict[str, Any]:

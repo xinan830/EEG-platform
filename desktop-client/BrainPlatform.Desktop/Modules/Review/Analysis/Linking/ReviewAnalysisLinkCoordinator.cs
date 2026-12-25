@@ -39,7 +39,10 @@ public sealed class ReviewAnalysisLinkCoordinator
         GetTargetState(id) is { SourcePanelId: var source, HasLockedTime: true, FrozenBySourceClose: false } &&
         source == id && targetStates.Values.Any(s => s.FollowsTime && s.SourcePanelId == id);
 
+    internal string? CursorSessionOwner { get; set; }
+
     internal bool IsCursorDriven(ReviewTargetLinkState state) =>
+        state.SourcePanelId == CursorSessionOwner ||
         (state.FollowsTime || state.TargetPanelId == state.SourcePanelId) && IsMovingSource(state.SourcePanelId);
 
     internal string BannerFor(ReviewTargetLinkState state)

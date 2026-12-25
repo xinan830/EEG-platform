@@ -71,8 +71,8 @@ public sealed partial class RecordingReviewViewModelTests
             await vm.RestoreSavedSyncLayoutAsync(store);
             var restored = vm.LinkCoordinator.GetTargetState("connectivity")?.LockedWindow;
             Assert.NotNull(restored);
-            Assert.Equal(110, restored.StartSeconds);
-            Assert.Equal(130, restored.EndSeconds);
+            Assert.Equal(100, restored.StartSeconds);
+            Assert.Equal(120, restored.EndSeconds);
             Assert.False(vm.GetOpenSlot("connectivity")!.IsFollowCursorEnabled);
         }
         finally { File.Delete(file); }
@@ -117,7 +117,7 @@ public sealed partial class RecordingReviewViewModelTests
             vm.TogglePlayback();
         }
         await WaitForCursorStateAsync(() => vm.LinkCoordinator.GetTargetState("rbp")?.LockedWindow?.DurationSeconds == 20);
-        Assert.Equal(50, vm.LinkCoordinator.GetTargetState("rbp")!.LockedWindow!.StartSeconds);
+        Assert.Equal(40, vm.LinkCoordinator.GetTargetState("rbp")!.LockedWindow!.StartSeconds);
         Assert.Equal(2, client.Calls);
     }
 
@@ -246,15 +246,15 @@ public sealed partial class RecordingReviewViewModelTests
         foreach (var id in new[] { "psd", "rbp", "source_localization", "connectivity" })
         {
             var window = vm.CaptureLinkSnapshot(id).Window;
-            Assert.Equal(50, window.StartSeconds);
-            Assert.Equal(70, window.EndSeconds);
+            Assert.Equal(40, window.StartSeconds);
+            Assert.Equal(60, window.EndSeconds);
         }
-        Assert.Equal(50, Assert.Single(client.SourceRequests).StartSeconds);
+        Assert.Equal(40, Assert.Single(client.SourceRequests).StartSeconds);
         Assert.Equal(20, client.LastRequest!.WindowSeconds);
         Assert.Equal("alpha", client.LastRequest.Band);
         await vm.SeekAsync(110);
-        await WaitForCursorStateAsync(() => client.LastRequest?.StartSeconds == 100 &&
-            client.SourceRequests.Last().EndSeconds == 120);
+        await WaitForCursorStateAsync(() => client.LastRequest?.StartSeconds == 90 &&
+            client.SourceRequests.Last().EndSeconds == 110);
     }
 
     [Fact]
@@ -267,7 +267,8 @@ public sealed partial class RecordingReviewViewModelTests
         var snap = vm.CaptureLinkSnapshot("rbp");
         var info = vm.BuildTargetRuntimeInfo("connectivity");
         Assert.False(ReviewLinkCapabilities.EvaluateTarget("connectivity", snap, info, LinkFieldScope.FocusChannel).CanApply);
-        Assert.True(ReviewPanelCursorPolicy.IsCursorOutsideResultRange(70, 50, 70));
+        Assert.True(ReviewPanelCursorPolicy.IsCursorOutsideResultRange(70.001, 50, 70));
+        Assert.False(ReviewPanelCursorPolicy.IsCursorOutsideResultRange(70, 50, 70));
         Assert.False(ReviewPanelCursorPolicy.IsCursorOutsideResultRange(50, 50, 70));
         Assert.True(ReviewPanelCursorPolicy.IsCursorOutsideResultRange(49.999, 50, 70));
     }

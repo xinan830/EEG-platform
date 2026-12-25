@@ -1,0 +1,108 @@
+<Window x:Class="BrainPlatform.Desktop.Modules.Review.Views.ReviewSessionEditor"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="多算法联动分析" Width="688" Height="592" MinWidth="420" MinHeight="360"
+        WindowStartupLocation="CenterOwner" Background="White" Foreground="#162C49"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <ResourceDictionary Source="ReviewSessionEditorStyles.xaml"/>
+    </Window.Resources>
+    <DockPanel Background="White">
+        <Border DockPanel.Dock="Bottom" BorderBrush="#E2E9F2" BorderThickness="0,1,0,0" Padding="20,13">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <Button Content="取消" IsCancel="True" Style="{StaticResource Action}"/>
+                    <Button x:Name="Confirm" Content="应用分析" IsDefault="True" Click="Apply" Margin="10,0,0,0"
+                            Style="{StaticResource Action}" Background="{StaticResource Accent}" Foreground="White"
+                            BorderBrush="#1752CD" FontWeight="SemiBold"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <WrapPanel>
+                        <TextBlock x:Name="Status" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,5,0"/>
+                        <TextBlock x:Name="RangeSummary" Style="{StaticResource Caption}" Margin="0,0,6,0"/>
+                        <Button x:Name="Details" Style="{StaticResource Link}" Content="执行明细" Click="ToggleDetails"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="Error" Foreground="#AC3F17" FontSize="12" TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <Trigger Property="Text" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <ScrollViewer x:Name="Body" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <Border Background="#F6F9FD" BorderThickness="0,0,0,1" BorderBrush="#E2E9F2" Padding="22,16,22,15">
+                    <StackPanel>
+                        <DockPanel>
+                            <Border DockPanel.Dock="Right" CornerRadius="7" Background="#E6EDF6" Padding="3">
+                                <UniformGrid Rows="1">
+                                    <RadioButton x:Name="FixedMode" Style="{StaticResource Mode}" Content="固定区间"
+                                                 ToolTip="游标移动时保留当前区间"/>
+                                    <RadioButton x:Name="Follow" Style="{StaticResource Mode}" Content="跟随游标"
+                                                 ToolTip="以游标为终点，按当前时长向前回看"/>
+                                </UniformGrid>
+                            </Border>
+                            <Path Stroke="{StaticResource Accent}" StrokeThickness="1.8" StrokeLineJoin="Round"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"
+                                  Data="M1,1 V17 M19,1 V17 M1,9 H5 L8,4 L12,14 L15,9 H19" Margin="0,0,9,0"/>
+                            <TextBlock Style="{StaticResource Section}" Text="分析区间"/>
+                            <TextBlock x:Name="ModeHint" Style="{StaticResource Caption}" Margin="12,0,0,0"/>
+                        </DockPanel>
+                        <UniformGrid Rows="1" Margin="-6,10,-6,0">
+                            <StackPanel Margin="6,0">
+                                <TextBlock Text="起点" Style="{StaticResource Caption}" Margin="0,0,0,5"/>
+                                <TextBox x:Name="Start" AutomationProperties.Name="起点（秒）" Style="{StaticResource Seconds}"/>
+                            </StackPanel>
+                            <StackPanel Margin="6,0">
+                                <TextBlock Text="终点" Style="{StaticResource Caption}" Margin="0,0,0,5"/>
+                                <TextBox x:Name="Stop" AutomationProperties.Name="终点（秒）" Style="{StaticResource Seconds}"/>
+                            </StackPanel>
+                            <StackPanel Margin="6,0">
+                                <TextBlock Text="时长" Style="{StaticResource Caption}" Margin="0,0,0,5"/>
+                                <TextBox x:Name="Span" AutomationProperties.Name="时长（秒）" Style="{StaticResource Seconds}"/>
+                            </StackPanel>
+                        </UniformGrid>
+                        <WrapPanel Margin="0,14,0,3">
+                            <TextBlock Text="共享频段" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                            <TextBlock Text="仅同步支持该频段的算法" Style="{StaticResource Caption}"/>
+                        </WrapPanel>
+                        <ListBox x:Name="Band" AutomationProperties.Name="共享频段" Margin="-3,0" Padding="0"
+                                 Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource Frequency}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="6" SizeChanged="BandLayoutChanged"/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                        </ListBox>
+                        <TextBlock x:Name="Inputs" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                    </StackPanel>
+                </Border>
+                <StackPanel Margin="22,15,22,12">
+                    <DockPanel Margin="0,0,-6,8">
+                        <Button x:Name="Clear" DockPanel.Dock="Right" Content="清空" Style="{StaticResource Link}" Click="ClearSelection"/>
+                        <Button x:Name="SelectAll" DockPanel.Dock="Right" Content="全选" Style="{StaticResource Link}" Click="SelectEverything"/>
+                        <Path Stroke="{StaticResource Accent}" StrokeThickness="1.6" VerticalAlignment="Center"
+                              Data="M1,1 H8 V8 H1 Z M11,1 H18 V8 H11 Z M1,11 H8 V18 H1 Z M11,11 H18 V18 H11 Z"
+                              Margin="0,0,10,0"/>
+                        <TextBlock Style="{StaticResource Section}" Text="参与算法"/>
+                        <TextBlock x:Name="Count" Style="{StaticResource Caption}" Margin="10,0,0,0"/>
+                    </DockPanel>
+                    <UniformGrid x:Name="Choices" Columns="3" Margin="-4,0" SizeChanged="AlgorithmLayoutChanged"/>
+                    <Border x:Name="DetailPanel" Background="#F6F9FD" CornerRadius="6" Margin="0,10,0,0"
+                            Padding="12,8" Visibility="Collapsed">
+                        <TextBlock x:Name="Preview" Foreground="{StaticResource Muted}" TextWrapping="Wrap" LineHeight="22" FontSize="12"/>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

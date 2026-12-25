@@ -12,14 +12,14 @@ import numpy as np
 
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
 from app.scientific.contracts.types import TransformPaddingEvidence
-from app.scientific.electrodes.roles import PosteriorRoiPlan, resolve_posterior_roi, synthesize_posterior_roi_signals
+from app.scientific.electrodes.roles import PosteriorRoiPlan, synthesize_posterior_roi_signals
 from app.scientific.primitives import (
     BatchStrictSpectra, SpectralEstimate, band_power, default_scientific_workers,
     estimate_strict_spectra_batch,
 )
 from app.scientific.quality import SpectralQualityGateError
 from app.services.analysis.analysis_input_validation import validate_recording_analysis_input
-from app.services.analysis.posterior_roi_source import _offline_role_matcher
+from app.services.analysis.posterior_roi_source import resolve_offline_roi
 from app.services.analysis.spectrum_contract import FREQUENCY_BANDS, POWERLINE_NOTCH_Q, validate_spectrum_request
 
 _TRANSFORM_PADDING_DICT = TransformPaddingEvidence().as_dict()
@@ -32,11 +32,7 @@ _UNITS_META = {"psd": "uV^2/Hz", "absolute_power": "uV^2", "relative_power": "ra
 
 def resolve_batch_posterior_roi(context: Any, preferred_channel: str | None) -> PosteriorRoiPlan:
     """Resolve posterior ROI channel plan once per dynamic run."""
-    return resolve_posterior_roi(
-        context.channel_names,
-        preferred_channel=preferred_channel,
-        role_matcher=_offline_role_matcher(context),
-    )
+    return resolve_offline_roi(context, preferred_channel)
 
 
 @dataclass(frozen=True)

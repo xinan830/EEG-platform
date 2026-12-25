@@ -234,12 +234,13 @@ public sealed partial class ReviewAnalysisBinding : INotifyPropertyChanged, IAsy
             linked.Token.ThrowIfCancellationRequested();
             if (result is null || !IsCurrent(generation, linked)) return;
             var bindStarted = Stopwatch.GetTimestamp();
-            if (result.Status == "failed") LoadFailure = $"{coordinator.AlgorithmDisplayName} 窗口计算失败。";
+            var notice = ReviewInputNotice.ForWindow(result);
+            if (result.Status == "failed") LoadFailure = notice ?? $"{coordinator.AlgorithmDisplayName} 窗口计算失败。";
             CurrentWindow = result;
             AlgorithmWindowPerformanceDiagnostics.RecordResultBound(
                 recordingId, coordinator.AlgorithmId, result.Window?.WindowId, sample,
                 AlgorithmWindowPerformanceDiagnostics.ElapsedMilliseconds(loadStarted));
-            StatusText = result.Status switch
+            StatusText = notice ?? result.Status switch
             {
                 "available" => $"{coordinator.AlgorithmDisplayName} 窗口已更新。",
                 "insufficient_data" => "当前窗口数据不足。",

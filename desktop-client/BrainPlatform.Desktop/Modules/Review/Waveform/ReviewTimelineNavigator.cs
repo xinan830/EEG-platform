@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 using BrainPlatform.Desktop.Modules.Review.Preprocessing;
 
 namespace BrainPlatform.Desktop.Modules.Review.Waveform;
@@ -38,6 +39,10 @@ public sealed class ReviewTimelineNavigator : FrameworkElement
 
     public static readonly DependencyProperty ArtifactMarkersProperty =
         DependencyProperty.Register(nameof(ArtifactMarkers), typeof(IReadOnlyList<ArtifactTimelineMarker>), typeof(ReviewTimelineNavigator),
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty LinkedWindowHighlightProperty =
+        DependencyProperty.Register(nameof(LinkedWindowHighlight), typeof(ReviewWaveformLinkHighlight), typeof(ReviewTimelineNavigator),
             new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
     private const double DragStartThresholdDips = 3d;
@@ -96,6 +101,12 @@ public sealed class ReviewTimelineNavigator : FrameworkElement
         set => SetValue(ArtifactMarkersProperty, value);
     }
 
+    public ReviewWaveformLinkHighlight? LinkedWindowHighlight
+    {
+        get => (ReviewWaveformLinkHighlight?)GetValue(LinkedWindowHighlightProperty);
+        set => SetValue(LinkedWindowHighlightProperty, value);
+    }
+
     protected override void OnRender(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
@@ -114,6 +125,24 @@ public sealed class ReviewTimelineNavigator : FrameworkElement
         var trackY = Math.Max(1, height - 3);
         var linePen = new Pen(new SolidColorBrush(Color.FromRgb(37, 99, 235)), 2);
         drawingContext.DrawLine(linePen, new Point(0, trackY), new Point(width, trackY));
+
+        if (LinkedWindowHighlight is { } hl && hl.EndSeconds > hl.StartSeconds && DurationSeconds > 0)
+        {
+            var x1 = Math.Clamp(hl.StartSeconds / DurationSeconds, 0, 1) * width;
+            var x2 = Math.Clamp(hl.EndSeconds / DurationSeconds, 0, 1) * width;
+            var w = Math.Max(4.0, x2 - x1);
+            var bandTop = Math.Max(1, trackY - 10);
+            drawingContext.DrawRoundedRectangle(
+                new SolidColorBrush(Color.FromArgb(64, 37, 99, 235)),
+                null,
+                new Rect(x1, bandTop, w, Math.Max(2, trackY - bandTop)),
+                2.0,
+                2.0);
+            drawingContext.DrawRectangle(
+                new SolidColorBrush(Color.FromRgb(37, 99, 235)),
+                null,
+                new Rect(x1, Math.Max(1, trackY - 2), w, 2.0));
+        }
 
         if (ArtifactMarkers is { Count: > 0 } markers && DurationSeconds > 0)
         {

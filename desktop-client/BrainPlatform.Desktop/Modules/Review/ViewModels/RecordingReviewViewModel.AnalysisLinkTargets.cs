@@ -86,7 +86,7 @@ public sealed partial class RecordingReviewViewModel
         if (LinkCoordinator.GetTargetState(targetId) != state || slot.IsClosed) return;
         if (CanFreezeDisplayedResult(slot))
             slot.AppliedResultDigest = preview.TargetInputDigest;
-        else if (!slot.SupportsWindowCursorControl && state.HasLockedTime && !slot.IsAnalysisLoading)
+        else if (!slot.DispatchFailed && !slot.SupportsWindowCursorControl && state.HasLockedTime && !slot.IsAnalysisLoading)
             slot.ReportDispatchFailure(SourceFailureMessage(targetId));
     }
 

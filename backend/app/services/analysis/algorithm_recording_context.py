@@ -61,6 +61,13 @@ class _RecordingAlgorithmContext:
             self._access_session.close()
             self._access_session = None
 
+    def common_channel_sites(self) -> dict[str, str]:
+        """Verify the complete selected snapshot before algorithm channel selection."""
+        from app.scientific.electrodes.common_reference import common_channel_sites
+
+        source = self._recordings.analysis_signal_provenance(self._recording)
+        return common_channel_sites(source.get("formulas"))
+
     def signal_source_identity(self) -> tuple[str, str]:
         """Bind a source request to its immutable raw or montage identity."""
         source = self._recordings.analysis_signal_provenance(self._recording)

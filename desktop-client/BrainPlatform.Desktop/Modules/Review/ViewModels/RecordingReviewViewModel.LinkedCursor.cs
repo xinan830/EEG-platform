@@ -11,7 +11,12 @@ public sealed partial class RecordingReviewViewModel
 
     private void CancelLinkedSourceMotionsForDrag()
     {
-        foreach (var source in LinkDispatch.Moving)
+        var sources = LinkDispatch.Moving
+            .Concat(LinkCoordinator.SnapshotAllStates().Values
+                .Where(state => LinkCoordinator.IsMovingSource(state.SourcePanelId))
+                .Select(state => state.SourcePanelId))
+            .Distinct(StringComparer.Ordinal);
+        foreach (var source in sources)
         {
             InvalidateLinkedSourceMotion(source);
             if (GetOpenSlot(source) is not { } slot || source is not ("rbp" or "psd" or "stft")) continue;
@@ -28,13 +33,14 @@ public sealed partial class RecordingReviewViewModel
     {
         if (!IsCrossPanelLinkingEnabled || isDisposing || IsPlaying || isTimelineDragging ||
             LinkCoordinator.IsProgrammaticSyncActive || Preprocessing.AreScientificInputsBlocked) return;
+        _ = AdvanceSessionAsync();
         var states = LinkCoordinator.SnapshotAllStates();
         foreach (var group in states.Values.Where(s => s.FollowsTime).GroupBy(s => s.SourcePanelId))
         {
             if (!LinkCoordinator.IsMovingSource(group.Key) ||
                 LinkCoordinator.GetTargetState(group.Key) is not { LockedWindow: { } window } root ||
                 GetOpenSlot(group.Key) is not { IsClosed: false } slot) continue;
-            var moved = window.CenterAt(PositionSeconds, DurationSeconds);
+            var moved = window.MoveToCursor(PositionSeconds, DurationSeconds);
             if (moved == window)
             {
                 if (LinkDispatch.IsMoving(group.Key)) continue;

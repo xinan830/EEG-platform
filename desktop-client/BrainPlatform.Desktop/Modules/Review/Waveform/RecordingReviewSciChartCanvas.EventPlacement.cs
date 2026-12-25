@@ -12,6 +12,8 @@ public sealed partial class RecordingReviewSciChartCanvas
     private readonly Canvas eventPreviewLayer = new() { IsHitTestVisible = false };
     private readonly Line eventPreviewLine = new() { StrokeThickness = 2, StrokeDashArray = new DoubleCollection { 4, 2 } };
     private readonly TextBlock eventPreviewLabel = new() { Background = Brushes.White, FontSize = 11, Padding = new Thickness(4, 2, 4, 2) };
+    private readonly Border sessionBox = new() { Background = Brushes.DodgerBlue, Opacity = 0.18, IsHitTestVisible = false };
+    private (double X, double Seconds)? sessionDrag;
     private RecordingEvent? pressedEvent;
     private Point eventDragOrigin;
     private double eventDragOffsetSeconds;
@@ -23,6 +25,11 @@ public sealed partial class RecordingReviewSciChartCanvas
         eventPreviewLayer.Children.Add(eventPreviewLine);
         eventPreviewLayer.Children.Add(eventPreviewLabel);
         chartHost.Children.Add(eventPreviewLayer);
+        chartHost.LostMouseCapture += (_, _) =>
+        {
+            sessionDrag = null;
+            eventPreviewLayer.Children.Remove(sessionBox);
+        };
         chartHost.PreviewMouseLeftButtonDown += OnEventPointerDown;
         chartHost.PreviewMouseLeftButtonUp += OnEventPointerUp;
         chartHost.PreviewMouseMove += OnEventPointerMove;
@@ -100,6 +107,20 @@ public sealed partial class RecordingReviewSciChartCanvas
         if (DataContext is not RecordingReviewViewModel model || eventPointerCommitPending) return;
         var point = e.GetPosition(chartHost);
         if (!EventPlotArea().Contains(point)) return;
+        if (Keyboard.Modifiers == ModifierKeys.Shift && !model.IsEventPlacementActive &&
+            model.IsCrossPanelLinkingEnabled && xAxis.VisibleRange is DoubleRange range &&
+            ReviewEventPlotCoordinates.TryGetSeconds(EventPlotArea(), point, range.Min, range.Max, out var seconds))
+        {
+            if (model.IsPlaying) model.TogglePlayback();
+            e.Handled = true;
+            if (!chartHost.CaptureMouse()) return;
+            sessionDrag = (point.X, seconds);
+            sessionBox.Width = 0;
+            sessionBox.Height = EventPlotArea().Height;
+            Canvas.SetTop(sessionBox, EventPlotArea().Top);
+            eventPreviewLayer.Children.Add(sessionBox);
+            return;
+        }
         var target = FindEventTarget(e.OriginalSource as DependencyObject);
         if (model.EventPlacementMode == ReviewEventPlacementMode.Move && target is not null &&
             target.Id == model.SelectedRecordingEvent?.Id && BeginEventMarkerDrag(target, point))
@@ -129,6 +150,14 @@ public sealed partial class RecordingReviewSciChartCanvas
         if (DataContext is not RecordingReviewViewModel model || eventPointerCommitPending) return;
         try
         {
+            if (sessionDrag is { } drag)
+            {
+                var x = Math.Clamp(e.GetPosition(chartHost).X, EventPlotArea().Left, EventPlotArea().Right);
+                Canvas.SetLeft(sessionBox, Math.Min(x, drag.X));
+                sessionBox.Width = Math.Abs(x - drag.X);
+                e.Handled = true;
+                return;
+            }
             if (pressedEvent is not null && e.LeftButton == MouseButtonState.Pressed)
             {
                 MoveEventMarkerDrag(e.GetPosition(chartHost));
@@ -141,6 +170,17 @@ public sealed partial class RecordingReviewSciChartCanvas
 
     private async void OnEventPointerUp(object sender, MouseButtonEventArgs e)
     {
+        if (sessionDrag is { } drag)
+        {
+            e.Handled = true;
+            var point = e.GetPosition(chartHost);
+            chartHost.ReleaseMouseCapture();
+            if (DataContext is RecordingReviewViewModel vm && xAxis.VisibleRange is DoubleRange range &&
+                Math.Abs(point.X - drag.X) > 3 &&
+                ReviewEventPlotCoordinates.TryGetSeconds(EventPlotArea(), point, range.Min, range.Max, out var end))
+                vm.SelectSessionRange(drag.Seconds, end);
+            return;
+        }
         if (pressedEvent is null || eventPointerCommitPending) return;
         e.Handled = true;
         eventPointerCommitPending = true;

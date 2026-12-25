@@ -310,7 +310,7 @@ public sealed partial class RecordingReviewViewModelTests
     }
 
     [Fact]
-    public void SpecparamReviewAnalysisPanel_InstantiatesWithoutMissingResources()
+    public void SpecparamReviewAnalysisPanel_LoadsAndFitsHoverTextInNarrowPlots()
     {
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -319,6 +319,19 @@ public sealed partial class RecordingReviewViewModelTests
             {
                 var panel = new SpecparamReviewAnalysisPanel();
                 Assert.NotNull(panel);
+                var text = new System.Windows.Media.FormattedText(
+                    "12.0 Hz · 观测 -10.15 · 1/f -10.34 · 周期残差 +0.19",
+                    System.Globalization.CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight,
+                    new System.Windows.Media.Typeface("Segoe UI"), 10, System.Windows.Media.Brushes.Black, 1.5);
+                var plot = new System.Windows.Rect(52, 22, 140, 110);
+                Assert.True(text.Width > plot.Width);
+                var box = BrainPlatform.Desktop.Modules.Review.Views.Specparam.SpecparamDecompositionChartControl
+                    .LayoutHoverLabel(plot, plot.Right, text);
+                Assert.False(box.IsEmpty);
+                Assert.True(plot.Contains(box));
+                plot.Height = 15;
+                Assert.True(BrainPlatform.Desktop.Modules.Review.Views.Specparam.SpecparamDecompositionChartControl
+                    .LayoutHoverLabel(plot, plot.Left, text).IsEmpty);
             }
             catch (Exception ex)
             {
