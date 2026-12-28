@@ -94,8 +94,10 @@ def control_waveform_playback(session_id: str, payload: WaveformPlaybackControl,
 async def waveform_playback_events(session_id: str, websocket: WebSocket) -> None:
     await websocket.accept()
     service: WaveformPlaybackService = websocket.app.state.waveform_playback_service
+    session_found = False
     try:
         session = service.require(session_id)
+        session_found = True
         while True:
             message = await session.next_message()
             if isinstance(message, bytes):
@@ -107,3 +109,8 @@ async def waveform_playback_events(session_id: str, websocket: WebSocket) -> Non
         await websocket.close(code=4404)
     except WebSocketDisconnect:
         return
+    finally:
+        if session_found:
+            close_session = getattr(service, "close_session", None)
+            if callable(close_session):
+                close_session(session_id)

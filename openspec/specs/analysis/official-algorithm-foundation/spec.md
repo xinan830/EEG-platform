@@ -1,7 +1,8 @@
 # analysis/official-algorithm-foundation Specification
 
 ## Purpose
-TBD - created by archiving change add-official-algorithm-parameter-contract. Update Purpose after archive.
+Define the execution and result conventions shared by official algorithms.
+
 ## Requirements
 ### Requirement: Execute only registered official modules
 
@@ -89,8 +90,10 @@ and quality policy. Quality SHALL be represented in three layers:
 provide a stable status, reason list, and metrics. Shared quality checks SHALL
 identify non-finite samples, missing samples, amplitude anomalies, clipping,
 and flatline where applicable; algorithm modules MAY add stricter gates.
-Rejected scientific values SHALL be unavailable with a stable reason and SHALL
-never be replaced by zero.
+
+#### Scenario: Reject a measurement
+- **WHEN** a result fails the scientific quality gate
+- **THEN** Rejected scientific values SHALL be unavailable with a stable reason and SHALL never be replaced by zero.
 
 #### Scenario: Window contains a gap
 
@@ -131,12 +134,12 @@ request and SHALL use the same Runtime and provenance path.
 Every official module SHALL declare an `output_schema` containing one typed,
 unit-bearing declaration per output field, including shape and meaning where
 applicable. A single module-level output unit SHALL not be used to describe
-multi-value or multi-axis results. An official module that exposes completed
-full-run windows SHALL also declare the shared result descriptor: scientific
-array names, axis names and units, channel-order semantics, absolute versus
-relative time semantics, required provenance fields, and compatibility versions.
-The generic full-run reader SHALL consume this descriptor instead of branching
-on concrete algorithm IDs.
+multi-value or multi-axis results.
+
+#### Scenario: Read a completed window
+- **WHEN** a module supports window reads from completed runs
+- **THEN** An official module that exposes completed full-run windows SHALL also declare the shared result descriptor: scientific array names, axis names and units, channel-order semantics, absolute versus relative time semantics, required provenance fields, and compatibility versions.
+- **AND** The generic full-run reader SHALL consume this descriptor instead of branching on concrete algorithm IDs.
 
 #### Scenario: Inspect a time-frequency result
 
@@ -187,10 +190,12 @@ Every official algorithm SHALL declare support status for full dynamic
 analysis, on-demand dynamic analysis, and combined on-demand preview plus
 background full analysis. It SHALL declare full-result-to-preview projection
 and on-demand-result-to-full reuse independently, including exact identity and
-window conditions or an explicit unsupported/unvalidated status. The platform
-SHALL manage these declarations and strategy gating consistently without
-assuming identical support across algorithms. This management metadata SHALL
-NOT contain or replace the algorithm's scientific formula.
+window conditions or an explicit unsupported/unvalidated status.
+
+#### Scenario: Keep scheduling independent of formulas
+- **WHEN** the platform manages execution strategies
+- **THEN** The platform SHALL manage these declarations and strategy gating consistently without assuming identical support across algorithms.
+- **AND** This management metadata SHALL NOT contain or replace the algorithm's scientific formula.
 
 #### Scenario: Inspect dynamic capabilities
 
@@ -250,12 +255,12 @@ The platform SHALL provide a deterministic completeness check for every
 official algorithm module across the backend catalog and supported client
 integration points. The check SHALL identify missing identity, parameters,
 capabilities, output declarations, result handling, or required validation
-coverage before an algorithm is considered ready for release. For each
-strategy and reuse direction, the check SHALL distinguish implementation
-status from validation status; a declared or implemented capability without
-required evidence SHALL remain unvalidated and SHALL NOT be reported as
-release-ready. Missing items SHALL identify the algorithm ID, integration
-layer, and exact declaration, registration, test, or evidence item required.
+coverage before an algorithm is considered ready for release.
+
+#### Scenario: Report missing capabilities
+- **WHEN** the platform checks the official catalog
+- **THEN** For each strategy and reuse direction, the check SHALL distinguish implementation status from validation status; a declared or implemented capability without required evidence SHALL remain unvalidated and SHALL NOT be reported as release-ready.
+- **AND** Missing items SHALL identify the algorithm ID, integration layer, and exact declaration, registration, test, or evidence item required.
 
 #### Scenario: Validate a complete official algorithm
 

@@ -4,12 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import Request
-from fastapi.responses import JSONResponse
-
-from app.core.api_contract import error_response
-
-
 RETIRED_ALGORITHM_ERROR_CODE = "RETIRED_ALGORITHM_UNAVAILABLE"
 
 
@@ -45,7 +39,3 @@ def retired_algorithm_error(algorithm_id: str) -> dict[str, object]:
         "stage": "availability",
         "details": {"algorithm_id": algorithm_id},
     }
-
-
-async def retired_algorithm_exception_handler(request: Request, exc: RetiredAlgorithmUnavailableError) -> JSONResponse:
-    return error_response(request, 410, RETIRED_ALGORITHM_ERROR_CODE, str(exc))

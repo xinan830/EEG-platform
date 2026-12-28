@@ -284,39 +284,41 @@ class RecordingAccessService:
         root = Path(directory_name).expanduser().resolve()
         facts = self._wpf_facts.get(root, recording.source_sha256)
         reader = WpfSampleReader(facts, voltage_channels=raw_voltage_channels)
-        if any(not name.strip() for name in reader.names):
-            from app.services.recordings.bad_channel_reader import BadChannelExcludingSampleReader
-            labeled = [i for i, name in enumerate(reader.names) if name.strip()]
-            if labeled:
-                reader = BadChannelExcludingSampleReader(reader, labeled)
-        signal_view_sha256, channel_names = None, tuple(reader.names)
-        from app.services.recordings.recording_geometry import recording_electrode_geometry
-        geometry = recording_electrode_geometry(recording, storage_dir=self._storage_dir)
-        applied_bad = bad_channel_spec.normalized() if bad_channel_spec is not None else BadChannelSpec()
-        if not raw_unprojected and recording.stored_name.startswith("wpf-montage:"):
-            from app.services.recordings.acquisition_analysis_signals import AcquisitionMontageSampleReader
-            from app.services.recordings.bad_channel_reader import apply_bad_channels_to_montage_reader
-            view = self._montage_snapshots.resolve(recording.id, root, montage_id or recording.selected_montage_id)
-            from app.services.recordings.recording_reference_sources import isolate_reference_sources
-            reader, view, applied_bad = isolate_reference_sources(reader, artifact_reference_channels, view=view, bad_spec=applied_bad)
-            reader, view = apply_bad_channels_to_montage_reader(reader, view, applied_bad, electrode_geometry=geometry)
-            reader = AcquisitionMontageSampleReader(reader, view)
-            channel_names, signal_view_sha256 = reader.names, str(view.provenance.get("snapshot_sha256", "")) or None
-        elif artifact_reference_channels:
-            from app.services.recordings.recording_reference_sources import isolate_reference_sources
-            reader, _, applied_bad = isolate_reference_sources(reader, artifact_reference_channels, bad_spec=applied_bad)
-            channel_names = reader.names
-        if applied_bad.is_active and (raw_unprojected or not recording.stored_name.startswith("wpf-montage:")):
-            from app.services.recordings.bad_channel_reader import apply_bad_channels_to_raw_reader
-            reader, channel_names, signal_view_sha256 = apply_bad_channels_to_raw_reader(reader, applied_bad, channel_names=channel_names, electrode_geometry=geometry)
-        identity = RecordingSourceIdentity(recording.id, facts.source_sha256, recording.import_version, signal_view_sha256)
-        def validate_source() -> None:
-            if wpf_source_signature(root) != facts.source_signature:
-                raise RecordingAccessError("RECORDING_SOURCE_CHANGED", "WPF 录音源已变化，访问会话已失效。")
-        return RecordingAccessSession(
-            identity, reader, facts.sampling_rate_hz, facts.sample_count, channel_names, (),
-            validate_source, serialize_reads=False, applied_bad_channel_spec=applied_bad,
-        )
+        try:
+            if any(not name.strip() for name in reader.names):
+                from app.services.recordings.bad_channel_reader import BadChannelExcludingSampleReader
+                labeled = [i for i, name in enumerate(reader.names) if name.strip()]
+                if labeled:
+                    reader = BadChannelExcludingSampleReader(reader, labeled)
+            signal_view_sha256, channel_names = None, tuple(reader.names)
+            from app.services.recordings.recording_geometry import recording_electrode_geometry
+            geometry = recording_electrode_geometry(recording, storage_dir=self._storage_dir)
+            applied_bad = bad_channel_spec.normalized() if bad_channel_spec is not None else BadChannelSpec()
+            if not raw_unprojected and recording.stored_name.startswith("wpf-montage:"):
+                from app.services.recordings.acquisition_analysis_signals import AcquisitionMontageSampleReader
+                from app.services.recordings.bad_channel_reader import apply_bad_channels_to_montage_reader
+                view = self._montage_snapshots.resolve(recording.id, root, montage_id or recording.selected_montage_id)
+                from app.services.recordings.recording_reference_sources import isolate_reference_sources
+                reader, view, applied_bad = isolate_reference_sources(reader, artifact_reference_channels, view=view, bad_spec=applied_bad)
+                reader, view = apply_bad_channels_to_montage_reader(reader, view, applied_bad, electrode_geometry=geometry)
+                reader = AcquisitionMontageSampleReader(reader, view)
+                channel_names, signal_view_sha256 = reader.names, str(view.provenance.get("snapshot_sha256", "")) or None
+            elif artifact_reference_channels:
+                from app.services.recordings.recording_reference_sources import isolate_reference_sources
+                reader, _, applied_bad = isolate_reference_sources(reader, artifact_reference_channels, bad_spec=applied_bad)
+                channel_names = reader.names
+            if applied_bad.is_active and (raw_unprojected or not recording.stored_name.startswith("wpf-montage:")):
+                from app.services.recordings.bad_channel_reader import apply_bad_channels_to_raw_reader
+                reader, channel_names, signal_view_sha256 = apply_bad_channels_to_raw_reader(reader, applied_bad, channel_names=channel_names, electrode_geometry=geometry)
+            identity = RecordingSourceIdentity(recording.id, facts.source_sha256, recording.import_version, signal_view_sha256)
+            def validate_source() -> None:
+                if wpf_source_signature(root) != facts.source_signature:
+                    raise RecordingAccessError("RECORDING_SOURCE_CHANGED", "WPF 录音源已变化，访问会话已失效。")
+            return RecordingAccessSession(identity, reader, facts.sampling_rate_hz, facts.sample_count,
+                channel_names, (), validate_source, serialize_reads=False, applied_bad_channel_spec=applied_bad)
+        except BaseException:
+            reader.close()
+            raise
 
     def _open_edf(self, recording: RecordingSummary, montage_id: str | None,
                   *, verify_content_hash: bool, bad_channel_spec: Any = None,

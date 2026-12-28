@@ -1,7 +1,8 @@
 # desktop/event-annotations Specification
 
 ## Purpose
-TBD - created by archiving change add-event-annotation-system. Update Purpose after archive.
+Create, edit and display recording events at their original recording times.
+
 ## Requirements
 ### Requirement: Manage reusable event definitions
 
@@ -11,14 +12,15 @@ edit after creation, a user-facing name, a display
 color, an enabled state, an optional shortcut, a source classification, and a
 version. Definition validation SHALL reject blank names, duplicate Codes,
 invalid colors, descriptions longer than 200 characters, and conflicting
-shortcuts. The editor SHALL retain its draft when validation or persistence
-fails.
+shortcuts.
 
-For a new definition, the editor SHALL generate the Code before displaying the
-form and start with an empty name. The Code SHALL be read-only, and the editor
-SHALL not offer save until the name contains non-whitespace text. Existing
-definition Codes SHALL remain unchanged. Shortcut entry
-SHALL capture physical key input rather than accepting arbitrary typed text.
+#### Scenario: Edit shortcuts and retain drafts
+- **WHEN** the user edits an event definition
+- **THEN** The editor SHALL retain its draft when validation or persistence fails.
+- **AND** For a new definition, the editor SHALL generate the Code before displaying the form and start with an empty name.
+- **AND** The Code SHALL be read-only, and the editor SHALL not offer save until the name contains non-whitespace text.
+- **AND** Existing definition Codes SHALL remain unchanged.
+- **AND** Shortcut entry SHALL capture physical key input rather than accepting arbitrary typed text.
 
 #### Scenario: Create a valid user event
 

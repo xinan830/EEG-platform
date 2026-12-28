@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from app.algorithm_runtime.on_demand import OnDemandWindowState
+from app.core.dynamic_window import OnDemandWindowState
 
 
 @dataclass(frozen=True)

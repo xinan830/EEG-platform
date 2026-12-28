@@ -136,7 +136,8 @@ class WpfSampleReader:
             tuple(ch.stream_index for ch in self.facts.channels
                   if ch.unit == "V" and ch.label.strip() and not is_known_non_physiological_kind(ch.kind))
             if voltage_channels else self.facts.eeg_indexes)
-        self.names = tuple(self.facts.channels[i].label for i in self.stream_indexes)
+        channels_by_stream = {ch.stream_index: ch for ch in self.facts.channels}
+        self.names = tuple(channels_by_stream[i].label for i in self.stream_indexes)
         self._maps: dict[Path, mmap.mmap] = {}
         self._map_lock = RLock()
 

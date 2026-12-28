@@ -24,7 +24,7 @@ def decode(grid):
     return image, affine
 
 
-def fit_display(template, native):
+def fit_display(template, native, *, check_cancelled=lambda: None):
     fixed, fa = decode(template)
     moving, ma = decode(native)
     inv = np.linalg.inv(ma)
@@ -60,6 +60,7 @@ def fit_display(template, native):
         values = gaussian_filter(fixed, sigma)[tuple(vox[:count].T)]
 
         def cost(q):
+            check_cancelled()
             return -correlation(xyz[:count], values, volume, matrix(q)) + .4*np.sum((q[6:]-1)**2)
 
         if sigma > 1:

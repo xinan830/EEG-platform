@@ -27,6 +27,16 @@ def test_current_run_and_artifact_match_frozen_boundary(tmp_path, case, record_p
     with np.load(ARTIFACT, allow_pickle=False) as baseline:
         prefix = case["case"] + "__"
         expected = json.loads(str(baseline[prefix + "snapshot_json"].item()))
+        # The v1 snapshot predates propagation of the original clock to the
+        # top-level summary. These fixtures have no resampling. Derive the
+        # expected rate only from the frozen input and its saved coordinate.
+        provenance = expected["analysis_provenance"]
+        coordinate = provenance.get("sample_coordinate") or {}
+        if provenance["sfreq_hz"] is None and coordinate.get("sfreq_hz") is not None:
+            assert coordinate["sfreq_hz"] == expected["input"]["sfreq_hz"] > 0
+            provenance["sfreq_hz"] = expected["input"]["sfreq_hz"]
+            effective = actual["analysis_provenance"]["effective_evidence"]
+            assert effective["original_sfreq_hz"] == effective["effective_sfreq_hz"] == provenance["sfreq_hz"]
         assert actual["analysis_provenance"]["config_sha256"] == sha256_json(actual["resolved_config"])
         errors = compare_value(actual, expected)
         public_arrays = {name: values for name, values in arrays.items() if not name.startswith("__")}

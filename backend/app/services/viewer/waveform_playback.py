@@ -217,7 +217,11 @@ class WaveformPlaybackSession:
 
             position = 0
             event_index = 0
+            if self._stop.is_set():
+                return
             display_filter = self._create_filter(sfreq, len(definition.required_channels))
+            if self._stop.is_set():
+                return
             self.status = "running"
             self._emit({
                 "type": "info", "sfreq": sfreq, "ch_names": names,
@@ -243,13 +247,16 @@ class WaveformPlaybackSession:
                     self._prime_filter(display_filter, read_chunk, position, chunk_samples)
                     self._emit({"type": "reset", "start_s": position / sfreq, "filters": self._filter_settings})
                 if self._paused.is_set():
-                    time.sleep(0.02)
+                    if self._stop.wait(timeout=0.02):
+                        break
                     continue
 
                 end = min(sample_count, position + read_ahead_samples)
                 chunk = read_chunk(position, end)
                 filtered = display_filter.process(chunk)
                 for offset in range(0, len(chunk), chunk_samples):
+                    if self._stop.is_set():
+                        break
                     frame = filtered[offset:offset + chunk_samples]
                     frame_uv = apply_montage(frame, list(definition.required_channels), definition) * 1e6
                     position = position + len(frame)
@@ -258,7 +265,8 @@ class WaveformPlaybackSession:
                     while event_index < len(events) and float(events[event_index]["elapsed_s"]) <= elapsed_s:
                         self._emit({"type": "event", **events[event_index]})
                         event_index += 1
-                    time.sleep(len(frame) / sfreq / self._speed)
+                    if self._stop.wait(timeout=len(frame) / sfreq / self._speed):
+                        break
 
             if not self._stop.is_set():
                 self.status = "completed"
@@ -270,6 +278,16 @@ class WaveformPlaybackSession:
             if access_session is not None:
                 access_session.close()
 
+    def close(self, timeout: float = 2.0) -> None:
+        """Stop playback thread idempotently and wait briefly for handle release."""
+        self._stop.set()
+        if self.status not in {"completed", "failed"}:
+            self.status = "stopped"
+        thread = self._thread
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=timeout)
+        self._emit({"type": "stopped"})
+
     async def next_message(self) -> dict[str, Any] | bytes:
         return await asyncio.to_thread(self._outbound.get)
 
@@ -277,17 +295,35 @@ class WaveformPlaybackSession:
 class WaveformPlaybackService:
     def __init__(self, recordings: Any):
         self.recordings = recordings
+        self._lock = threading.RLock()
         self.sessions: dict[str, WaveformPlaybackSession] = {}
 
     def create(self, recording_id: str, requested_channels: list[str] | None = None, montage_id: str = "original", average_exclude: list[str] | None = None, custom_montage: list[dict[str, object]] | None = None) -> WaveformPlaybackSession:
         recording = self.recordings.require_recording(recording_id)
         session = WaveformPlaybackSession(recording, self.recordings, requested_channels, montage_id, average_exclude, custom_montage)
-        self.sessions[session.id] = session
+        with self._lock:
+            self.sessions[session.id] = session
         session.start()
         return session
 
     def require(self, session_id: str) -> WaveformPlaybackSession:
-        try:
-            return self.sessions[session_id]
-        except KeyError as exc:
-            raise KeyError("波形回放会话不存在") from exc
+        with self._lock:
+            try:
+                return self.sessions[session_id]
+            except KeyError as exc:
+                raise KeyError("波形回放会话不存在") from exc
+
+    def close_session(self, session_id: str) -> bool:
+        with self._lock:
+            session = self.sessions.pop(session_id, None)
+        if session is None:
+            return False
+        session.close()
+        return True
+
+    def close_all(self) -> None:
+        with self._lock:
+            sessions = tuple(self.sessions.values())
+            self.sessions.clear()
+        for session in sessions:
+            session.close()

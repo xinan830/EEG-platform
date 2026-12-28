@@ -13,27 +13,27 @@ internal static class AcquisitionSessionToolbarFactory
         var live = acq.LiveAnalysis;
         var tools = new List<SessionToolItem>
         {
-            new("acq.back", "返回项目", "文件", "结束或返回项目列表", new RelayCommand(view.RequestBack), glyph: "\uE72B", keywords: "back return"),
-            new("acq.data_info", "数据信息", "文件", "查看项目与采集参数信息", acq.LiveMonitor.ToggleSettingsCommand, glyph: "\uE946", defaultPinned: true, keywords: "info settings"),
+            new("acq.back", "返回项目", "文件", "结束或返回项目列表", new RelayCommand(view.RequestBack), glyph: "\uE72B", keywords: "back return", iconKey: "back"),
+            new("acq.data_info", "数据信息", "文件", "查看项目与采集参数信息", acq.LiveMonitor.ToggleSettingsCommand, glyph: "\uE946", defaultPinned: true, keywords: "info settings", iconKey: "data_info"),
 
-            new("acq.impedance", "阻抗检测", "采集控制", "结束当前会话后检测物理电极阻抗", new RelayCommand(view.RequestImpedance), glyph: "\uE9D9", defaultPinned: true, keywords: "impedance"),
-            new("acq.start", "开始记录", "采集控制", "开始记录原始脑电数据", acq.StartRecordingCommand, glyph: "\uE768", defaultPinned: true, keywords: "start record"),
-            new("acq.resume", "恢复记录", "采集控制", "恢复暂停中的脑电记录", acq.ResumeRecordingCommand, glyph: "\uE768", defaultPinned: true, keywords: "resume record"),
-            new("acq.pause", "暂停记录", "采集控制", "暂停记录（实时波形继续更新）", acq.PauseRecordingCommand, glyph: "\uE769", defaultPinned: true, keywords: "pause"),
-            new("acq.stop", "完成记录", "采集控制", "完成记录并保存会话", new RelayCommand(view.RequestFinishRecording), glyph: "\uE71A", defaultPinned: true, keywords: "stop finish save"),
+            new("acq.impedance", "阻抗检测", "采集控制", "结束当前会话后检测物理电极阻抗", new RelayCommand(view.RequestImpedance), glyph: "\uE9D9", defaultPinned: true, keywords: "impedance", iconKey: "impedance"),
+            new("acq.start", "开始记录", "采集控制", "开始记录原始脑电数据", acq.StartRecordingCommand, glyph: "\uE768", defaultPinned: true, keywords: "start record", iconKey: "start"),
+            new("acq.resume", "恢复记录", "采集控制", "恢复暂停中的脑电记录", acq.ResumeRecordingCommand, glyph: "\uE768", defaultPinned: true, keywords: "resume record", iconKey: "start"),
+            new("acq.pause", "暂停记录", "采集控制", "暂停记录（实时波形继续更新）", acq.PauseRecordingCommand, glyph: "\uE769", defaultPinned: true, keywords: "pause", iconKey: "pause"),
+            new("acq.stop", "完成记录", "采集控制", "完成记录并保存会话", new RelayCommand(view.RequestFinishRecording), glyph: "\uE71A", defaultPinned: true, keywords: "stop finish save", iconKey: "stop"),
 
-            new("acq.rbp", "RBP 算法", "实时频谱", "实时相对频段功率趋势", live.OpenRbpCommand, iconUri: "pack://application:,,,/Assets/AlgorithmIcons/rbp.png", defaultPinned: true, keywords: "rbp"),
-            new("acq.psd", "PSD", "实时频谱", "实时功率谱密度", live.OpenPsdCommand, menuTitle: "PSD 功率谱密度", iconUri: "pack://application:,,,/Assets/AlgorithmIcons/psd.png", defaultPinned: true, keywords: "psd"),
-            new("acq.stft", "STFT 时频", "实时频谱", "实时短时傅里叶时频图", live.OpenStftCommand, iconUri: "pack://application:,,,/Assets/AlgorithmIcons/stft.png", defaultPinned: true, keywords: "stft"),
+            new("acq.rbp", "RBP 算法", "实时频谱", "实时相对频段功率趋势", live.OpenRbpCommand, defaultPinned: true, keywords: "rbp", iconKey: "rbp"),
+            new("acq.psd", "PSD", "实时频谱", "实时功率谱密度", live.OpenPsdCommand, menuTitle: "PSD 功率谱密度", defaultPinned: true, keywords: "psd", iconKey: "psd"),
+            new("acq.stft", "STFT 时频", "实时频谱", "实时短时傅里叶时频图", live.OpenStftCommand, defaultPinned: true, keywords: "stft", iconKey: "stft"),
 
-            new("acq.iapf", "IAPF", "实时指标", "实时个体 Alpha 谱拟合", live.OpenIapfCommand, menuTitle: "个体 Alpha 峰频 (IAPF)", iconUri: "pack://application:,,,/Assets/AlgorithmIcons/iapf.png", defaultPinned: true, keywords: "iapf"),
-            new("acq.faa", "FAA", "实时指标", "实时额叶 Alpha 不对称性", live.OpenFaaCommand, menuTitle: "额叶 Alpha 不对称 (FAA)", iconUri: "pack://application:,,,/Assets/AlgorithmIcons/faa.png", keywords: "faa"),
-            new("acq.theta_beta", "Theta/Beta", "实时指标", "实时 Theta/Beta 比值趋势", live.OpenThetaBetaCommand, iconUri: "pack://application:,,,/Assets/AlgorithmIcons/theta-beta.png", keywords: "theta beta"),
-            new("acq.brainbeat", "BrainBeat", "实时指标", "实时经典 BrainBeat 趋势", live.OpenBrainbeatCommand, iconUri: "pack://application:,,,/Assets/AlgorithmIcons/brainbeat.png", keywords: "brainbeat"),
-            new("acq.cortical_hai", "1/f · HAI", "实时指标", "实时皮质与快慢波分析", live.OpenCorticalHaiCommand, glyph: "\uE9D2", keywords: "1/f hai"),
-            new("acq.meditation", "冥想反馈", "实时指标", "放松度、空间分布、节律稳定性与综合分", live.OpenMeditationCommand, glyph: "\uE734", keywords: "meditation"),
-            new("acq.brainbeat_ind", "个体化脑负荷", "实时指标", "原始谱与去 1/f 残差谱", live.OpenIndividualizedBrainbeatCommand, glyph: "\uE9D2", keywords: "individualized brainbeat"),
-            new("acq.fatigue", "疲劳度比", "实时指标", "Fz / Pz / Oz 个体化 θ/β 比", live.OpenFatigueCommand, glyph: "\uE945", keywords: "fatigue"),
+            new("acq.iapf", "IAPF", "实时指标", "实时个体 Alpha 谱拟合", live.OpenIapfCommand, menuTitle: "个体 Alpha 峰频 (IAPF)", defaultPinned: true, keywords: "iapf", iconKey: "iapf"),
+            new("acq.faa", "FAA", "实时指标", "实时额叶 Alpha 不对称性", live.OpenFaaCommand, menuTitle: "额叶 Alpha 不对称 (FAA)", keywords: "faa", iconKey: "faa"),
+            new("acq.theta_beta", "Theta/Beta", "实时指标", "实时 Theta/Beta 比值趋势", live.OpenThetaBetaCommand, keywords: "theta beta", iconKey: "theta_beta"),
+            new("acq.brainbeat", "BrainBeat", "实时指标", "实时经典 BrainBeat 趋势", live.OpenBrainbeatCommand, keywords: "brainbeat", iconKey: "brainbeat"),
+            new("acq.cortical_hai", "1/f · HAI", "实时指标", "实时皮质与快慢波分析", live.OpenCorticalHaiCommand, glyph: "\uE9D2", keywords: "1/f hai", iconKey: "cortical_hai"),
+            new("acq.meditation", "冥想反馈", "实时指标", "放松度、空间分布、节律稳定性与综合分", live.OpenMeditationCommand, glyph: "\uE734", keywords: "meditation", iconKey: "meditation"),
+            new("acq.brainbeat_ind", "个体化脑负荷", "实时指标", "原始谱与去 1/f 残差谱", live.OpenIndividualizedBrainbeatCommand, glyph: "\uE9D2", keywords: "individualized brainbeat", iconKey: "brainbeat_ind"),
+            new("acq.fatigue", "疲劳度比", "实时指标", "Fz / Pz / Oz 个体化 θ/β 比", live.OpenFatigueCommand, glyph: "\uE945", keywords: "fatigue", iconKey: "fatigue"),
         };
 
         var presets = new List<SessionToolbarPreset>

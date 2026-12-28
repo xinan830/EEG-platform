@@ -2,16 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
-
-
-class AlgorithmRuntimeError(Exception):
-    code = "ALGORITHM_RUNTIME_ERROR"
-
-    def __init__(self, message: str, *, detail: dict[str, Any] | None = None) -> None:
-        super().__init__(message)
-        self.message = message
-        self.detail = detail or {}
+from app.core.dynamic_window import AlgorithmRuntimeError, DynamicWindowCapacityExceededError
 
 
 class UnknownAlgorithmError(AlgorithmRuntimeError):
@@ -44,10 +35,6 @@ class UnsupportedDynamicWindowCapabilityError(AlgorithmRuntimeError):
 
 class InvalidAnalysisWindowError(AlgorithmRuntimeError):
     code = "ANALYSIS_WINDOW_INVALID"
-
-
-class DynamicWindowCapacityExceededError(AlgorithmRuntimeError):
-    code = "WINDOW_CAPACITY_EXCEEDED"
 
 
 class DynamicWindowIdentityConflictError(AlgorithmRuntimeError):

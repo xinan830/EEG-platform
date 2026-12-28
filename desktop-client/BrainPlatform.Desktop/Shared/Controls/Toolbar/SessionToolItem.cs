@@ -29,7 +29,8 @@ public sealed class SessionToolItem : ObservableObject
         string? iconUri = null,
         string glyph = "\uE9D9",
         bool defaultPinned = false,
-        string keywords = "")
+        string keywords = "",
+        string? iconKey = null)
     {
         Id = id;
         this.title = title;
@@ -41,6 +42,7 @@ public sealed class SessionToolItem : ObservableObject
         Glyph = glyph;
         DefaultPinned = defaultPinned;
         Keywords = keywords;
+        IconKey = iconKey;
     }
 
     public string Id { get; }
@@ -49,10 +51,12 @@ public sealed class SessionToolItem : ObservableObject
     public string Description { get; }
     public string Keywords { get; }
     public string? IconUri { get; }
+    public string? IconKey { get; }
     public string Glyph { get; }
     public bool DefaultPinned { get; }
     public ICommand? ExecuteCommand { get; }
 
+    public Geometry? IconGeometry => SessionToolIcons.Resolve(IconKey);
     public ImageSource? IconSource => string.IsNullOrWhiteSpace(IconUri) ? null : IconCache.GetOrAdd(IconUri, LoadFrozenIcon);
 
     public string Title

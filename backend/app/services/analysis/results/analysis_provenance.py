@@ -133,15 +133,15 @@ def build_analysis_provenance(
     req_range = _range(run.requested_range) or {"start_s": 0.0, "end_s": 0.0}
     eff_range = actual_range or req_range
     freq_info = module_fields.get("frequency") or _frequency(evidence) or {}
-    if channel is not None:
-        eff_channels = [str(channel)]
+    # A display label may be a pair ("F3/F4") or only the primary role.
+    # The recorded ordered inputs are authoritative, even if a name contains "/".
+    ordered = metric.get("channel_order") or (run.channel_mapping or {}).get("channels") or summary.get("channel_order")
+    if isinstance(ordered, (list, tuple)) and ordered:
+        eff_channels = [str(item) for item in ordered]
     else:
-        mapped_ch = (run.channel_mapping or {}).get("channels")
-        if isinstance(mapped_ch, (list, tuple)):
-            eff_channels = [str(c) for c in mapped_ch]
-        else:
-            structured_ch = _as_dict(summary.get("structured")).get("channel_order") or summary.get("channel_order")
-            eff_channels = [str(c) for c in structured_ch] if isinstance(structured_ch, (list, tuple)) else []
+        eff_channels = [str(channel)] if channel is not None else []
+    original_rate = (sample_coordinate or {}).get("sfreq_hz")
+    effective_rate = evidence.get("sfreq_hz") or original_rate
     effective_ev = build_effective_evidence_v1(
         recording_id=str(run.recording_id),
         source_sha256=source_sha256,
@@ -151,8 +151,8 @@ def build_analysis_provenance(
         requested_end_s=float(req_range["end_s"]),
         effective_start_s=float(eff_range["start_s"]),
         effective_end_s=float(eff_range["end_s"]),
-        original_sfreq_hz=float(evidence.get("sfreq_hz") or 0.0),
-        effective_sfreq_hz=float(evidence.get("sfreq_hz") or 0.0),
+        original_sfreq_hz=float(original_rate or effective_rate or 0.0),
+        effective_sfreq_hz=float(effective_rate or 0.0),
         effective_channels=eff_channels,
         selected_reference=str(evidence.get("analysis_reference", run.reference) or ""),
         effective_reference=str(evidence.get("analysis_reference", run.reference) or ""),
@@ -181,7 +181,7 @@ def build_analysis_provenance(
         "channel": str(channel) if channel is not None else None,
         "channel_mapping": run.channel_mapping,
         "analysis_reference": evidence.get("analysis_reference", run.reference),
-        "sfreq_hz": evidence.get("sfreq_hz"),
+        "sfreq_hz": effective_rate,
         "filter": evidence.get("filter_contract", run.filters) or None,
         "preprocessing": module_fields.get("preprocessing"),
         "method": module_fields.get("method"),

@@ -14,62 +14,8 @@ from typing import Any, Literal, Protocol, runtime_checkable
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
+from app.core.dynamic_window import DynamicSessionIdentity, DynamicWindowIdentity, OnDemandWindowState
 from .contracts import AlgorithmConfigBase, AlgorithmInputs, AlgorithmManifest
-
-
-OnDemandWindowState = Literal[
-    "preparing_source",
-    "queued",
-    "computing_window",
-    "ready",
-    "insufficient_data",
-    "rejected",
-    "unavailable",
-    "cancelled",
-    "failed",
-]
-
-
-class DynamicSessionIdentity(BaseModel):
-    """Immutable scientific identity shared by all windows in one session."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    project_scope: str | None = None
-    recording_id: str = Field(min_length=1)
-    source_sha256: str = Field(min_length=1)
-    algorithm_id: str = Field(min_length=1)
-    definition_id: str = Field(min_length=1)
-    definition_version: str = Field(min_length=1)
-    # Empty only for experimental historical rows whose digest/build was not
-    # recorded. New executions resolve both fields from the official runtime.
-    definition_sha256: str = ""
-    implementation_build: str = ""
-    scientific_version: str = Field(min_length=1)
-    implementation_identity: str = Field(min_length=1)
-    configuration_sha256: str = Field(min_length=1)
-    window_policy_version: str = Field(min_length=1)
-    # Replay identity is separate from the target range: a stateful module
-    # must never reuse a result prepared from a different reset/history.
-    reset_origin_sample: StrictInt = Field(default=0, ge=0)
-    context_identity: str = ""
-
-
-class DynamicWindowIdentity(DynamicSessionIdentity):
-    """Immutable scientific identity for one recording-relative window."""
-
-    # A retry is a new execution generation for the same scientific range.  It
-    # is part of the window identity so an old cancelled/failed execution can
-    # remain immutable and auditable while a retry gets its own result record.
-    generation: StrictInt = Field(default=0, ge=0)
-    start_sample: StrictInt = Field(ge=0)
-    end_sample: StrictInt = Field(gt=0)
-
-    @model_validator(mode="after")
-    def validate_range(self) -> "DynamicWindowIdentity":
-        if self.end_sample <= self.start_sample:
-            raise ValueError("dynamic window must use a positive half-open sample range")
-        return self
 
 
 def window_identity_key(identity: DynamicWindowIdentity) -> str:

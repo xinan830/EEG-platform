@@ -21,12 +21,8 @@ from app.scientific.contracts.preprocessing import ArtifactRejectionSpec
 from app.scientific.primitives import EXPECTED_TOTAL_VERTICES, SourceLocalizationUnavailableError
 from app.scientific.primitives.source_forward_inverse import _solve_template_sloreta_unchecked
 from app.services.analysis import source_localization_service as svc_mod
-from app.services.analysis.source_localization_bands import (
-    build_padded_valid_mask,
-    build_window_artifact_mask,
-    compute_band_quality_policy,
-    resolve_frequency_band,
-)
+from app.scientific.contracts.source_bands import resolve_frequency_band
+from app.scientific.primitives import build_padded_valid_mask, build_window_artifact_mask, compute_band_quality_policy
 from app.services.analysis.source_localization_sampling import (
     compute_resampling_ratio,
     resample_clean_runs_and_sample_slots,

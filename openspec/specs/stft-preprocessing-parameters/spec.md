@@ -1,7 +1,8 @@
 # stft-preprocessing-parameters Specification
 
 ## Purpose
-TBD - created by archiving change add-stft-preprocessing-parameters. Update Purpose after archive.
+Define the preprocessing settings applied to STFT and how those choices are recorded.
+
 ## Requirements
 ### Requirement: Official STFT accepts shared frequency controls
 The official STFT Run MUST accept `low_hz`, `high_hz`, and nullable `notch_hz`,

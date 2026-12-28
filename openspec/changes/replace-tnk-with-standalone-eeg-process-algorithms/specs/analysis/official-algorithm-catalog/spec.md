@@ -5,6 +5,10 @@
 ### Requirement: Expose classic and individualized BrainBeat as distinct official algorithms
 The official catalog SHALL expose classic `brainbeat` and `brainbeat_individualized` as separate IDs. Classic `brainbeat` retains its fixed-band contract; `brainbeat_individualized` owns the reference-aligned raw and `brainbeat_flat` output series. Each ID SHALL publish its own scientific version and implementation identity, and historical Runs SHALL remain immutable.
 
+#### Scenario: Identify BrainBeat variants
+- **WHEN** the catalog exposes the two BrainBeat entries
+- **THEN** both entries SHALL expose explicit Fz/Pz roles, distinct scientific and implementation identities, output units, quality contracts, and independent window defaults.
+
 #### Scenario: Read both BrainBeat catalog entries
 
 - **WHEN** a client requests `/api/algorithms`
@@ -38,6 +42,11 @@ retired TFLite/Zenlite/Crimson meditation models; instead, it SHALL expose
 standalone runnable entries for `iapf`, `cortical_hai`, `faa`,
 `meditation_feedback`, `brainbeat`, `brainbeat_individualized`, `fatigue_index`,
 `rbp`, `psd`, `stft`, `band_ratio`, `peak_frequency`, and `theta_beta`.
+
+#### Scenario: Verify catalog consistency
+- **WHEN** the backend builds the official catalog
+- **THEN** A missing runtime module for an executable manifest or any catalog/runtime identity mismatch SHALL fail the official catalog response; the API SHALL NOT synthesize parameters, policy, availability, or capability values.
+- **AND** The active scientific version SHALL be explicitly declared for each official algorithm ID; catalog clients SHALL NOT select retired versions.
 
 #### Scenario: Read the catalog
 

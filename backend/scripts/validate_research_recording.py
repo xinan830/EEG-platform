@@ -137,7 +137,8 @@ def execute(source: Path, output: Path):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from app.api import connectivity, entropy, envelope_cap, gaussian_hmm, microstates, pac, preprocessing
-    from app.core.api_contract import RequestContextMiddleware, ica_review_exception_handler
+    from app.core.api_contract import RequestContextMiddleware
+    from app.api.domain_errors import ica_review_exception_handler
     from app.scientific.contracts.artifact_removal import IcaReviewError
     from app.scientific.primitives.source_localization_gate import inspect_offline_source_model_assets
     from app.services.analysis.dynamic_connectivity_service import DynamicConnectivityService

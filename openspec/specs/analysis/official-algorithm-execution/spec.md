@@ -9,12 +9,13 @@
 The system SHALL execute official IAPF, Theta/Beta, RBP and FAA through their
 own registered backend modules and the existing Run lifecycle. Validated montage inputs
 SHALL include persisted explicit analysis snapshots as well as acquisition snapshots;
-their source and immutable content identity SHALL remain traceable. Algorithm
-modules SHALL declare their client-safe inputs, including historical montage
-and output-channel mapping, output unit/shape, time semantics and quality
-behavior. The backend SHALL project the selected montage in V/float64 from
-immutable recorded source channels before algorithm preprocessing. Each module
-SHALL retain its own mathematical formula and quality rules.
+their source and immutable content identity SHALL remain traceable.
+
+#### Scenario: Declare module responsibilities
+- **WHEN** the platform registers IAPF and individualized Theta/Beta
+- **THEN** Algorithm modules SHALL declare their client-safe inputs, including historical montage and output-channel mapping, output unit/shape, time semantics and quality behavior.
+- **AND** The backend SHALL project the selected montage in V/float64 from immutable recorded source channels before algorithm preprocessing.
+- **AND** Each module SHALL retain its own mathematical formula and quality rules.
 
 #### Scenario: Select an executable official algorithm
 
@@ -118,11 +119,12 @@ Official Run SHALL execute classic `brainbeat` and
 configuration identities. Classic BrainBeat SHALL return absolute Fz 4–8 Hz
 power divided by absolute Pz 8–12 Hz power and SHALL not require IAPF. The
 individualized variant SHALL retain its IAPF-relative relative-power
-calculation and return null when IAPF or effective bands are unavailable. Both
-SHALL use explicit distinct Fz/Pz source mappings, shared preprocessing and
-Welch quality rules, and the selected window's actual range. Historical stored
-Run payloads SHALL remain unchanged and SHALL NOT be recomputed or
-reinterpreted.
+calculation and return null when IAPF or effective bands are unavailable.
+
+#### Scenario: Resolve BrainBeat inputs
+- **WHEN** a BrainBeat run is requested
+- **THEN** Both SHALL use explicit distinct Fz/Pz source mappings, shared preprocessing and Welch quality rules, and the selected window's actual range.
+- **AND** Historical stored Run payloads SHALL remain unchanged and SHALL NOT be recomputed or reinterpreted.
 
 #### Scenario: Create a classic BrainBeat Run
 - **WHEN** a valid recording and explicit distinct Fz/Pz channels are submitted for classic BrainBeat
@@ -162,7 +164,14 @@ backend-computed absolute start/end range and endpoint time.
 - **AND** the runtime does not silently clamp or substitute a different window
 
 ### Requirement: Preserve scientific contracts
-Official IAPF and Theta/Beta SHALL reuse frozen offline spectral preprocessing, quality gates, units, and time-window semantics. IAPF SHALL estimate its value from the PSD averaged across accepted Welch segments in the current analysis window. Theta/Beta SHALL support two explicit frequency modes on the same selected raw channel: standard mode SHALL use Theta `[4,8]` Hz and Beta `[13,30]` Hz; individualized mode SHALL estimate IAPF for the current window and use Theta `[IAPF-6,IAPF-4]` Hz and Beta `[IAPF+2,30]` Hz. The lower Theta edge SHALL NOT be clamped. An unavailable IAPF or band outside the actual frequency axis SHALL produce a null result with a structured reason. The default frequency mode SHALL be standard.
+Official IAPF and Theta/Beta SHALL reuse frozen offline spectral preprocessing, quality gates, units, and time-window semantics. IAPF SHALL estimate its value from the PSD averaged across accepted Welch segments in the current analysis window.
+
+#### Scenario: Select frequency mode
+- **WHEN** Theta/Beta resolves the requested bands
+- **THEN** Theta/Beta SHALL support two explicit frequency modes on the same selected raw channel: standard mode SHALL use Theta `[4,8]` Hz and Beta `[13,30]` Hz; individualized mode SHALL estimate IAPF for the current window and use Theta `[IAPF-6,IAPF-4]` Hz and Beta `[IAPF+2,30]` Hz.
+- **AND** The lower Theta edge SHALL NOT be clamped.
+- **AND** An unavailable IAPF or band outside the actual frequency axis SHALL produce a null result with a structured reason.
+- **AND** The default frequency mode SHALL be standard.
 
 #### Scenario: IAPF uses averaged window PSD
 - **WHEN** a complete dynamic IAPF window contains multiple quality-accepted Welch segments
@@ -208,7 +217,11 @@ Official IAPF and Theta/Beta SHALL reuse frozen offline spectral preprocessing, 
 - **THEN** the output is `null` with its backend reason and is never zero
 
 ### Requirement: Official IAPF requires supported Alpha evidence
-Official IAPF SHALL fit periodic peaks and a fixed aperiodic background over 3–30 Hz from accepted-window PSD. Estimates SHALL require finite R² >= 0.80 and log10-power MAE <= 0.20. The strongest modeled Gaussian peak in 7–13 Hz SHALL be used when its log10 height is >= 0.20; otherwise COG SHALL require positive linear residual, maximum Alpha log10 excess >=0.05 and residual/background sum >=0.02. Failed estimates SHALL return null with a reason and available diagnostics. COG SHALL NOT be labeled a detected peak.
+Official IAPF SHALL fit periodic peaks and a fixed aperiodic background over 3–30 Hz from accepted-window PSD. Estimates SHALL require finite R² >= 0.80 and log10-power MAE <= 0.20. The strongest modeled Gaussian peak in 7–13 Hz SHALL be used when its log10 height is >= 0.20; otherwise COG SHALL require positive linear residual, maximum Alpha log10 excess >=0.05 and residual/background sum >=0.02. Failed estimates SHALL return null with a reason and available diagnostics.
+
+#### Scenario: Distinguish Alpha estimates
+- **WHEN** IAPF reports a center of gravity
+- **THEN** COG SHALL NOT be labeled a detected peak.
 
 #### Scenario: Accept a prominent local Alpha peak
 - **WHEN** the fit passes both quality thresholds and the highest-height modeled Gaussian peak with center in the inclusive 7–13 Hz range has height at least 0.20
@@ -284,7 +297,11 @@ five values and dynamic output MUST use one five-value row per analysis window.
 
 ### Requirement: Isolate algorithm spectral preprocessing from display filters
 
-Official spectral algorithms SHALL receive analysis preprocessing settings through their algorithm request/configuration contract. Review waveform filter controls SHALL NOT modify algorithm inputs, preprocessing, run identity, cache identity, or result provenance. The shared spectral baseline SHALL cover 1–50 Hz with a default 50 Hz notch, while each algorithm retains its declared analysis window, Welch segmentation, target frequencies, bands, and quality rules. Compatible user-facing algorithm configurations SHALL permit an explicit notch-off choice.
+Official spectral algorithms SHALL receive analysis preprocessing settings through their algorithm request/configuration contract. Review waveform filter controls SHALL NOT modify algorithm inputs, preprocessing, run identity, cache identity, or result provenance. The shared spectral baseline SHALL cover 1–50 Hz with a default 50 Hz notch, while each algorithm retains its declared analysis window, Welch segmentation, target frequencies, bands, and quality rules.
+
+#### Scenario: Configure spectral processing
+- **WHEN** a compatible algorithm exposes preprocessing settings
+- **THEN** Compatible user-facing algorithm configurations SHALL permit an explicit notch-off choice.
 
 #### Scenario: Display filter changes during algorithm analysis
 - **WHEN** the user changes review waveform filters and submits an official spectral run

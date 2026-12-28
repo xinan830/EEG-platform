@@ -8,7 +8,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.analysis_config import OfflinePreprocessingRequest
-from app.scientific.primitives.signal_quality import SIGNAL_QUALITY_ALGORITHM_VERSION, THRESHOLD_VERSION
+from app.scientific.contracts.analysis_defaults import SIGNAL_QUALITY_ALGORITHM_VERSION, THRESHOLD_VERSION
 
 
 class SignalQualityDictionaryResponse(BaseModel):
@@ -25,6 +25,7 @@ class SignalQualityAssessRequest(BaseModel):
     start_s: float = Field(default=0.0, ge=0.0)
     end_s: float | None = Field(default=None, gt=0.0)
     montage_id: str | None = None
+    preview_channel: str | None = Field(default=None, min_length=1, max_length=256)
     low_hz: float = Field(default=1.0, gt=0.0)
     high_hz: float = Field(default=50.0, gt=0.0)
     notch_hz: float | None = Field(default=50.0, gt=0.0)
@@ -55,16 +56,59 @@ class SignalQualityWindowCellDto(BaseModel):
     end_s: float
     coverage_ratio: float
     missing_ratio: float
-    flatline: bool
+    flatline: bool | None
+    coverage_delta_pp: float
     raw_ptp_uv: float | None = None
     processed_ptp_uv: float | None = None
     raw_line_noise_db: float | None = None
     raw_line_noise_reason: str | None = None
+    processed_line_noise_db: float | None = None
+    processed_line_noise_reason: str | None = None
+    line_noise_delta_db: float | None = None
+    raw_rms_uv: float | None = None
+    processed_rms_uv: float | None = None
+    rms_delta_uv: float | None = None
+    ptp_delta_uv: float | None = None
+    processed_flatline: bool | None = None
+    processed_missing_ratio: float | None = None
+    rejected_ratio: float
+    common_valid_samples: int
+    raw_valid_samples: int
+    processed_valid_samples: int
+    comparison_reason: str | None = None
     flags: list[str] = Field(default_factory=list)
+
+
+class QualityHint(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    advisory_only: bool = True
+    flagged: bool
+    unavailable_reason: str | None = None
+    note: str | None = None
+    value: float | None = None
+    reference_r: float | None = None
+    reference_channel: str | None = None
+    partner: str | None = None
+    max_r: float | None = None
+    common_raw_r: float | None = None
+    processed_r: float | None = None
+    persistent_ratio: float | None = None
+    template_distance_mm: float | None = None
+    difference_std_uv: float | None = None
 
 
 class SignalQualityChannelSummaryDto(BaseModel):
     channel: str
+    site: str | None = None
+    map_coordinates: tuple[float, float] | None = None
+    raw_rms_uv: float | None = None
+    processed_rms_uv: float | None = None
+    rms_delta_uv: float | None = None
+    raw_common_line_noise_db: float | None = None
+    processed_flatline_ratio: float | None = None
+    processed_missing_ratio: float | None = None
+    rejected_ratio: float
     role: str
     is_interpolated: bool = False
     is_excluded_after_preprocessing: bool = False
@@ -89,13 +133,28 @@ class SignalQualityChannelSummaryDto(BaseModel):
     processed_line_noise_db: float | None = None
     processed_line_noise_reason: str | None = None
     line_noise_delta_db: float | None = None
-    suspected_emg: dict[str, Any] = Field(default_factory=dict)
-    suspected_eog: dict[str, Any] = Field(default_factory=dict)
-    suspected_bridging: dict[str, Any] = Field(default_factory=dict)
+    suspected_emg: QualityHint
+    suspected_eog: QualityHint
+    suspected_bridging: QualityHint
     windows: list[SignalQualityWindowCellDto] = Field(default_factory=list)
 
 
+class QualityPreview(BaseModel):
+    channel: str
+    raw_mean_uv: float | None
+    processed_mean_uv: float | None
+    raw_uv: list[float | None]
+    processed_uv: list[float | None]
+    freq_hz: list[float]
+    raw_psd_uv2_hz: list[float]
+    processed_psd_uv2_hz: list[float]
+    spectrum_reason: str | None = None
+
+
 class SignalQualityAssessResponse(BaseModel):
+    preview: QualityPreview | None = None
+    reference: str
+    has_dedicated_eog: bool
     recording_id: str
     recording_key: str
     algorithm_version: str = SIGNAL_QUALITY_ALGORITHM_VERSION

@@ -36,7 +36,11 @@ The group scheduler SHALL consume prepared typed inputs from the existing algori
 
 ### Requirement: Schedule dependency-ready nodes with bounded concurrency
 
-The group scheduler SHALL execute nodes only after all declared dependencies have reached terminal outcomes. Required dependency failure SHALL block only its dependent node with an explicit failure; optional dependencies SHALL provide unavailable context without suppressing an otherwise independent calculation. The scheduler MAY run independent nodes concurrently only when each node declares parallel safety, its input is prepared, and the group concurrency limit is respected. Stateful nodes SHALL have one writer per node and SHALL process frames in ascending sample order.
+The group scheduler SHALL execute nodes only after all declared dependencies have reached terminal outcomes. Required dependency failure SHALL block only its dependent node with an explicit failure; optional dependencies SHALL provide unavailable context without suppressing an otherwise independent calculation. The scheduler MAY run independent nodes concurrently only when each node declares parallel safety, its input is prepared, and the group concurrency limit is respected.
+
+#### Scenario: Schedule stateful frames
+- **WHEN** a stateful node is ready to run
+- **THEN** Stateful nodes SHALL have one writer per node and SHALL process frames in ascending sample order.
 
 #### Scenario: Run independent parallel-safe nodes
 - **WHEN** multiple due nodes have no unresolved dependencies and declare parallel safety

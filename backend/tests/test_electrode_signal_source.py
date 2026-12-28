@@ -114,6 +114,43 @@ def test_offline_virtual_oz_precedes_one_shared_filter_pass_and_cache_is_invalid
         context.close()
 
 
+@pytest.mark.parametrize("physical_oz", [True, False])
+def test_ica_keeps_reviewed_channels_and_derives_only_missing_oz_after_cleaning(physical_oz):
+    from app.services.analysis.electrode_signal_source import load_electrode_signals
+
+    names = ("Fz", "Pz", "O1", "O2") + (("Oz",) if physical_oz else ())
+    cleaned = np.arange(6 * len(names), dtype=np.float64).reshape(6, -1) * 1e-6
+    cleaned[3, 2] = np.nan
+    removal = SimpleNamespace(method="ica_infomax")
+
+    def prepare(recording, **kw):
+        assert kw["virtual_oz"] is None
+        assert kw["artifact_removal_spec"] is removal
+        assert kw["channels"] == (["Fz", "Pz", "Oz"] if physical_oz else list(names))
+        return SimpleNamespace(data=cleaned[:, ::-1], channel_names=names[::-1], sfreq=2.,
+                               contract=SimpleNamespace(identity="reviewed"), artifact_removal_evidence={})
+
+    context = SimpleNamespace(
+        _recordings=SimpleNamespace(analysis_signal_provenance=lambda _: {}),
+        _recording=object(), _offline_preprocessing=SimpleNamespace(prepare_continuous=prepare),
+        channel_names=names, duration_s=3., sfreq_hz=2., validate_source_identity=lambda: None,
+        execution_context=None, _bad_channel_spec=None, _artifact_rejection_spec=None,
+        _artifact_removal_spec=removal,
+    )
+    window = load_electrode_signals(context, roles=["Fz", "Pz", "Oz"], start_s=1., window_s=1.)
+    expected = cleaned[2:4, 4] if physical_oz else cleaned[2:4, 2:4].mean(axis=1)
+    np.testing.assert_array_equal(window.role_signal("Oz"), expected)
+    assert not window.values_v.flags.writeable
+    if not physical_oz:
+        np.testing.assert_array_equal(window.quality_sources("Oz")[:, 1:], cleaned[2:4, 2:4])
+        assert window.evidence["virtual_oz"]["stage"] == "after_reviewed_ica"
+        assert window.evidence["electrode_roles"]["virtual_oz"] == window.evidence["virtual_oz"]
+        context._offline_preprocessing.prepare_continuous = lambda *a, **kw: SimpleNamespace(
+            channel_names=names[:-1], data=cleaned[:, :-1], sfreq=2.)
+        with pytest.raises(ValueError, match="ELECTRODE_ROLES_UNAVAILABLE"):
+            load_electrode_signals(context, roles=["Fz", "Pz", "Oz"], start_s=1., window_s=1.)
+
+
 def test_live_roles_isolate_missing_sources_and_reuse_one_filter_pass():
     from app.services.live_analysis.live_electrode_source import prepare_live_electrode_signals
     from app.services.live_analysis.live_scientific_preprocessing import LiveScientificPreprocessingService

@@ -5,7 +5,13 @@
 为已有 EEG 通道结果提供统一、可追溯的头皮空间展示能力，使不同算法能够复用同一套时间、通道位置、单位、质量和空间资格规则，而不重复实现地形图逻辑。
 ## Requirements
 ### Requirement: Topomap input is an explicit windowed channel result
-Topomap input MUST be one selected scalar spatial field from an explicit file-absolute-time algorithm result. It MUST include `recording_id`, result/window identity, `window_start_s`, `window_end_s`, original channel order, one value and quality state per channel, a stable field identity, an explicit unit, algorithm version, and the bound montage snapshot identity. A frequency-resolved source MUST identify the selected frequency operation: an exact bin with its `frequency_hz`, or a band summary with its exact `frequency_range_hz`, frequency reduction, and output unit. Internal values MUST follow the platform scientific-unit contract; public fields MUST declare their unit. The topomap MUST NOT infer time, channel positions, field identity, or values from the display clock or frontend.
+Topomap input MUST be one selected scalar spatial field from an explicit file-absolute-time algorithm result. It MUST include `recording_id`, result/window identity, `window_start_s`, `window_end_s`, original channel order, one value and quality state per channel, a stable field identity, an explicit unit, algorithm version, and the bound montage snapshot identity.
+
+#### Scenario: Identify a frequency bin
+- **WHEN** a topomap consumes a frequency-resolved result
+- **THEN** A frequency-resolved source MUST identify the selected frequency operation: an exact bin with its `frequency_hz`, or a band summary with its exact `frequency_range_hz`, frequency reduction, and output unit.
+- **AND** Internal values MUST follow the platform scientific-unit contract; public fields MUST declare their unit.
+- **AND** The topomap MUST NOT infer time, channel positions, field identity, or values from the display clock or frontend.
 
 #### Scenario: Algorithm supplies a valid band result
 - **WHEN** an algorithm provides one complete window of per-channel values for a band or other scalar metric
@@ -92,7 +98,11 @@ Topomap input MUST be one selected scalar spatial field from an explicit file-ab
 - **THEN** 回放视图忽略该空结果，不把它当作显式清空；只有显式解除分析或状态重置才清除地形图
 
 ### Requirement: Algorithms register data adapters instead of drawing maps
-Algorithms that support topomaps MUST register an adapter that identifies the source result, stable scalar field identifiers, units, window identity, channel order, quality, reference semantics, and spatial eligibility. An adapter MUST project values already present in the authoritative algorithm result; it MUST NOT implement WPF drawing, duplicate coordinate resolution, reread raw recording samples, or recompute the source algorithm. One algorithm MAY expose multiple fields, but every field MUST identify its value meaning and version.
+Algorithms that support topomaps MUST register an adapter that identifies the source result, stable scalar field identifiers, units, window identity, channel order, quality, reference semantics, and spatial eligibility. An adapter MUST project values already present in the authoritative algorithm result; it MUST NOT implement WPF drawing, duplicate coordinate resolution, reread raw recording samples, or recompute the source algorithm.
+
+#### Scenario: Describe each field
+- **WHEN** an adapter publishes scalar fields
+- **THEN** One algorithm MAY expose multiple fields, but every field MUST identify its value meaning and version.
 
 #### Scenario: RBP registers band outputs
 - **WHEN** RBP exposes per-channel relative or absolute power for Delta, Theta, Alpha, Beta, or Gamma
@@ -121,7 +131,11 @@ Algorithms that support topomaps MUST register an adapter that identifies the so
 - **THEN** API 返回稳定错误码或结构化不可用状态及 request/session 关联信息，前端显示原因而不是空白或伪造颜色
 
 ### Requirement: Topomap visuals are prepared outside the UI dispatcher
-WPF topomap visuals MUST prepare grid bitmaps, color ranges, and contour geometry outside the UI dispatcher and freeze every WPF drawing resource published across threads. `OnRender` MUST NOT traverse grid values to generate pixels or calculate contours; it SHALL draw prepared resources, head/electrode geometry, and lightweight scale labels. When the selected field, actual frequency bin, or canvas size changes, the system MUST cancel obsolete preparation and publish only a result that still matches the active field, window, size, and generation.
+WPF topomap visuals MUST prepare grid bitmaps, color ranges, and contour geometry outside the UI dispatcher and freeze every WPF drawing resource published across threads. `OnRender` MUST NOT traverse grid values to generate pixels or calculate contours; it SHALL draw prepared resources, head/electrode geometry, and lightweight scale labels.
+
+#### Scenario: Refresh the prepared image
+- **WHEN** the topomap display selection or geometry changes
+- **THEN** When the selected field, actual frequency bin, or canvas size changes, the system MUST cancel obsolete preparation and publish only a result that still matches the active field, window, size, and generation.
 
 #### Scenario: A topomap window updates during playback
 - **WHEN** the current window, selected field/frequency bin, or canvas size changes
@@ -142,7 +156,12 @@ Topomap presentation items MUST retain stable identity for the active Review ses
 - **AND** the prior complete visual remains visible until the next frozen visual is ready
 
 ### Requirement: Select RBP topomap power representation
-RBP topomap fields SHALL identify both power representation and band, using the current structured relative or absolute result arrays. Relative fields SHALL declare unit `ratio`; absolute fields SHALL declare unit `uV^2`. Both SHALL use the same RBP window, recording, result identity, montage snapshot, channel order, spatial eligibility, and interpolation contract. The client MUST request explicit field identifiers and MUST NOT derive absolute power from relative shares or diagnostic evidence. An absolute field absent from a stored result SHALL be unavailable; it MUST NOT be reconstructed from another source.
+RBP topomap fields SHALL identify both power representation and band, using the current structured relative or absolute result arrays. Relative fields SHALL declare unit `ratio`; absolute fields SHALL declare unit `uV^2`. Both SHALL use the same RBP window, recording, result identity, montage snapshot, channel order, spatial eligibility, and interpolation contract.
+
+#### Scenario: Request a power field
+- **WHEN** the user selects an RBP power representation
+- **THEN** The client MUST request explicit field identifiers and MUST NOT derive absolute power from relative shares or diagnostic evidence.
+- **AND** An absolute field absent from a stored result SHALL be unavailable; it MUST NOT be reconstructed from another source.
 
 #### Scenario: User selects absolute power
 - **WHEN** the user selects an absolute-power field and the current result contains its structured absolute array
@@ -189,7 +208,13 @@ Relative-power maps SHALL use the fixed domain `0–1` with unit `ratio`. Absolu
 - **AND THEN** the underlying EEG result value remains unchanged
 
 ### Requirement: Topomap transport uses explicit scalar field identifiers
-The current topomap request MUST name one or more unique `field_ids` bound to a current result identity. The response MUST return those scalar spatial fields under `fields`, with each field's identifier, label, unit, field-specific metadata, per-channel points, quality, grid, and provenance. Frequency fields MUST report the exact selected `frequency_hz`. PSD band-mean-density fields MUST report the canonical band, exact frequency bounds, and complete band width used to average the integral. The current transport MUST NOT use the former `bands`, `power_type`, or `band_id` contract, infer a default field when `field_ids` are absent, or silently map an unknown field to another field. Unsupported identifiers MUST produce a structured invalid-request response; a known field with no usable values MUST produce an explicit unavailable field.
+The current topomap request MUST name one or more unique `field_ids` bound to a current result identity. The response MUST return those scalar spatial fields under `fields`, with each field's identifier, label, unit, field-specific metadata, per-channel points, quality, grid, and provenance. Frequency fields MUST report the exact selected `frequency_hz`.
+
+#### Scenario: Validate field identifiers
+- **WHEN** a client requests a scalar field
+- **THEN** PSD band-mean-density fields MUST report the canonical band, exact frequency bounds, and complete band width used to average the integral.
+- **AND** The current transport MUST NOT use the former `bands`, `power_type`, or `band_id` contract, infer a default field when `field_ids` are absent, or silently map an unknown field to another field.
+- **AND** Unsupported identifiers MUST produce a structured invalid-request response; a known field with no usable values MUST produce an explicit unavailable field.
 
 #### Scenario: Request relative or absolute RBP fields
 - **WHEN** the client requests explicit relative or absolute RBP field identifiers for one or more bands

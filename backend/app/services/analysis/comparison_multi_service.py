@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
 
-from fastapi import HTTPException
+from .comparison_errors import ComparisonDomainError
 import numpy as np
 
 from app.core.config import DATABASE_PATH
@@ -92,64 +92,7 @@ class MultiWindowComparisonService:
         check_cancelled: Callable[[], None] = lambda: None,
     ) -> MultiWindowComparisonResponse:
         check_cancelled()
-        if request.rule_version != MULTI_COMPARISON_RULE_VERSION:
-            raise HTTPException(422, detail=f"不支持的多窗对比规则版本：{request.rule_version}")
-
-        all_items = [*request.condition_a_windows, *request.condition_b_windows]
-        rec_ids = sorted({item.recording_id for item in all_items})
-        same_recording = len(rec_ids) == 1
-
-        if not same_recording and not self.allow_cross_recording:
-            raise HTTPException(
-                409,
-                detail={
-                    "code": "PAIR_VALIDATION_PENDING",
-                    "message": "跨录音生产门禁已关闭：需完成真实同人配对验收 G3 后开放。",
-                },
-            )
-
-        id_versions: dict[str, int] = {}
-        subj_keys: set[str] = set()
-        proj_ids: set[str] = set()
-        sha_to_rec: dict[str, str] = {}
-        for rid in rec_ids:
-            rec = self._recordings.require_recording(rid)
-            sha = str(getattr(rec, "source_sha256", "") or "")
-            if sha and sha in sha_to_rec and sha_to_rec[sha] != rid:
-                raise HTTPException(409, detail={"code": "DUPLICATE_RECORDING_IMPORT", "message": "检测到相同内容摘要的重复导入录音。"})
-            sha_to_rec[sha] = rid
-            reg = self._get_identity(rid)
-            if reg is not None:
-                if reg["source_sha256"] != sha or any(
-                    getattr(item, field) not in (None, reg[field]) for item in all_items if item.recording_id == rid
-                    for field in ("subject_key", "session_key", "project_id")
-                ):
-                    raise HTTPException(409, detail="登记身份或录音内容发生冲突")
-                id_versions[rid] = int(reg["identity_version"])
-                subj_keys.add(str(reg["subject_key"]))
-                proj_ids.add(str(reg["project_id"]))
-            else:
-                id_versions[rid] = 0
-                if not same_recording:
-                    raise HTTPException(409, detail={"code": "MISSING_SUBJECT_IDENTITY", "message": "跨录音需要登记身份。"})
-
-        if len(subj_keys) > 1:
-            raise HTTPException(409, detail={"code": "SUBJECT_IDENTITY_CONFLICT", "message": "两侧录音受试者身份冲突，禁止跨受试者比较。"})
-        if len(proj_ids) > 1:
-            raise HTTPException(409, detail={"code": "PROJECT_BOUNDARY_CONFLICT", "message": "两侧录音不属于同一项目边界。"})
-
-        # Check pair_key uniqueness per condition if paired_windows
-        if request.pairing_mode == "paired_windows":
-            for label, items in (("A", request.condition_a_windows), ("B", request.condition_b_windows)):
-                pkeys = [x.pair_key for x in items if x.pair_key]
-                if len(pkeys) != len(set(pkeys)):
-                    raise HTTPException(422, detail=f"条件 {label} 存在重复的 pair_key，无法配对。")
-
-                if len(pkeys) != len(items):
-                    raise HTTPException(422, detail="成对统计必须逐窗指定配对键")
-            if {x.pair_key for x in request.condition_a_windows} != {x.pair_key for x in request.condition_b_windows}:
-                raise HTTPException(422, detail="两侧配对键集合不一致")
-
+        same_recording, id_versions = self._validate_membership(request)
         resolved_a = [self._resolve_item("A", item) for item in request.condition_a_windows]
         resolved_b = [self._resolve_item("B", item) for item in request.condition_b_windows]
         valid = [r for r in (*resolved_a, *resolved_b) if r["ok"]]
@@ -169,8 +112,98 @@ class MultiWindowComparisonService:
         ).hexdigest()
 
         if execute and getattr(request, "preview_digest", None) != preview_digest:
-            raise HTTPException(409, detail={"code": "COMPARISON_PREVIEW_STALE", "message": "输入或身份版本已变更，请重新预检。"})
+            raise ComparisonDomainError(409, detail={"code": "COMPARISON_PREVIEW_STALE", "message": "输入或身份版本已变更，请重新预检。"})
 
+        global_block, overlaps, align_status, align_reasons, issues = self._align(
+            request, valid, resolved_a, resolved_b)
+        metrics = {key: m for m in request.metrics for key in (SOURCE_KEYS if m == "source_localization" else (m,))}
+        entries, per_metric_vals = self._measure_windows(
+            request, resolved_a, resolved_b, metrics, execute, check_cancelled,
+            global_block, align_status, align_reasons, issues)
+        summaries = self._summarize(
+            request, resolved_a, resolved_b, metrics, execute, entries, per_metric_vals,
+            global_block, overlaps, align_status, align_reasons, issues)
+        if execute:
+            self._verify_snapshot((*resolved_a, *resolved_b), id_versions, check_cancelled)
+        cmp_id = uuid4().hex[:16]
+        csv_text, sidecar_text, export_sha = self._build_exports(cmp_id, request.pairing_mode, entries, summaries, preview_digest)
+        return MultiWindowComparisonResponse(
+            comparison_id=cmp_id,
+            rule_version=MULTI_COMPARISON_RULE_VERSION,
+            preview_digest=preview_digest,
+            same_recording=same_recording,
+            cross_recording_gate_enabled=self.allow_cross_recording,
+            pairing_mode=request.pairing_mode,
+            identity_versions=id_versions,
+            windows=entries,
+            summaries=summaries,
+            provenance={"preview_digest": preview_digest, "identity_versions": id_versions, "same_recording": same_recording},
+            csv_content=csv_text,
+            sidecar_json=sidecar_text,
+            export_sha256=export_sha,
+        )
+
+    def _validate_membership(self, request):
+        if request.rule_version != MULTI_COMPARISON_RULE_VERSION:
+            raise ComparisonDomainError(422, detail=f"不支持的多窗对比规则版本：{request.rule_version}")
+
+        all_items = [*request.condition_a_windows, *request.condition_b_windows]
+        rec_ids = sorted({item.recording_id for item in all_items})
+        same_recording = len(rec_ids) == 1
+
+        if not same_recording and not self.allow_cross_recording:
+            raise ComparisonDomainError(
+                409,
+                detail={
+                    "code": "PAIR_VALIDATION_PENDING",
+                    "message": "跨录音生产门禁已关闭：需完成真实同人配对验收 G3 后开放。",
+                },
+            )
+
+        id_versions: dict[str, int] = {}
+        subj_keys: set[str] = set()
+        proj_ids: set[str] = set()
+        sha_to_rec: dict[str, str] = {}
+        for rid in rec_ids:
+            rec = self._recordings.require_recording(rid)
+            sha = str(getattr(rec, "source_sha256", "") or "")
+            if sha and sha in sha_to_rec and sha_to_rec[sha] != rid:
+                raise ComparisonDomainError(409, detail={"code": "DUPLICATE_RECORDING_IMPORT", "message": "检测到相同内容摘要的重复导入录音。"})
+            sha_to_rec[sha] = rid
+            reg = self._get_identity(rid)
+            if reg is not None:
+                if reg["source_sha256"] != sha or any(
+                    getattr(item, field) not in (None, reg[field]) for item in all_items if item.recording_id == rid
+                    for field in ("subject_key", "session_key", "project_id")
+                ):
+                    raise ComparisonDomainError(409, detail="登记身份或录音内容发生冲突")
+                id_versions[rid] = int(reg["identity_version"])
+                subj_keys.add(str(reg["subject_key"]))
+                proj_ids.add(str(reg["project_id"]))
+            else:
+                id_versions[rid] = 0
+                if not same_recording:
+                    raise ComparisonDomainError(409, detail={"code": "MISSING_SUBJECT_IDENTITY", "message": "跨录音需要登记身份。"})
+
+        if len(subj_keys) > 1:
+            raise ComparisonDomainError(409, detail={"code": "SUBJECT_IDENTITY_CONFLICT", "message": "两侧录音受试者身份冲突，禁止跨受试者比较。"})
+        if len(proj_ids) > 1:
+            raise ComparisonDomainError(409, detail={"code": "PROJECT_BOUNDARY_CONFLICT", "message": "两侧录音不属于同一项目边界。"})
+
+        # Check pair_key uniqueness per condition if paired_windows
+        if request.pairing_mode == "paired_windows":
+            for label, items in (("A", request.condition_a_windows), ("B", request.condition_b_windows)):
+                pkeys = [x.pair_key for x in items if x.pair_key]
+                if len(pkeys) != len(set(pkeys)):
+                    raise ComparisonDomainError(422, detail=f"条件 {label} 存在重复的 pair_key，无法配对。")
+
+                if len(pkeys) != len(items):
+                    raise ComparisonDomainError(422, detail="成对统计必须逐窗指定配对键")
+            if {x.pair_key for x in request.condition_a_windows} != {x.pair_key for x in request.condition_b_windows}:
+                raise ComparisonDomainError(422, detail="两侧配对键集合不一致")
+        return same_recording, id_versions
+
+    def _align(self, request, valid, resolved_a, resolved_b):
         # Enforce homogeneous sampling rate across all valid windows (no auto-resampling).
         sfreqs = {round(r["sfreq"], 6) for r in (*resolved_a, *resolved_b) if r["ok"]}
         global_block: list[str] = []
@@ -197,7 +230,7 @@ class MultiWindowComparisonService:
         ch_sets = [r["summary"].effective_channels for r in (*resolved_a, *resolved_b) if r["ok"]]
         align_status = "comparable"
         align_reasons: list[str] = []
-        if len(ch_sets) >= 2:
+        if ch_sets:
             common = ch_sets[0]
             for cs in ch_sets[1:]:
                 aligned, st, rsn = align_canonical_channels(common, cs, allow_subset=request.allow_common_channel_subset)
@@ -229,8 +262,10 @@ class MultiWindowComparisonService:
                     if errors:
                         issues[metric] = "; ".join(errors)
                         break
+        return global_block, overlaps, align_status, align_reasons, issues
 
-        metrics = {key: m for m in request.metrics for key in (SOURCE_KEYS if m == "source_localization" else (m,))}
+    def _measure_windows(self, request, resolved_a, resolved_b, metrics, execute, check_cancelled,
+                         global_block, align_status, align_reasons, issues):
         runner = WindowMetrics(self._cmp, check_cancelled)
         entries: list[MultiWindowEntryDto] = []
         per_metric_vals: dict[str, dict[str, list[tuple[MultiWindowSideItem, float | None, float]]]] = {
@@ -286,7 +321,11 @@ class MultiWindowComparisonService:
             for m in metrics:
                 v = vals.get(m)
                 per_metric_vals[m][cond].append((item, v if (v is not None and np.isfinite(v)) else None, lengths.get(m, 0.0)))
+        return entries, per_metric_vals
 
+    @staticmethod
+    def _summarize(request, resolved_a, resolved_b, metrics, execute, entries, per_metric_vals,
+                   global_block, overlaps, align_status, align_reasons, issues):
         summaries: list[MultiWindowMetricSummaryDto] = []
         for m in metrics:
             unit, delta_unit = _UNIT_MAP.get(m, ("unit", "delta"))
@@ -332,38 +371,23 @@ class MultiWindowComparisonService:
                 delta_mean=delta.delta_mean, delta_median=delta.delta_median, delta_sample_std=delta.delta_sample_std,
                 n_pairs=delta.n_pairs, reasons=reasons,
             ))
+        return summaries
 
-        if execute:
+    def _verify_snapshot(self, windows, id_versions, check_cancelled):
+        for r in windows:
             check_cancelled()
-            for r in (*resolved_a, *resolved_b):
-                latest = self._resolve_item(r["cond"], r["item"])
-                identity = self._get_identity(r["item"].recording_id) or {}
-                if (latest.get("summary") != r.get("summary")
-                        or identity.get("identity_version", 0) != id_versions[r["item"].recording_id]):
-                    raise HTTPException(409, detail={"code": "COMPARISON_PREVIEW_STALE", "message": "计算期间输入已变化"})
-        cmp_id = uuid4().hex[:16]
-        csv_text, sidecar_text, export_sha = self._build_exports(cmp_id, request.pairing_mode, entries, summaries, preview_digest)
-        return MultiWindowComparisonResponse(
-            comparison_id=cmp_id,
-            rule_version=MULTI_COMPARISON_RULE_VERSION,
-            preview_digest=preview_digest,
-            same_recording=same_recording,
-            cross_recording_gate_enabled=self.allow_cross_recording,
-            pairing_mode=request.pairing_mode,
-            identity_versions=id_versions,
-            windows=entries,
-            summaries=summaries,
-            provenance={"preview_digest": preview_digest, "identity_versions": id_versions, "same_recording": same_recording},
-            csv_content=csv_text,
-            sidecar_json=sidecar_text,
-            export_sha256=export_sha,
-        )
+            latest = self._resolve_item(r["cond"], r["item"])
+            identity = self._get_identity(r["item"].recording_id) or {}
+            if (latest.get("summary") != r.get("summary") or latest.get("error") != r.get("error")
+                    or latest["rec_sha"] != r["rec_sha"]
+                    or identity.get("identity_version", 0) != id_versions[r["item"].recording_id]):
+                raise ComparisonDomainError(409, detail={"code": "COMPARISON_PREVIEW_STALE", "message": "计算期间输入已变化"})
 
     def _resolve_item(self, cond: str, item: MultiWindowSideItem) -> dict[str, Any]:
         try:
             summary, rec, _, _, _ = self._cmp._resolve_side(item)
             return {"ok": True, "cond": cond, "item": item, "summary": summary, "rec_sha": str(getattr(rec, "source_sha256", "")), "sfreq": float(summary.sfreq_hz)}
-        except HTTPException as exc:
+        except ComparisonDomainError as exc:
             return {"ok": False, "cond": cond, "item": item, "error": str(exc.detail), "rec_sha": "", "sfreq": 0.0}
         except ValueError as exc:
             return {"ok": False, "cond": cond, "item": item, "error": str(exc), "rec_sha": "", "sfreq": 0.0}

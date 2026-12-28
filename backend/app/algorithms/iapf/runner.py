@@ -6,12 +6,13 @@ from typing import Any
 
 import numpy as np
 
+from app.algorithm_runtime.batch_inputs import supports_strict_batch
 from app.algorithm_runtime.contracts import AlgorithmConfigBase, AlgorithmExecutionSnapshot, AlgorithmInputs, AlgorithmFailure, AlgorithmResult
 from app.algorithms.iapf.diagnostics import IapfAlgorithmSeriesResult
 from app.algorithm_runtime.parameter_schema import AlgorithmParameter, ParameterOption, ParameterSchema
 from app.algorithm_runtime.windows import build_dynamic_analysis_frames, execute_ordered_frames
 from app.algorithm_runtime.scalar_window import ScalarDynamicWindowCapability
-from app.scientific.primitives.spectral import default_scientific_workers
+from app.scientific.primitives import default_scientific_workers
 from app.scientific.contracts.types import SampleRange
 from app.scientific.quality import SpectralQualityGateError
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
@@ -124,9 +125,8 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
             allow_warmup=policy.allow_warmup,
         )
         if (
-            callable(getattr(inputs.payload, "iter_batch_strict_spectra", None))
+            supports_strict_batch(inputs.payload, posterior=True)
             and type(self)._load is IapfAlgorithm._load
-            and "load_spectrum" not in getattr(getattr(inputs.payload, "_spectral_analysis", None), "__dict__", {})
         ):
             sfreq = float(inputs.sfreq_hz)
             total_samples = int(round(inputs.duration_s * sfreq))
@@ -138,9 +138,7 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
             low_hz, high_hz = (float(v) for v in ANALYSIS_CONTRACT["bandpass_hz"])
             use_roi = hasattr(inputs.payload, "load_posterior_roi_spectrum")
             if use_roi:
-                from app.services.analysis.batch_strict_spectral_source import resolve_batch_posterior_roi
-
-                roi_plan = resolve_batch_posterior_roi(inputs.payload, inputs.channel)
+                roi_plan = inputs.payload.resolve_batch_posterior_roi(inputs.channel)
                 roi_info = roi_plan.to_evidence()
                 channels = list(roi_plan.source_channels)
             else:

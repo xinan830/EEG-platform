@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 from scipy import signal
 
-from app.scientific.primitives.spectral import band_power
+from app.scientific.primitives import band_power
 
 ARTIFACT_THRESHOLD_UV = 150.0
 FAA_CHANNELS = ("F3", "F4")

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,7 +10,8 @@ from app.core.config import DATABASE_PATH
 from app.core.provenance import sha256_json
 from app.models.batch_run import BatchRun, BatchRunCreateRequest, BatchRunItem
 from app.models.run import RunCreateRequest, RunStatus
-from app.persistence import connect_database, migrate_database
+from app.persistence import migrate_database
+from app.persistence.repositories.batch_run import BatchRunRepository
 from app.services.workspace.projects import ProjectService
 from app.services.analysis.runs.run_queue import PersistentRunQueue
 from app.persistence.clock import utc_now
@@ -25,9 +25,7 @@ class BatchRunService:
     def __init__(self, projects: ProjectService, queue: PersistentRunQueue, database_path: Path = DATABASE_PATH):
         self.projects, self.queue, self.database_path = projects, queue, Path(database_path)
         migrate_database(self.database_path)
-
-    def _connect(self) -> sqlite3.Connection:
-        return connect_database(self.database_path, foreign_keys=True)
+        self._repo = BatchRunRepository(self.database_path)
 
     def create(self, request: BatchRunCreateRequest) -> BatchRun:
         allowed = self.projects.project_recording_ids(request.project_id)
@@ -43,10 +41,10 @@ class BatchRunService:
                          definition_id=request.definition_id, definition_version=request.definition_version,
                          config=request.config, config_sha256=sha256_json(request.config),
                          idempotency_key=request.idempotency_key, status="queued", created_at=now, updated_at=now)
-        with self._connect() as connection:
-            connection.execute("INSERT INTO batch_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (batch.batch_run_id, batch.project_id, batch.analysis_type, batch.definition_id, batch.definition_version,
-                 json.dumps(batch.config, sort_keys=True), batch.config_sha256, batch.idempotency_key, batch.status, now, now))
+        self._repo.insert_batch((
+            batch.batch_run_id, batch.project_id, batch.analysis_type, batch.definition_id, batch.definition_version,
+            json.dumps(batch.config, sort_keys=True), batch.config_sha256, batch.idempotency_key, batch.status, now, now,
+        ))
         for recording_id in requested:
             preflight = self._preflight(recording_id, request.config)
             if preflight:
@@ -61,8 +59,7 @@ class BatchRunService:
         return self.get(batch.batch_run_id)
 
     def get(self, batch_run_id: str) -> BatchRun:
-        with self._connect() as connection:
-            row = connection.execute("SELECT * FROM batch_runs WHERE batch_run_id = ?", (batch_run_id,)).fetchone()
+        row = self._repo.get_batch(batch_run_id)
         if row is None:
             raise KeyError("batch run not found")
         batch = self._batch(row)
@@ -70,9 +67,7 @@ class BatchRunService:
 
     def items(self, batch_run_id: str) -> list[BatchRunItem]:
         self.get(batch_run_id)
-        with self._connect() as connection:
-            rows = connection.execute("SELECT * FROM batch_run_items WHERE batch_run_id = ? ORDER BY recording_id", (batch_run_id,)).fetchall()
-        return [self._item(row) for row in rows]
+        return [self._item(row) for row in self._repo.list_items(batch_run_id)]
 
     def cancel(self, batch_run_id: str) -> BatchRun:
         for item in self.items(batch_run_id):
@@ -119,15 +114,12 @@ class BatchRunService:
         return "completed"
 
     def items_raw(self, batch_run_id: str) -> list[BatchRunItem]:
-        with self._connect() as connection:
-            rows = connection.execute("SELECT * FROM batch_run_items WHERE batch_run_id = ? ORDER BY recording_id", (batch_run_id,)).fetchall()
-        return [self._item(row) for row in rows]
+        return [self._item(row) for row in self._repo.list_items(batch_run_id)]
 
     def _save_item(self, item: BatchRunItem) -> None:
-        with self._connect() as connection:
-            connection.execute("INSERT OR REPLACE INTO batch_run_items VALUES (?, ?, ?, ?, ?)", tuple(item.model_dump().values()))
+        self._repo.save_item(tuple(item.model_dump().values()))
 
-    def _item(self, row: sqlite3.Row) -> BatchRunItem:
+    def _item(self, row: dict) -> BatchRunItem:
         outcome, code = str(row["outcome"]), row["error_code"]
         if row["run_id"]:
             run = self.queue.get(str(row["run_id"]))
@@ -136,12 +128,11 @@ class BatchRunService:
         return BatchRunItem(batch_run_id=row["batch_run_id"], recording_id=row["recording_id"], run_id=row["run_id"], outcome=outcome, error_code=code)
 
     def _get_by_key(self, key: str) -> BatchRun | None:
-        with self._connect() as connection:
-            row = connection.execute("SELECT * FROM batch_runs WHERE idempotency_key = ?", (key,)).fetchone()
+        row = self._repo.get_by_idempotency_key(key)
         return self._batch(row) if row else None
 
     @staticmethod
-    def _batch(row: sqlite3.Row) -> BatchRun:
+    def _batch(row: dict) -> BatchRun:
         return BatchRun(batch_run_id=row["batch_run_id"], project_id=row["project_id"], analysis_type=row["analysis_type"],
             definition_id=row["definition_id"], definition_version=row["definition_version"], config=json.loads(row["config_json"]),
             config_sha256=row["config_sha256"], idempotency_key=row["idempotency_key"], status=row["status"],

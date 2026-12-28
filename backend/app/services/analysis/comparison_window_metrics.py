@@ -6,7 +6,7 @@ from app.scientific.contracts.analysis import FREQUENCY_BANDS_HZ
 from app.scientific.primitives import band_power, canonical_channel_key
 from app.scientific.primitives import compare_source_localization_results
 from .comparison_inputs import metric_request, selected_network, spectral_side, welch
-from .source_localization_bands import SOURCE_LOCALIZATION_BAND_PRESETS
+from app.scientific.contracts.source_bands import SOURCE_LOCALIZATION_BAND_PRESETS
 from .envelope_execution import EnvelopeAnalysisExecutionControl
 
 SOURCE_KEYS = tuple(f"{lobe}_{field}" for lobe in ("frontal", "parietal", "temporal", "occipital")

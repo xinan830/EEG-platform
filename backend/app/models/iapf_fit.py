@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.algorithms.iapf.diagnostics import IapfFitMetadata
+from app.scientific.contracts.iapf_fit import IapfFitMetadata
 
 
 class IapfFitResponse(BaseModel):

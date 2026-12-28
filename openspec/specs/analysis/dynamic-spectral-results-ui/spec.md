@@ -1,7 +1,8 @@
 # analysis/dynamic-spectral-results-ui Specification
 
 ## Purpose
-TBD - created by archiving change integrate-dynamic-spectral-results-ui. Update Purpose after archive.
+Present spectral windows on their recording timeline with explicit values, units and gaps.
+
 ## Requirements
 ### Requirement: Expose bounded backend-produced structured previews
 

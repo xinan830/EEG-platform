@@ -1,7 +1,8 @@
 # desktop/algorithm-detail-presentation Specification
 
 ## Purpose
-TBD - created by archiving change unify-algorithm-detail-presentation. Update Purpose after archive.
+Display the selected algorithm and its scientific results with the appropriate units and controls.
+
 ## Requirements
 ### Requirement: Present analysis notch as an algorithm-owned setting
 The desktop SHALL expose the backend-declared spectral notch choice in the algorithm analysis configuration, default it to 50 Hz when declared by the current contract, and provide an explicit off choice. It SHALL serialize that choice with the algorithm run request. The control SHALL remain independent of review waveform filter controls and SHALL NOT alter display filtering.

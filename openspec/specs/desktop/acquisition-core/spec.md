@@ -1,7 +1,8 @@
 # desktop/acquisition-core Specification
 
 ## Purpose
-TBD - created by archiving change add-wpf-desktop-shell. Update Purpose after archive.
+Coordinate acquisition setup, device state, live preview and recording in the desktop client.
+
 ## Requirements
 ### Requirement: Acquisition lifecycle has a single local owner
 
@@ -58,11 +59,12 @@ The desktop SHALL preserve raw incoming batches before dispatching a bounded
 copy to the local scientific backend for display filtering. The backend SHALL
 return float64 V values and maintain filter state per live session. The desktop
 SHALL use returned filtered batches for waveform display and SHALL not
-implement an independent high-pass, low-pass, or notch formula. A live session
-MAY configure no notch, a 50 Hz notch, or a 60 Hz notch; an unsupported notch
-frequency SHALL be rejected. The notch SHALL affect only EEG reference and
-bipolar display columns, never persisted raw values, trigger values, or sample
-counters.
+implement an independent high-pass, low-pass, or notch formula.
+
+#### Scenario: Configure a live notch
+- **WHEN** the user selects display filtering
+- **THEN** A live session MAY configure no notch, a 50 Hz notch, or a 60 Hz notch; an unsupported notch frequency SHALL be rejected.
+- **AND** The notch SHALL affect only EEG reference and bipolar display columns, never persisted raw values, trigger values, or sample counters.
 
 #### Scenario: A live filter session processes a batch
 
@@ -85,10 +87,11 @@ The desktop SHALL preserve every accepted vendor batch for raw persistence,
 while the optional display-filter branch SHALL aggregate only contiguous
 same-session samples into fixed-duration blocks before IPC. The default block
 duration SHALL be 50 ms, derived into a target sample count from the actual
-stream sampling rate. The desktop live-filter IPC SHALL use little-endian
-float64/V binary payloads with explicit sample-count metadata; the JSON batch
-endpoint MAY remain available only for compatibility and SHALL NOT be the
-desktop hot path.
+stream sampling rate.
+
+#### Scenario: Transfer filter blocks
+- **WHEN** the desktop exchanges live filter samples
+- **THEN** The desktop live-filter IPC SHALL use little-endian float64/V binary payloads with explicit sample-count metadata; the JSON batch endpoint MAY remain available only for compatibility and SHALL NOT be the desktop hot path.
 
 #### Scenario: A 4 kHz stream produces small vendor batches
 
@@ -111,16 +114,15 @@ It SHALL reject a low-pass or enabled notch at or above the actual Nyquist
 frequency. During recording or pause, the user MAY replace the display filter
 configuration without changing device capture or raw persistence. The desktop
 SHALL record the first raw sample counter after the user's action as the
-effective boundary. Returned display values strictly before that boundary SHALL
-remain from the previous display-filter session; values at and after that
-boundary SHALL come from the replacement session. The desktop SHALL retain old
-display history and SHALL NOT recalculate, clear, replace, or mutate it due to
-the change.
+effective boundary.
 
-The replacement session MAY receive bounded contiguous raw pre-roll solely to
-initialize causal state. That pre-roll output SHALL NOT be displayed and SHALL
-NOT rewrite display history. The renderer SHALL make the boundary a new trace
-segment without creating a time gap.
+#### Scenario: Switch filter sessions
+- **WHEN** a replacement filter takes effect
+- **THEN** Returned display values strictly before that boundary SHALL remain from the previous display-filter session; values at and after that boundary SHALL come from the replacement session.
+- **AND** The desktop SHALL retain old display history and SHALL NOT recalculate, clear, replace, or mutate it due to the change.
+- **AND** The replacement session MAY receive bounded contiguous raw pre-roll solely to initialize causal state.
+- **AND** That pre-roll output SHALL NOT be displayed and SHALL NOT rewrite display history.
+- **AND** The renderer SHALL make the boundary a new trace segment without creating a time gap.
 
 #### Scenario: User attempts to change a filter during recording
 
@@ -192,18 +194,15 @@ that includes a snapshot and semantic fingerprint of its source channel
 configuration. A user-created montage SHALL contain exactly one fixed derived
 row for every named display source channel, preserving the source
 configuration's order. A row may use original hardware-reference output,
-`A - B`, or `A - Mean(B,C,...)` only. The desktop MAY also expose curated,
-read-only system montage presets whose output rows are a documented subset of
-the source channels, such as standard bipolar chains or a single-channel
-reference that omits its own self-reference row.
-The average-reference group SHALL be a profile-level source set shared by all
-average-reference rows; it MAY include the row's positive channel. The desktop
-SHALL expose both an `平均参考` mode (two or more selected channels) and a
-separate `指定双参考` mode (exactly two selected channels). Both retain the
-explicit `A - Mean(group)` formula and their distinct user-facing semantics.
-The desktop
-SHALL NOT alter raw acquisition data, hardware REF/GND wiring metadata, or the
-independently selected scientific analysis reference.
+`A - B`, or `A - Mean(B,C,...)` only.
+
+#### Scenario: Choose a display reference
+- **WHEN** the desktop offers display montage profiles
+- **THEN** The desktop MAY also expose curated, read-only system montage presets whose output rows are a documented subset of the source channels, such as standard bipolar chains or a single-channel reference that omits its own self-reference row.
+- **AND** The average-reference group SHALL be a profile-level source set shared by all average-reference rows; it MAY include the row's positive channel.
+- **AND** The desktop SHALL expose both an `平均参考` mode (two or more selected channels) and a separate `指定双参考` mode (exactly two selected channels).
+- **AND** Both retain the explicit `A - Mean(group)` formula and their distinct user-facing semantics.
+- **AND** The desktop SHALL NOT alter raw acquisition data, hardware REF/GND wiring metadata, or the independently selected scientific analysis reference.
 
 #### Scenario: A user creates an identity display montage
 

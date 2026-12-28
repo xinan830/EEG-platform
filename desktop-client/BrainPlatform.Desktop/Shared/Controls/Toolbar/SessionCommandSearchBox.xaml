@@ -1,6 +1,7 @@
 <UserControl x:Class="BrainPlatform.Desktop.Shared.Controls.Toolbar.SessionCommandSearchBox"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:toolbar="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Toolbar"
              xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework">
     <Grid>
         <Border x:Name="SearchPill" Width="210" Height="26" Background="#F1F5F9" BorderBrush="#E2E8F0"
@@ -12,8 +13,12 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" FontFamily="Segoe MDL2 Assets" Text="&#xE721;" FontSize="11.5"
-                           Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <Viewbox Grid.Column="0" Width="13" Height="13" VerticalAlignment="Center" Margin="0,0,6,0">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="{x:Static toolbar:SessionToolIcons.Search}" Stroke="#64748B" StrokeThickness="2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                    </Canvas>
+                </Viewbox>
                 <TextBox x:Name="QueryBox" Grid.Column="1" Background="Transparent" BorderThickness="0"
                          FontSize="12" Foreground="#0F172A" VerticalContentAlignment="Center"
                          GotKeyboardFocus="OnQueryGotFocus" LostKeyboardFocus="OnQueryLostFocus"
@@ -73,10 +78,16 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
+                                    <Viewbox x:Name="ToolVector" Grid.Column="0" Width="14" Height="14" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                        <Canvas Width="24" Height="24">
+                                            <Path Data="{Binding IconGeometry}" Stroke="#475569" StrokeThickness="1.8"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                        </Canvas>
+                                    </Viewbox>
                                     <TextBlock x:Name="ToolGlyph" Grid.Column="0" FontFamily="Segoe MDL2 Assets" Text="{Binding Glyph}"
                                                FontSize="13" Foreground="#475569" VerticalAlignment="Center" Visibility="Collapsed" />
-                                    <Image Grid.Column="0" Source="{Binding IconSource}" Width="15" Height="15"
-                                           Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Left" />
+                                    <Image x:Name="ToolImage" Grid.Column="0" Source="{Binding IconSource}" Width="15" Height="15"
+                                           Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Left" Visibility="Collapsed" />
                                     <StackPanel Grid.Column="1" Margin="4,0,8,0">
                                         <TextBlock Text="{Binding MenuTitle}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
                                         <TextBlock Text="{Binding Description}" FontSize="10.5" Foreground="#64748B" TextTrimming="CharacterEllipsis" />
@@ -86,9 +97,18 @@
                                     </Border>
                                 </Grid>
                                 <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding IconSource}" Value="{x:Null}">
-                                        <Setter TargetName="ToolGlyph" Property="Visibility" Value="Visible" />
+                                    <DataTrigger Binding="{Binding IconGeometry}" Value="{x:Null}">
+                                        <Setter TargetName="ToolVector" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="ToolImage" Property="Visibility" Value="Visible" />
                                     </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IconGeometry}" Value="{x:Null}" />
+                                            <Condition Binding="{Binding IconSource}" Value="{x:Null}" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter TargetName="ToolImage" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="ToolGlyph" Property="Visibility" Value="Visible" />
+                                    </MultiDataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>
                         </ListBox.ItemTemplate>

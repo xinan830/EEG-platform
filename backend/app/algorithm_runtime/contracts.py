@@ -319,6 +319,7 @@ class AlgorithmStructuredSeriesResult(BaseModel):
     quality: str = Field(min_length=1)
     failure: AlgorithmFailure | None = None
     evidence: dict[str, Any] = Field(default_factory=dict)
+    compact_spectral_window_evidence: bool = False
 
     @model_validator(mode="after")
     def validate_output(self) -> "AlgorithmStructuredSeriesResult":

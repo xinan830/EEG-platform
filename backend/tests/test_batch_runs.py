@@ -172,3 +172,99 @@ def test_batch_reports_gate_failed_and_failed_child_outcomes(tmp_path: Path):
 
     outcomes = {item.recording_id: item.outcome for item in batches.items(batch.batch_run_id)}
     assert set(outcomes.values()) == {"gate_failed", "failed"}
+
+
+def test_quality_joint_samples_spectra_and_electrode_pair():
+    from scipy.signal import welch
+    from app.scientific.primitives.quality_comparison import bridge_evidence, quality_preview
+    from app.scientific.primitives.signal_quality import evaluate_channel_quality, detect_suspected_bridging
+
+    rate = 200
+    t = np.arange(10 * rate) / rate
+    clean = np.random.default_rng(21).normal(0, 2e-6, len(t))
+    raw = clean + 20e-6 * np.sin(2 * np.pi * 50 * t)
+    raw[230] = 400e-6
+    summary, windows = evaluate_channel_quality(raw, clean, rate, start_sample=600,
+        rejected_intervals_rel=[(200, 800), (600, 1000)], processed_lowpass_hz=70)
+    assert summary["effective_duration_s"] == 6 and summary["rejected_duration_s"] == 4
+    assert summary["common_valid_samples"] == 1200
+    assert windows[0]["rejected_ratio"] == .75 and windows[0]["coverage_delta_pp"] == -75
+    assert "ptp_anomaly" in windows[0]["flags"]
+    assert windows[0]["ptp_delta_uv"] == pytest.approx((np.ptp(clean[:200]) - np.ptp(raw[:200])) * 1e6)
+    assert windows[0]["line_noise_delta_db"] is None
+    assert windows[-1]["start_s"] == 9 and windows[-1]["end_s"] == 13
+    def ratio(x):
+        f, p = welch(x, fs=rate, nperseg=800, noverlap=400, window="hann")
+        distance = abs(f - 50)
+        return 10 * np.log10(p[distance <= 1].mean() / p[(distance >= 2) & (distance <= 4)].mean())
+    assert windows[-1]["line_noise_delta_db"] == pytest.approx(ratio(clean[-800:]) - ratio(raw[-800:]), abs=.0001)
+    assert summary["line_noise_delta_db"] == pytest.approx(ratio(clean[1000:]) - ratio(raw[1000:]), abs=.0001)
+    raw[:400] = np.nan
+    preview = quality_preview("F3", raw, clean, rate, (t >= 2) & (t < 5))
+    assert preview["raw_uv"][0] is None and preview["processed_uv"][450] is None
+    freq, psd = welch(raw[1000:] * 1e6, fs=rate, nperseg=400, noverlap=200, window="hann")
+    np.testing.assert_allclose(preview["raw_psd_uv2_hz"], psd[freq <= 80])
+    flat, cells = evaluate_channel_quality(np.zeros(800), np.full(800, np.nan), rate, start_sample=0)
+    assert flat["flatline_ratio"] == 1 and cells[0]["processed_flatline"] is None
+    assert cells[0]["raw_line_noise_db"] is None
+    pair = detect_suspected_bridging(np.column_stack((clean, clean)), ["F3", "F4"])
+    assert pair["F3"]["partner"] == "F4"
+    ev = bridge_evidence(clean, clean, clean, -clean, 800, 400, [0, 0, 0], [0.1, 0, 0])
+    assert ev["persistent_ratio"] == 1 and ev["template_distance_mm"] == 100
+    assert ev["processed_r"] == pytest.approx(-1) and ev["difference_std_uv"] == 0
+
+
+def test_quality_assess_http_and_private_exports(tmp_path, monkeypatch):
+    import csv
+    import hashlib
+    import io
+    import json
+    from app.services.analysis.signal_quality_service import SignalQualityService
+    from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
+
+    records, *_ = _service(tmp_path)
+    rid = _recording(records, "private.edf", '["F3"]', 10)
+    service = SignalQualityService(records, OfflineScientificPreprocessingService.for_recordings(records))
+    monkeypatch.setattr(app.state, "signal_quality_service", service, raising=False)
+    route = f"/api/recordings/{rid}/signal-quality/assess"
+    client = TestClient(app)
+    payload = dict(start_s=2, end_s=6, high_hz=40, preview_channel="F3")
+    reply = client.post(route, json=payload)
+    assert reply.status_code == 200, reply.text[:500]
+    result = reply.json()
+    assert result["channels"][0]["site"] == "F3"
+    assert result["channels"][0]["windows"][0]["processed_line_noise_reason"] == "LOWPASS_TRUNCATES_LINE_BAND"
+    assert len(result["preview"]["raw_uv"]) == 800
+    assert max(result["preview"]["raw_uv"]) == pytest.approx(10)
+    evidence = json.loads(result["evidence_json"])
+    assert rid not in result["evidence_json"] and "private.edf" not in result["evidence_json"]
+    assert evidence["csv_sha256"] == hashlib.sha256(result["csv_content"].encode()).hexdigest()
+    rows = list(csv.DictReader(io.StringIO(result["csv_content"])))
+    assert any(row["metric"] == "rms_delta_uv" and row["scope"] == "window" for row in rows)
+    assert client.post(route, json=payload | {"preview_channel": "unknown"}).status_code == 422
+
+
+def test_quality_reads_dedicated_eog_outside_eeg_montage(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.services.analysis import signal_quality_service as quality
+    from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
+
+    records, *_ = _service(tmp_path)
+    rid = _recording(records, "test.edf", '["F3"]', 10)
+    service = quality.SignalQualityService(records, OfflineScientificPreprocessingService.for_recordings(records))
+    original = records.open_access_session
+
+    def read(recording, *, raw_voltage_channels=False, **kwargs):
+        if not raw_voltage_channels:
+            return original(recording, **kwargs)
+        t = np.arange(2000) / 200
+        eog = -10e-6 * np.sin(2 * np.pi * 10 * t)
+        return array_access_session(recording, eog[:, None], 200, ["VEOG"])
+
+    role = SimpleNamespace(name="VEOG", identity=SimpleNamespace(primary_type="dedicated_eog"))
+    monkeypatch.setattr(records, "open_access_session", read)
+    monkeypatch.setattr(quality, "resolve_recording_roles", lambda *_: [role])
+    res = service.assess(rid, quality.SignalQualityAssessRequest(start_s=2, end_s=6, high_hz=70))
+    assert res.has_dedicated_eog and res.channel_names == ["F3"]
+    assert res.channels[0].suspected_eog.reference_r == pytest.approx(-1)
+    assert res.channels[0].suspected_eog.reference_channel == "VEOG"

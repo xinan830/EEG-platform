@@ -1,7 +1,8 @@
 # analysis/result-window-read Specification
 
 ## Purpose
-TBD - created by archiving change link-offline-review-psd. Update Purpose after archive.
+Read the relevant section of an analysis result while retaining its original coordinates.
+
 ## Requirements
 ### Requirement: Read saved results by bounded backend window
 The result service SHALL provide a read-only bounded-window view of completed

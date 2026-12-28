@@ -16,6 +16,7 @@ public sealed partial class ConfiguredAcquisitionRuntime : IAsyncDisposable
     private const long FilterProgressTimeoutMilliseconds = 1_000;
     private readonly SemaphoreSlim transition = new(1, 1);
     private readonly AcquisitionDriverRegistry driverRegistry;
+    private readonly IAcquisitionRawWriterFactory rawWriterFactory;
     private IAcquisitionDeviceAdapter? adapter;
     private AcquisitionDriverConfiguration? configuredDriver;
     private AcquisitionCoordinator? coordinator;
@@ -74,9 +75,11 @@ public sealed partial class ConfiguredAcquisitionRuntime : IAsyncDisposable
 
     public ConfiguredAcquisitionRuntime(
         HttpClient? backendHttpClient = null,
-        AcquisitionDriverRegistry? driverRegistry = null)
+        AcquisitionDriverRegistry? driverRegistry = null,
+        MontageProfileStore? montageStore = null)
     {
         this.driverRegistry = driverRegistry ?? DesktopAcquisitionDriverCatalog.CreateDefault();
+        rawWriterFactory = new LocalAcquisitionRawWriterFactory(montageStore: montageStore);
         if (backendHttpClient is not null)
         {
             liveSampleAccessBridge = new HttpLiveSampleAccessBridge(backendHttpClient);
@@ -210,7 +213,7 @@ public sealed partial class ConfiguredAcquisitionRuntime : IAsyncDisposable
         }
         coordinator = new AcquisitionCoordinator(
             adapter,
-            new LocalAcquisitionRawWriterFactory(),
+            rawWriterFactory,
             liveFilterBridge is IAcquisitionAnalysisBridge bridge ? bridge : new NullAcquisitionAnalysisBridge(),
             ringBufferCapacitySamples: 250_000,
             liveAccessBridge: liveSampleAccessBridge);

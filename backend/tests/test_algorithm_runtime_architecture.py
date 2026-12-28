@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-import ast
 import json
 
 import pytest
+
+from architecture_imports import imports
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,42 +26,8 @@ def _imported_modules_from_source(
     filename: str = "<memory>",
     include_type_checking: bool = True,
 ) -> set[str]:
-    tree = ast.parse(source, filename=filename)
-    modules: set[str] = set()
-
-    def _walk(node: ast.AST) -> None:
-        if not include_type_checking and isinstance(node, ast.If):
-            test = node.test
-            if (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
-                isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
-            ):
-                for stmt in node.orelse:
-                    _walk(stmt)
-                return
-        if isinstance(node, ast.Import):
-            modules.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            if node.level > 0:
-                up = node.level - 1
-                assert up <= len(package_parts), f"Relative import escapes root in {filename}"
-                anchor = package_parts[: len(package_parts) - up]
-                base_parts = anchor + tuple(node.module.split(".")) if node.module else anchor
-                base = ".".join(base_parts)
-            else:
-                base = node.module or ""
-            if base:
-                modules.add(base)
-                for alias in node.names:
-                    if alias.name != "*":
-                        candidate = f"{base}.{alias.name}"
-                        candidate_path = ROOT.joinpath(*candidate.split("."))
-                        if candidate_path.with_suffix(".py").exists() or (candidate_path / "__init__.py").exists():
-                            modules.add(candidate)
-        for child in ast.iter_child_nodes(node):
-            _walk(child)
-
-    _walk(tree)
-    return modules
+    return {edge.target for edge in imports(source, package_parts, root=ROOT, filename=filename)
+            if include_type_checking or not edge.type_only}
 
 
 def _imported_modules(path: Path, *, include_type_checking: bool = True) -> set[str]:
@@ -116,7 +83,8 @@ def test_scientific_authority_manifest_has_one_executable_authority_per_capabili
     capabilities = {entry["capability"] for entry in entries}
     for capability in capabilities:
         authorities = [entry for entry in entries if entry["capability"] == capability and entry["authority"]]
-        assert len(authorities) <= 1, capability
+        reference_only = all(e["reference_only"] for e in entries if e["capability"] == capability)
+        assert len(authorities) == (0 if reference_only else 1), capability
 
     for entry in entries:
         if entry["authority"]:

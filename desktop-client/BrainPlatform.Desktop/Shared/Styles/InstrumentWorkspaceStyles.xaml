@@ -169,43 +169,28 @@
 
     <!-- 顶部大图标功能 Ribbon 按钮样式 (上图下字) -->
     <Style TargetType="{x:Type controls:EegToolButton}">
-        <Setter Property="Height" Value="56" />
-        <Setter Property="MinWidth" Value="62" />
-        <Setter Property="Margin" Value="2,0" />
-        <Setter Property="Padding" Value="8,4" />
-        <Setter Property="Foreground" Value="#334155" />
-        <Setter Property="FontSize" Value="11.5" />
-        <Setter Property="FontWeight" Value="Normal" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Height" Value="54" /><Setter Property="MinWidth" Value="60" /><Setter Property="Margin" Value="1,0" /><Setter Property="Padding" Value="8,5" />
+        <Setter Property="Foreground" Value="#334155" /><Setter Property="FontSize" Value="11.5" /><Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Background" Value="Transparent" /><Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type controls:EegToolButton}">
-                    <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <Image x:Name="ToolIconImage" Source="{TemplateBinding IconSource}" Width="24" Height="24"
-                                   Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3" />
-                            <TextBlock x:Name="ToolGlyph" FontFamily="Segoe MDL2 Assets" Text="{TemplateBinding Glyph}" FontSize="18"
-                                       HorizontalAlignment="Center" Margin="0,0,0,3" Visibility="Collapsed" />
+                            <Viewbox x:Name="ToolVectorIcon" Width="20" Height="20" HorizontalAlignment="Center" Margin="0,0,0,4">
+                                <Canvas Width="24" Height="24"><Path Data="{TemplateBinding IconGeometry}" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" /></Canvas>
+                            </Viewbox>
+                            <Image x:Name="ToolIconImage" Source="{TemplateBinding IconSource}" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,4" Visibility="Collapsed" />
+                            <TextBlock x:Name="ToolGlyph" FontFamily="Segoe MDL2 Assets" Text="{TemplateBinding Glyph}" FontSize="17" HorizontalAlignment="Center" Margin="0,0,0,4" Visibility="Collapsed" />
                             <ContentPresenter HorizontalAlignment="Center" RecognizesAccessKey="True" />
                         </StackPanel>
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IconSource" Value="{x:Null}">
-                            <Setter TargetName="ToolIconImage" Property="Visibility" Value="Collapsed" />
-                            <Setter TargetName="ToolGlyph" Property="Visibility" Value="Visible" />
-                        </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Surface" Property="Background" Value="#F1F5F9" />
-                            <Setter Property="Foreground" Value="#0F172A" />
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Surface" Property="Background" Value="#E2E8F0" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Surface" Property="Opacity" Value="0.4" />
-                            <Setter Property="Cursor" Value="No" />
-                        </Trigger>
+                        <Trigger Property="IconGeometry" Value="{x:Null}"><Setter TargetName="ToolVectorIcon" Property="Visibility" Value="Collapsed" /><Setter TargetName="ToolIconImage" Property="Visibility" Value="Visible" /></Trigger>
+                        <MultiTrigger><MultiTrigger.Conditions><Condition Property="IconGeometry" Value="{x:Null}" /><Condition Property="IconSource" Value="{x:Null}" /></MultiTrigger.Conditions><Setter TargetName="ToolIconImage" Property="Visibility" Value="Collapsed" /><Setter TargetName="ToolGlyph" Property="Visibility" Value="Visible" /></MultiTrigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#F1F5F9" /><Setter Property="Foreground" Value="#0F172A" /></Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="#E2E8F0" /></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.4" /><Setter Property="Cursor" Value="No" /></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -213,47 +198,12 @@
     </Style>
 
     <!-- 激活选中的 Ribbon 工具按钮 (如标注按钮选中态：浅蓝底+蓝字+浅蓝边框) -->
-    <Style x:Key="EegActiveToolButtonStyle" TargetType="{x:Type controls:EegToolButton}">
-        <Setter Property="Height" Value="56" />
-        <Setter Property="MinWidth" Value="62" />
-        <Setter Property="Margin" Value="2,0" />
-        <Setter Property="Padding" Value="8,4" />
-        <Setter Property="Foreground" Value="{StaticResource EegInstrumentActivePillTextBrush}" />
-        <Setter Property="FontSize" Value="11.5" />
-        <Setter Property="FontWeight" Value="Medium" />
-        <Setter Property="Background" Value="{StaticResource EegInstrumentActivePillBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource EegInstrumentActivePillBorderBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="{x:Type controls:EegToolButton}">
-                    <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <Image x:Name="ToolIconImage" Source="{TemplateBinding IconSource}" Width="24" Height="24"
-                                   Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3" />
-                            <TextBlock x:Name="ToolGlyph" FontFamily="Segoe MDL2 Assets" Text="{TemplateBinding Glyph}" FontSize="18"
-                                       HorizontalAlignment="Center" Margin="0,0,0,3" Visibility="Collapsed" />
-                            <ContentPresenter HorizontalAlignment="Center" RecognizesAccessKey="True" />
-                        </StackPanel>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IconSource" Value="{x:Null}">
-                            <Setter TargetName="ToolIconImage" Property="Visibility" Value="Collapsed" />
-                            <Setter TargetName="ToolGlyph" Property="Visibility" Value="Visible" />
-                        </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Surface" Property="Background" Value="#BAE6FD" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Surface" Property="Opacity" Value="0.45" />
-                            <Setter Property="Cursor" Value="No" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
+    <Style x:Key="EegActiveToolButtonStyle" TargetType="{x:Type controls:EegToolButton}" BasedOn="{StaticResource {x:Type controls:EegToolButton}}">
+        <Setter Property="Foreground" Value="{StaticResource EegInstrumentActivePillTextBrush}" /><Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Background" Value="{StaticResource EegInstrumentActivePillBrush}" /><Setter Property="BorderBrush" Value="{StaticResource EegInstrumentActivePillBorderBrush}" /><Setter Property="BorderThickness" Value="1" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#BAE6FD" /></Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- 浮动标签参数框控件 (Notched Field: 边框+内嵌置顶小标题) -->

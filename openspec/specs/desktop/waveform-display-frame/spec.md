@@ -1,7 +1,8 @@
 # desktop/waveform-display-frame Specification
 
 ## Purpose
-TBD - created by archiving change share-waveform-display-frame-contract. Update Purpose after archive.
+Carry signal values, timing and discontinuities from waveform processing to rendering.
+
 ## Requirements
 ### Requirement: Waveform display requests have a shared identity
 

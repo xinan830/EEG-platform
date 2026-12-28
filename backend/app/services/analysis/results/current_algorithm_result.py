@@ -10,12 +10,6 @@ class InvalidCurrentResultError(Exception):
     """A completed official result violates the supported schema."""
 
 
-async def invalid_current_result_handler(request, exc):
-    from app.core.api_contract import error_response
-
-    return error_response(request, 409, "ALGORITHM_RESULT_INVALID", str(exc))
-
-
 def require_current_result(run: AnalysisRun) -> None:
     require_active_algorithm(run)
     if run.analysis_type == "official_algorithm" and run.status is RunStatus.COMPLETED:

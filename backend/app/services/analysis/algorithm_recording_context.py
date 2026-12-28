@@ -7,6 +7,8 @@ from typing import Any
 import numpy as np
 from app.core.recording_time import floor_sample
 from app.scientific.primitives import SpectralEstimate
+from app.algorithm_runtime.batch_inputs import SpectrogramBlock, SpectrogramRead
+from app.scientific.electrodes.roles import PosteriorRoiPlan
 from app.algorithm_runtime.execution_control import ExecutionControl
 from app.algorithm_runtime.signal_source import SignalSourceData, SignalSourceRequest, SpectralSourceRequest
 from app.services.preprocessing.analysis_preprocess_cache import PreprocessedRecording
@@ -199,6 +201,22 @@ class _RecordingAlgorithmContext:
     def iter_batch_annotated_spectra(self, frame_bounds: list[tuple[int, int]], **kwargs: Any) -> Any:
         from app.services.analysis.batch_spectral_source import iter_batch_annotated_spectra
         return iter_batch_annotated_spectra(self, frame_bounds, **kwargs)
+
+    @property
+    def strict_batch_enabled(self) -> bool:
+        return "load_spectrum" not in getattr(self._spectral_analysis, "__dict__", {})
+
+    def resolve_batch_posterior_roi(self, preferred_channel: str | None) -> PosteriorRoiPlan:
+        from .posterior_roi_source import resolve_offline_roi
+        return resolve_offline_roi(self, preferred_channel)
+
+    def supports_spectrogram_batch(self) -> bool:
+        from .batch_stft_source import supports_spectrogram_batch
+        return supports_spectrogram_batch(self)
+
+    def read_spectrogram_batch(self, request: SpectrogramRead) -> SpectrogramBlock:
+        from .batch_stft_source import read_spectrogram_batch
+        return read_spectrogram_batch(self, request)
 
     def iter_batch_strict_spectra(self, frame_bounds: list[tuple[int, int]], **kwargs: Any) -> Any:
         from app.services.analysis.batch_strict_spectral_source import iter_batch_strict_spectra

@@ -1,5 +1,6 @@
 """Reusable signal-processing primitives."""
 
+from .aperiodic import fit_aperiodic
 from .spectral import (
     SpectralEstimate,
     band_power,
@@ -114,6 +115,8 @@ from .gaussian_hmm import (
     fit_gaussian_hmm,
     hmm_parameter_count,
 )
+from .automatic_mri import fit_display
+from .mri_registration import TEMPLATE_SHA256 as MRI_TEMPLATE_SHA256
 from .source_localization_gate import (
     SOURCE_LOCALIZATION_GATE_VERSION,
     TEMPLATE_BOUNDARY_NOTICE,
@@ -169,13 +172,16 @@ from .multi_window_stats import (
     compare_condition_summaries,
     summarize_condition_windows,
 )
+from .quality_comparison import bridge_evidence, correlation as quality_correlation, quality_preview
 from .signal_quality import (
+    compute_union_mask,
     SIGNAL_QUALITY_ALGORITHM_VERSION,
     SIGNAL_QUALITY_METRIC_DICTIONARY,
     THRESHOLD_VERSION,
     detect_suspected_bridging,
     evaluate_channel_quality,
 )
+from .source_window import build_padded_valid_mask, build_window_artifact_mask, compute_band_quality_policy
 from .source_gate_execution_scope import (
     reuse_source_gate_for_batches,
 )
@@ -184,6 +190,7 @@ from .source_localization_gate import (
 )
 
 __all__ = [
+    "build_padded_valid_mask", "build_window_artifact_mask", "compute_band_quality_policy",
     "align_canonical_channels",
     "compare_connectivity_matrices",
     "compare_psd_arrays",
@@ -196,6 +203,10 @@ __all__ = [
     "SIGNAL_QUALITY_ALGORITHM_VERSION",
     "SIGNAL_QUALITY_METRIC_DICTIONARY",
     "THRESHOLD_VERSION",
+    "bridge_evidence",
+    "quality_correlation",
+    "quality_preview",
+    "compute_union_mask",
     "detect_suspected_bridging",
     "evaluate_channel_quality",
     "reuse_source_gate_for_batches",
@@ -205,7 +216,7 @@ __all__ = [
     "idw_geometry",
     "build_exponent_topomap",
     "SpectralEstimate",
-    "band_power",
+    "band_power", "fit_aperiodic",
     "estimate_spectrogram",
     "estimate_spectrogram_with_quality",
     "estimate_welch_psd",
@@ -300,6 +311,8 @@ __all__ = [
     "fit_gaussian_hmm",
     "hmm_parameter_count",
     "SOURCE_LOCALIZATION_GATE_VERSION",
+    "MRI_TEMPLATE_SHA256",
+    "fit_display",
     "TEMPLATE_BOUNDARY_NOTICE",
     "TEMPLATE_VALIDATED_NOTICE",
     "get_cached_source_model_gate_status",

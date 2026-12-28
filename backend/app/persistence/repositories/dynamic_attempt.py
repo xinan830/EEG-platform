@@ -10,8 +10,8 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from app.algorithm_runtime.on_demand_lifecycle import TERMINAL_WINDOW_STATES, require_transition
-from app.algorithm_runtime.errors import DynamicWindowCapacityExceededError
+from app.core.dynamic_window import TERMINAL_WINDOW_STATES, require_transition
+from app.core.dynamic_window import DynamicWindowCapacityExceededError
 from app.persistence.clock import utc_now
 
 

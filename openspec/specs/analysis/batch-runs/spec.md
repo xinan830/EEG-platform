@@ -1,7 +1,8 @@
 # analysis/batch-runs Specification
 
 ## Purpose
-TBD - created by archiving change add-projects-and-batch-runs. Update Purpose after archive.
+Track analysis across multiple recordings and preserve the outcome of each run.
+
 ## Requirements
 ### Requirement: Freeze and expand a BatchRun
 

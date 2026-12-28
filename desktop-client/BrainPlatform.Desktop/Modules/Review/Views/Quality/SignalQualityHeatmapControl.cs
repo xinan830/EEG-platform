@@ -28,6 +28,11 @@ public sealed class SignalQualityHeatmapControl : FrameworkElement
         nameof(Revision), typeof(int), typeof(SignalQualityHeatmapControl),
         new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty SelectionProperty = DependencyProperty.Register(
+        nameof(Selection), typeof(SignalQualityHeatmapCell), typeof(SignalQualityHeatmapControl),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+    public SignalQualityHeatmapCell? Selection { get => (SignalQualityHeatmapCell?)GetValue(SelectionProperty); set => SetValue(SelectionProperty, value); }
+
     private const double LabelColumnWidth = 76.0;
     private const double TimeAxisHeight = 22.0;
     private const double RowHeight = 22.0;
@@ -81,8 +86,6 @@ public sealed class SignalQualityHeatmapControl : FrameworkElement
         if (channels is null || channels.Count == 0 || cachedWindowCount == 0) return;
 
         var plotWidth = Math.Max(1.0, width - LabelColumnWidth - RightPadding);
-        var cellStepX = plotWidth / cachedWindowCount;
-        var cellDrawW = Math.Max(2.0, cellStepX - CellGap);
         var cellDrawH = Math.Max(6.0, RowHeight - 5.0);
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
@@ -90,13 +93,13 @@ public sealed class SignalQualityHeatmapControl : FrameworkElement
         dc.DrawLine(AxisLinePen, new Point(LabelColumnWidth, TimeAxisHeight - 2), new Point(LabelColumnWidth + plotWidth, TimeAxisHeight - 2));
         var startS = RangeStartS;
         var endS = RangeEndS > startS ? RangeEndS : startS + cachedWindowCount * 2.0;
-        var tickCount = Math.Clamp((int)(plotWidth / 85.0), 3, 6);
+        var tickCount = Math.Clamp((int)(plotWidth / 85.0), 2, 2000);
         for (var i = 0; i <= tickCount; i++)
         {
             var frac = i / (double)tickCount;
             var sec = startS + (endS - startS) * frac;
             var x = LabelColumnWidth + plotWidth * frac;
-            var label = CreateText(string.Create(CultureInfo.InvariantCulture, $"{sec:F0}s"), 10, AxisTextBrush, false, dpi);
+            var label = CreateText(string.Create(CultureInfo.InvariantCulture, $"{sec:0.##}s"), 10, AxisTextBrush, false, dpi);
             var textX = i == tickCount ? x - label.Width : i == 0 ? x : x - label.Width * 0.5;
             dc.DrawText(label, new Point(Math.Max(LabelColumnWidth, textX), 3));
         }
@@ -117,9 +120,12 @@ public sealed class SignalQualityHeatmapControl : FrameworkElement
             for (var c = 0; c < cachedWindowCount; c++)
             {
                 if (!cellLookup.TryGetValue((r, c), out var cell)) continue;
-                var rect = new Rect(LabelColumnWidth + c * cellStepX, rowY + 2.5, cellDrawW, cellDrawH);
+                var (left, right) = Bounds(r, c, cell);
+                var scale = plotWidth / (endS - startS);
+                var rect = new Rect(LabelColumnWidth + (left - startS) * scale, rowY + 2.5,
+                    Math.Max(0, (right - left) * scale - CellGap), cellDrawH);
                 dc.DrawRoundedRectangle(GetFrozenBrush(cell.FillHex), null, rect, 2.0, 2.0);
-                if (ReferenceEquals(cell, hoveredCell))
+                if (ReferenceEquals(cell, hoveredCell) || ReferenceEquals(cell, Selection))
                     dc.DrawRoundedRectangle(null, HoverPen, rect, 2.0, 2.0);
             }
         }
@@ -160,14 +166,46 @@ public sealed class SignalQualityHeatmapControl : FrameworkElement
         if (p.X < LabelColumnWidth || p.Y < TimeAxisHeight) return null;
         var row = (int)((p.Y - TimeAxisHeight) / RowHeight);
         var plotWidth = Math.Max(1.0, ActualWidth - LabelColumnWidth - RightPadding);
-        var col = (int)((p.X - LabelColumnWidth) / (plotWidth / cachedWindowCount));
-        if (row < 0 || row >= channels.Count || col < 0 || col >= cachedWindowCount) return null;
-        return cellLookup.TryGetValue((row, col), out var cell) ? cell : null;
+        if (row < 0 || row >= channels.Count || RangeEndS <= RangeStartS) return null;
+        var time = RangeStartS + (p.X - LabelColumnWidth) / plotWidth * (RangeEndS - RangeStartS);
+        return CellAt(row, time);
     }
 
+    internal SignalQualityHeatmapCell? CellAt(int row, double time)
+    {
+        EnsureIndex();
+        int low = 0, high = cachedWindowCount - 1;
+        while (low <= high)
+        {
+            var mid = low + (high - low) / 2;
+            if (!cellLookup.TryGetValue((row, mid), out var cell)) return null;
+            var (left, right) = Bounds(row, mid, cell);
+            if (time < left) high = mid - 1;
+            else if (time >= right) low = mid + 1;
+            else return cell;
+        }
+        return null;
+    }
+
+    // Split overlaps halfway between actual window centres. Leave uncovered tails blank.
+    private (double, double) Bounds(int row, int col, SignalQualityHeatmapCell cell)
+    {
+        static double Middle(SignalQualityHeatmapCell a, SignalQualityHeatmapCell b) =>
+            (a.StartS + a.EndS + b.StartS + b.EndS) / 4;
+        var start = cell.StartS;
+        var end = cell.EndS;
+        if (cellLookup.TryGetValue((row, col - 1), out var prev)) start = Math.Max(start, Middle(prev, cell));
+        if (cellLookup.TryGetValue((row, col + 1), out var next)) end = Math.Min(end, Middle(cell, next));
+        return (start, end);
+    }
+
+    private IReadOnlyList<SignalQualityHeatmapCell>? cachedCells;
+    private IReadOnlyList<string>? cachedChannels;
     private void EnsureIndex()
     {
-        if (cachedRevision == Revision) return;
+        if (cachedRevision == Revision && cachedCells == Cells && cachedChannels == Channels) return;
+        cachedCells = Cells;
+        cachedChannels = Channels;
         cachedRevision = Revision;
         hoveredCell = null;
         var lookup = new Dictionary<(int, int), SignalQualityHeatmapCell>();

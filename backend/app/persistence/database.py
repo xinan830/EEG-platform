@@ -9,6 +9,22 @@ from time import perf_counter
 from app.core.performance_trace import current_performance_trace
 
 
+class PersistenceError(RuntimeError):
+    """Transport-agnostic database error preserving SQLite error codes."""
+
+    def __init__(self, message: str, *, sqlite_errorcode: int = 0, is_integrity: bool = False) -> None:
+        super().__init__(message)
+        self.sqlite_errorcode = int(sqlite_errorcode)
+        self.is_integrity = bool(is_integrity)
+
+
+class PersistenceIntegrityError(PersistenceError):
+    """Raised when a SQLite uniqueness or foreign-key constraint fails."""
+
+    def __init__(self, message: str, *, sqlite_errorcode: int = 0) -> None:
+        super().__init__(message, sqlite_errorcode=sqlite_errorcode, is_integrity=True)
+
+
 def connect_database(
     database_path: Path,
     *,

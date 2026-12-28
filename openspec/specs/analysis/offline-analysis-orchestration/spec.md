@@ -1,7 +1,8 @@
 # analysis/offline-analysis-orchestration Specification
 
 ## Purpose
-TBD - created by archiving change add-background-full-analysis-orchestration. Update Purpose after archive.
+Coordinate offline analysis work across recordings, algorithms and shared dependencies.
+
 ## Requirements
 ### Requirement: Preserve two scientific execution modes
 

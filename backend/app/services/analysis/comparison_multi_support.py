@@ -1,4 +1,4 @@
-"""Export & SQLite identity registry helpers for multi-window comparison (G3)."""
+"""Export & audited identity registry helpers for multi-window comparison (G3)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import hashlib
 import io
 import json
 from pathlib import Path
-import sqlite3
 from typing import Any
 
 from app.models.comparison_multi import (
@@ -18,7 +17,7 @@ from app.models.comparison_multi import (
     MultiWindowEntryDto,
     MultiWindowMetricSummaryDto,
 )
-from app.persistence import connect_database
+from app.persistence.repositories.recording_identity_registry import RecordingIdentityRegistryRepository
 
 
 class RecordingIdentityRegistry:
@@ -26,60 +25,15 @@ class RecordingIdentityRegistry:
 
     def __init__(self, database_path: Path) -> None:
         self._db_path = Path(database_path)
-        with self._connect() as conn:
-            conn.execute(
-                """CREATE TABLE IF NOT EXISTS recording_identity_registry (
-                    recording_id TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL,
-                    subject_key TEXT NOT NULL,
-                    session_key TEXT NOT NULL,
-                    source_sha256 TEXT NOT NULL,
-                    identity_version INTEGER NOT NULL,
-                    updated_at TEXT NOT NULL
-                )"""
-            )
-            conn.execute(
-                """CREATE TABLE IF NOT EXISTS recording_identity_corrections (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    recording_id TEXT NOT NULL,
-                    project_id TEXT NOT NULL,
-                    subject_key TEXT NOT NULL,
-                    session_key TEXT NOT NULL,
-                    source_sha256 TEXT NOT NULL,
-                    identity_version INTEGER NOT NULL,
-                    reason TEXT NOT NULL,
-                    verified_by TEXT NOT NULL,
-                    recorded_at TEXT NOT NULL
-                )"""
-            )
-
-    def _connect(self) -> sqlite3.Connection:
-        return connect_database(self._db_path)
+        self._repo = RecordingIdentityRegistryRepository(self._db_path)
+        self._repo.ensure_tables()
 
     def record_correction(self, req: IdentityCorrectionRequest, source_sha256: str) -> IdentityCorrectionResponse:
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT identity_version FROM recording_identity_registry WHERE recording_id = ?",
-                (req.recording_id,),
-            ).fetchone()
-            next_ver = (int(row["identity_version"]) + 1) if row else 1
-            conn.execute(
-                """INSERT INTO recording_identity_registry
-                   (recording_id, project_id, subject_key, session_key, source_sha256, identity_version, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(recording_id) DO UPDATE SET
-                   project_id=excluded.project_id, subject_key=excluded.subject_key,
-                   session_key=excluded.session_key, source_sha256=excluded.source_sha256,
-                   identity_version=excluded.identity_version, updated_at=excluded.updated_at""",
-                (req.recording_id, req.project_id, req.subject_key, req.session_key, source_sha256, next_ver, now),
-            )
-            conn.execute(
-                """INSERT INTO recording_identity_corrections
-                   (recording_id, project_id, subject_key, session_key, source_sha256, identity_version, reason, verified_by, recorded_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (req.recording_id, req.project_id, req.subject_key, req.session_key, source_sha256, next_ver, req.reason, req.verified_by, now),
-            )
+        next_ver = self._repo.record_correction(
+            req.recording_id, req.project_id, req.subject_key, req.session_key,
+            source_sha256, req.reason, req.verified_by, now,
+        )
         return IdentityCorrectionResponse(
             recording_id=req.recording_id,
             subject_key=req.subject_key,
@@ -90,12 +44,7 @@ class RecordingIdentityRegistry:
         )
 
     def get(self, recording_id: str) -> dict[str, Any] | None:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT project_id, subject_key, session_key, source_sha256, identity_version FROM recording_identity_registry WHERE recording_id = ?",
-                (recording_id,),
-            ).fetchone()
-        return dict(row) if row else None
+        return self._repo.get(recording_id)
 
 
 def build_multi_window_exports(

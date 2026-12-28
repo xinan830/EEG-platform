@@ -1,7 +1,8 @@
 # eeg-workspace-presentation Specification
 
 ## Purpose
-TBD - created by archiving change instrument-eeg-workspace-layout. Update Purpose after archive.
+Present EEG workspaces with consistent controls and readable analysis views.
+
 ## Requirements
 ### Requirement: Shared instrument workspace presentation
 

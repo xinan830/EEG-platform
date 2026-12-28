@@ -21,11 +21,9 @@ public sealed record SignalQualityChannelRow(
     string CommonValidSamples,
     string StatusNote,
     string PtpComparison = "—",
-    string RawLineNoiseBrushHex = "#64748B",
-    string ProcLineNoiseBrushHex = "#64748B",
-    string DeltaLineNoiseBrushHex = "#64748B",
-    string StatusBadgeBgHex = "#F1F5F9",
-    string StatusBadgeFgHex = "#475569",
+    string Durations = "",
+    string RmsComparison = "",
+    string CommonLine = "",
     string DetailTooltip = "");
 
 public sealed record SignalQualityHeatmapCell(
@@ -36,9 +34,13 @@ public sealed record SignalQualityHeatmapCell(
     string Label,
     string FlagsText,
     string FillHex,
-    string Tooltip);
+    string Tooltip,
+    SignalQualityWindowCellDto? Window = null)
+{
+    public string Interval => $"{StartS:0.###}–{EndS:0.###} s";
+}
 
-public sealed class SignalQualityCenterViewModel : ObservableObject, IDisposable
+public sealed partial class SignalQualityCenterViewModel : ObservableObject, IDisposable
 {
     private readonly ISignalQualityClient? client;
     private readonly string recordingId;
@@ -91,7 +93,7 @@ public sealed class SignalQualityCenterViewModel : ObservableObject, IDisposable
     }
 
     public ObservableCollection<SignalQualityChannelRow> ChannelRows { get; } = [];
-    public ObservableCollection<SignalQualityHeatmapCell> HeatmapCells { get; } = [];
+    public IReadOnlyList<SignalQualityHeatmapCell> HeatmapCells { get; private set; } = [];
     public IReadOnlyList<double> HighHzOptions { get; } = [70.0, 50.0, 40.0];
     public IReadOnlyList<SignalQualityHighHzOption> HighHzOptionItems { get; } =
     [
@@ -123,7 +125,7 @@ public sealed class SignalQualityCenterViewModel : ObservableObject, IDisposable
     public string InterpretationNotice { get => interpretationNotice; private set => SetProperty(ref interpretationNotice, value); }
     public double SelectedHighHz { get => selectedHighHz; set { if (SetProperty(ref selectedHighHz, value)) Invalidate(); } }
     public double? SelectedNotchHz { get => selectedNotchHz; set { if (SetProperty(ref selectedNotchHz, value)) Invalidate(); } }
-    public string? SelectedChannel { get => selectedChannel; set => SetProperty(ref selectedChannel, value); }
+    public string? SelectedChannel { get => selectedChannel; set { if (value is null && response is not null) return; if (SetProperty(ref selectedChannel, value)) ChooseChannel(); } }
     public IReadOnlyList<string> HeatmapChannels { get => heatmapChannels; private set => SetProperty(ref heatmapChannels, value); }
     public double HeatmapStartS { get => heatmapStartS; private set => SetProperty(ref heatmapStartS, value); }
     public double HeatmapEndS { get => heatmapEndS; private set => SetProperty(ref heatmapEndS, value); }
@@ -167,7 +169,7 @@ public sealed class SignalQualityCenterViewModel : ObservableObject, IDisposable
         snapshot = null;
         response = null;
         IsBusy = false;
-        HeatmapCells.Clear();
+        ClearPresentation();
         ChannelRows.Clear();
         HeatmapChannels = [];
         HeatmapStartS = 0;
@@ -223,8 +225,9 @@ public sealed class SignalQualityCenterViewModel : ObservableObject, IDisposable
             cts.Token.ThrowIfCancellationRequested();
             if (!MatchesInputs()) { Invalidate(); return; }
             if (result.RecordingId != recordingId) throw new InvalidOperationException("返回录音与请求不一致。");
-            ApplyResponse(result);
             response = result;
+            ApplyResponse(result);
+            Present(result, request);
             RaisePropertyChanged(nameof(HasResult));
             RaisePropertyChanged(nameof(ShowEmptyState));
         }
@@ -250,6 +253,7 @@ public sealed class SignalQualityCenterViewModel : ObservableObject, IDisposable
         if (CanExport && HeatmapCells.Any(c => ReferenceEquals(c, cell)))
         {
             SelectedChannel = cell.Channel;
+            SelectedWindow = cell;
             SeekRequested?.Invoke(cell.StartS);
             StatusText = string.Create(CultureInfo.InvariantCulture, $"已定位至原始波形：{cell.Channel} · {cell.StartS:F2}–{cell.EndS:F2} s");
         }
@@ -266,13 +270,12 @@ public sealed class SignalQualityCenterViewModel : ObservableObject, IDisposable
             CultureInfo.InvariantCulture,
             $"匿名键 {result.RecordingKey} | 绝对窗 [{result.EffectiveStartS:F2}, {result.EffectiveEndS:F2}) s | {result.SfreqHz:F0} Hz | {result.ChannelNames.Count} 导 | 阈值 {result.ThresholdVersion}");
         ChannelRows.Clear();
-        HeatmapCells.Clear();
+
         var chNames = new List<string>(result.Channels.Count);
         foreach (var ch in result.Channels)
         {
             chNames.Add(ch.Channel);
             var note = SignalQualityFormatting.BuildChannelNote(ch);
-            var (bgHex, fgHex) = SignalQualityFormatting.ResolveStatusBadgeColors(ch);
             ChannelRows.Add(new SignalQualityChannelRow(
                 ch.Channel, ch.Role,
                 $"{ch.RawCoverageRatio * 100.0:F1}%",
@@ -284,45 +287,32 @@ public sealed class SignalQualityCenterViewModel : ObservableObject, IDisposable
                 ch.CommonValidSamples.ToString(CultureInfo.InvariantCulture),
                 note,
                 SignalQualityFormatting.FormatPtpComparison(ch.RawMaxPtpUv, ch.ProcessedMaxPtpUv),
-                SignalQualityFormatting.ResolveLineNoiseBrushHex(ch.RawLineNoiseDb),
-                SignalQualityFormatting.ResolveLineNoiseBrushHex(ch.ProcessedLineNoiseDb),
-                SignalQualityFormatting.ResolveDeltaBrushHex(ch.LineNoiseDeltaDb),
-                bgHex, fgHex,
+                $"{ch.RawAvailableDurationS:0.##} / {ch.RejectedDurationS:0.##} / {ch.InterpolatedDurationS:0.##} / {ch.EffectiveDurationS:0.##}",
+                SignalQualityFormatting.FormatPtpComparison(ch.RawRmsUv, ch.ProcessedRmsUv),
+                ch.RawCommonLineNoiseDb is double paired ? $"{paired:0.00} dB" : "—",
                 SignalQualityFormatting.BuildChannelDetailTooltip(ch, note)));
-            foreach (var w in ch.Windows)
-            {
-                var flags = w.Flags.Count > 0 ? string.Join(",", w.Flags) : "ok";
-                var fill = SignalQualityFormatting.ResolveCellColor(w);
-                var label = w.Flags.Count == 0 ? "正常" : SignalQualityFormatting.TranslateFlag(w.Flags[0]);
-                HeatmapCells.Add(new SignalQualityHeatmapCell(
-                    ch.Channel, w.WindowIndex, w.StartS, w.EndS, label, flags, fill,
-                    SignalQualityFormatting.BuildCellTooltip(ch.Channel, w)));
-            }
         }
         HeatmapChannels = chNames;
         HeatmapStartS = result.EffectiveStartS;
         HeatmapEndS = result.EffectiveEndS;
-        HeatmapRevision++;
         UpdateKpis(result.Channels);
-        StatusText = $"完成：{result.Channels.Count} 通道，点击右侧热图格可跳转至原始波形绝对时间。";
+        StatusText = $"完成：{result.Channels.Count} 通道，在「时间段分析」点击色块可回看原波形。";
     }
 
     private void UpdateKpis(IReadOnlyList<SignalQualityChannelSummaryDto> channels)
     {
         if (channels.Count == 0) { ResetKpis(); return; }
         var medCov = SignalQualityFormatting.ComputeMedian(channels.Select(c => c.EffectiveCoverageRatio * 100.0).ToArray());
-        var medDur = SignalQualityFormatting.ComputeMedian(channels.Select(c => c.EffectiveDurationS).ToArray());
+        var medRaw = SignalQualityFormatting.ComputeMedian(channels.Select(c => c.RawCoverageRatio * 100).ToArray());
         var excluded = channels.Count(c => c.IsExcludedAfterPreprocessing);
         KpiCoverageValue = medCov is double cov ? $"{cov:F1}%" : "—";
-        KpiCoverageSubtext = medDur is double dur
-            ? string.Create(CultureInfo.InvariantCulture, $"中位有效 {dur:F1} s") + (excluded > 0 ? $" · 排除 {excluded} 导" : string.Empty)
-            : string.Empty;
+        KpiCoverageSubtext = $"原始完整率中位 {medRaw:F1}%" + (excluded > 0 ? $" · 排除 {excluded} 导" : string.Empty);
 
         var rawLineMed = SignalQualityFormatting.ComputeMedian(channels.Where(c => c.RawLineNoiseDb.HasValue).Select(c => c.RawLineNoiseDb!.Value).ToArray());
         var procLineMed = SignalQualityFormatting.ComputeMedian(channels.Where(c => c.ProcessedLineNoiseDb.HasValue).Select(c => c.ProcessedLineNoiseDb!.Value).ToArray());
         KpiLineNoiseValue = rawLineMed is double rl ? $"{rl:F1} dB" : "—";
         KpiLineNoiseSubtext = procLineMed is double pl
-            ? string.Create(CultureInfo.InvariantCulture, $"处理后 {pl:F1} dB（越低越干净）")
+            ? string.Create(CultureInfo.InvariantCulture, $"处理后中位 {pl:F1} dB")
             : (channels.Any(c => c.ProcessedLineNoiseReason == "LOWPASS_TRUNCATES_LINE_BAND") ? "低通 <54Hz，切至70Hz可对比" : "暂无处理后工频对比");
 
         var rawPtpMed = SignalQualityFormatting.ComputeMedian(channels.Where(c => c.RawMaxPtpUv.HasValue).Select(c => c.RawMaxPtpUv!.Value).ToArray());
@@ -332,9 +322,9 @@ public sealed class SignalQualityCenterViewModel : ObservableObject, IDisposable
 
         var emgCount = channels.Count(c => c.Emg?.Flagged == true);
         var eogCount = channels.Count(c => c.Eog?.Flagged == true);
-        var bridgeCount = channels.Count(c => c.Bridging?.Flagged == true);
+        var bridgeCount = BridgePairs(channels).Count();
         var totalFlagged = emgCount + eogCount + bridgeCount;
-        KpiHintsValue = totalFlagged == 0 ? "无疑似" : $"{totalFlagged} 项提示";
-        KpiHintsSubtext = $"肌电 {emgCount} · 眼电 {eogCount} · 桥接 {bridgeCount}";
+        KpiHintsValue = totalFlagged == 0 ? "暂无提示" : $"{totalFlagged} 项提示";
+        KpiHintsSubtext = $"肌电 {emgCount} · 眼电 {eogCount} · 桥接 {bridgeCount} 对";
     }
 }

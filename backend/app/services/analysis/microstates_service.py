@@ -36,8 +36,8 @@ from app.services.analysis.generation_bounded_cache import GenerationBoundedResp
 from app.scientific.primitives import idw_geometry
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
 from app.services.recordings.electrode_locations import resolve_montage_2d_coordinates
-from app.services.analysis.cortical_inputs import spatial_cache_inputs
-from app.services.recordings.recording_channel_roles import resolve_recording_roles, scientific_channel_names
+from app.services.analysis.cortical_inputs import spatial_cache_inputs, cortical_roles
+from app.services.recordings.recording_channel_roles import scientific_channel_names
 from app.services.recordings.recordings import RecordingService
 
 _GRID_SIZE = 65
@@ -187,8 +187,7 @@ class MicrostatesService:
 
         cortical_indices: list[int] = []
         cortical_channels: list[str] = []
-        storage_dir = getattr(self._recordings, "storage_dir", None)
-        roles = resolve_recording_roles(storage_dir, target_recording) if (storage_dir is not None and hasattr(target_recording, "extension")) else ()
+        roles = cortical_roles(self._recordings, target_recording)
         excluded_non_cortical: list[str] = [r.name for r in roles if not r.identity.is_eeg_primary]
         seen_excluded = {c.casefold() for c in excluded_non_cortical}
         coords_list: list[tuple[float, float]] = []
@@ -388,10 +387,5 @@ class MicrostatesService:
             },
         )
 
-        publish = lambda: self._cache.put_if_current(cache_key, recording_id, generation, response)
-        if execution_context is None:
-            publish()
-        else:
-            execution_context.publish_if_active(publish)
-
+        self._cache.publish_response(cache_key, recording_id, generation, response, execution_context)
         return response

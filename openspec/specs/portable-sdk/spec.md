@@ -1,7 +1,8 @@
 # portable-sdk Specification
 
 ## Purpose
-TBD - created by archiving change package-licensed-ant-sdk. Update Purpose after archive.
+Expose portable interfaces for integrating signal acquisition and analysis.
+
 ## Requirements
 ### Requirement: Portable release carries the licensed x64 SDK
 The portable release SHALL contain `sdk/eego-SDK.dll` copied from the configured

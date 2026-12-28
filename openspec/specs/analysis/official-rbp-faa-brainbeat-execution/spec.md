@@ -1,7 +1,8 @@
 # analysis/official-rbp-faa-brainbeat-execution Specification
 
 ## Purpose
-TBD - created by archiving change enable-rbp-faa-brainbeat. Update Purpose after archive.
+Coordinate RBP, FAA and BrainBeat computations using declared input channels and spectral settings.
+
 ## Requirements
 ### Requirement: Execute FAA with explicit paired channels
 
@@ -54,8 +55,10 @@ dynamic AnalysisRuns as defined in `analysis/official-brainbeat`. Offline
 windows SHALL estimate their own IAPF independently and SHALL NOT carry
 IAPF-lock or EMA state between windows. Offline availability SHALL NOT imply
 that stateful realtime Brainbeat is enabled or scientifically equivalent.
-A stateful realtime path SHALL require its own session, IAPF-lock, EMA,
-quality, provenance and validation contract before enablement.
+
+#### Scenario: Initialize realtime state
+- **WHEN** a realtime BrainBeat session starts
+- **THEN** A stateful realtime path SHALL require its own session, IAPF-lock, EMA, quality, provenance and validation contract before enablement.
 
 #### Scenario: Read BrainBeat in the catalog
 
@@ -72,9 +75,20 @@ quality, provenance and validation contract before enablement.
 
 ### Requirement: Execute official RBP as one five-band result
 
-The system SHALL execute current standalone `rbp` on explicitly selected ordered channels in static or dynamic mode and return Delta 1–4, Theta 4–8, Alpha 8–13, Beta 13–30 and Gamma 30–50 Hz relative powers from channel-independent 1–50 Hz PSDs. Each power SHALL use boundary-aware integration; the denominator SHALL be the sum of all five powers. Source PSD evidence SHALL declare reference, continuous 1–50 Hz bandpass, 50 Hz notch Q=30, Welch settings, frequency grid and units. Gamma SHALL be identified as filtered power. Nyquist frequency MUST exceed 50 Hz. Current execution SHALL use `official-rbp-v4`, `rbp-runtime-v9-private-projection-source` and Definition `2.0.9`, with on-demand policy `rbp-dynamic-window-v4-custom-spectrum`, without rewriting historical Runs or adding retired execution fallbacks.
+The system SHALL execute current standalone `rbp` on explicitly selected ordered channels in static or dynamic mode and return Delta 1–4, Theta 4–8, Alpha 8–13, Beta 13–30 and Gamma 30–50 Hz relative powers from channel-independent 1–50 Hz PSDs. Each power SHALL use boundary-aware integration; the denominator SHALL be the sum of all five powers. Source PSD evidence SHALL declare reference, continuous 1–50 Hz bandpass, 50 Hz notch Q=30, Welch settings, frequency grid and units.
 
-Finite artifact-bearing segments SHALL participate in standalone RBP Welch with channel-specific amplitude, suspected-clipping and low-amplitude warnings, without a minimum clean-segment-ratio gate. Missing/non-finite samples and invalid five-band total power SHALL yield unavailable values for only the affected channel, without imputation or carried-over measurements. Values with warnings SHALL remain visible and SHALL NOT be described as artifact-free. Other algorithms' declared quality policies SHALL remain unchanged.
+#### Scenario: Apply the RBP version and quality policy
+- **WHEN** an official RBP request is evaluated
+- **THEN** Gamma SHALL be identified as filtered power.
+- **AND** Nyquist frequency MUST exceed 50 Hz.
+- **AND** Current execution SHALL use `official-rbp-v4`, `rbp-runtime-v9-private-projection-source` and Definition `2.0.9`, with on-demand policy `rbp-dynamic-window-v4-custom-spectrum`, without rewriting historical Runs or adding retired execution fallbacks.
+
+#### Scenario: Retain finite segments with warnings
+- **WHEN** the RBP quality gate evaluates a channel
+- **THEN** Finite artifact-bearing segments SHALL participate in standalone RBP Welch with channel-specific amplitude, suspected-clipping and low-amplitude warnings, without a minimum clean-segment-ratio gate.
+- **AND** Missing/non-finite samples and invalid five-band total power SHALL yield unavailable values for only the affected channel, without imputation or carried-over measurements.
+- **AND** Values with warnings SHALL remain visible and SHALL NOT be described as artifact-free.
+- **AND** Other algorithms' declared quality policies SHALL remain unchanged.
 
 #### Scenario: Static RBP result
 - **WHEN** valid channels and a static range are submitted
@@ -92,7 +106,12 @@ Finite artifact-bearing segments SHALL participate in standalone RBP Welch with 
 - **AND** invalid recording sampling rates are rejected without falling back to four bands or fabricated values
 
 ### Requirement: Publish RBP absolute band power as structured output
-The current official RBP result SHALL publish each channel's absolute Delta, Theta, Alpha, Beta, and Gamma band power as structured arrays alongside the existing relative-power arrays. Each output array SHALL have the same channel order and window dimensions as its corresponding relative-power array and SHALL declare `uV^2`. Static, dynamic-series, and on-demand RBP results SHALL use the same output names and units. Absolute power SHALL be the numerator band power already computed from the current RBP PSD; this addition SHALL NOT change the five-band denominator, relative-power values, preprocessing, quality policy, or requested and actual time ranges. Unavailable channel values SHALL remain null/unavailable with the existing per-channel failure reason and SHALL NOT be replaced with zero.
+The current official RBP result SHALL publish each channel's absolute Delta, Theta, Alpha, Beta, and Gamma band power as structured arrays alongside the existing relative-power arrays. Each output array SHALL have the same channel order and window dimensions as its corresponding relative-power array and SHALL declare `uV^2`. Static, dynamic-series, and on-demand RBP results SHALL use the same output names and units.
+
+#### Scenario: Report absolute power
+- **WHEN** RBP returns per-channel band powers
+- **THEN** Absolute power SHALL be the numerator band power already computed from the current RBP PSD; this addition SHALL NOT change the five-band denominator, relative-power values, preprocessing, quality policy, or requested and actual time ranges.
+- **AND** Unavailable channel values SHALL remain null/unavailable with the existing per-channel failure reason and SHALL NOT be replaced with zero.
 
 #### Scenario: Static and on-demand RBP output
 - **WHEN** a static or on-demand RBP window contains computable channels

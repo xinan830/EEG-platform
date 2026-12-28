@@ -1,7 +1,8 @@
 # recording-montage-compatibility Specification
 
 ## Purpose
-TBD - created by archiving change enforce-recording-montage-mapping-compatibility. Update Purpose after archive.
+Check that a montage can be applied to the input channels of a saved recording.
+
 ## Requirements
 ### Requirement: Apply only verified selections
 

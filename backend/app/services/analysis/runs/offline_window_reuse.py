@@ -19,7 +19,7 @@ from app.algorithm_runtime.on_demand_result_validation import validate_window_re
 from app.services.analysis.runs.artifacts import ArtifactStore
 from app.persistence.repositories.dynamic_window import DynamicWindowRepository
 from app.services.analysis.windows.dynamic_window_artifacts import DynamicWindowArtifactStore
-from app.services.analysis.windows.full_window_batch_publish import (
+from app.persistence.repositories.full_window_batch_publish import (
     claim_full_windows_batch,
     commit_full_windows_batch,
     fail_claimed_full_windows,

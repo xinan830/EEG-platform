@@ -1,7 +1,8 @@
 # desktop/wpf-shell Specification
 
 ## Purpose
-TBD - created by archiving change add-wpf-desktop-shell. Update Purpose after archive.
+Organize project navigation and workspace ownership in the WPF application.
+
 ## Requirements
 ### Requirement: Desktop shell reports local scientific-engine connectivity
 
@@ -26,8 +27,11 @@ SHALL start with no configured live stream and provide an amplifier-settings
 surface where a user can choose an explicit local SDK DLL and test the
 connection. It SHALL only display devices, rates, and ranges returned by the
 SDK, and SHALL require explicit device/rate/reference-range/bipolar-range
-selection before recording. It SHALL not display generated channels, sample
-rates, EEG samples, impedance values, or analysis results.
+selection before recording.
+
+#### Scenario: Handle absent acquisition data
+- **WHEN** the desktop has no live device data
+- **THEN** It SHALL not display generated channels, sample rates, EEG samples, impedance values, or analysis results.
 
 #### Scenario: No acquisition adapter is installed
 

@@ -75,7 +75,7 @@ def test_disabled_and_empty_data_do_not_report_fabricated_gaps():
 
 
 def test_application_version_invalidates_results_without_invalidating_reviewed_fit(monkeypatch):
-    from app.core.provenance import with_offline_preprocessing
+    from app.scientific.contracts.preprocessing_identity import with_offline_preprocessing
     from app.scientific.contracts import artifact_removal
     from app.services.preprocessing.ica_review_cache import compute_ica_fit_fingerprint
 

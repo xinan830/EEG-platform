@@ -3,7 +3,11 @@
 Preserve an explicit, stable scalp-site mapping for configured EEG input electrodes so future spatial displays can place values using recorded configuration metadata instead of guessing from channel text.
 ## Requirements
 ### Requirement: Channel settings disclose standard electrode locations
-The system SHALL resolve recognized electrode labels by exact case-insensitive matching after trimming outer whitespace against MNE `colin27_1020`. It SHALL return XYZ in meters, coordinate frame `mri`, the MNE version, and source identifier. Results SHALL be identified as standard-template locations, not measured cap-specific or patient-specific sensor positions. Unsupported labels SHALL be explicitly unavailable; the system MUST NOT infer or alias nearby sites. Resolution SHALL use a typed read-only backend API and keep MNE objects internal to the backend.
+The system SHALL resolve recognized electrode labels by exact case-insensitive matching after trimming outer whitespace against MNE `colin27_1020`. It SHALL return XYZ in meters, coordinate frame `mri`, the MNE version, and source identifier. Results SHALL be identified as standard-template locations, not measured cap-specific or patient-specific sensor positions. Unsupported labels SHALL be explicitly unavailable; the system MUST NOT infer or alias nearby sites.
+
+#### Scenario: Resolve channel locations
+- **WHEN** the settings page requests electrode locations
+- **THEN** Resolution SHALL use a typed read-only backend API and keep MNE objects internal to the backend.
 
 #### Scenario: Recognized electrode label
 - **WHEN** a channel configuration contains a supported 10–20 electrode label
@@ -58,7 +62,11 @@ The system SHALL resolve recognized electrode labels by exact case-insensitive m
 - **AND** restoring default positions returns the landmarks to the default diagram positions
 
 ### Requirement: Electrode locations are preserved with configuration identity
-The system SHALL persist the resolved site identity, coordinate values, coordinate convention, coordinate-source version, and normalized MapX/MapY position with the channel configuration entry and any recording snapshot that carries that configuration. Channel and REF/GND map positions SHALL participate in the channel configuration fingerprint. Older snapshots without location fields SHALL remain readable; the unified recording-access layer MAY materialize standard-template MapX/MapY from the authoritative resolver and SHALL expose its source and version in provenance, while loading them SHALL NOT change raw samples.
+The system SHALL persist the resolved site identity, coordinate values, coordinate convention, coordinate-source version, and normalized MapX/MapY position with the channel configuration entry and any recording snapshot that carries that configuration. Channel and REF/GND map positions SHALL participate in the channel configuration fingerprint.
+
+#### Scenario: Read an earlier snapshot
+- **WHEN** a saved configuration predates location metadata
+- **THEN** Older snapshots without location fields SHALL remain readable; the unified recording-access layer MAY materialize standard-template MapX/MapY from the authoritative resolver and SHALL expose its source and version in provenance, while loading them SHALL NOT change raw samples.
 
 #### Scenario: Save and reload channel configuration
 - **WHEN** a user saves a configuration containing recognized electrode labels and reloads it
@@ -73,7 +81,11 @@ The system SHALL persist the resolved site identity, coordinate values, coordina
 - **THEN** it remains usable for existing acquisition/review behavior and reports location unavailable without fabricating coordinates
 
 ### Requirement: Channel location validation rejects contradictory mappings
-The system SHALL validate that a stored standard site agrees with the configured electrode identity and declared source, frame, unit, version, finite-coordinate contract. Authoritative coordinates SHALL come from the backend resolver; the desktop SHALL NOT maintain a duplicate coordinate table. It SHALL reject duplicate assignment of one physical scalp site to multiple configured EEG inputs unless the profile explicitly represents separate inputs at the same site; blank and unsupported positions SHALL remain valid unavailable states for non-spatial use.
+The system SHALL validate that a stored standard site agrees with the configured electrode identity and declared source, frame, unit, version, finite-coordinate contract. Authoritative coordinates SHALL come from the backend resolver; the desktop SHALL NOT maintain a duplicate coordinate table.
+
+#### Scenario: Check physical electrode assignments
+- **WHEN** a configuration is validated
+- **THEN** It SHALL reject duplicate assignment of one physical scalp site to multiple configured EEG inputs unless the profile explicitly represents separate inputs at the same site; blank and unsupported positions SHALL remain valid unavailable states for non-spatial use.
 
 #### Scenario: Malformed or contradictory location snapshot
 - **WHEN** a saved entry claims a site inconsistent with its channel label, has non-finite coordinates, or declares an unsupported frame, unit, or source
@@ -95,7 +107,12 @@ The system SHALL treat scalp locations as display metadata only. It MUST NOT tre
 - **THEN** raw samples, montage reference formulas, and scientific analysis values remain unchanged while configuration identity reflects the metadata change
 
 ### Requirement: Standard 3D electrode locations resolve through an explicit GNM mapping
-The system SHALL provide a typed read-only 3D location resolution path for exact `colin27_1020` electrode labels. A mapped result SHALL include the authoritative MNE source identity and coordinates, mapping identity, target GNM model identity, target coordinates, explicit source/target frames and units, and an explicit `is_scalp_field_site` classification. Coordinate availability SHALL remain independent from eligibility for scalp-field interpolation. The existing 2D resolution and manual diagram positions SHALL remain independent. A missing or invalid 3D mapping SHALL return a structured unavailable result and MUST NOT fall back to `MapX`/`MapY` or an approximate mapping.
+The system SHALL provide a typed read-only 3D location resolution path for exact `colin27_1020` electrode labels. A mapped result SHALL include the authoritative MNE source identity and coordinates, mapping identity, target GNM model identity, target coordinates, explicit source/target frames and units, and an explicit `is_scalp_field_site` classification. Coordinate availability SHALL remain independent from eligibility for scalp-field interpolation.
+
+#### Scenario: Resolve the spatial view
+- **WHEN** the desktop requests standard 3D locations
+- **THEN** The existing 2D resolution and manual diagram positions SHALL remain independent.
+- **AND** A missing or invalid 3D mapping SHALL return a structured unavailable result and MUST NOT fall back to `MapX`/`MapY` or an approximate mapping.
 
 #### Scenario: Resolve a mapped electrode location
 - **WHEN** a requested label exactly matches a site in the validated mapping and the model identities validate
@@ -111,7 +128,15 @@ The system SHALL provide a typed read-only 3D location resolution path for exact
 - **THEN** the API returns a stable structured error/unavailable status and leaves the existing 2D location behavior unchanged
 
 ### Requirement: Channel Settings can inspect mapped locations in 2D or 3D
-The Channel Settings electrode-position window SHALL allow switching between its existing editable 2D diagram and a read-only 3D view of the shared GNM model. The 3D view SHALL use the verified standard model and mapping and SHALL show only currently enabled EEG inputs with exact mapped locations, including mapped A1/A2/M1/M2 when configured. Location resolution SHALL use the shared `is_scalp_field_site` classification; display availability MUST NOT be conflated with scalp-field eligibility. It MUST NOT derive 3D coordinates from editable `MapX`/`MapY`. REF/GND and unmapped labels SHALL remain unavailable in 3D with no inferred position. The camera target and rotation pivot SHALL share the normalized model origin. Zoom SHALL change the camera field of view while keeping the camera outside a bounding sphere enclosing the complete displayed model.
+The Channel Settings electrode-position window SHALL allow switching between its existing editable 2D diagram and a read-only 3D view of the shared GNM model. The 3D view SHALL use the verified standard model and mapping and SHALL show only currently enabled EEG inputs with exact mapped locations, including mapped A1/A2/M1/M2 when configured.
+
+#### Scenario: Inspect the electrode map
+- **WHEN** the user opens the location viewer
+- **THEN** Location resolution SHALL use the shared `is_scalp_field_site` classification; display availability MUST NOT be conflated with scalp-field eligibility.
+- **AND** It MUST NOT derive 3D coordinates from editable `MapX`/`MapY`.
+- **AND** REF/GND and unmapped labels SHALL remain unavailable in 3D with no inferred position.
+- **AND** The camera target and rotation pivot SHALL share the normalized model origin.
+- **AND** Zoom SHALL change the camera field of view while keeping the camera outside a bounding sphere enclosing the complete displayed model.
 
 #### Scenario: Switch to the 3D electrode view
 - **WHEN** the operator selects 3D in the Channel Settings electrode-position window

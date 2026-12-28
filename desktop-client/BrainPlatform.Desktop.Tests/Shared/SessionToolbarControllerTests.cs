@@ -157,6 +157,64 @@ public sealed class SessionToolbarControllerTests : IDisposable
         });
     }
 
+    [Fact]
+    public void SessionToolIcons_AllRegisteredKeysAndProperties_AreFrozenNonEmptyGeometries()
+    {
+        Assert.True(SessionToolIcons.AllKeys.Count >= 35);
+        foreach (var key in SessionToolIcons.AllKeys)
+        {
+            var geom = SessionToolIcons.Resolve(key);
+            Assert.NotNull(geom);
+            Assert.True(geom!.IsFrozen, $"Geometry '{key}' should be frozen.");
+            Assert.False(geom.Bounds.IsEmpty, $"Geometry '{key}' should have non-empty bounds.");
+        }
+
+        Assert.Null(SessionToolIcons.Resolve(null));
+        Assert.Null(SessionToolIcons.Resolve("unknown_icon_key"));
+
+        var staticIcons = new[]
+        {
+            SessionToolIcons.Annotation, SessionToolIcons.Customize, SessionToolIcons.Search,
+            SessionToolIcons.Rbp, SessionToolIcons.Psd, SessionToolIcons.Stft,
+            SessionToolIcons.Iapf, SessionToolIcons.Faa, SessionToolIcons.ThetaBeta,
+            SessionToolIcons.Brainbeat, SessionToolIcons.CorticalHai, SessionToolIcons.Meditation,
+            SessionToolIcons.BrainbeatInd, SessionToolIcons.Fatigue,
+        };
+        foreach (var geom in staticIcons)
+        {
+            Assert.True(geom.IsFrozen);
+            Assert.False(geom.Bounds.IsEmpty);
+        }
+    }
+
+    [Fact]
+    public void ToolbarControls_WithVectorIcons_InstantiateAndArrangeOnSta()
+    {
+        OnSta(() =>
+        {
+            var toolbar = new CustomizableSessionToolbar();
+            toolbar.Measure(new Size(960, 64));
+            toolbar.Arrange(new Rect(0, 0, 960, 64));
+            toolbar.UpdateLayout();
+
+            var search = new SessionCommandSearchBox();
+            search.Measure(new Size(220, 32));
+            search.Arrange(new Rect(0, 0, 220, 32));
+
+            var reviewAnn = new BrainPlatform.Desktop.Modules.Review.Views.ReviewAnnotationTool();
+            reviewAnn.Measure(new Size(80, 56));
+            reviewAnn.Arrange(new Rect(0, 0, 80, 56));
+
+            var acqAnn = new BrainPlatform.Desktop.Modules.Acquisition.Views.AcquisitionAnnotationTool();
+            acqAnn.Measure(new Size(80, 56));
+            acqAnn.Arrange(new Rect(0, 0, 80, 56));
+
+            var liveStrip = new BrainPlatform.Desktop.Modules.Acquisition.Views.LiveAnalysisToolbarStrip();
+            liveStrip.Measure(new Size(900, 56));
+            liveStrip.Arrange(new Rect(0, 0, 900, 56));
+        });
+    }
+
     private static void OnSta(Action action)
     {
         Exception? failure = null;

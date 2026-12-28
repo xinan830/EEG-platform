@@ -9,10 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.recording_time import exceeds_duration
 from app.models.analysis_config import OfflinePreprocessingRequest
-from app.services.analysis.source_localization_bands import (
-    SOURCE_LOCALIZATION_BAND_PRESETS,
-    resolve_frequency_band,
-)
+from app.scientific.contracts.source_bands import SOURCE_LOCALIZATION_BAND_PRESETS, resolve_frequency_band
 
 SOURCE_METHOD_SLORETA = "sLORETA"
 SOURCE_LOCALIZATION_DISPLAY_CONTRACT = "template-source-full-window-f32-v1"

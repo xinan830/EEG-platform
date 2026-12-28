@@ -15,7 +15,7 @@ from app.models.sleep_staging import (
     SleepStagingResponse,
 )
 from app.models.sleep_microstructure import SleepMicrostructureRequest, SleepMicrostructureResponse
-from app.scientific.primitives.sleep_staging import SleepStagingUnavailableError
+from app.scientific.primitives import SleepStagingUnavailableError
 
 logger = logging.getLogger("brain_platform.sleep_staging")
 router = APIRouter(prefix="/api/recordings", tags=["sleep-staging"])

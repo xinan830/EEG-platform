@@ -70,11 +70,12 @@ public partial class App : System.Windows.Application
             Timeout = TimeSpan.FromSeconds(3),
         });
 
+        var montageStore = new MontageProfileStore();
         var runtime = new Modules.Acquisition.Runtime.ConfiguredAcquisitionRuntime(new HttpClient(new DiagnosticHttpMessageHandler(new HttpClientHandler()))
         {
             BaseAddress = backendEndpoint,
             Timeout = TimeSpan.FromSeconds(5),
-        });
+        }, montageStore: montageStore);
         var deviceSession = new Modules.Acquisition.Session.DeviceSessionManager(runtime);
         deviceAvailabilityMonitor = new Modules.Acquisition.Session.DeviceSessionAvailabilityMonitor(deviceSession, Dispatcher);
         deviceAvailabilityMonitor.Start();
@@ -90,7 +91,6 @@ public partial class App : System.Windows.Application
             BaseAddress = backendEndpoint,
             Timeout = TimeSpan.FromSeconds(5),
         });
-        var montageStore = new MontageProfileStore();
         workspace = new DesktopWorkspaceViewModel(
             healthClient,
             new AcquisitionWorkspaceViewModel(runtime: runtime, deviceSession: deviceSession, notifications: notifications, eventDefinitionService: eventDefinitionService, recordingRegistrationClient: algorithmClient, montageStore: montageStore),

@@ -223,10 +223,10 @@ class FaaPeriodService:
         for key in keys[:-8]:
             self._periods.pop(key)
 
-    def shutdown(self):
+    def shutdown(self, *, wait: bool = False):
         with self._lock:
             self._closed = True
             for session_id in {key[0] for key in self._periods}:
                 self.close_session(session_id)
             self._recording_ranges.clear()
-        self._workers.shutdown(wait=False, cancel_futures=True)
+        self._workers.shutdown(wait=wait, cancel_futures=True)

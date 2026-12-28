@@ -123,3 +123,34 @@ def test_all_algorithms_two_montages_replay_and_detect_tampering(tmp_path):
     point["official"]["faa_evidence"]["p_f3"] *= 2
     assert not compare_snapshots(snapshot, arrays, *load_baseline(baseline))["passed"]
     gc.collect()
+
+
+def test_virtual_oz_validation_rejects_wrong_derivation_and_psd():
+    from scripts.regression_reference import check_virtual_posterior, iapf_fit_input, posterior_signals
+    from scripts.recording_audit_reference import welch
+    from scripts.regression_store import Differences
+
+    channels = ["Pz-REF", "virtual_Oz(O1-REF+O2-REF)"]
+    physical = ["Pz-REF", "O1-REF", "O2-REF"]
+    roi = dict(roi_mode="posterior_roi_pz_virtual_oz", roi_channels=channels,
+               source_channels=physical, virtual_oz_sources=physical[1:],
+               virtual_oz_method="time_domain_mean_0.5*(O1+O2)", psd_aggregation="linear_psd_mean")
+    evidence = dict(sfreq_hz=200., channels=channels, source_channels=physical,
+                    units={"psd": "V^2/Hz"}, posterior_roi=roi, quality={"policy": "strict"},
+                    filter_contract=dict(bandpass_hz=[1, 50], notch_hz=50, preprocessing_phase="zero_phase",
+                                         preprocessing_scope="configured_continuous_before_slice"),
+                    welch_contract=dict(welch_segment_s=4, welch_step_s=2, welch_segment_overlap=.5,
+                                        welch_window="hann", welch_scaling="density"))
+    checks = Differences()
+    check_virtual_posterior("test", evidence, "REF", 200, checks)
+    samples = np.random.default_rng(431).normal(0, 1e-5, (2000, 3))
+    signals = posterior_signals(samples, ["Pz", "O1", "O2"])
+    freq, density, *_ = welch(signals, 200, 1, 30)
+    iapf_fit_input("test", signals, 200, freq, density, checks)
+    assert checks.report()["passed"]
+    roi["virtual_oz_sources"] = ["O1-REF", "Pz-REF"]
+    check_virtual_posterior("test", evidence, "REF", 200, checks)
+    iapf_fit_input("test", signals, 200, freq, density * 2, checks)
+    assert {r["path"] for r in checks.rows if r["failed"]} == {
+        "test.posterior_roi.virtual_oz_sources", "test.fft_density",
+    }

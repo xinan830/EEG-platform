@@ -1,7 +1,8 @@
 # desktop/recording-review Specification
 
 ## Purpose
-TBD - created by archiving change add-desktop-recording-review. Update Purpose after archive.
+Review saved waveforms, events and analysis results on one recording timeline.
+
 ## Requirements
 ### Requirement: Project recordings open in an immersive review workspace
 
@@ -160,9 +161,11 @@ immutable recording directory. A derived chunk SHALL contain Python-filtered
 V/float64 source channels in their recorded stream order, not a display montage.
 Its key SHALL include the recording/raw manifest identity, sampling rate,
 recorded channel schema, filter settings, Python filter-contract fingerprint,
-chunk sample range, and causal warm-up or checkpoint context. A global channel
-configuration edited after acquisition SHALL NOT invalidate a historical
-recording's source cache.
+chunk sample range, and causal warm-up or checkpoint context.
+
+#### Scenario: Reopen a recording
+- **WHEN** the global channel configuration has changed
+- **THEN** A global channel configuration edited after acquisition SHALL NOT invalidate a historical recording's source cache.
 
 #### Scenario: A user changes only the viewing montage
 
@@ -211,8 +214,11 @@ recorded source-channel order and V unit, filter settings, Python filter
 contract, contiguous-segment origin, and next sample counter exactly match the
 requested work. When no compatible anchor exists, it SHALL process every raw
 sample from the current contiguous segment origin to the target in sample-
-counter order. It SHALL NOT substitute a bounded warm-up interval and describe
-the result as causally continuous.
+counter order.
+
+#### Scenario: Rebuild causal history
+- **WHEN** review restores the filter state
+- **THEN** It SHALL NOT substitute a bounded warm-up interval and describe the result as causally continuous.
 
 #### Scenario: A compatible earlier anchor exists
 
@@ -408,9 +414,14 @@ recording coordinate and plot alignment.
 
 ### Requirement: Review can display adaptive markers for real projected samples
 
-The desktop SHALL keep the continuous review waveform as the default display and SHALL provide a user-controlled point-and-line mode. When enabled, the desktop SHALL draw markers only at actual samples in the current bounded, montage-projected review frame, and SHALL hide the markers when the horizontal distance between adjacent samples is below 5 device-independent pixels (DIP). Hiding markers SHALL NOT remove or alter the continuous waveform. Markers SHALL preserve the frame's recording-time coordinates, output-channel order, and V/float64 values mapped through the existing display scale. Missing samples and recorded gaps SHALL remain unmarked and SHALL NOT be bridged.
+The desktop SHALL keep the continuous review waveform as the default display and SHALL provide a user-controlled point-and-line mode. When enabled, the desktop SHALL draw markers only at actual samples in the current bounded, montage-projected review frame, and SHALL hide the markers when the horizontal distance between adjacent samples is below 5 device-independent pixels (DIP). Hiding markers SHALL NOT remove or alter the continuous waveform.
 
-The review workspace SHALL provide subsecond timebase choices of 0.1, 0.25, and 0.5 seconds per screen, in addition to its existing wider timebases, so users can zoom in far enough to inspect individual samples. Timebase selection SHALL affect only the visible review window.
+#### Scenario: Show sample markers
+- **WHEN** markers are drawn on the waveform
+- **THEN** Markers SHALL preserve the frame's recording-time coordinates, output-channel order, and V/float64 values mapped through the existing display scale.
+- **AND** Missing samples and recorded gaps SHALL remain unmarked and SHALL NOT be bridged.
+- **AND** The review workspace SHALL provide subsecond timebase choices of 0.1, 0.25, and 0.5 seconds per screen, in addition to its existing wider timebases, so users can zoom in far enough to inspect individual samples.
+- **AND** Timebase selection SHALL affect only the visible review window.
 
 #### Scenario: Point-and-line mode is off by default
 - **WHEN** a recording is opened in the review workspace

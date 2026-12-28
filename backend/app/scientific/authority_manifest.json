@@ -95,7 +95,7 @@
       "canonical_import": "app.algorithms.rbp.runner.RbpAlgorithm.execute_static",
       "owner": "algorithms",
       "scientific_version": "official-rbp-v4",
-      "implementation_identity": "rbp-runtime-v7-configurable-notch",
+      "implementation_identity": "rbp-runtime-v9-private-projection-source",
       "authority": true,
       "executable": true,
       "reference_only": false
@@ -144,6 +144,17 @@
       "executable": false,
       "reference_only": true,
       "delegate_to": "validation-only"
+    },
+    {
+      "capability": "official_brainbeat",
+      "kind": "algorithm",
+      "canonical_import": "app.algorithms.brainbeat.runner.BrainbeatAlgorithm",
+      "owner": "algorithms",
+      "scientific_version": "official-brainbeat-v6-classic-absolute",
+      "implementation_identity": "brainbeat-runtime-v6-classic-fixed-band-absolute",
+      "authority": true,
+      "executable": true,
+      "reference_only": false
     },
     {
       "capability": "official_brainbeat_individualized",

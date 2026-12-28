@@ -355,7 +355,7 @@
     "backend/app/services/analysis/algorithm_recording_context.py": {
       "decision": "keep",
       "max_lines": 475,
-      "reason": "录音算法输入上下文统一持有读取与科学来源身份，新增状态回放桥接只委托应用检查点服务，不新增状态所有者；保持同一上下文关闭和来源生命周期。"
+      "reason": "当前 426 行。录音输入上下文统一持有来源身份、会话和关闭责任。后部 ROI 解析与 STFT 批次读取委托专属适配器，状态回放委托检查点服务。继续增加能力前优先迁出 FAA 或信号切片适配，不在上下文增加公式或缓存所有者。"
     },
     "backend/app/services/recordings/recording_import.py": {
       "decision": "keep",

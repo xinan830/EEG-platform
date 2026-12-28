@@ -14,8 +14,8 @@ except ImportError:
     specparam = None
     SpectralModel = None
 
-from app.algorithms.iapf.diagnostics import IapfFitArtifact, IapfFitMetadata, IapfGaussianPeak
-from app.scientific.primitives.spectral import SpectralEstimate
+from app.scientific.contracts.iapf_fit import IapfFitArtifact, IapfFitMetadata, IapfGaussianPeak
+from app.scientific.primitives import SpectralEstimate
 
 FIT_RANGE_HZ = (3.0, 30.0)
 ALPHA_RANGE_HZ = (7.0, 13.0)

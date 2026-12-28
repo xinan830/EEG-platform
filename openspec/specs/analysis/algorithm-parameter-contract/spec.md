@@ -1,7 +1,8 @@
 # analysis/algorithm-parameter-contract Specification
 
 ## Purpose
-TBD - created by archiving change add-official-algorithm-parameter-contract. Update Purpose after archive.
+Define how scientific parameters are declared, validated and recorded for reproducible execution.
+
 ## Requirements
 ### Requirement: Declare backend-owned parameter constraints
 

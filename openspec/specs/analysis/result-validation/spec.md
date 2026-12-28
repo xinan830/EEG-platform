@@ -1,7 +1,8 @@
 # analysis/result-validation Specification
 
 ## Purpose
-TBD - created by archiving change fix-multichannel-result-validation. Update Purpose after archive.
+Check analysis artifacts against their declared result contract before use.
+
 ## Requirements
 ### Requirement: Validate declared multi-channel result order
 The runtime SHALL accept a result only when the requested channel count matches the output contract role count and the returned channel representation matches that requested order.

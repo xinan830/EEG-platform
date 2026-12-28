@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from app.api.research_analysis_request import execute_request_owned_analysis
 from app.core.api_contract import error_response
@@ -14,6 +14,7 @@ from app.models.comparison_multi import (
     MultiWindowComparisonResponse,
 )
 from app.scientific.contracts.analysis_execution import ResearchAnalysisCancelled, ResearchAnalysisExecutionControl
+from app.services.analysis.comparison_errors import ComparisonDomainError
 
 router = APIRouter(prefix="/api/analysis/comparisons", tags=["analysis-comparisons-multi"])
 
@@ -22,6 +23,8 @@ router = APIRouter(prefix="/api/analysis/comparisons", tags=["analysis-compariso
 def record_identity_correction(payload: IdentityCorrectionRequest, request: Request) -> IdentityCorrectionResponse:
     try:
         return request.app.state.multi_comparison_service.record_identity_correction(payload)
+    except ComparisonDomainError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except KeyError:
         return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")  # type: ignore[return-value]
 
@@ -30,6 +33,8 @@ def record_identity_correction(payload: IdentityCorrectionRequest, request: Requ
 def preview_multi_window(payload: MultiWindowComparisonPreviewRequest, request: Request) -> MultiWindowComparisonResponse:
     try:
         return request.app.state.multi_comparison_service.preview(payload)
+    except ComparisonDomainError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except KeyError:
         return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")  # type: ignore[return-value]
 
@@ -43,6 +48,8 @@ async def compute_multi_window(payload: MultiWindowComparisonComputeRequest, req
             control,
             lambda: request.app.state.multi_comparison_service.compute(payload, check_cancelled=control.check_cancelled),
         )
+    except ComparisonDomainError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except KeyError:
         return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")  # type: ignore[return-value]
     except ResearchAnalysisCancelled:

@@ -102,7 +102,18 @@ def _build_fixture(tmp_path, *, include_artifact: bool = True):
 
 def _assert_series_parity(algo, cfg, rec_svc, rec, spec_svc, *, execution_context=None):
     batch_ctx = _RecordingAlgorithmContext(rec_svc, rec, spectral_analysis=spec_svc, execution_context=execution_context)
+    roi_calls = []
+    original = batch_ctx.resolve_batch_posterior_roi
+
+    def resolve_once(channel):
+        roi_calls.append(channel)
+        return original(channel)
+
+    batch_ctx.resolve_batch_posterior_roi = resolve_once
     batch_res = algo.execute_dynamic(algo.resolve_inputs(batch_ctx, cfg), cfg)
+    uses_roi = (isinstance(algo, IapfAlgorithm) or getattr(algo, "individualized", False)
+                or getattr(cfg, "frequency_mode", None) == "individualized")
+    assert len(roi_calls) == int(uses_roi)
 
     serial_ctx = _RecordingAlgorithmContext(rec_svc, rec, spectral_analysis=spec_svc, execution_context=execution_context)
     serial_ctx.iter_batch_strict_spectra = None

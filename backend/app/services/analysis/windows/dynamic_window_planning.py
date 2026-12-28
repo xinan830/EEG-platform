@@ -16,7 +16,7 @@ from app.algorithm_runtime.on_demand import DynamicSessionIdentity, DynamicWindo
 from app.algorithm_runtime.on_demand_registry import DynamicWindowCapabilityRegistry
 from app.algorithm_runtime.registry import AlgorithmRegistry
 from app.core.performance_trace import measure_performance
-from app.core.provenance import with_offline_preprocessing
+from app.scientific.contracts.preprocessing_identity import with_offline_preprocessing
 from app.models.official_algorithm_run import OfficialAlgorithmRunConfig
 from app.persistence.repositories.dynamic_window import DynamicSessionRecord, DynamicWindowRecord, DynamicWindowRepository
 from app.services.analysis.algorithm_recording_context import _RecordingAlgorithmContext

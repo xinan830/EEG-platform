@@ -228,7 +228,10 @@ def _inspect_offline_source_model_assets(
     content_hashes: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     """Authorize only exact release-pinned assets and independently checked evidence."""
-    from .source_forward_inverse import SOURCE_LOCALIZATION_ALGORITHM_VERSION
+    solver_module = sys.modules.get("app.scientific.primitives.source_forward_inverse")
+    runtime_algorithm_version = str(
+        getattr(solver_module, "SOURCE_LOCALIZATION_ALGORITHM_VERSION", APPROVED_SOURCE_ALGORITHM_VERSION)
+    )
 
     base = (
         Path(asset_dir).resolve()
@@ -279,11 +282,11 @@ def _inspect_offline_source_model_assets(
     if not (
         manifest.get("algorithm_version")
         == APPROVED_SOURCE_ALGORITHM_VERSION
-        == SOURCE_LOCALIZATION_ALGORITHM_VERSION
+        == runtime_algorithm_version
     ):
         return _blocked(
             "SOURCE_MODEL_SCIENTIFIC_VALIDATION_REQUIRED",
-            f"源定位算法版本与已批准证据不匹配。运行版本：{SOURCE_LOCALIZATION_ALGORITHM_VERSION}，"
+            f"源定位算法版本与已批准证据不匹配。运行版本：{runtime_algorithm_version}，"
             f"批准版本：{APPROVED_SOURCE_ALGORITHM_VERSION}，清单版本：{manifest.get('algorithm_version')}",
             base, assets=True, license_ok=license_ok, model_id=model_id, model_version=model_version,
         )

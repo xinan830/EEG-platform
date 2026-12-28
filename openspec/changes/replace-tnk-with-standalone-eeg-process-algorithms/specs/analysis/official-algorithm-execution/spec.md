@@ -11,6 +11,11 @@ The catalog SHALL derive capabilities from installed current runtime modules. Of
 ### Requirement: Execute classic and individualized BrainBeat with distinct scientific contracts
 Classic `brainbeat` SHALL retain absolute Fz 4–8Hz/Pz 8–12Hz, 4-second Welch and independent windows. Individualized SHALL use the shared locked IAPF, 4s/1s metric windows, 2s Hann/50% Welch and raw/flat log-EMA branches. Theta is `[max(4,IAPF-6),IAPF-2]`, alpha is `[IAPF-2,IAPF+2]`; each branch uses its own 1–30Hz relative-power denominators and inclusive-bin integration. Flat SHALL fit each channel's current spectrum over 3–30Hz and subtract the extrapolated fixed background before clipping nonnegative. Historical stored evidence SHALL remain immutable; old individualized executors SHALL NOT remain selectable.
 
+#### Scenario: Resolve BrainBeat inputs
+- **WHEN** a BrainBeat run is requested
+- **THEN** both variants SHALL use explicit distinct Fz/Pz source mappings, their declared Welch settings and quality rules and the selected window's actual range.
+- **AND** Historical stored Run payloads SHALL remain unchanged and SHALL NOT be recomputed or reinterpreted.
+
 #### Scenario: Create a classic BrainBeat Run
 - **WHEN** a valid classic Run is submitted
 - **THEN** its existing identity, formula, quality and actual range remain unchanged

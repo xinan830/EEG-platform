@@ -153,6 +153,36 @@ public sealed class SignalQualityLifecycleTests : ISignalQualityClient
     }
 
     [Fact]
+    public async Task PreviewCannotReplaceNewWindowOrExpiredInput()
+    {
+        var early = Result.Channels[0].Windows[0] with { StartSample = 100, EndSample = 140 };
+        var later = early with { WindowIndex = 1, StartSample = 120, EndSample = 160, StartS = 12, EndS = 16 };
+        var data = Result with { SfreqHz = 10, Channels = [Result.Channels[0] with { Windows = [early, later] }] };
+        var preview = data with { StartSample = 100, EndSample = 140, EffectiveStartS = 10,
+            Preview = new("O1", new double?[40], new double?[40], [], [], [], "INSUFFICIENT_SAMPLES") };
+        using var vm = new SignalQualityCenterViewModel(this, "r", () => (10, 30), () => "REF", () => null);
+        pending.SetResult(data);
+        await vm.AssessAsync();
+        pending = new();
+        var late = vm.ReadPreviewAsync();
+        vm.SelectCell(vm.HeatmapCells[1]);
+        pending.SetResult(preview);
+        await late;
+        Assert.Null(vm.Trace);
+        vm.Metric = vm.Metrics.Single(m => m.Metric == QualityMetric.Reject);
+        Assert.Equal(QualityScope.Processed, vm.Scope.Value);
+        Assert.Equal(12, vm.SelectedWindow!.StartS);
+        vm.SelectedWindow = vm.Windows[0];
+        await vm.ReadPreviewAsync();
+        Assert.Equal(10, vm.Trace!.StartS);
+        Assert.Same(data, vm.Response);
+        vm.NotchEnabled = false;
+        Assert.Null(vm.Trace);
+        Assert.Null(vm.SelectedWindow);
+        Assert.False(vm.CanExport);
+    }
+
+    [Fact]
     public void SignalQualityWindowAndHeatmap_InstantiateAndMeasureOnSta()
     {
         Exception? failure = null;
@@ -163,6 +193,25 @@ public sealed class SignalQualityLifecycleTests : ISignalQualityClient
                 using var vm = new SignalQualityCenterViewModel(null, "r", () => (0, 20), () => "REF", () => null);
                 var window = new SignalQualityCenterWindow(vm);
                 Assert.NotNull(window);
+                pending.SetResult(Result with { EffectiveStartS = 10, EffectiveEndS = 15, RecordingKey = "test",
+                    Channels = [Result.Channels[0] with { MapCoordinates = [-.4, .6], Site = "O1" }] });
+                using var populated = new SignalQualityCenterViewModel(this, "r", () => (10, 15), () => "REF", () => null);
+                populated.AssessAsync().GetAwaiter().GetResult();
+                var view = new SignalQualityCenterWindow(populated);
+                var pages = Assert.IsType<System.Windows.Controls.TabControl>(view.FindName("Pages"));
+                var panel = (FrameworkElement)view.Content;
+                Assert.Equal(5, pages.Items.Count);
+                for (int i = 0; i < 5; i++)
+                {
+                    pages.SelectedIndex = i;
+                    panel.Measure(new Size(860, 610));
+                    panel.Arrange(new Rect(0, 0, 860, 610));
+                    panel.UpdateLayout();
+                    Assert.NotNull(pages.SelectedContent);
+                    Assert.NotNull(populated.SelectedWindow);
+                }
+                view.Close();
+                window.Close();
 
                 var heatmap = new SignalQualityHeatmapControl
                 {
@@ -179,6 +228,11 @@ public sealed class SignalQualityLifecycleTests : ISignalQualityClient
                 heatmap.Measure(new Size(420, 120));
                 heatmap.Arrange(new Rect(0, 0, 420, 120));
                 Assert.True(heatmap.DesiredSize.Height >= 60);
+                heatmap.RangeEndS = 7.5;
+                heatmap.Cells = [heatmap.Cells[0], heatmap.Cells[0] with { StartS = 2, EndS = 6, WindowIndex = 1 }];
+                Assert.Equal(0, heatmap.CellAt(0, 2.99)!.WindowIndex);
+                Assert.Equal(1, heatmap.CellAt(0, 3)!.WindowIndex);
+                Assert.Null(heatmap.CellAt(0, 6.1));
             }
             catch (Exception ex)
             {

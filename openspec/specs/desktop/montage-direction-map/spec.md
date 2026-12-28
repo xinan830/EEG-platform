@@ -1,7 +1,8 @@
 # desktop/montage-direction-map Specification
 
 ## Purpose
-TBD - created by archiving change show-montage-direction-map. Update Purpose after archive.
+Show how the polarity and source of each montage channel are derived.
+
 ## Requirements
 ### Requirement: Preview montage direction on the electrode map
 The desktop client SHALL provide a floating direction-map view from the montage configuration page using the current draft montage rows and selected channel-configuration snapshot.

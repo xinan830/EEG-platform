@@ -8,7 +8,7 @@ import json
 from typing import Any, Callable
 from uuid import uuid4
 
-from fastapi import HTTPException
+from .comparison_errors import ComparisonDomainError
 import numpy as np
 
 from app.models.comparison import (
@@ -22,11 +22,13 @@ from app.models.comparison import (
     ComparisonSideSummaryDto,
 )
 from app.core.provenance import implementation_version
+from app.core.recording_time import exceeds_duration
+from app.scientific.contracts import SampleRange
 from app.scientific.contracts.artifact_removal import IcaReviewError
 from app.scientific.primitives import SourceLocalizationUnavailableError
 from .envelope_execution import EnvelopeAnalysisExecutionControl
 from .comparison_inputs import metric_request, metric_reasons, resolve_comparison_channels, selected_network, spectral_side, welch
-from app.persistence import connect_database
+from app.persistence.repositories.project import ProjectRepository
 from app.scientific.primitives import (
     align_canonical_channels,
     compare_connectivity_matrices,
@@ -89,13 +91,13 @@ class ComparisonService:
     ) -> ComparisonPreviewResponse | ComparisonComputeResponse:
         check_cancelled()
         if request.rule_version != COMPARISON_RULE_VERSION:
-            raise HTTPException(status_code=422, detail=f"不支持的对比规则版本：{request.rule_version}")
+            raise ComparisonDomainError(status_code=422, detail=f"不支持的对比规则版本：{request.rule_version}")
 
         side_a, rec_a, prep_a, proj_a, subj_a = self._resolve_side(request.side_a)
         side_b, rec_b, prep_b, proj_b, subj_b = self._resolve_side(request.side_b)
         same_recording = rec_a.id == rec_b.id
         if not same_recording:
-            raise HTTPException(409, detail={"code":"PAIR_VALIDATION_PENDING","message":"跨录音尚未完成同人验收，仅开放同录音对比。"})
+            raise ComparisonDomainError(409, detail={"code":"PAIR_VALIDATION_PENDING","message":"跨录音尚未完成同人验收，仅开放同录音对比。"})
         subject_verification = self._verify_same_subject(
             same_recording=same_recording,
             subj_a=subj_a,
@@ -107,7 +109,7 @@ class ComparisonService:
 
         if execute and isinstance(request, ComparisonComputeRequest) and request.preview_digest:
             if request.preview_digest != preview_digest:
-                raise HTTPException(status_code=409, detail={"code": "COMPARISON_PREVIEW_STALE", "message": "对比输入已变化，请先刷新预检。"})
+                raise ComparisonDomainError(status_code=409, detail={"code": "COMPARISON_PREVIEW_STALE", "message": "对比输入已变化，请先刷新预检。"})
 
         global_reasons = self._check_global_comparability(request.side_a, request.side_b, side_a, side_b, prep_a, prep_b)
         aligned, align_status, align_reasons = align_canonical_channels(
@@ -250,17 +252,23 @@ class ComparisonService:
         target = self._recordings.select_analysis_montage(rec, side.montage_id)
         sfreq = float(target.sfreq or 0)
         if not np.isfinite(sfreq) or sfreq <= 0:
-            raise HTTPException(422, "录音采样率无效")
+            raise ComparisonDomainError(422, "录音采样率无效")
         if side.expected_source_sha256 and side.expected_source_sha256 != rec.source_sha256:
-            raise HTTPException(409, "录音内容已变化，请重新固定")
+            raise ComparisonDomainError(409, "录音内容已变化，请重新固定")
         dur = float(target.duration_s or 0.0)
-        if dur > 0 and side.end_s > dur + 1e-3:
-            raise HTTPException(status_code=422, detail=f"{side.condition_label} 区间超出录音时长 {dur:.2f} s。")
+        if dur > 0 and exceeds_duration(0.0, side.end_s, dur):
+            raise ComparisonDomainError(status_code=422, detail=f"{side.condition_label} 区间超出录音时长 {dur:.2f} s。")
+        try:
+            sample_range = SampleRange.from_seconds(side.start_s, side.end_s, sfreq)
+        except ValueError as exc:
+            raise ComparisonDomainError(status_code=422, detail=f"{side.condition_label}：{exc}") from exc
+        if dur > 0 and sample_range.end_sample > round(dur * sfreq):
+            raise ComparisonDomainError(status_code=422, detail=f"{side.condition_label} 区间超出录音采样范围。")
         prov = self._recordings.analysis_signal_provenance(target)
         try:
             channels, eff_ref = resolve_comparison_channels(self._recordings, rec, side, prov)
         except (SourceLocalizationUnavailableError, ValueError) as exc:
-            raise HTTPException(422, f"{side.condition_label}：{exc}") from exc
+            raise ComparisonDomainError(422, f"{side.condition_label}：{exc}") from exc
         bad_spec = side.preprocessing.bad_channels.to_spec().normalized()
         interpolated_channels: list[str] = []
         if bad_spec.is_active and bad_spec.policy == "interpolate":
@@ -285,6 +293,7 @@ class ComparisonService:
             interpolated_channels=interpolated_channels,
             input_evidence=dict(request=side.model_dump(mode="json"), montage_sha256=prov.get("snapshot_sha256"),
                                 role_sha256=prov.get("channel_identity_sha256"),
+                                sample_range=sample_range.as_dict(),
                                 excluded_channels=[n for n in side.channel_names if n not in channels],
                                 interpolated_channels=interpolated_channels,
                                 implementation=implementation_version()),
@@ -296,14 +305,7 @@ class ComparisonService:
         db_path = getattr(getattr(self._recordings, "_catalog", None), "_database_path", None)
         if db_path is None:
             return None, None
-        try:
-            with connect_database(db_path) as conn:
-                row = conn.execute("SELECT project_id, subject_id FROM sessions WHERE recording_id = ? LIMIT 1", (recording_id,)).fetchone()
-                if row:
-                    return row["project_id"], row["subject_id"]
-        except Exception:
-            pass
-        return None, None
+        return ProjectRepository(db_path).lookup_recording_project_subject(recording_id)
 
     @staticmethod
     def _verify_same_subject(*, same_recording: bool, subj_a: str | None, subj_b: str | None, confirmed: bool) -> str:
@@ -311,10 +313,10 @@ class ComparisonService:
             return "same_recording"
         if subj_a and subj_b:
             if subj_a != subj_b:
-                raise HTTPException(status_code=409, detail={"code": "COMPARISON_SUBJECT_CONFLICT", "message": "两侧录音属于不同受试者，禁止直接进行被试内对比。"})
+                raise ComparisonDomainError(status_code=409, detail={"code": "COMPARISON_SUBJECT_CONFLICT", "message": "两侧录音属于不同受试者，禁止直接进行被试内对比。"})
             return "verified_same_subject"
         if not confirmed:
-            raise HTTPException(status_code=409, detail={"code": "COMPARISON_SUBJECT_CONFIRMATION_REQUIRED", "message": "跨录音缺少稳定被试标识，需要显式确认同一受试者。"})
+            raise ComparisonDomainError(status_code=409, detail={"code": "COMPARISON_SUBJECT_CONFIRMATION_REQUIRED", "message": "跨录音缺少稳定被试标识，需要显式确认同一受试者。"})
         return "explicitly_confirmed_same_subject"
 
     @staticmethod

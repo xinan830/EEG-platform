@@ -117,7 +117,13 @@ structured quality or calculation reason while its numerical field is `null`.
 
 ### Requirement: Publish one canonical current algorithm result contract
 
-New official algorithm Runs SHALL publish one versioned result shape with explicit output kind, units, requested and actual ranges, channel roles/order, quality and failure reason, evidence, and artifact references. The current root contract SHALL be `official-algorithm-result-v1`; scalar dynamic summaries and points SHALL use `dynamic-analysis-frame-v6`. Backend and desktop clients SHALL use this current contract; duplicate legacy result fields and fallback parsing for retired result shapes SHALL NOT be emitted or consumed. This change SHALL NOT add a reader, converter, or special presentation path for retired result formats. Existing stored bytes are outside this behavior contract and are not modified by this change.
+New official algorithm Runs SHALL publish one versioned result shape with explicit output kind, units, requested and actual ranges, channel roles/order, quality and failure reason, evidence, and artifact references. The current root contract SHALL be `official-algorithm-result-v1`; scalar dynamic summaries and points SHALL use `dynamic-analysis-frame-v6`.
+
+#### Scenario: Exchange current results
+- **WHEN** a client reads a current algorithm result
+- **THEN** Backend and desktop clients SHALL use this current contract; duplicate legacy result fields and fallback parsing for retired result shapes SHALL NOT be emitted or consumed.
+- **AND** This change SHALL NOT add a reader, converter, or special presentation path for retired result formats.
+- **AND** Existing stored bytes are outside this behavior contract and are not modified by this change.
 
 #### Scenario: Retrieve a current official algorithm result
 - **WHEN** a client retrieves a Run produced under the current result contract

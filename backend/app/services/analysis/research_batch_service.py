@@ -8,7 +8,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import sqlite3
 from typing import Any
 from uuid import uuid4
 
@@ -24,7 +23,7 @@ from app.models.research_batch import (
     ResearchRecipeSpec,
 )
 from app.models.signal_quality import SignalQualityAssessRequest
-from app.persistence import connect_database
+from app.persistence.repositories.research_batch import ResearchBatchRepository
 from .research_batch_execution import BatchWorkers
 from app.scientific.contracts.artifact_removal import IcaReviewError
 from app.scientific.primitives import SourceLocalizationUnavailableError
@@ -63,53 +62,13 @@ class ResearchBatchService:
         self._quality = signal_quality_service
         self._workers = BatchWorkers(compute_coordinator)
         self._db_path = Path(database_path)
+        self._repo = ResearchBatchRepository(self._db_path)
         self._artifact_dir = Path(artifact_dir or (STORAGE_DIR / "research-batch-artifacts"))
         self._artifact_dir.mkdir(parents=True, exist_ok=True)
-        self._init_tables()
+        self._repo.ensure_tables()
 
-    def _connect(self) -> sqlite3.Connection:
-        return connect_database(self._db_path)
-
-    def _init_tables(self) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                """CREATE TABLE IF NOT EXISTS research_batch_jobs (
-                    batch_id TEXT PRIMARY KEY,
-                    recipe_version TEXT NOT NULL,
-                    recipe_sha256 TEXT NOT NULL,
-                    recipe_json TEXT NOT NULL,
-                    total_requested INTEGER NOT NULL,
-                    deduplicated_count INTEGER NOT NULL,
-                    created_at TEXT NOT NULL
-                )"""
-            )
-            conn.execute(
-                """CREATE TABLE IF NOT EXISTS research_batch_items (
-                    batch_id TEXT NOT NULL,
-                    item_key TEXT NOT NULL,
-                    recording_id TEXT NOT NULL,
-                    anonymous_recording_key TEXT NOT NULL,
-                    subject_key TEXT NOT NULL,
-                    session_key TEXT NOT NULL,
-                    condition_label TEXT NOT NULL,
-                    window_key TEXT NOT NULL,
-                    metric TEXT NOT NULL,
-                    input_digest TEXT NOT NULL,
-                    recipe_version TEXT NOT NULL,
-                    attempt INTEGER NOT NULL,
-                    status TEXT NOT NULL,
-                    failure_code TEXT,
-                    failure_reason TEXT,
-                    output_sha256 TEXT,
-                    published_snapshot_id TEXT,
-                    payload_json TEXT,
-                    PRIMARY KEY (batch_id, item_key)
-                )"""
-            )
-
-            conn.execute("""CREATE TABLE IF NOT EXISTS research_batch_inputs (
-                batch_id TEXT, item_key TEXT, entry_json TEXT NOT NULL, PRIMARY KEY(batch_id, item_key))""")
-            conn.execute("UPDATE research_batch_items SET status='failed', failure_code='INTERRUPTED' WHERE status='running'")
+    def _connect(self):
+        return self._repo.connect()
 
     def create_and_run(self, request: ResearchBatchCreateRequest) -> ResearchBatchSummaryResponse:
         batch_id = uuid4().hex[:16]
@@ -169,15 +128,11 @@ class ResearchBatchService:
                 )
                 unique_jobs.append((state, entry, win_s, win_e))
 
-        with self._connect() as conn:
-            conn.execute(
-                "INSERT INTO research_batch_jobs VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (batch_id, recipe.recipe_version, recipe_sha, recipe.model_dump_json(), total_requested, dedup_count, now),
-            )
-            for state, entry, _, _ in unique_jobs:
-                conn.execute("INSERT INTO research_batch_inputs VALUES (?, ?, ?)",
-                             (batch_id, state.item_key, entry.model_dump_json()))
-                self._upsert_item(conn, state, None)
+        self._repo.create_batch(
+            batch_id, recipe.recipe_version, recipe_sha, recipe.model_dump_json(),
+            total_requested, dedup_count, now,
+            [(state, entry.model_dump_json()) for state, entry, _, _ in unique_jobs],
+        )
 
         if request.execute_immediately:
             queued = [(s, e, ws, we) for s, e, ws, we in unique_jobs if s.status == "queued"]
@@ -189,21 +144,16 @@ class ResearchBatchService:
         return self.get_summary(batch_id)
 
     def cancel_batch(self, batch_id: str) -> ResearchBatchSummaryResponse:
-        with self._connect() as conn:
-            conn.execute(
-                "UPDATE research_batch_items SET status='cancelled', failure_code='CANCELLED', failure_reason='批次已取消' WHERE batch_id=? AND status IN ('queued','running')",
-                (batch_id,),
-            )
+        self._repo.cancel_batch(batch_id)
         self._workers.cancel(batch_id)
         return self.get_summary(batch_id)
 
     def retry_failed(self, batch_id: str) -> ResearchBatchSummaryResponse:
-        with self._connect() as conn:
-            job = conn.execute("SELECT recipe_json FROM research_batch_jobs WHERE batch_id=?", (batch_id,)).fetchone()
-            if job is None:
-                raise KeyError("research batch not found")
-            recipe = ResearchRecipeSpec.model_validate_json(job["recipe_json"])
-            rows = conn.execute("SELECT i.*, x.entry_json FROM research_batch_items i JOIN research_batch_inputs x USING(batch_id,item_key) WHERE i.batch_id=? AND i.status IN ('failed','queued')", (batch_id,)).fetchall()
+        loaded = self._repo.load_retryable(batch_id)
+        if loaded is None:
+            raise KeyError("research batch not found")
+        recipe_json, rows = loaded
+        recipe = ResearchRecipeSpec.model_validate_json(recipe_json)
         for r in rows:
             st = ResearchBatchItemState(
                 batch_id=batch_id, item_key=r["item_key"], recording_id=r["recording_id"],
@@ -226,16 +176,9 @@ class ResearchBatchService:
             self._run_claimed(batch_id, recipe, state, entry, win_s, win_e, control)
 
     def _run_claimed(self, batch_id, recipe, state, entry, win_s, win_e, control):
-        with self._connect() as conn:
-            claimed = conn.execute("""UPDATE research_batch_items SET status='running',
-                    attempt=attempt+CASE WHEN status='failed' THEN 1 ELSE 0 END,
-                    failure_code=NULL, failure_reason=NULL
-                    WHERE batch_id=? AND item_key=? AND status IN ('queued','failed')""",
-                    (batch_id, state.item_key))
-            if not claimed.rowcount:
-                return
-            attempt = conn.execute("SELECT attempt FROM research_batch_items WHERE batch_id=? AND item_key=?",
-                                   (batch_id, state.item_key)).fetchone()["attempt"]
+        attempt = self._repo.claim_running(batch_id, state.item_key)
+        if attempt is None:
+            return
         running = state.model_copy(update={"status": "running", "attempt": attempt})
         staging_path = self._artifact_dir / f"{batch_id}_{running.item_key}.staging"
         final_path = staging_path.with_suffix(".json")
@@ -253,27 +196,14 @@ class ResearchBatchService:
                 raise ValueError("输入快照已变化，需重新创建批次")
             done = running.model_copy(update={"status": "succeeded", "output_sha256": sha,
                 "published_snapshot_id": f"snap_{sha[:12]}", "failure_code": None, "failure_reason": None})
-            with self._connect() as conn:
-                if self._claim_publication(conn, running):
-                    os.replace(staging_path, final_path)
-                    self._upsert_item(conn, done, rows)
+            self._repo.claim_and_publish(running, done, rows, lambda: os.replace(staging_path, final_path))
         except Exception as exc:
             blocked = isinstance(exc, (IcaReviewError, ValueError))
             failed = running.model_copy(update={"status": "blocked" if blocked else "failed",
                 "failure_code": getattr(exc, "code", type(exc).__name__), "failure_reason": str(exc)[:300]})
-            with self._connect() as conn:
-                if self._claim_publication(conn, running):
-                    final_path.unlink(missing_ok=True)
-                    self._upsert_item(conn, failed, None)
+            self._repo.claim_and_publish(running, failed, None, lambda: final_path.unlink(missing_ok=True))
         finally:
             staging_path.unlink(missing_ok=True)
-
-    @staticmethod
-    def _claim_publication(conn, state):
-        # This transaction serializes publication with cancellation, including across connections.
-        return conn.execute("""UPDATE research_batch_items SET status=status
-            WHERE batch_id=? AND item_key=? AND attempt=? AND status='running'""",
-            (state.batch_id, state.item_key, state.attempt)).rowcount
 
     def _run_metric(
         self, recipe: ResearchRecipeSpec, state: ResearchBatchItemState,
@@ -307,15 +237,12 @@ class ResearchBatchService:
         return spectral_rows(self._recordings, self._prep, state, entry, side, target, check)
 
     def get_summary(self, batch_id: str) -> ResearchBatchSummaryResponse:
-        with self._connect() as conn:
-            job = conn.execute("SELECT * FROM research_batch_jobs WHERE batch_id=?", (batch_id,)).fetchone()
-            if job is None:
-                raise KeyError("research batch not found")
-            if job["recipe_version"] != RESEARCH_RECIPE_VERSION:
-                raise ValueError("不支持的配方版本")
-            snapshots = {row["item_key"]: json.loads(row["entry_json"]) for row in conn.execute(
-                "SELECT item_key,entry_json FROM research_batch_inputs WHERE batch_id=?", (batch_id,))}
-            rows = conn.execute("SELECT * FROM research_batch_items WHERE batch_id=? ORDER BY subject_key, window_key, metric, item_key", (batch_id,)).fetchall()
+        loaded = self._repo.load_summary_records(batch_id)
+        if loaded is None:
+            raise KeyError("research batch not found")
+        job, snapshots, rows = loaded
+        if job["recipe_version"] != RESEARCH_RECIPE_VERSION:
+            raise ValueError("不支持的配方版本")
 
         counts = {k: 0 for k in ("queued", "running", "succeeded", "failed", "blocked", "cancelled")}
         items: list[ResearchBatchItemState] = []
@@ -373,18 +300,4 @@ class ResearchBatchService:
             unique_item_count=len(items), status_counts=counts, items=items,
             long_csv=long_csv, wide_csv=wide_csv, column_dictionary=[dict(c) for c in COLUMN_DICTIONARY],
             sidecar_json=sidecar_json, report_html=report_html, report_markdown=report_md, export_sha256=export_sha,
-        )
-
-    @staticmethod
-    def _upsert_item(conn: sqlite3.Connection, st: ResearchBatchItemState, payload: list[dict[str, Any]] | None) -> None:
-        conn.execute(
-            """INSERT OR REPLACE INTO research_batch_items
-               (batch_id, item_key, recording_id, anonymous_recording_key, subject_key, session_key,
-                condition_label, window_key, metric, input_digest, recipe_version, attempt, status,
-                failure_code, failure_reason, output_sha256, published_snapshot_id, payload_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (st.batch_id, st.item_key, st.recording_id, st.anonymous_recording_key, st.subject_key, st.session_key,
-             st.condition_label, st.window_key, st.metric, st.input_digest, st.recipe_version, st.attempt, st.status,
-             st.failure_code, st.failure_reason, st.output_sha256, st.published_snapshot_id,
-             json.dumps(payload, ensure_ascii=False, sort_keys=True) if payload is not None else None),
         )

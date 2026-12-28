@@ -29,7 +29,8 @@ public sealed record SignalQualityAssessRequest(
     [property: JsonPropertyName("notch_hz")] double? NotchHz = 50.0,
     [property: JsonPropertyName("window_s")] double WindowS = 4.0,
     [property: JsonPropertyName("step_s")] double StepS = 2.0,
-    [property: JsonPropertyName("preprocessing"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflinePreprocessingConfigPayload? Preprocessing = null);
+    [property: JsonPropertyName("preprocessing"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OfflinePreprocessingConfigPayload? Preprocessing = null,
+    [property: JsonPropertyName("preview_channel"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PreviewChannel = default);
 
 public sealed record SignalQualityWindowCellDto(
     [property: JsonPropertyName("window_index")] int WindowIndex,
@@ -39,12 +40,27 @@ public sealed record SignalQualityWindowCellDto(
     [property: JsonPropertyName("end_s")] double EndS,
     [property: JsonPropertyName("coverage_ratio")] double CoverageRatio,
     [property: JsonPropertyName("missing_ratio")] double MissingRatio,
-    [property: JsonPropertyName("flatline")] bool Flatline,
+    [property: JsonPropertyName("flatline")] bool? Flatline,
     [property: JsonPropertyName("raw_ptp_uv")] double? RawPtpUv,
     [property: JsonPropertyName("processed_ptp_uv")] double? ProcessedPtpUv,
     [property: JsonPropertyName("raw_line_noise_db")] double? RawLineNoiseDb,
     [property: JsonPropertyName("raw_line_noise_reason")] string? RawLineNoiseReason,
-    [property: JsonPropertyName("flags")] IReadOnlyList<string> Flags);
+    [property: JsonPropertyName("flags")] IReadOnlyList<string> Flags,
+    [property: JsonPropertyName("processed_line_noise_db")] double? ProcessedLineNoiseDb = default,
+    [property: JsonPropertyName("processed_line_noise_reason")] string? ProcessedLineNoiseReason = default,
+    [property: JsonPropertyName("line_noise_delta_db")] double? LineNoiseDeltaDb = default,
+    [property: JsonPropertyName("raw_rms_uv")] double? RawRmsUv = default,
+    [property: JsonPropertyName("processed_rms_uv")] double? ProcessedRmsUv = default,
+    [property: JsonPropertyName("rms_delta_uv")] double? RmsDeltaUv = default,
+    [property: JsonPropertyName("ptp_delta_uv")] double? PtpDeltaUv = default,
+    [property: JsonPropertyName("processed_flatline")] bool? ProcessedFlatline = default,
+    [property: JsonPropertyName("processed_missing_ratio")] double? ProcessedMissingRatio = default,
+    [property: JsonPropertyName("rejected_ratio")] double RejectedRatio = default,
+    [property: JsonPropertyName("common_valid_samples")] long CommonValidSamples = default,
+    [property: JsonPropertyName("raw_valid_samples")] long RawValidSamples = default,
+    [property: JsonPropertyName("processed_valid_samples")] long ProcessedValidSamples = default,
+    [property: JsonPropertyName("comparison_reason")] string? ComparisonReason = default,
+    [property: JsonPropertyName("coverage_delta_pp")] double? CoverageDeltaPp = default);
 
 public sealed record SignalQualityChannelSummaryDto(
     [property: JsonPropertyName("channel")] string Channel,
@@ -75,12 +91,31 @@ public sealed record SignalQualityChannelSummaryDto(
     [property: JsonPropertyName("windows")] IReadOnlyList<SignalQualityWindowCellDto> Windows,
     [property: JsonPropertyName("suspected_emg")] QualityHint? Emg = null,
     [property: JsonPropertyName("suspected_eog")] QualityHint? Eog = null,
-    [property: JsonPropertyName("suspected_bridging")] QualityHint? Bridging = null);
+    [property: JsonPropertyName("suspected_bridging")] QualityHint? Bridging = null,
+    [property: JsonPropertyName("site")] string? Site = default,
+    [property: JsonPropertyName("map_coordinates")] double[]? MapCoordinates = default,
+    [property: JsonPropertyName("raw_rms_uv")] double? RawRmsUv = default,
+    [property: JsonPropertyName("processed_rms_uv")] double? ProcessedRmsUv = default,
+    [property: JsonPropertyName("rms_delta_uv")] double? RmsDeltaUv = default,
+    [property: JsonPropertyName("raw_common_line_noise_db")] double? RawCommonLineNoiseDb = default,
+    [property: JsonPropertyName("processed_flatline_ratio")] double? ProcessedFlatlineRatio = default,
+    [property: JsonPropertyName("processed_missing_ratio")] double? ProcessedMissingRatio = default,
+    [property: JsonPropertyName("rejected_ratio")] double RejectedRatio = default);
 
 public sealed record QualityHint(
     [property: JsonPropertyName("flagged")] bool Flagged,
     [property: JsonPropertyName("unavailable_reason")] string? UnavailableReason,
-    [property: JsonPropertyName("note")] string? Note = null);
+    [property: JsonPropertyName("note")] string? Note = null,
+    [property: JsonPropertyName("value")] double? Value = default,
+    [property: JsonPropertyName("max_r")] double? MaxR = default,
+    [property: JsonPropertyName("partner")] string? Partner = default,
+    [property: JsonPropertyName("common_raw_r")] double? CommonRawR = default,
+    [property: JsonPropertyName("processed_r")] double? ProcessedR = default,
+    [property: JsonPropertyName("persistent_ratio")] double? PersistentRatio = default,
+    [property: JsonPropertyName("template_distance_mm")] double? TemplateDistanceMm = default,
+    [property: JsonPropertyName("difference_std_uv")] double? DifferenceStdUv = default,
+    [property: JsonPropertyName("reference_r")] double? ReferenceR = default,
+    [property: JsonPropertyName("reference_channel")] string? ReferenceChannel = default);
 
 public sealed record SignalQualityAssessResponse(
     [property: JsonPropertyName("recording_id")] string RecordingId,
@@ -102,4 +137,18 @@ public sealed record SignalQualityAssessResponse(
     [property: JsonPropertyName("interpretation_notice")] string InterpretationNotice,
     [property: JsonPropertyName("csv_content")] string CsvContent,
     [property: JsonPropertyName("evidence_json")] string EvidenceJson,
-    [property: JsonPropertyName("export_sha256")] string ExportSha256);
+    [property: JsonPropertyName("export_sha256")] string ExportSha256,
+    [property: JsonPropertyName("reference")] string? Reference = default,
+    [property: JsonPropertyName("has_dedicated_eog")] bool HasDedicatedEog = default,
+    [property: JsonPropertyName("preview")] QualityPreview? Preview = default);
+
+public sealed record QualityPreview(
+    [property: JsonPropertyName("channel")] string Channel,
+    [property: JsonPropertyName("raw_uv")] double?[] RawUv,
+    [property: JsonPropertyName("processed_uv")] double?[] ProcessedUv,
+    [property: JsonPropertyName("freq_hz")] double[] FreqHz,
+    [property: JsonPropertyName("raw_psd_uv2_hz")] double[] RawPsdUv2Hz,
+    [property: JsonPropertyName("processed_psd_uv2_hz")] double[] ProcessedPsdUv2Hz,
+    [property: JsonPropertyName("spectrum_reason")] string? SpectrumReason,
+    [property: JsonPropertyName("raw_mean_uv")] double? RawMeanUv = null,
+    [property: JsonPropertyName("processed_mean_uv")] double? ProcessedMeanUv = null);

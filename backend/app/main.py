@@ -75,7 +75,8 @@ from app.services.live_analysis.live_scientific_preprocessing import LiveScienti
 from app.services.live_analysis.live_spectral_algorithms import LiveSpectrumAlgorithm
 from app.services.live_analysis.live_topomap_algorithm import LiveTopomapAlgorithm
 from app.services.analysis.windows.on_demand_dynamic import DynamicWindowService
-from app.research_workflow_wiring import bind_analysis_caches, wire_research_workflow
+from app.lifecycle import build_app_lifecycle
+from app.research_workflow_wiring import analysis_cache_services, bind_analysis_caches, wire_research_workflow
 from app.services.analysis.windows.cache_maintenance import CacheMaintenanceService
 from app.core.cache_maintenance_gate import CacheMaintenanceGate, CacheMaintenanceMiddleware
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
@@ -101,15 +102,20 @@ from app.services.workspace.algorithm_presets import AlgorithmPresetService
 from app.core.config import DATABASE_PATH, STORAGE_DIR, on_demand_algorithm_enabled
 from app.core.api_contract import (
     RequestContextMiddleware,
-    ica_review_exception_handler,
     http_exception_handler,
     unhandled_exception_handler,
     validation_exception_handler,
 )
 from app.core.logging_setup import configure_logging
-from app.services.analysis.results.current_algorithm_result import InvalidCurrentResultError, invalid_current_result_handler
-from app.algorithm_runtime.availability import (
-    RetiredAlgorithmUnavailableError,
+from app.services.analysis.mri_registration_service import MriRegistrationService
+from app.services.analysis.mri_registration_store import MriRegistrationStore
+from app.services.analysis.comparison_errors import ComparisonDomainError
+from app.services.analysis.results.current_algorithm_result import InvalidCurrentResultError
+from app.algorithm_runtime.availability import RetiredAlgorithmUnavailableError
+from app.api.domain_errors import (
+    comparison_domain_error_handler,
+    ica_review_exception_handler,
+    invalid_current_result_handler,
     retired_algorithm_exception_handler,
 )
 
@@ -119,16 +125,11 @@ configure_logging(STORAGE_DIR)
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    application.state.run_worker.start()
+    application.state.app_lifecycle.startup()
     try:
         yield
     finally:
-        application.state.run_worker.stop()
-        application.state.dynamic_window_service.close()
-        application.state.scientific_compute_coordinator.close()
-        application.state.live_analysis_coordinator.shutdown()
-        application.state.faa_period_service.shutdown()
-        application.state.live_recording_access_service.close_all()
+        application.state.app_lifecycle.shutdown()
 
 
 app = FastAPI(title="Brain Platform API", version="0.1.0", lifespan=lifespan)
@@ -139,6 +140,7 @@ app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(IcaReviewError, ica_review_exception_handler)
 app.add_exception_handler(InvalidCurrentResultError, invalid_current_result_handler)
 app.add_exception_handler(RetiredAlgorithmUnavailableError, retired_algorithm_exception_handler)
+app.add_exception_handler(ComparisonDomainError, comparison_domain_error_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
 app.add_middleware(
     CORSMiddleware,
@@ -277,6 +279,10 @@ app.state.source_localization_service = SourceLocalizationService(
     app.state.offline_scientific_preprocessing_service,
     compute_coordinator=app.state.scientific_compute_coordinator,
 )
+app.state.mri_registration_service = MriRegistrationService(
+    MriRegistrationStore(STORAGE_DIR / "individual-source" / "registration"),
+    compute_coordinator=app.state.scientific_compute_coordinator,
+)
 app.state.comparison_service = ComparisonService(
     app.state.recording_service,
     app.state.offline_scientific_preprocessing_service,
@@ -334,6 +340,13 @@ app.include_router(pac_router)
 app.include_router(source_localization_router)
 app.include_router(comparisons_router)
 wire_research_workflow(app)
+app.state.app_lifecycle = build_app_lifecycle(
+    app,
+    delete_listeners=(
+        (app.state.recording_service, app.state.recording_waveform_service.invalidate_recording),
+        *((app.state.recording_service, service.invalidate_recording) for service in analysis_cache_services(app)),
+    ),
+)
 
 
 @app.get("/api/health")

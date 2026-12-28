@@ -11,8 +11,11 @@ Desktop pages SHALL read session state and SHALL NOT call a vendor SDK or keep
 an independent selected-device value.
 
 For hardware metadata, a driver MAY provide a canonical model and a separate
-device-instance identifier while preserving the vendor serial value. Pages
-SHALL display those declared fields and SHALL NOT parse vendor display names.
+device-instance identifier while preserving the vendor serial value.
+
+#### Scenario: Present hardware status
+- **WHEN** a page renders session state
+- **THEN** Pages SHALL display those declared fields and SHALL NOT parse vendor display names.
 
 #### Scenario: Discovery finds one device
 
@@ -133,8 +136,10 @@ changes to the selected physical device facts. Equivalent device descriptors
 SHALL NOT reload channel defaults, legacy label mappings or setup choices.
 The mapping selected from the montage's saved channel snapshot SHALL remain
 effective for live display through preview, recording, pause, resume and stop.
-EEG native input identity, stream order, units, time and raw bytes SHALL remain
-unchanged by this display correction.
+
+#### Scenario: Preserve acquisition identity
+- **WHEN** hardware status changes
+- **THEN** EEG native input identity, stream order, units, time and raw bytes SHALL remain unchanged by this display correction.
 
 #### Scenario: A custom electrode label survives stream setup
 

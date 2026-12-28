@@ -54,7 +54,7 @@ def _saved_result(tmp_path, *, stft=False, rbp_evidence=False):
             })
         arrays.update(encode_window_evidence_arrays(
             [SimpleNamespace(evidence=item) for item in evidence_rows],
-            algorithm_id="rbp",
+            compact_spectral_evidence=True,
         ))
     else:
         arrays["window_evidence_json"] = np.asarray([

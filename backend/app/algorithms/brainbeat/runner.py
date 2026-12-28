@@ -5,13 +5,14 @@ from typing import Any
 
 import numpy as np
 
+from app.algorithm_runtime.batch_inputs import supports_strict_batch
 from app.algorithm_runtime.contracts import (
     AlgorithmConfigBase, AlgorithmExecutionSnapshot, AlgorithmFailure,
     AlgorithmInputs, AlgorithmResult, AlgorithmSeriesResult,
 )
 from app.algorithm_runtime.parameter_schema import AlgorithmParameter, ParameterOption, ParameterSchema
 from app.algorithm_runtime.windows import build_dynamic_analysis_frames, controlled_frames
-from app.scientific.primitives.spectral import default_scientific_workers
+from app.scientific.primitives import default_scientific_workers
 from app.scientific.contracts.types import SampleRange
 from app.scientific.quality import SpectralQualityGateError
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
@@ -110,10 +111,9 @@ class BrainbeatAlgorithm(BrainbeatWindowCapability):
             allow_warmup=self.manifest.dynamic_policy.allow_warmup)
         results: list[AlgorithmResult] = []
         if (
-            callable(getattr(inputs.payload, "iter_batch_strict_spectra", None))
+            supports_strict_batch(inputs.payload, posterior=self.individualized)
             and hasattr(inputs.payload, "load_spectral_source")
             and getattr(load_brainbeat_spectrum, "__module__", "") == "app.algorithms.brainbeat.signal_source"
-            and "load_spectrum" not in getattr(getattr(inputs.payload, "_spectral_analysis", None), "__dict__", {})
         ):
             sfreq = float(inputs.sfreq_hz)
             total_samples = int(round(inputs.duration_s * sfreq))
@@ -131,9 +131,7 @@ class BrainbeatAlgorithm(BrainbeatWindowCapability):
             )
             use_roi = self.individualized and hasattr(inputs.payload, "load_posterior_roi_spectrum")
             if use_roi:
-                from app.services.analysis.batch_strict_spectral_source import resolve_batch_posterior_roi
-
-                roi_plan = resolve_batch_posterior_roi(inputs.payload, config.pz_channel)
+                roi_plan = inputs.payload.resolve_batch_posterior_roi(config.pz_channel)
                 roi_info = roi_plan.to_evidence()
                 roi_iter = inputs.payload.iter_batch_strict_spectra(
                     frame_bounds, channels=list(roi_plan.source_channels),

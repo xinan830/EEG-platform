@@ -1,7 +1,8 @@
 # analysis/time-range-contract Specification
 
 ## Purpose
-TBD - created by archiving change remove-analysis-time-hard-limits. Update Purpose after archive.
+Translate recording time ranges into consistent sample boundaries across analyses.
+
 ## Requirements
 ### Requirement: Analysis ranges have no fixed global duration cap
 

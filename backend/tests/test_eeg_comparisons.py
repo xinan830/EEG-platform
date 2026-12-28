@@ -175,12 +175,12 @@ def test_comparison_api_same_recording_swap_stale_and_export(tmp_path: Path, mon
                 assert abs(r_ab["delta"] + r_ba["delta"]) < 1e-6
 
     # Verify cross-recording subject identity rules (conflict 409, missing needs confirm)
-    from fastapi import HTTPException
+    from app.services.analysis.comparison_errors import ComparisonDomainError
     import pytest
-    with pytest.raises(HTTPException) as exc_conf:
+    with pytest.raises(ComparisonDomainError) as exc_conf:
         ComparisonService._verify_same_subject(same_recording=False, subj_a="s1", subj_b="s2", confirmed=True)
     assert exc_conf.value.status_code == 409
-    with pytest.raises(HTTPException) as exc_miss:
+    with pytest.raises(ComparisonDomainError) as exc_miss:
         ComparisonService._verify_same_subject(same_recording=False, subj_a=None, subj_b=None, confirmed=False)
     assert exc_miss.value.status_code == 409
     assert ComparisonService._verify_same_subject(same_recording=False, subj_a=None, subj_b=None, confirmed=True) == "explicitly_confirmed_same_subject"
@@ -218,6 +218,16 @@ def test_multi_window_frozen_band_and_batch_retry(tmp_path, monkeypatch):
                condition_b_windows=[dict(side, window_key="b", channel_names=["O1-REF"])],
                allow_common_channel_subset=True, metrics=["psd", "rbp"])
     assert client.post(url+"compute", json=req).status_code == 422
+    for invalid_side in ("condition_a_windows", "condition_b_windows"):
+        invalid = dict(req, **{invalid_side: [dict(req[invalid_side][0], end_s=9999)]})
+        preview = client.post(url+"preview", json=invalid)
+        assert preview.status_code == 200, preview.text
+        body = preview.json()
+        assert all(m["status"] == "blocked" for m in body["summaries"])
+        assert sum(w["status"] == "excluded" for w in body["windows"]) == 1
+        result = client.post(url+"compute", json=dict(invalid, preview_digest=body["preview_digest"]))
+        assert result.status_code == 200, result.text
+        assert all(m["status"] == "blocked" for m in result.json()["summaries"])
     digest = client.post(url+"preview", json=req).json()["preview_digest"]
     actual = client.post(url+"compute", json=dict(req, preview_digest=digest)).json()
     assert all(s["delta_mean"] == 0 for s in actual["summaries"]), actual
@@ -287,3 +297,95 @@ def test_multi_window_frozen_band_and_batch_retry(tmp_path, monkeypatch):
     stopped = service.create_and_run(request)
     assert stopped.status_counts["cancelled"] == 1
     assert not list((tmp_path/"results").glob(stopped.batch_id+"*"))
+
+
+def test_cross_entry_snapshot_parity_and_stale_isolation(tmp_path: Path):
+    """Same recording/window/montage yields identical coordinates, order, reference, and PSD values."""
+    from app.services.analysis.comparison_errors import ComparisonDomainError
+    import pytest
+    from app.models.comparison import ComparisonSideRequest
+    from app.models.comparison_multi import MultiWindowComparisonPreviewRequest, MultiWindowSideItem
+    from app.models.research_batch import ResearchBatchItemInput, ResearchRecipeSpec
+    from app.services.analysis.comparison_inputs import welch
+    from app.services.analysis.comparison_multi_service import MultiWindowComparisonService
+    from app.services.analysis.connectivity_service import ConnectivityService
+    from app.services.analysis.research_batch_inputs import freeze_input, spectral_rows
+    from app.services.analysis.specparam_service import SpecparamService
+
+    _, rs, prep, sl = _build_test_app(tmp_path)
+    rec = _import_sample_recording(tmp_path, rs, with_montages=True)
+    cmp_svc = ComparisonService(rs, prep, SpecparamService(rs, prep), ConnectivityService(rs, prep), sl)
+    multi_svc = MultiWindowComparisonService(cmp_svc, rs, database_path=tmp_path / "multi_parity.db")
+
+    chs = ["O1-REF", "O2-REF"]
+    side_req = ComparisonSideRequest(
+        recording_id=rec.id, condition_label="A", start_s=1.0, end_s=11.0,
+        montage_id="m-ref", selected_reference="REF", channel_names=chs,
+        low_hz=1.0, high_hz=50.0, notch_hz=50.0,
+    )
+    # 1. Direct single-entry welch
+    f_direct, psd_direct, names_direct, ev_direct = welch(rs, prep, side_req)
+
+    # 2. A/B ComparisonService preview + compute
+    ab_pre = cmp_svc.preview(ComparisonPreviewRequest(side_a=side_req, side_b=side_req, metrics=["psd"]))
+    ab_cmp = cmp_svc.compute(ComparisonComputeRequest(
+        side_a=side_req, side_b=side_req, metrics=["psd"], preview_digest=ab_pre.preview_digest,
+    ))
+    ev_ab = ab_cmp.metrics[0].summary["a"]
+    assert ab_pre.side_a_summary.input_evidence["sample_range"] == {
+        "start_sample": ev_direct["start_sample"], "end_sample": ev_direct["end_sample"], "half_open": True,
+    }
+    assert (ev_ab["start_sample"], ev_ab["end_sample"], ev_ab["channels"]) == (
+        ev_direct["start_sample"], ev_direct["end_sample"], names_direct,
+    )
+    assert all(row["delta"] == 0 for row in ab_cmp.metrics[0].rows)
+
+    # 3. ResearchBatch freeze_input + spectral_rows
+    recipe = ResearchRecipeSpec(metrics=["psd"], selected_reference="REF", band="alpha", low_hz=1.0, high_hz=50.0, notch_hz=50.0)
+    entry = ResearchBatchItemInput(recording_id=rec.id, montage_id="m-ref", window_start_s=1.0, window_end_s=11.0)
+    digest_1, frozen_side, target = freeze_input(rs, recipe, entry, "psd")
+    # Changing window by 0.1 s changes input_digest
+    digest_2, _, _ = freeze_input(rs, recipe, entry.model_copy(update={"window_end_s": 11.1}), "psd")
+    assert digest_1 != digest_2
+    state = SimpleNamespace(
+        metric="psd", subject_key="s", session_key="sess", condition_label="c",
+        window_key="w", anonymous_recording_key="rec", input_digest=digest_1,
+    )
+    rows = spectral_rows(rs, prep, state, entry, frozen_side.model_copy(update={"channel_names": chs}), target, lambda: None)
+    ev_batch = rows[0]["evidence"]
+    assert (ev_batch["start_sample"], ev_batch["end_sample"], ev_batch["channels"]) == (
+        ev_direct["start_sample"], ev_direct["end_sample"], names_direct,
+    )
+    assert ev_batch["mask_sha256"] == ev_direct["mask_sha256"]
+    assert f_direct.size >= 2 and psd_direct.shape[1] == len(names_direct)
+
+    # 4. MultiWindowComparisonService stale digest rejection
+    m_item = MultiWindowSideItem(
+        window_key="w1", recording_id=rec.id, start_s=1.0, end_s=11.0,
+        montage_id="m-ref", selected_reference="REF", channel_names=chs,
+        low_hz=1.0, high_hz=50.0, notch_hz=50.0,
+    )
+    m_pre = multi_svc.preview(MultiWindowComparisonPreviewRequest(
+        condition_a_windows=[m_item], condition_b_windows=[m_item.model_copy(update={"window_key": "w2"})],
+        metrics=["psd"],
+    ))
+    changed_item = m_item.model_copy(update={"window_key": "w2", "end_s": 10.5})
+    from app.models.comparison_multi import MultiWindowComparisonComputeRequest
+    with pytest.raises(ComparisonDomainError) as exc_stale:
+        multi_svc.compute(MultiWindowComparisonComputeRequest(
+            condition_a_windows=[m_item], condition_b_windows=[changed_item],
+            metrics=["psd"], preview_digest=m_pre.preview_digest,
+        ))
+    assert exc_stale.value.status_code == 409
+
+    # 5. Error isolation: ineligible source_localization does not contaminate valid psd
+    iso_pre = cmp_svc.preview(ComparisonPreviewRequest(
+        side_a=side_req, side_b=side_req, metrics=["psd", "source_localization"],
+    ))
+    iso = cmp_svc.compute(ComparisonComputeRequest(
+        side_a=side_req, side_b=side_req, metrics=["psd", "source_localization"],
+        preview_digest=iso_pre.preview_digest,
+    ))
+    by_metric = {m.metric: m for m in iso.metrics}
+    assert by_metric["psd"].status == "comparable"
+    assert by_metric["source_localization"].status == "blocked"

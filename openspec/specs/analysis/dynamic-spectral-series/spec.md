@@ -1,7 +1,8 @@
 # analysis/dynamic-spectral-series Specification
 
 ## Purpose
-TBD - created by archiving change add-dynamic-spectral-series. Update Purpose after archive.
+Represent a sequence of spectral estimates with consistent window timing and quality metadata.
+
 ## Requirements
 ### Requirement: Represent dynamic spectral matrices as typed series
 

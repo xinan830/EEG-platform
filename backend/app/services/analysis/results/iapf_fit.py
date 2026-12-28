@@ -5,7 +5,7 @@ import json
 
 import numpy as np
 
-from app.algorithms.iapf.diagnostics import IapfFitArtifact, IapfFitMetadata
+from app.scientific.contracts.iapf_fit import IapfFitArtifact, IapfFitMetadata
 from app.core.recording_time import cursor_sample_from_seconds
 from app.models.iapf_fit import IapfFitResponse
 from app.models.result_window import SavedResultWindow

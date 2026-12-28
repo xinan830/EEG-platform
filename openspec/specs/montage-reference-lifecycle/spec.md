@@ -1,7 +1,8 @@
 # montage-reference-lifecycle Specification
 
 ## Purpose
-TBD - created by archiving change release-unused-montage-references. Update Purpose after archive.
+Manage reference selection and changes throughout the lifetime of a montage.
+
 ## Requirements
 ### Requirement: Existing references govern preset deletion
 The desktop SHALL prohibit deleting a user montage while an existing recording

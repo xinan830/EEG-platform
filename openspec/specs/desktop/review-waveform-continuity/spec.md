@@ -1,7 +1,8 @@
 # desktop/review-waveform-continuity Specification
 
 ## Purpose
-TBD - created by archiving change fix-review-waveform-chunk-gaps. Update Purpose after archive.
+Keep waveform samples and filter state consistent when seeking or resuming playback.
+
 ## Requirements
 ### Requirement: Review chart time remains finite across source chunks
 The review renderer SHALL use finite recording-second X coordinates in ascending

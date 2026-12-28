@@ -8,7 +8,12 @@ from app.algorithm_runtime.executor import AlgorithmRuntime
 from app.algorithm_runtime.registry import AlgorithmRegistry
 from app.core.provenance import sha256_json
 from app.models.algorithm_preset import AlgorithmPreset, AlgorithmPresetCreateRequest, AlgorithmPresetUpdateRequest
+from app.persistence.database import PersistenceIntegrityError
 from app.persistence.repositories.algorithm_preset import AlgorithmPresetRepository
+
+
+class PresetNameConflictError(ValueError):
+    """Raised when a preset name already exists for the same algorithm version."""
 
 
 class AlgorithmPresetService:
@@ -30,7 +35,10 @@ class AlgorithmPresetService:
             config=request.config, config_sha256=sha256_json(request.config),
             created_at=now, updated_at=now,
         )
-        self.repository.create(preset)
+        try:
+            self.repository.create(preset)
+        except PersistenceIntegrityError as exc:
+            raise PresetNameConflictError("同一算法版本下预设名称已存在") from exc
         return preset
 
     def list(self, algorithm_id: str | None = None) -> list[AlgorithmPreset]:
@@ -50,7 +58,10 @@ class AlgorithmPresetService:
             "config_sha256": sha256_json(request.config),
             "updated_at": datetime.now(timezone.utc).isoformat(),
         })
-        self.repository.update(updated)
+        try:
+            self.repository.update(updated)
+        except PersistenceIntegrityError as exc:
+            raise PresetNameConflictError("同一算法版本下预设名称已存在") from exc
         return updated
 
     def delete(self, preset_id: str) -> None:

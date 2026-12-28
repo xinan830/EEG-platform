@@ -1,10 +1,16 @@
 # analysis/standalone-stft-execution Specification
 
 ## Purpose
-TBD - created by archiving change unify-standalone-stft-execution. Update Purpose after archive.
+Run STFT independently with explicit preprocessing and spectrogram parameters.
+
 ## Requirements
 ### Requirement: One standalone STFT frame execution
-Standalone STFT MUST route static, full dynamic and on-demand computation through one module-owned typed frame outcome using the existing unified execution channel. It MUST preserve the selected source channel, 4 s Hann segments, 1 s inner steps and requested frequency/notch settings. Current science MUST be `spectrogram-v3-bounded`, reading target samples plus `ceil(max(2, 3 / low_hz) * sfreq)` context samples per side, clamped to recording boundaries, then zero-phase filtering and cropping. Linear outputs MUST be V^2/Hz; dB outputs MUST be dB re 1 uV^2/Hz.
+Standalone STFT MUST route static, full dynamic and on-demand computation through one module-owned typed frame outcome using the existing unified execution channel. It MUST preserve the selected source channel, 4 s Hann segments, 1 s inner steps and requested frequency/notch settings.
+
+#### Scenario: Compute a bounded frame
+- **WHEN** a standalone STFT request is executed
+- **THEN** Current science MUST be `spectrogram-v3-bounded`, reading target samples plus `ceil(max(2, 3 / low_hz) * sfreq)` context samples per side, clamped to recording boundaries, then zero-phase filtering and cropping.
+- **AND** Linear outputs MUST be V^2/Hz; dB outputs MUST be dB re 1 uV^2/Hz.
 
 #### Scenario: Same complete window through three strategies
 - **WHEN** static, uncached full dynamic and on-demand execute the same source/configuration and sample bounds

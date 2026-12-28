@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from . import math_nodes, signal_nodes, spectral_nodes
+import app.eeg_core.primitives.math_nodes as math_nodes
+import app.eeg_core.primitives.signal_nodes as signal_nodes
+import app.eeg_core.primitives.spectral_nodes as spectral_nodes
 
 
 class UnknownNodeError(ValueError):

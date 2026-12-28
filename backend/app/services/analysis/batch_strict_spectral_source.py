@@ -19,7 +19,6 @@ from app.scientific.primitives import (
 )
 from app.scientific.quality import SpectralQualityGateError
 from app.services.analysis.analysis_input_validation import validate_recording_analysis_input
-from app.services.analysis.posterior_roi_source import resolve_offline_roi
 from app.services.analysis.spectrum_contract import FREQUENCY_BANDS, POWERLINE_NOTCH_Q, validate_spectrum_request
 
 _TRANSFORM_PADDING_DICT = TransformPaddingEvidence().as_dict()
@@ -28,11 +27,6 @@ _WELCH_CONTRACT = {
     for key in ("welch_segment_s", "welch_segment_overlap", "welch_step_s", "welch_window", "welch_scaling")
 }
 _UNITS_META = {"psd": "uV^2/Hz", "absolute_power": "uV^2", "relative_power": "ratio"}
-
-
-def resolve_batch_posterior_roi(context: Any, preferred_channel: str | None) -> PosteriorRoiPlan:
-    """Resolve posterior ROI channel plan once per dynamic run."""
-    return resolve_offline_roi(context, preferred_channel)
 
 
 @dataclass(frozen=True)

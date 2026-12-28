@@ -1,7 +1,8 @@
 # recording-time-presentation Specification
 
 ## Purpose
-TBD - created by archiving change add-recording-time-display-switch. Update Purpose after archive.
+Display recording time and duration consistently across the workspace.
+
 ## Requirements
 ### Requirement: Shared recording time display
 WPF review and algorithm details SHALL share a session-level choice between

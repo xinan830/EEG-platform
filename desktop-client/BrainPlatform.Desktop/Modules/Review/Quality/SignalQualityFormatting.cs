@@ -30,36 +30,14 @@ internal static class SignalQualityFormatting
         _ => flag,
     };
 
-    public static string ResolveCellColor(SignalQualityWindowCellDto w)
-    {
-        if (w.MissingRatio > 0 || w.Flatline) return "#DC2626";
-        if (w.Flags.Contains("rejected_segment")) return "#EA580C";
-        if (w.Flags.Contains("line_noise_50hz") || w.Flags.Contains("ptp_anomaly")) return "#F59E0B";
-        return "#10B981";
-    }
-
-    public static string ResolveLineNoiseBrushHex(double? db)
-    {
-        if (db is not double v || !double.IsFinite(v)) return "#64748B";
-        if (v > 12.0) return "#DC2626";
-        if (v > 6.0) return "#D97706";
-        return "#059669";
-    }
-
-    public static string ResolveDeltaBrushHex(double? deltaDb)
-    {
-        if (deltaDb is not double v || !double.IsFinite(v)) return "#64748B";
-        if (v < -1.0) return "#059669";
-        if (v > 1.0) return "#DC2626";
-        return "#475569";
-    }
-
     public static string FormatPtpComparison(double? rawUv, double? procUv)
     {
         if (rawUv is double r && double.IsFinite(r) && procUv is double p && double.IsFinite(p))
             return string.Create(CultureInfo.InvariantCulture, $"{r:F0} → {p:F0} µV");
         if (rawUv is double onlyRaw && double.IsFinite(onlyRaw))
-            return string.Create(CultureInfo.InvariantCulture, $"{onlyRaw:F0} µV");
+            return string.Create(CultureInfo.InvariantCulture, $"{onlyRaw:F0} → — µV");
+        if (procUv is double onlyProc && double.IsFinite(onlyProc))
+            return string.Create(CultureInfo.InvariantCulture, $"— → {onlyProc:F0} µV");
         return "—";
     }
 
@@ -71,24 +49,14 @@ internal static class SignalQualityFormatting
             if (hint?.Flagged == true) parts.Add($"疑似{label}");
             else if (hint?.UnavailableReason is { Length: > 0 } reason) parts.Add($"{label}不可评估：{TranslateReason(reason)}");
         }
-        if (ch.Eog?.Note?.Contains("缺少独立 EOG") == true) parts.Add("无独立EOG");
+        if (ch.Windows.Any(w => w.Flags.Contains("line_noise_50hz"))) parts.Add("工频偏高");
+        if (ch.Windows.Any(w => w.Flags.Contains("ptp_anomaly"))) parts.Add("幅值偏大");
         if (ch.IsExcludedAfterPreprocessing) parts.Add("处理后已排除");
         if (ch.IsInterpolated) parts.Add("已插值");
         if (ch.RejectedDurationS > 0) parts.Add(string.Create(CultureInfo.InvariantCulture, $"拒收 {ch.RejectedDurationS:F2}s"));
         if (ch.MissingSamples > 0) parts.Add($"缺失 {ch.MissingSamples} 点");
         if (ch.FlatlineRatio is > 0) parts.Add(string.Create(CultureInfo.InvariantCulture, $"平直 {ch.FlatlineRatio * 100:F1}%"));
-        return parts.Count > 0 ? string.Join(" · ", parts) : "正常";
-    }
-
-    public static (string BgHex, string FgHex) ResolveStatusBadgeColors(SignalQualityChannelSummaryDto ch)
-    {
-        if (ch.IsExcludedAfterPreprocessing || ch.MissingSamples > 0 || ch.FlatlineRatio is > 0)
-            return ("#FEF2F2", "#B91C1C");
-        if (ch.Emg?.Flagged == true || ch.Eog?.Flagged == true || ch.Bridging?.Flagged == true || ch.RejectedDurationS > 0 || ch.IsInterpolated)
-            return ("#FFFBEB", "#B45309");
-        if (ch.Emg?.UnavailableReason is { Length: > 0 } || ch.Eog?.UnavailableReason is { Length: > 0 } || ch.Bridging?.UnavailableReason is { Length: > 0 })
-            return ("#F1F5F9", "#475569");
-        return ("#ECFDF5", "#047857");
+        return parts.Count > 0 ? string.Join(" · ", parts) : "暂无提示";
     }
 
     public static string BuildChannelDetailTooltip(SignalQualityChannelSummaryDto ch, string note)
@@ -106,11 +74,11 @@ internal static class SignalQualityFormatting
 
     public static string BuildCellTooltip(string channel, SignalQualityWindowCellDto w)
     {
-        var status = w.Flags.Count > 0 ? string.Join("、", w.Flags.Select(TranslateFlag)) : "正常";
+        var status = w.Flags.Count > 0 ? string.Join("、", w.Flags.Select(TranslateFlag)) : "暂无提示";
         var line = w.RawLineNoiseDb is double lDb ? $"{lDb:F2} dB" : TranslateReason(w.RawLineNoiseReason);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{channel}  [{w.StartS:F2}, {w.EndS:F2}) s\n状态：{status}\n峰峰值：{FormatPtpComparison(w.RawPtpUv, w.ProcessedPtpUv)}\n原始 50 Hz 工频：{line}\n覆盖率：{w.CoverageRatio * 100.0:F1}% | 缺失：{w.MissingRatio * 100.0:F1}%\n点击定位到原始波形绝对时间");
+            $"{channel}  [{w.StartS:F2}, {w.EndS:F2}) s\n原始及拒收提示：{status}\n峰峰值：{FormatPtpComparison(w.RawPtpUv, w.ProcessedPtpUv)}\n原始 50 Hz 工频：{line}\n处理后覆盖：{w.CoverageRatio * 100.0:F1}% | 原始缺失：{w.MissingRatio * 100.0:F1}%\n共同有效：{w.CommonValidSamples} 点 · 点击回看原波形");
     }
 
     public static double? ComputeMedian(IReadOnlyList<double> values)

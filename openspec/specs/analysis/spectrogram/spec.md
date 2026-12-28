@@ -5,7 +5,12 @@
 Lock the current spectrogram time-axis, matrix, quality, unit, and display contract separately from the underlying spectral algorithm version.
 ## Requirements
 ### Requirement: Separate analysis and spectrogram versions
-The API SHALL expose `analysis_algorithm_version = spectral-window-v1` and `spectrogram_contract_version = spectrogram-v3-bounded` as separate version concepts. Current STFT SHALL use bounded finite-context preprocessing rather than whole-record preparation: target sample range plus `ceil(max(2, 3 / low_hz) * sfreq)` samples per side, clamped to the source. It SHALL preserve notch-then-bandpass order, zero-phase filtering and existing quality rules, and report read/target bounds and context. Runtime current identities SHALL invalidate prior scientific cache reuse without converting historical results.
+The API SHALL expose `analysis_algorithm_version = spectral-window-v1` and `spectrogram_contract_version = spectrogram-v3-bounded` as separate version concepts. Current STFT SHALL use bounded finite-context preprocessing rather than whole-record preparation: target sample range plus `ceil(max(2, 3 / low_hz) * sfreq)` samples per side, clamped to the source.
+
+#### Scenario: Resolve the spectrogram version
+- **WHEN** the runtime prepares a spectrogram
+- **THEN** It SHALL preserve notch-then-bandpass order, zero-phase filtering and existing quality rules, and report read/target bounds and context.
+- **AND** Runtime current identities SHALL invalidate prior scientific cache reuse without converting historical results.
 
 #### Scenario: Change spectrogram serialization
 

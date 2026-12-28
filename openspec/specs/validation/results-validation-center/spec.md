@@ -1,7 +1,8 @@
 # validation/results-validation-center Specification
 
 ## Purpose
-TBD - created by archiving change add-results-validation-and-export. Update Purpose after archive.
+Present validation evidence and discrepancies for individual and combined analysis results.
+
 ## Requirements
 ### Requirement: Compare engineering evidence pointwise
 

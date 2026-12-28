@@ -479,3 +479,105 @@ def test_waveform_session_reads_raw_data_in_display_chunks():
     assert len(raw.calls) == 1
     assert raw.calls[0][1:] == (0, 20)
     assert raw.closed is True
+
+
+def test_waveform_websocket_disconnect_closes_session_and_access_handle(monkeypatch):
+    import threading
+    import time
+    from app.main import app
+    from app.services.viewer.waveform_playback import WaveformPlaybackService
+
+    closed = threading.Event()
+
+    class Annotations:
+        onset = []
+        description = []
+
+    class Raw:
+        ch_names = ["Fz"]
+        n_times = 4000
+        info = {"sfreq": 200.0}
+        annotations = Annotations()
+
+        def read(self, start, stop, picks, check_cancelled=None):
+            return np.zeros((stop - start, len(picks)), dtype=float)
+
+        def source_gaps(self, start, stop):
+            return ()
+
+        def close(self):
+            closed.set()
+
+    class Readers:
+        def require_recording(self, recording_id):
+            return RecordingSummary(
+                id=recording_id, original_name="sample.bdf", stored_name="sample.bdf",
+                extension=".bdf", created_at="2026-09-09T00:00:00Z",
+            )
+
+        def open_access_session(self, recording, *, scientific_channels=True):
+            from app.services.recordings.recording_access import RecordingAccessSession, RecordingSourceIdentity
+            return RecordingAccessSession(
+                RecordingSourceIdentity(recording.id, "test", "test"), Raw(),
+                200.0, 4000, ["Fz"], (), lambda: None, serialize_reads=True,
+            )
+
+    service = WaveformPlaybackService(Readers())
+    monkeypatch.setattr(app.state, "waveform_playback_service", service, raising=False)
+    session = service.create("recording-1", requested_channels=["Fz"])
+    with TestClient(app).websocket_connect(f"/api/waveform-playback/{session.id}/events") as ws:
+        assert ws.receive_json()["type"] == "info"
+    assert closed.wait(2.0)
+    assert session.id not in service.sessions
+
+
+def test_waveform_service_close_all_stops_multiple_sessions():
+    import threading
+    from app.services.viewer.waveform_playback import WaveformPlaybackService
+
+    closed_count = 0
+    lock = threading.Lock()
+
+    class Annotations:
+        onset = []
+        description = []
+
+    class Raw:
+        ch_names = ["Fz"]
+        n_times = 4000
+        info = {"sfreq": 200.0}
+        annotations = Annotations()
+
+        def read(self, start, stop, picks, check_cancelled=None):
+            return np.zeros((stop - start, len(picks)), dtype=float)
+
+        def source_gaps(self, start, stop):
+            return ()
+
+        def close(self):
+            nonlocal closed_count
+            with lock:
+                closed_count += 1
+
+    class Readers:
+        def require_recording(self, recording_id):
+            return RecordingSummary(
+                id=recording_id, original_name="sample.bdf", stored_name="sample.bdf",
+                extension=".bdf", created_at="2026-09-09T00:00:00Z",
+            )
+
+        def open_access_session(self, recording, *, scientific_channels=True):
+            from app.services.recordings.recording_access import RecordingAccessSession, RecordingSourceIdentity
+            return RecordingAccessSession(
+                RecordingSourceIdentity(recording.id, "test", "test"), Raw(),
+                200.0, 4000, ["Fz"], (), lambda: None, serialize_reads=True,
+            )
+
+    service = WaveformPlaybackService(Readers())
+    s1 = service.create("rec-1", requested_channels=["Fz"])
+    s2 = service.create("rec-2", requested_channels=["Fz"])
+    service.close_all()
+    assert service.sessions == {}
+    assert closed_count == 2
+    assert s1.status in {"stopped", "completed"}
+    assert s2.status in {"stopped", "completed"}

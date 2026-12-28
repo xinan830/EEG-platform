@@ -20,12 +20,10 @@ import numpy as np
 
 from app.models.pac import PacAnalyzeRequest, PacAnalyzeResponse, PacChannelResultDto
 from app.services.analysis.cortical_inputs import select_cortical_channels
-from app.scientific.primitives import NON_CORTICAL_CHANNEL_KEYS, canonical_channel_key
 from app.scientific.primitives import PAC_ALGORITHM_VERSION, compute_pac_comodulogram
-from app.services.recordings.recording_channel_roles import (
-    resolve_recording_roles,
-    role_fingerprint,
-    scientific_channel_names,
+from app.services.recordings.recording_channel_roles import scientific_channel_names
+from app.services.analysis.cortical_inputs import (
+    analysis_montage, require_cortical_names, input_identity, attach_request_id,
 )
 
 IMPLEMENTATION_IDENTITY = implementation_version()
@@ -86,16 +84,9 @@ class PacService:
 
     def _analyze(self, recording_id: str, request: PacAnalyzeRequest, request_id: str | None,
                  control: PacExecutionControl, generation: int) -> PacAnalyzeResponse:
-        recording = self._recordings.require_recording(recording_id)
-        target_recording = (
-            self._recordings.select_analysis_montage(recording, request.montage_id)
-            if request.montage_id
-            else recording
-        )
-
-        scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
-        if not any(canonical_channel_key(name) not in NON_CORTICAL_CHANNEL_KEYS for name in scientific):
-            raise PacUnavailableError("INSUFFICIENT_CORTICAL_CHANNELS", "未检测到已确认的皮层 EEG 通道。")
+        target_recording = analysis_montage(self._recordings, recording_id, request.montage_id)
+        scientific = require_cortical_names(
+            scientific_channel_names(self._recordings, target_recording), PacUnavailableError)
 
         bad_spec, art_spec, rem_spec = (
             request.preprocessing.to_specs() if request.preprocessing is not None else (None, None, None)
@@ -115,16 +106,9 @@ class PacService:
         )
 
         control.check_cancelled()
-        storage_dir = getattr(self._recordings, "storage_dir", None)
-        roles = (
-            resolve_recording_roles(storage_dir, target_recording)
-            if (storage_dir is not None and hasattr(target_recording, "extension"))
-            else ()
-        )
-        roles_sig = str(role_fingerprint(storage_dir, target_recording) or "") if roles else ""
+        roles, roles_sig, source_id = input_identity(self._recordings, target_recording, prepared)
         cache_key = self._build_cache_key(
-            recording_id, str(getattr(getattr(prepared, "contract", None), "identity", None)
-                or getattr(prepared, "source_identity", "") or ""), roles_sig, request,
+            recording_id, source_id, roles_sig, request,
         )
         control.check_cancelled()
         response = self._cache.get(cache_key, generation)
@@ -132,10 +116,7 @@ class PacService:
         if generation != self._cache.snapshot_generation():
             raise PacUnavailableError("PAC_SOURCE_INVALIDATED", "计算期间输入已更新，请重新计算。")
         if response is not None:
-            response.provenance["request_id"] = request_id
-            if isinstance(response.provenance.get("effective_evidence"), dict):
-                response.provenance["effective_evidence"]["request_id"] = request_id
-            return response
+            return attach_request_id(response, request_id)
 
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
@@ -318,10 +299,7 @@ class PacService:
                 "significant_cell_count": sig_count,
             },
         )
-        control.check_cancelled()
-        snapshot = self._cache.copy_value(response)
-        control.check_cancelled()
-        self._cache.put_snapshot_if_current(cache_key, recording_id, generation, snapshot)
+        self._cache.publish_response(cache_key, recording_id, generation, response, control)
         if generation != self._cache.snapshot_generation():
             raise PacUnavailableError("PAC_SOURCE_INVALIDATED", "计算期间输入已更新，请重新计算。")
         return response

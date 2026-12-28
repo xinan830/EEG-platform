@@ -7,17 +7,12 @@ import numpy as np
 from app.models.recording import RecordingSummary
 from app.scientific.contracts.types import SampleRange
 from app.scientific.contracts.spectrogram import (
+    STFT_FREQUENCY_BANDS as FREQUENCY_BANDS,
     SPECTROGRAM_VERSION, STFT_DB_UNIT, STFT_PREPROCESSING_VERSION, density_uv_to_db, stft_context_s,
 )
 from app.scientific.primitives import ScientificSpectralGateway
 from app.scientific.quality import SpectralQualityGateError
 from app.services.analysis.analysis_input_validation import validate_recording_analysis_input
-
-
-FREQUENCY_BANDS = {
-    "delta": (1.0, 4.0), "theta": (4.0, 8.0),
-    "alpha": (8.0, 13.0), "beta": (13.0, 30.0),
-}
 
 
 def _prepare_continuous_spectrogram_window(

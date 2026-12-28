@@ -93,6 +93,7 @@ def test_failed_run_provenance_keeps_missing_evidence_null():
 
 def test_faa_provenance_keeps_paired_quality_evidence():
     run = _run()
+    run.channel_mapping = {"channels": ["F3", "F4"]}
     run.analysis_type = "official_algorithm"
     run.config["algorithm_id"] = "faa"
     run.result_summary = {
@@ -109,6 +110,7 @@ def test_faa_provenance_keeps_paired_quality_evidence():
     provenance = build_analysis_provenance(run, algorithm_registry=build_builtin_registry())
 
     assert provenance["channel"] == "F3/F4"
+    assert provenance["effective_evidence"]["effective_channels"] == ["F3", "F4"]
     assert provenance["sfreq_hz"] == 500.0
     assert provenance["method"] == {"kind": "faa_paired_epoch_fft", "label_zh": "成对 Epoch FFT 密度谱", "detail_zh": "2 s Hann，50% Epoch overlap（1 s 步进）"}
     assert provenance["preprocessing"] == {"kind": "per_epoch_demean", "label_zh": "每个成对 Epoch 独立去均值；未做软件带通"}
@@ -119,3 +121,25 @@ def test_faa_provenance_keeps_paired_quality_evidence():
 
     with pytest.raises(ValueError, match="algorithm_registry is required"):
         build_analysis_provenance(run)
+
+
+def test_structured_provenance_uses_ordered_sources_and_original_sample_clock():
+    run = _run()
+    order = ["Fz", "Pz", "O1", "O2"]
+    run.config["channel"] = "Fz"
+    run.result_summary = {
+        "structured": {
+            "channel_order": order,
+            "official": {"sample_coordinate": {"sfreq_hz": 1000.}},
+        }
+    }
+    p = build_analysis_provenance(run)
+    assert p["sfreq_hz"] == 1000.
+    assert p["effective_evidence"]["effective_channels"] == order
+    assert p["effective_evidence"]["original_sfreq_hz"] == 1000.
+    assert p["effective_evidence"]["effective_sfreq_hz"] == 1000.
+    run.result_summary["structured"]["spectral_evidence"] = {"sfreq_hz": 250.}
+    q = build_analysis_provenance(run)["effective_evidence"]
+    assert q["original_sfreq_hz"] == 1000.
+    assert q["effective_sfreq_hz"] == 250.
+    assert q["input_digest"] != p["effective_evidence"]["input_digest"]

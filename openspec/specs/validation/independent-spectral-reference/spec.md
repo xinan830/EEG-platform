@@ -1,7 +1,8 @@
 # validation/independent-spectral-reference Specification
 
 ## Purpose
-TBD - created by archiving change add-independent-spectral-reference-validation. Update Purpose after archive.
+Check spectral computations against reference implementations independent of the production pipeline.
+
 ## Requirements
 ### Requirement: Independently validate a frozen spectral PSD
 

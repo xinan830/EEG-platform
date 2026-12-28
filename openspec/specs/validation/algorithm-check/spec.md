@@ -59,10 +59,13 @@ The platform SHALL mark a combined strategy or reuse direction validated only
 when algorithm-scoped replayable engineering evidence exercises that path.
 Combined validation SHALL compare overlapping preview/background execution to
 uncached execution with the same source, active scientific identity, channel
-order, preprocessing, units and actual sample bounds. It SHALL compare arrays,
-quality, intermediate evidence and provenance with explicit tolerances and
-report failed coordinates. A frozen lifecycle summary alone SHALL NOT establish
-combined parity. Unsupported reuse directions SHALL remain explicit.
+order, preprocessing, units and actual sample bounds.
+
+#### Scenario: Compare execution evidence
+- **WHEN** validation checks combined work and directional reuse
+- **THEN** It SHALL compare arrays, quality, intermediate evidence and provenance with explicit tolerances and report failed coordinates.
+- **AND** A frozen lifecycle summary alone SHALL NOT establish combined parity.
+- **AND** Unsupported reuse directions SHALL remain explicit.
 
 #### Scenario: Validate overlapping preview and background execution
 

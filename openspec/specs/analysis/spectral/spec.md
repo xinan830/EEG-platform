@@ -15,7 +15,11 @@ Lock the existing `offline-spectral-v3` PSD, band-power, relative-power, time-ra
 
 ### Requirement: Apply the current versioned spectral preprocessing contract
 
-`offline-spectral-v4` SHALL process algorithm input independently from waveform display filters, use the original recording reference without software rereference, and provide a 1–50 Hz analysis bandpass baseline with zero-phase filtering on float64 values in volts. Algorithms MAY declare a scientifically required bandpass and SHALL record the effective range. V4 SHALL default to a 50 Hz notch with Q=30; an explicit user setting MAY disable it. The effective notch, bandpass, phase, and contract version SHALL be included in result provenance and cache/run identity. `offline-spectral-v3` SHALL remain frozen as a historical contract and SHALL NOT be reinterpreted or reused as v4.
+`offline-spectral-v4` SHALL process algorithm input independently from waveform display filters, use the original recording reference without software rereference, and provide a 1–50 Hz analysis bandpass baseline with zero-phase filtering on float64 values in volts. Algorithms MAY declare a scientifically required bandpass and SHALL record the effective range. V4 SHALL default to a 50 Hz notch with Q=30; an explicit user setting MAY disable it.
+
+#### Scenario: Record preprocessing
+- **WHEN** a spectral result is written
+- **THEN** The effective notch, bandpass, phase, and contract version SHALL be included in result provenance and cache/run identity. `offline-spectral-v3` SHALL remain frozen as a historical contract and SHALL NOT be reinterpreted or reused as v4.
 
 #### Scenario: Run with default analysis preprocessing
 - **WHEN** a spectral algorithm runs without overriding preprocessing defaults

@@ -132,6 +132,8 @@ public partial class RecordingReviewView
         }
         vm.SeekRequested += seconds => { if (ReferenceEquals(owner, ViewModel)) _ = owner.SeekAsync(seconds); };
         openQualityWindow = new SignalQualityCenterWindow(vm) { Owner = Window.GetWindow(this) };
+        openQualityWindow.ReviewRequested += () => OnOpenPreprocessingRequested(this, EventArgs.Empty);
+        openQualityWindow.LinkRequested += OpenRange;
         owner.Preprocessing.ConfigurationChanged += Check;
         owner.PropertyChanged += MontageChanged;
         openQualityWindow.Closed += (_, _) =>

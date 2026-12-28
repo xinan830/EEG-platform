@@ -139,7 +139,7 @@ def test_api_exposes_effective_filters_and_validates_nyquist(tmp_path):
 
 
 def test_algorithm_identity_versions_active_artifact_detection_only():
-    from app.core.provenance import with_offline_preprocessing
+    from app.scientific.contracts.preprocessing_identity import with_offline_preprocessing
     from app.scientific.contracts.preprocessing import ARTIFACT_DETECTION_VERSION
     filters = {'low_hz': 1, 'high_hz': 50}
     assert with_offline_preprocessing(filters, {}) is filters

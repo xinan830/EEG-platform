@@ -14,7 +14,7 @@ from app.scientific.contracts.analysis_execution import (
     ResearchAnalysisCancelled,
     ResearchAnalysisExecutionControl,
 )
-from app.scientific.primitives.specparam_decompose import SpecparamUnavailableError
+from app.scientific.primitives import SpecparamUnavailableError
 
 logger = logging.getLogger("brain_platform.specparam")
 router = APIRouter(prefix="/api/recordings", tags=["specparam"])

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from app.scientific.primitives.spectral import band_power
+from app.scientific.primitives import band_power
 
 
 def classic_brainbeat(freqs, fz_psd, pz_psd):

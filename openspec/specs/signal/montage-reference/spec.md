@@ -42,10 +42,12 @@ pair to match the selected montage snapshot.
 The system SHALL keep the acquisition montage, the recording-review workspace selection, and
 immutable analysis provenance distinct. Within one active recording-review workspace, the
 selected montage snapshot SHALL be the shared source for waveform display and algorithm input
-mapping; algorithm panels SHALL NOT keep an independent montage selection. Other algorithm-detail
-workspaces SHALL use an explicit selected analysis montage and SHALL NOT infer it from waveform
-display state. Scientific requests SHALL identify the exact selected snapshot and resolved input
-mapping, while acquisition snapshots and completed historical Runs remain immutable.
+mapping; algorithm panels SHALL NOT keep an independent montage selection.
+
+#### Scenario: Resolve the analysis reference
+- **WHEN** an algorithm detail workspace prepares analysis
+- **THEN** Other algorithm-detail workspaces SHALL use an explicit selected analysis montage and SHALL NOT infer it from waveform display state.
+- **AND** Scientific requests SHALL identify the exact selected snapshot and resolved input mapping, while acquisition snapshots and completed historical Runs remain immutable.
 
 #### Scenario: Select an average workspace montage
 

@@ -188,7 +188,7 @@ def _serialize_structured_series_result(
     """Persist dynamic matrices and per-window JSON evidence in the artifact."""
     evidence = _public_evidence(result.evidence)
     arrays, array_units, axis_metadata = _structured_artifact_arrays(result)
-    arrays.update(encode_window_evidence_arrays(result.windows, algorithm_id=algorithm_id))
+    arrays.update(encode_window_evidence_arrays(result.windows, compact_spectral_evidence=result.compact_spectral_window_evidence))
     array_units["window_evidence_json"] = "json"
     if "__window_evidence_psd" in arrays:
         array_units["__window_evidence_psd"] = "uV^2/Hz"

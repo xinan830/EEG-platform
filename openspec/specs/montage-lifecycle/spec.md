@@ -1,7 +1,8 @@
 # montage-lifecycle Specification
 
 ## Purpose
-TBD - created by archiving change freeze-referenced-montages. Update Purpose after archive.
+Manage creation, editing, selection and persistence of montage profiles.
+
 ## Requirements
 ### Requirement: Referenced montage immutability
 The desktop SHALL prohibit overwriting any montage ID historically referenced by

@@ -3,15 +3,27 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
+using BrainPlatform.Desktop.Modules.Projects.Api;
 
 namespace BrainPlatform.Desktop.UiTests;
 
-// Test-only transport: identity, not a scientific filter implementation.
+// Isolated synthetic project and identity transport for the acquisition UI.
 internal sealed class IdentityFilterHandler : HttpMessageHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var uri = request.RequestUri!;
+        if (request.Method == HttpMethod.Put && uri.AbsolutePath == "/api/projects/desktop/ui-test")
+        {
+            var project = await request.Content!.ReadFromJsonAsync<EnsureDesktopProjectRequest>(cancellationToken);
+            var now = DateTimeOffset.UtcNow.ToString("O");
+            return new(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new BackendResearchProject("ui-test", project!.Name, project.Description, now, now)),
+            };
+        }
+        if (request.Method == HttpMethod.Get && uri.AbsolutePath == "/api/projects/ui-test/subjects")
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<BackendResearchSubject>()) };
         if (request.Method == HttpMethod.Post && uri.AbsolutePath.EndsWith("/sessions", StringComparison.Ordinal))
             return new(HttpStatusCode.Created)
             {

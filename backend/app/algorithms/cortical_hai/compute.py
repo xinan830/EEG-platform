@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 
 from app.scientific.electrodes.signals import ElectrodeSignalWindow
-from app.scientific.primitives.aperiodic import fit_aperiodic
+from app.scientific.primitives import fit_aperiodic
 from .spectrum import clean_time_spectrum, role_clean_mask
 
 

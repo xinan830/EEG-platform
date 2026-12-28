@@ -26,7 +26,7 @@ from app.models.source_localization import (
 )
 from app.scientific.contracts.analysis import FREQUENCY_BANDS_HZ
 from app.scientific.primitives import SOURCE_LOCALIZATION_UNIT, STANDARD_19_EEG_CHANNELS
-from app.services.analysis.source_localization_bands import SOURCE_LOCALIZATION_BAND_PRESETS
+from app.scientific.contracts.source_bands import SOURCE_LOCALIZATION_BAND_PRESETS
 from app.services.analysis.source_localization_sampling import (
     compute_resampling_ratio,
     resample_clean_runs_and_sample_slots,

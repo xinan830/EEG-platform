@@ -5,13 +5,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from app.models.cache_maintenance import CacheClearResponse
+from app.persistence.repositories.dynamic_cache import clear_idle_window_records
 from app.services.analysis.windows.dynamic_window_artifacts import DynamicWindowArtifactStore
 from app.services.analysis.windows.on_demand_dynamic import DynamicWindowService
 
 
 logger = logging.getLogger("brain_platform.cache_maintenance")
-TABLES = ("dynamic_analysis_subscriptions", "dynamic_analysis_attempts",
-          "dynamic_analysis_windows", "dynamic_analysis_sessions")
 
 
 class CacheMaintenanceError(RuntimeError):
@@ -36,7 +35,9 @@ class CacheMaintenanceService:
             if self.windows._pending or self.windows._active_admissions:
                 raise CacheMaintenanceError("CACHE_BUSY", "算法任务尚未结束，请关闭回放并等待分析完成后重试。")
             files = self._cache_files()
-            counts = self._clear_records()
+            counts = clear_idle_window_records(self.windows.repository)
+            if counts is None:
+                raise CacheMaintenanceError("CACHE_BUSY", "后台分析仍在排队或计算，请等待完成后重试。")
             stores = (self.windows._artifact_store, self.reuse_artifacts)
             for store in stores:
                 store.clear_cache()
@@ -72,18 +73,3 @@ class CacheMaintenanceService:
                path.suffix not in {".json", ".npz"} for path in files):
             raise CacheMaintenanceError("CACHE_PATH_UNSAFE", "缓存目录包含不属于动态结果的内容，未执行清理。")
         return files
-
-    def _clear_records(self) -> list[int]:
-        with self.windows.repository._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            active = connection.execute("SELECT 1 FROM analysis_runs WHERE status IN ('queued','running') LIMIT 1").fetchone()
-            attempts = connection.execute("SELECT 1 FROM dynamic_analysis_attempts WHERE state IN ('queued','running') LIMIT 1").fetchone()
-            if active or attempts:
-                raise CacheMaintenanceError("CACHE_BUSY", "后台分析仍在排队或计算，请等待完成后重试。")
-            counts = [connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in TABLES]
-            for table in TABLES:
-                connection.execute(f"DELETE FROM {table}")
-            invalidated = connection.execute("""INSERT OR IGNORE INTO analysis_run_cache_invalidations (run_id)
-                SELECT run_id FROM analysis_runs WHERE status = 'completed'""").rowcount
-            counts.append(invalidated)
-        return counts

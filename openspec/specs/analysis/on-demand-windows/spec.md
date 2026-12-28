@@ -21,7 +21,11 @@ The system SHALL provide an opt-in window capability only for algorithms that de
 
 ### Requirement: Preserve scientific identity and provenance per window
 
-Every published window SHALL be immutable and keyed by source recording identity/hash, project/authorization scope, resolved definition identity, scientific and implementation identities, normalized complete scientific configuration, window-policy version, and actual half-open sample range. Display-only state SHALL NOT affect the key. A result SHALL report source/config/version provenance, actual sample/time range, axes/shape/units, quality/evidence, preprocessing semantics, and integrity status.
+Every published window SHALL be immutable and keyed by source recording identity/hash, project/authorization scope, resolved definition identity, scientific and implementation identities, normalized complete scientific configuration, window-policy version, and actual half-open sample range. Display-only state SHALL NOT affect the key.
+
+#### Scenario: Record window provenance
+- **WHEN** a window result is published
+- **THEN** A result SHALL report source/config/version provenance, actual sample/time range, axes/shape/units, quality/evidence, preprocessing semantics, and integrity status.
 
 #### Scenario: Reuse an exact window
 
@@ -136,8 +140,11 @@ Adding on-demand windows SHALL NOT alter existing full Run creation, ensure/reus
 - **AND** opting out of on-demand execution continues to use the existing full Run path
 
 ### Requirement: Expose a stable window HTTP contract
+The backend SHALL expose the opt-in analysis window resource with scoped subscriptions and stable HTTP status codes.
 
-The backend SHALL expose the opt-in window resource through these routes:
+#### Scenario: Window request lifecycle
+- **WHEN** a client requests or subscribes to a window
+- **THEN** the following routes apply
 
 - `POST /api/analysis-windows/ensure` accepts `recording_id`, `algorithm_id`,
   optional definition identity, complete scientific `config`, recording-relative
@@ -158,14 +165,11 @@ The backend SHALL expose the opt-in window resource through these routes:
   /api/analysis-windows/subscriptions/{subscription_id}` cancels only that
   subscriber.
 
-The ensure route SHALL return `202` for newly queued or in-flight work and
-`200` when an existing ready window is returned. The API SHALL use these stable
-error codes independent of localized messages: `RECORDING_NOT_FOUND` (404),
-`ON_DEMAND_CAPABILITY_UNSUPPORTED` (409), `WINDOW_CURSOR_INVALID` (422),
-`WINDOW_IDENTITY_CONFLICT` (409), `WINDOW_PROJECT_FORBIDDEN` (403),
-`WINDOW_CAPACITY_EXCEEDED` (429), `WINDOW_NOT_FOUND` (404), and
-`WINDOW_RESULT_CORRUPT` (409). Every error SHALL include the platform
-`request_id`.
+#### Scenario: Return stable status and error codes
+- **WHEN** the window API responds to a request
+- **THEN** The ensure route SHALL return `202` for newly queued or in-flight work and `200` when an existing ready window is returned.
+- **AND** The API SHALL use these stable error codes independent of localized messages: `RECORDING_NOT_FOUND` (404), `ON_DEMAND_CAPABILITY_UNSUPPORTED` (409), `WINDOW_CURSOR_INVALID` (422), `WINDOW_IDENTITY_CONFLICT` (409), `WINDOW_PROJECT_FORBIDDEN` (403), `WINDOW_CAPACITY_EXCEEDED` (429), `WINDOW_NOT_FOUND` (404), and `WINDOW_RESULT_CORRUPT` (409).
+- **AND** Every error SHALL include the platform `request_id`.
 
 #### Scenario: Client sends scientific window boundaries
 
@@ -187,7 +191,15 @@ error codes independent of localized messages: `RECORDING_NOT_FOUND` (404),
 
 ### Requirement: Preserve standalone RBP outcomes across execution strategies
 
-Standalone RBP SHALL use the same scientific frame calculation and channel failure rules for static ranges, full dynamic frames and on-demand frames. For identical source, ordered channels, parameters and recording-absolute half-open sample bounds, these strategies SHALL return identical five-band ratio arrays, channel quality reasons and spectral/preprocessing evidence. Full dynamic quality SHALL reflect actual window outcomes instead of reporting clean when any window is unavailable or has warnings. Public result shapes and canonical time planning SHALL remain unchanged. The module SHALL use public runtime scheduling, cancellation and compute admission without a private task queue or a synthetic TNK group. Scientific version v4 SHALL retain finite artifact-bearing segments with channel-specific warnings; it SHALL reject missing/non-finite data and invalid total power per channel without imputation. Other algorithms SHALL retain their declared quality rules.
+Standalone RBP SHALL use the same scientific frame calculation and channel failure rules for static ranges, full dynamic frames and on-demand frames. For identical source, ordered channels, parameters and recording-absolute half-open sample bounds, these strategies SHALL return identical five-band ratio arrays, channel quality reasons and spectral/preprocessing evidence.
+
+#### Scenario: Propagate window quality
+- **WHEN** a standalone RBP strategy produces results
+- **THEN** Full dynamic quality SHALL reflect actual window outcomes instead of reporting clean when any window is unavailable or has warnings.
+- **AND** Public result shapes and canonical time planning SHALL remain unchanged.
+- **AND** The module SHALL use public runtime scheduling, cancellation and compute admission without a private task queue or a synthetic TNK group.
+- **AND** Scientific version v4 SHALL retain finite artifact-bearing segments with channel-specific warnings; it SHALL reject missing/non-finite data and invalid total power per channel without imputation.
+- **AND** Other algorithms SHALL retain their declared quality rules.
 
 #### Scenario: Compare a multi-channel frame across strategies
 - **WHEN** static, full and on-demand requests evaluate the same sample window and ordered source channels

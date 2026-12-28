@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from app.core.api_contract import error_response
 from app.api.research_analysis_request import execute_request_owned_analysis
@@ -13,6 +13,7 @@ from app.models.comparison import (
     ComparisonPreviewResponse,
 )
 from app.scientific.contracts.analysis_execution import ResearchAnalysisCancelled, ResearchAnalysisExecutionControl
+from app.services.analysis.comparison_errors import ComparisonDomainError
 
 router = APIRouter(prefix="/api/analysis/comparisons", tags=["analysis-comparisons"])
 
@@ -22,6 +23,8 @@ def preview_comparison(payload: ComparisonPreviewRequest, request: Request) -> C
     request_id = getattr(request.state, "request_id", None)
     try:
         return request.app.state.comparison_service.preview(payload, request_id=request_id)
+    except ComparisonDomainError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except KeyError:
         return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")  # type: ignore[return-value]
 
@@ -40,6 +43,8 @@ async def compute_comparison(payload: ComparisonComputeRequest, request: Request
                 check_cancelled=control.check_cancelled,
             ),
         )
+    except ComparisonDomainError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except KeyError:
         return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")  # type: ignore[return-value]
     except ResearchAnalysisCancelled:

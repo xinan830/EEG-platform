@@ -1,7 +1,8 @@
 # analysis/legacy-compatibility Specification
 
 ## Purpose
-TBD - created by archiving change remove-legacy-user-algorithm-compatibility. Update Purpose after archive.
+Keep historical analysis artifacts readable as execution contracts evolve.
+
 ## Requirements
 ### Requirement: Raw recordings are preserved during cleanup
 

@@ -15,7 +15,8 @@ from app.api.runs import router as runs_router
 from app.api.results import router as results_router
 from app.models.current_algorithm_result import CurrentAlgorithmResultSummary
 from app.models.run_read import AnalysisRunRead
-from app.services.analysis.results.current_algorithm_result import InvalidCurrentResultError, invalid_current_result_handler
+from app.api.domain_errors import invalid_current_result_handler
+from app.services.analysis.results.current_algorithm_result import InvalidCurrentResultError
 from app.services.analysis.runs.run_queue import PersistentRunQueue
 from app.services.analysis.results.results import ResultService
 from app.services.workspace.validations import ValidationService

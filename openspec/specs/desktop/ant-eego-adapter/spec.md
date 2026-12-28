@@ -1,7 +1,8 @@
 # desktop/ant-eego-adapter Specification
 
 ## Purpose
-TBD - created by archiving change add-ant-eego-c-abi-adapter. Update Purpose after archive.
+Connect ANT eego acquisition hardware to the common desktop device and sample interfaces.
+
 ## Requirements
 ### Requirement: ANT/eego adapter is optional and does not bundle vendor material
 

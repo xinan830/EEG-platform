@@ -1,7 +1,8 @@
 # observability Specification
 
 ## Purpose
-TBD - created by archiving change add-diagnostic-logging. Update Purpose after archive.
+Correlate requests, execution events and failures across platform components.
+
 ## Requirements
 ### Requirement: Persist bounded backend diagnostics
 

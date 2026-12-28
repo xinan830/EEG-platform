@@ -220,7 +220,7 @@ def test_batch_stft_opens_access_session_exactly_once(tmp_path, monkeypatch):
 
 
 def test_batch_stft_short_window_marks_unavailable_capitalized(tmp_path):
-    from app.services.analysis.batch_stft_source import iter_batch_stft_frames
+    from app.algorithms.stft.batch import iter_batch_stft_frames
 
     sfreq = 200.0
     duration_s = 7.0
@@ -241,3 +241,28 @@ def test_batch_stft_short_window_marks_unavailable_capitalized(tmp_path):
     assert win.quality == "unavailable"
     assert win.failure is not None
     assert win.failure.code == "STFT_WINDOW_UNAVAILABLE"
+
+
+def test_stft_runner_accepts_typed_memory_source_without_recording_services():
+    from app.algorithm_runtime.batch_inputs import SpectrogramBlock
+
+    reads = []
+    samples = 20e-6 * np.sin(2 * np.pi * 10 * np.arange(1400) / 200)
+
+    def read(request):
+        reads.append(request)
+        return SpectrogramBlock(samples, 0, round(200 * request.context_s), len(samples), 200.0,
+                                "memory", "memory-v1", [], {}, 30.0)
+
+    source = SimpleNamespace(channel_names=["F3"], sfreq_hz=200.0, duration_s=7.0,
+                             supports_spectrogram_batch=lambda: True, read_spectrogram_batch=read)
+    config = StftConfig(mode="dynamic", channel="F3", start_s=0.0, end_s=7.0, window_s=5.0,
+                        step_s=1.0, low_hz=1.0, high_hz=30.0, notch_hz=50.0)
+    algorithm = StftAlgorithm()
+    result = algorithm.execute_dynamic(algorithm.resolve_inputs(source, config), config)
+    assert [(r.channel, r.start_sample, r.end_sample) for r in reads] == [("F3", 0, 1400)]
+    assert len(result.windows) == 4
+    assert all(w.failure is None for w in result.windows)
+    psd = result.arrays["power_linear"]
+    peak = np.nanargmax(psd[:, 0, :], axis=1)
+    np.testing.assert_array_equal(result.axes["frequency_hz"][peak], np.full(4, 10.0))

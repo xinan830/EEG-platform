@@ -31,7 +31,7 @@ class VirtualOz:
                 "source_channels": [self.o1, self.o2], "output_channel": self.name}
 
     def synthesize(self, values_v: np.ndarray, channel_names: Sequence[str]) -> np.ndarray:
-        """Mean of synchronous, same-reference source voltages, before filtering."""
+        """Mean of synchronous, same-reference voltages at the caller's processing stage."""
         values = np.asarray(values_v, dtype=np.float64)
         if values.ndim != 2 or values.shape[1] != len(channel_names):
             raise ValueError("VIRTUAL_OZ_INVALID_SHAPE: samples and channel names must align")

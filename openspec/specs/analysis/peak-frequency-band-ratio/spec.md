@@ -1,7 +1,8 @@
 # analysis/peak-frequency-band-ratio Specification
 
 ## Purpose
-TBD - created by archiving change add-peak-frequency-band-ratio. Update Purpose after archive.
+Define the spectral inputs and reported values for peak frequency and band ratios.
+
 ## Requirements
 ### Requirement: Register separate official modules
 

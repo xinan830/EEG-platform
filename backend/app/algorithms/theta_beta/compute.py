@@ -4,7 +4,7 @@ from typing import Any
 
 from app.algorithm_runtime.contracts import AlgorithmFailure, AlgorithmResult
 from app.algorithms.iapf.official import estimate_iapf
-from app.scientific.primitives.spectral import band_power
+from app.scientific.primitives import band_power
 
 
 def compute_theta_beta(

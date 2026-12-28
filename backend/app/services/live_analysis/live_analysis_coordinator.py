@@ -131,11 +131,11 @@ class LiveAnalysisCoordinator:
             if self._preprocessor is not None:
                 self._preprocessor.clear()
 
-    def shutdown(self) -> None:
+    def shutdown(self, *, wait: bool = False) -> None:
         with self._lock:
             self._closed = True
             self.close_all()
-        self._workers.shutdown(wait=False, cancel_futures=True)
+        self._workers.shutdown(wait=wait, cancel_futures=True)
 
     def latest(self, session_id: str, algorithm_id: str) -> LiveAnalysisEnvelope | None:
         with self._lock:

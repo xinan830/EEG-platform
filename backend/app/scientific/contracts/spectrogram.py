@@ -20,3 +20,9 @@ def stft_context_s(low_hz: float) -> float:
     if not math.isfinite(low_hz) or low_hz <= 0:
         raise ValueError("STFT 低切必须为有限正频率")
     return max(2.0, 3.0 / low_hz)
+
+
+STFT_FREQUENCY_BANDS = {
+    "delta": (1.0, 4.0), "theta": (4.0, 8.0),
+    "alpha": (8.0, 13.0), "beta": (13.0, 30.0),
+}

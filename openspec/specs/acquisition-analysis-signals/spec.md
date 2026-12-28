@@ -1,7 +1,8 @@
 # acquisition-analysis-signals Specification
 
 ## Purpose
-TBD - created by archiving change analyze-acquisition-montage-signals. Update Purpose after archive.
+Keep the acquisition montage and raw input identities available when selecting signals for analysis.
+
 ## Requirements
 ### Requirement: Explicit immutable acquisition signal selection
 

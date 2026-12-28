@@ -20,7 +20,12 @@ Review SHALL offer STFT alongside RBP as a selectable algorithm panel. Only one 
 - **AND** late results cannot replace the active panel, restart playback or attach a closed panel.
 
 ### Requirement: STFT Review preserves the scientific result contract
-The panel SHALL select the current runnable STFT catalog version and its declared window/refresh policy. It SHALL serialize the selected channel and montage snapshot. The selector SHALL preserve the declared order of all available channels, while submitted montage output mappings SHALL contain exactly the selected input with its registered role, id and unit and unchanged montage identity. It SHALL use the bounded scientific preprocessing contract independent of display filters. It SHALL validate output kind, quality, matrix shape, axis units, linear V^2/Hz and dB re 1 uV^2/Hz units and bounded preprocessing provenance. Relative inner centers SHALL be projected to recording-absolute seconds exactly once using the returned actual range.
+The panel SHALL select the current runnable STFT catalog version and its declared window/refresh policy. It SHALL serialize the selected channel and montage snapshot. The selector SHALL preserve the declared order of all available channels, while submitted montage output mappings SHALL contain exactly the selected input with its registered role, id and unit and unchanged montage identity. It SHALL use the bounded scientific preprocessing contract independent of display filters.
+
+#### Scenario: Validate spectrogram coordinates
+- **WHEN** Review receives an STFT result
+- **THEN** It SHALL validate output kind, quality, matrix shape, axis units, linear V^2/Hz and dB re 1 uV^2/Hz units and bounded preprocessing provenance.
+- **AND** Relative inner centers SHALL be projected to recording-absolute seconds exactly once using the returned actual range.
 
 #### Scenario: Select one input from a multi-output montage
 - **WHEN** STFT first opens or the user changes its channel or montage

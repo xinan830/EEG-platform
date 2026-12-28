@@ -36,9 +36,9 @@ def wire_research_workflow(app: FastAPI) -> None:
     app.include_router(research_batch_router)
 
 
-def bind_analysis_caches(app: FastAPI) -> Callable[[], None]:
-    """Use the same service instances for recording deletion and maintenance."""
-    services = (
+def analysis_cache_services(app: FastAPI) -> tuple[object, ...]:
+    """Return the single authoritative tuple of analysis cache owners."""
+    return (
         app.state.sleep_staging_service,
         app.state.microstates_service,
         app.state.specparam_service,
@@ -49,6 +49,11 @@ def bind_analysis_caches(app: FastAPI) -> Callable[[], None]:
         app.state.gaussian_hmm_service,
         app.state.source_localization_service,
     )
+
+
+def bind_analysis_caches(app: FastAPI) -> Callable[[], None]:
+    """Use the same service instances for recording deletion and maintenance."""
+    services = analysis_cache_services(app)
     for service in services:
         app.state.recording_service.add_delete_listener(service.invalidate_recording)
 

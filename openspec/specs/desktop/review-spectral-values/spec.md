@@ -7,7 +7,11 @@ Let review users inspect concrete numeric values from the existing PSD and RBP a
 ## Requirements
 
 ### Requirement: Display selected-band values from existing review results
-The review workspace SHALL provide a button that opens a right-side numeric panel. The panel SHALL provide a selector for the canonical Delta (1–4 Hz), Theta (4–8 Hz), Alpha (8–13 Hz), Beta (13–30 Hz), and Gamma (30–50 Hz) bands and SHALL show one row per montage output in the current montage order. For the selected band, each row SHALL display amplitude in µV, RBP absolute power in µV², RBP relative power as a percentage, and PSD band-mean density in µV²/Hz. PSD and RBP values SHALL come from their existing current review results and backend projections; the panel SHALL use the existing PSD and RBP dynamic adapters at the same playback cursor, and SHALL NOT add a scientific algorithm or display a chart in place of numeric values.
+The review workspace SHALL provide a button that opens a right-side numeric panel. The panel SHALL provide a selector for the canonical Delta (1–4 Hz), Theta (4–8 Hz), Alpha (8–13 Hz), Beta (13–30 Hz), and Gamma (30–50 Hz) bands and SHALL show one row per montage output in the current montage order. For the selected band, each row SHALL display amplitude in µV, RBP absolute power in µV², RBP relative power as a percentage, and PSD band-mean density in µV²/Hz.
+
+#### Scenario: Read existing band values
+- **WHEN** the selected band is displayed
+- **THEN** PSD and RBP values SHALL come from their existing current review results and backend projections; the panel SHALL use the existing PSD and RBP dynamic adapters at the same playback cursor, and SHALL NOT add a scientific algorithm or display a chart in place of numeric values.
 
 #### Scenario: Inspect a valid selected band
 - **WHEN** the user opens the panel and selects a band for which current PSD and RBP results are available
@@ -26,7 +30,12 @@ The review workspace SHALL provide a button that opens a right-side numeric pane
 - **THEN** its container does not show the aggregate quality-warning/unavailable-window tooltip; chart point inspection and existing quality data remain unchanged
 
 ### Requirement: Separate scalar reads from spatial rendering and retain table rows
-Numeric reads SHALL consume a typed scalar-only resource for the saved analysis window. Map and numeric consumers SHALL share the same result-to-scalar implementation, and numeric reads SHALL NOT resolve electrode coordinates, interpolate a grid or generate chart payloads. The table SHALL retain channel row objects and UI containers across window updates, band changes and unavailable transitions while channel order is unchanged. Waveform seek and playback ticks SHALL NOT await scalar completion. No topomap fallback or alternate PSD/RBP computation SHALL be introduced.
+Numeric reads SHALL consume a typed scalar-only resource for the saved analysis window. Map and numeric consumers SHALL share the same result-to-scalar implementation, and numeric reads SHALL NOT resolve electrode coordinates, interpolate a grid or generate chart payloads. The table SHALL retain channel row objects and UI containers across window updates, band changes and unavailable transitions while channel order is unchanged.
+
+#### Scenario: Keep playback responsive
+- **WHEN** scalar reads are in progress
+- **THEN** Waveform seek and playback ticks SHALL NOT await scalar completion.
+- **AND** No topomap fallback or alternate PSD/RBP computation SHALL be introduced.
 
 #### Scenario: Refresh a numeric window
 - **WHEN** the panel reads five-band PSD and amplitude scalars from saved windows

@@ -6,7 +6,7 @@ import numpy as np
 
 from app.algorithm_runtime.contracts import AlgorithmFailure, AlgorithmResult
 from app.scientific.contracts import SampleRange
-from app.scientific.primitives.spectral import band_power
+from app.scientific.primitives import band_power
 
 
 def _sample_coordinate_evidence(spectrum: Any, actual_range: dict[str, float] | None) -> dict[str, Any]:

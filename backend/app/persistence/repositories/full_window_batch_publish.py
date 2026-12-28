@@ -1,4 +1,4 @@
-"""Single-transaction SQLite helpers for batch full-run window publication."""
+"""Transactional window claims, leases and publication for full runs."""
 
 from __future__ import annotations
 

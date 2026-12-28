@@ -1,7 +1,8 @@
 # analysis/offline-scientific-cache Specification
 
 ## Purpose
-TBD - created by archiving change share-offline-scientific-window-identity. Update Purpose after archive.
+Reuse verified scientific results when an offline request has matching input and configuration.
+
 ## Requirements
 ### Requirement: Separate execution mode from scientific identity
 

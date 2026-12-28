@@ -102,6 +102,22 @@ class GenerationBoundedResponseCache(Generic[T]):
         with self._lock:
             return result if expected_generation == self._generation else None
 
+    def publish_response(self, key: Hashable, recording_id: str, generation: int, response: T,
+                         control=None) -> bool:
+        """Copy outside cancellation locks, then atomically admit the snapshot."""
+        check = getattr(control, "check_cancelled", lambda: None)
+        check()
+        if generation != self.snapshot_generation():
+            return False
+        snapshot = self.copy_value(response)
+        check()
+
+        def commit():
+            return self.put_snapshot_if_current(key, recording_id, generation, snapshot)
+
+        publish = getattr(control, "publish_if_active", None)
+        return publish(commit) if publish else commit()
+
     def put_if_current(self, key: Hashable, recording_id: str, expected_generation: int, value: T) -> bool:
         if expected_generation != self.snapshot_generation():
             return False

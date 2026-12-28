@@ -2,8 +2,12 @@
 import hashlib
 import json
 
+import math
+
 from app.core.provenance import implementation_version
+from app.core.recording_time import exceeds_duration
 from app.models.comparison import ComparisonSideRequest
+from app.scientific.contracts import SampleRange
 from app.scientific.primitives import NON_CORTICAL_CHANNEL_KEYS, canonical_channel_key
 from app.services.recordings.recording_channel_roles import scientific_channel_names
 from app.services.recordings.bad_channel_reader import predict_excluded_output_channels
@@ -21,7 +25,7 @@ def freeze_input(recordings, recipe, entry, metric):
     prov = recordings.analysis_signal_provenance(target)
     start = recipe.window_start_s if entry.window_start_s is None else entry.window_start_s
     end = recipe.window_end_s if entry.window_end_s is None else entry.window_end_s
-    if end <= start or end > target.duration_s + 1e-6:
+    if end <= start or exceeds_duration(0.0, end, target.duration_s):
         raise ValueError("窗口超出录音有效范围")
     names = list(scientific_channel_names(recordings, target))
     side = ComparisonSideRequest(
@@ -39,11 +43,18 @@ def freeze_input(recordings, recipe, entry, metric):
         if not channels:
             raise ValueError("无有效 EEG 通道")
     side = side.model_copy(update={"channel_names": channels})
+    sfreq = float(getattr(target, "sfreq", 0.0) or 0.0)
+    sample_range = (
+        SampleRange.from_seconds(start, end, sfreq).as_dict()
+        if math.isfinite(sfreq) and sfreq > 0
+        else None
+    )
     identity = dict(source=rec.source_sha256 or rec.id, montage=prov.get("snapshot_sha256"),
                     roles=prov.get("channel_identity_sha256"), version=implementation_version(),
-                    request=side.model_dump(mode="json"), metric=metric, recipe=recipe.model_dump(mode="json"))
+                    request=side.model_dump(mode="json"), metric=metric, recipe=recipe.model_dump(mode="json"),
+                    sample_range=sample_range)
     if metric == "comparison_ab":
-        if entry.comparison_start_s is None or entry.comparison_start_s + end - start > target.duration_s:
+        if entry.comparison_start_s is None or entry.comparison_start_s < 0 or exceeds_duration(0.0, entry.comparison_start_s + (end - start), target.duration_s):
             raise ValueError("A/B 需要有效的同录音等长 B 窗起点")
         identity["comparison_start_s"] = entry.comparison_start_s
     return digest(identity), side, target

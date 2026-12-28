@@ -1,7 +1,8 @@
 # analysis/extension-governance Specification
 
 ## Purpose
-TBD - created by archiving change define-extension-and-governance-boundaries. Update Purpose after archive.
+Define the integration and review rules for extending the algorithm platform.
+
 ## Requirements
 ### Requirement: Validate non-executable local module manifests
 

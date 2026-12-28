@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from app.algorithm_runtime.contracts import AlgorithmFailure, AlgorithmInputs
+from app.algorithm_runtime.contracts import AlgorithmFailure
 from app.scientific.contracts.spectrogram import SPECTROGRAM_VERSION, STFT_PREPROCESSING_VERSION
 from app.scientific.contracts.types import TransformPaddingEvidence
 from app.scientific.primitives import _spectral_evidence
@@ -30,26 +30,6 @@ class BatchStftWindowResult:
     provenance: dict[str, Any]
     power_linear: np.ndarray | None
     power_db: np.ndarray | None
-
-
-def can_use_batch_stft(inputs: AlgorithmInputs, config: Any, window_count: int) -> bool:
-    if window_count < 2:
-        return False
-    ctx = inputs.payload
-    required = ("_recordings", "_recording", "_offline_preprocessing", "_spectral_analysis")
-    if not all(hasattr(ctx, name) for name in required):
-        return False
-    if "load_spectrogram" in getattr(ctx, "__dict__", {}):
-        return False
-    if "load_spectrogram" in getattr(getattr(ctx, "_spectral_analysis", None), "__dict__", {}):
-        return False
-    art_rej = getattr(ctx, "_artifact_rejection_spec", None)
-    art_rem = getattr(ctx, "_artifact_removal_spec", None)
-    if art_rej is not None and art_rej.normalized().is_active:
-        return False
-    if art_rem is not None and art_rem.normalized().is_active:
-        return False
-    return True
 
 
 def build_stft_row_quality(

@@ -22,6 +22,10 @@ The system SHALL execute official `faa` using verified `F3` and `F4` roles and t
 
 The system SHALL expose `brainbeat_individualized` aligned 1:1 with `eeg-process-main` on `4 s` window / `1 s` step (`2 s` / `50%` Hann Welch, ±150 µV epoch amplitude gate, `Fz` theta `[max(4, iapf-6), iapf-2]` / `Pz` alpha `[iapf-2, iapf+2]` relative powers) and SHALL compute both the raw variant (`brainbeat`) and the per-channel `3–30 Hz` `specparam` aperiodic-subtracted residual variant (`brainbeat_flat`) with independent log-EMA smoothing (`alpha = 0.15`, `warmup = 3`). In live acquisition and sequential dynamic offline runs, log-EMA and IAPF-lock state SHALL advance deterministically in ascending sample order; offline static mode SHALL explicitly document single-window unsmoothed vs sequential-run behavior and SHALL NOT silently fabricate missing warmup state. Classic `brainbeat` (fixed 4–8 Hz / 8–12 Hz absolute power) SHALL remain distinct by `algorithm_id` and `scientific_version`.
 
+#### Scenario: Initialize realtime state
+- **WHEN** a realtime BrainBeat session starts
+- **THEN** A stateful realtime path SHALL require its own session, IAPF-lock, EMA, quality, provenance and validation contract before enablement.
+
 #### Scenario: Read BrainBeat in the catalog
 
 - **WHEN** a client loads the official algorithm catalog

@@ -1,7 +1,8 @@
 # desktop/tnk-recording-access Specification
 
 ## Purpose
-TBD - created by archiving change connect-tnk-recording-access. Update Purpose after archive.
+Access TNK recording results with the required input identities and temporal context.
+
 ## Requirements
 ### Requirement: Workspace owns one recording access manager
 

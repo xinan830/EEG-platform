@@ -22,17 +22,16 @@ from app.models.specparam_panel import (
 from app.services.analysis.network_preparation import network_spec
 from app.scientific.contracts.preprocessing import STANDARD_MONTAGE_NAME
 from app.scientific.primitives import (
-    NON_CORTICAL_CHANNEL_KEYS, SPECPARAM_PANEL_ALGORITHM_VERSION, SpecparamUnavailableError,
-    build_exponent_topomap, canonical_channel_key, compute_specparam_decomposition,
+    SPECPARAM_PANEL_ALGORITHM_VERSION, SpecparamUnavailableError,
+    build_exponent_topomap, compute_specparam_decomposition,
 )
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
 from app.services.recordings.electrode_locations import recording_map_coordinates, resolve_montage_2d_coordinates
-from app.services.recordings.recording_channel_roles import (
-    resolve_recording_roles,
-    role_fingerprint,
-    scientific_channel_names,
+from app.services.recordings.recording_channel_roles import scientific_channel_names
+from app.services.analysis.cortical_inputs import (
+    analysis_montage, require_cortical_names, input_identity, attach_request_id,
 )
 from app.services.recordings.recordings import RecordingService
 
@@ -98,26 +97,16 @@ class SpecparamService:
         check_cancelled = execution_context.check_cancelled if execution_context is not None else lambda: None
         check_cancelled()
         generation = self._cache.snapshot_generation()
-        recording = self._recordings.require_recording(recording_id)
-        target_recording = (
-            self._recordings.select_analysis_montage(recording, request.montage_id)
-            if request.montage_id
-            else recording
-        )
-
-        scientific = {name.casefold() for name in scientific_channel_names(self._recordings, target_recording)}
-        if not any(canonical_channel_key(name) not in NON_CORTICAL_CHANNEL_KEYS for name in scientific):
-            raise SpecparamUnavailableError("INSUFFICIENT_CORTICAL_CHANNELS", "未检测到已确认的皮层 EEG 通道。")
+        target_recording = analysis_montage(self._recordings, recording_id, request.montage_id)
+        scientific = require_cortical_names(
+            scientific_channel_names(self._recordings, target_recording), SpecparamUnavailableError)
         prep_spec = network_spec(request)
         bad_spec, art_spec, rem_spec = prep_spec.bad_channels, prep_spec.artifact_rejection, prep_spec.artifact_removal
         prepared = self._offline_preprocessing.prepare_continuous(
             target_recording, low_hz=request.low_hz, high_hz=request.high_hz, notch_hz=request.notch_hz,
             preprocessing_spec=prep_spec, execution_context=execution_context)
         check_cancelled()
-        storage_dir = getattr(self._recordings, "storage_dir", None)
-        roles = resolve_recording_roles(storage_dir, target_recording) if (storage_dir is not None and hasattr(target_recording, "extension")) else ()
-        roles_sig = str(role_fingerprint(storage_dir, target_recording) or "") if roles else ""
-        source_id = str(getattr(getattr(prepared, "contract", None), "identity", None) or getattr(prepared, "source_identity", "") or "")
+        roles, roles_sig, source_id = input_identity(self._recordings, target_recording, prepared)
         provenance_info = self._recordings.analysis_signal_provenance(target_recording)
         cache_key = self._build_cache_key(
             recording_id, source_id, roles_sig, request,
@@ -126,9 +115,7 @@ class SpecparamService:
         cached = self._cache.get(cache_key, generation)
         if cached is not None:
             check_cancelled()
-            if isinstance(cached.provenance.get("effective_evidence"), dict):
-                cached.provenance["effective_evidence"]["request_id"] = request_id
-            return cached
+            return attach_request_id(cached, request_id)
 
         sfreq = float(prepared.sfreq)
         total_samples = int(prepared.data.shape[0])
@@ -359,10 +346,5 @@ class SpecparamService:
             },
         )
 
-        publish = lambda: self._cache.put_if_current(cache_key, recording_id, generation, response)
-        if execution_context is not None and hasattr(execution_context, "publish_if_active"):
-            execution_context.publish_if_active(publish)
-        else:
-            publish()
-
+        self._cache.publish_response(cache_key, recording_id, generation, response, execution_context)
         return response

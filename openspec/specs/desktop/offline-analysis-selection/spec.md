@@ -1,7 +1,8 @@
 # desktop/offline-analysis-selection Specification
 
 ## Purpose
-TBD - created by archiving change enable-accepted-offline-analysis-selection. Update Purpose after archive.
+Let users select compatible algorithms and inputs for a recording before running analysis.
+
 ## Requirements
 ### Requirement: Select accepted offline strategies without startup commands
 

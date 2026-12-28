@@ -11,8 +11,9 @@ from app.api.projects import router as projects_router
 from app.api.recordings import router as recordings_router
 from app.api.runs import router as runs_router
 from app.bootstrap import build_builtin_registry
+from app.api.domain_errors import ica_review_exception_handler
 from app.core.api_contract import (
-    RequestContextMiddleware, http_exception_handler, ica_review_exception_handler,
+    RequestContextMiddleware, http_exception_handler,
     unhandled_exception_handler, validation_exception_handler,
 )
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService

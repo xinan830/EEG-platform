@@ -25,6 +25,15 @@ public sealed class EegToolButton : Button
         set => SetValue(IconSourceProperty, value);
     }
 
+    public static readonly DependencyProperty IconGeometryProperty = DependencyProperty.Register(
+        nameof(IconGeometry), typeof(Geometry), typeof(EegToolButton), new PropertyMetadata(null));
+
+    public Geometry? IconGeometry
+    {
+        get => (Geometry?)GetValue(IconGeometryProperty);
+        set => SetValue(IconGeometryProperty, value);
+    }
+
     static EegToolButton() => DefaultStyleKeyProperty.OverrideMetadata(
         typeof(EegToolButton), new FrameworkPropertyMetadata(typeof(EegToolButton)));
 }

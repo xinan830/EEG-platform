@@ -7,6 +7,7 @@ using System.Windows.Markup;
 using System.Windows.Threading;
 using System.Xml.Linq;
 using BrainPlatform.Desktop.Infrastructure.Backend;
+using BrainPlatform.Desktop.Modules.Projects.Api;
 
 namespace BrainPlatform.Desktop.UiTests;
 
@@ -38,7 +39,6 @@ internal static class Program
             {
                 Title = "BrainPlatform - Synthetic acquisition UI regression",
                 Width = 1440, Height = 1000, DataContext = fixture.Workspace,
-                Content = new AcquisitionPreparationView(),
             };
             app.MainWindow = window;
             var evidence = new AcquisitionUiEvidence(fixture, window);
@@ -46,7 +46,14 @@ internal static class Program
             timer.Tick += (_, _) => evidence.Capture();
             window.Loaded += async (_, _) =>
             {
-                try { await fixture.InitializeAsync(); timer.Start(); evidence.Capture(); }
+                try
+                {
+                    await fixture.InitializeAsync();
+                    // SubjectSelector resolves the selected project as soon as the page loads.
+                    window.Content = new AcquisitionPreparationView();
+                    timer.Start();
+                    evidence.Capture();
+                }
                 catch (Exception exception) { File.WriteAllText(Path.Combine(root, "failure.txt"), exception.ToString()); }
             };
             fixture.Runtime.StateChanged += (_, state) => window.Dispatcher.BeginInvoke(new Action(() =>
@@ -95,14 +102,16 @@ internal sealed class AcquisitionUiFixture
         channels = new ChannelConfigurationProfileStore(Path.Combine(root, "channel-profiles.json"));
         montages = new MontageProfileStore(Path.Combine(root, "montage-profiles.json"));
         var http = new HttpClient(new IdentityFilterHandler()) { BaseAddress = new Uri("http://synthetic.invalid/") };
-        Runtime = new ConfiguredAcquisitionRuntime(http, new AcquisitionDriverRegistry([driver]));
+        Runtime = new ConfiguredAcquisitionRuntime(http, new AcquisitionDriverRegistry([driver]), montages);
         var session = new DeviceSessionManager(Runtime);
         var events = new EventDefinitionService(new EventDefinitionStore(Path.Combine(root, "event-definitions.json")));
-        var acquisition = new AcquisitionWorkspaceViewModel(new MemorySettings(root), Runtime, session, eventDefinitionService: events);
+        var acquisition = new AcquisitionWorkspaceViewModel(new MemorySettings(root), Runtime, session,
+            eventDefinitionService: events, montageStore: montages);
         Workspace = new DesktopWorkspaceViewModel(new BackendHealthClient(http), acquisition,
             eventDefinitionService: events, algorithmClient: new HttpAlgorithmClient(http),
             projectStore: new ResearchProjectStore(Path.Combine(root, "projects.json")),
-            channelConfigurationStore: channels, montageStore: montages);
+            channelConfigurationStore: channels, montageStore: montages,
+            researchProjectClient: new HttpResearchProjectClient(http));
     }
 
     public async Task InitializeAsync()

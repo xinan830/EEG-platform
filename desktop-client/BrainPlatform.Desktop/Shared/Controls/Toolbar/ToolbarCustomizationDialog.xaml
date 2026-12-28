@@ -75,10 +75,16 @@
                                                             </Grid.ColumnDefinitions>
                                                             <CheckBox Grid.Column="0" IsChecked="{Binding IsPinned, Mode=OneWay}" Click="OnToolPinClick"
                                                                       Tag="{Binding}" VerticalAlignment="Center" Margin="0,0,8,0" Cursor="Hand" />
-                                                            <TextBlock Grid.Column="1" FontFamily="Segoe MDL2 Assets" Text="{Binding Glyph}"
-                                                                       FontSize="13" Foreground="#475569" VerticalAlignment="Center" />
-                                                            <Image Grid.Column="1" Source="{Binding IconSource}" Width="15" Height="15"
-                                                                   Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Left" />
+                                                            <Viewbox x:Name="ToolVector" Grid.Column="1" Width="15" Height="15" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                                                <Canvas Width="24" Height="24">
+                                                                    <Path Data="{Binding IconGeometry}" Stroke="#475569" StrokeThickness="1.8"
+                                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                                                </Canvas>
+                                                            </Viewbox>
+                                                            <TextBlock x:Name="ToolGlyph" Grid.Column="1" FontFamily="Segoe MDL2 Assets" Text="{Binding Glyph}"
+                                                                       FontSize="13" Foreground="#475569" VerticalAlignment="Center" Visibility="Collapsed" />
+                                                            <Image x:Name="ToolImage" Grid.Column="1" Source="{Binding IconSource}" Width="15" Height="15"
+                                                                   Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Left" Visibility="Collapsed" />
                                                             <StackPanel Grid.Column="2" Margin="4,0,0,0">
                                                                 <TextBlock Text="{Binding MenuTitle}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
                                                                 <TextBlock Text="{Binding Description}" FontSize="10.5" Foreground="#64748B" TextTrimming="CharacterEllipsis" />

@@ -1,7 +1,8 @@
 # analysis/persistent-run-queue Specification
 
 ## Purpose
-TBD - created by archiving change add-projects-and-batch-runs. Update Purpose after archive.
+Persist queued analysis work and track its lifecycle through execution and recovery.
+
 ## Requirements
 ### Requirement: Enqueue a traceable AnalysisRun
 

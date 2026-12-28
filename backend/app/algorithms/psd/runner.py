@@ -23,7 +23,7 @@ from app.algorithm_runtime.on_demand import (
 )
 from app.algorithm_runtime.parameter_schema import AlgorithmParameter, ParameterOption, ParameterSchema
 from app.algorithms.spectral_snapshot import spectral_execution_snapshot
-from app.scientific.primitives.spectral import band_power
+from app.scientific.primitives import band_power
 from app.algorithm_runtime.windows import (
     build_dynamic_analysis_frames,
     execute_ordered_frames,

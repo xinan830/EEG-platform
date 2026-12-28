@@ -7,7 +7,12 @@ Provide portable raw EEG exports from registered recordings with explicit scient
 ## Requirements
 
 ### Requirement: Export registered raw recordings
-The backend SHALL accept POST `/api/recordings/{recording_id}/signal-export` with `format` equal to `edf` or `bdf` and return an application/zip package containing the complete raw signal and versioned metadata sidecar. The backend SHALL reject derived montage registrations, unsupported formats, missing sources, unsupported units, source gaps and non-finite samples with stable error codes and request identity. It SHALL NOT accept an arbitrary output path or modify source data. Events SHALL use recorded recording-relative samples and the recorded UTC start. Finite suspicious extremes SHALL be preserved and described rather than silently removed or replaced.
+The backend SHALL accept POST `/api/recordings/{recording_id}/signal-export` with `format` equal to `edf` or `bdf` and return an application/zip package containing the complete raw signal and versioned metadata sidecar. The backend SHALL reject derived montage registrations, unsupported formats, missing sources, unsupported units, source gaps and non-finite samples with stable error codes and request identity. It SHALL NOT accept an arbitrary output path or modify source data.
+
+#### Scenario: Preserve events and samples
+- **WHEN** a registered recording is exported
+- **THEN** Events SHALL use recorded recording-relative samples and the recorded UTC start.
+- **AND** Finite suspicious extremes SHALL be preserved and described rather than silently removed or replaced.
 
 #### Scenario: Complete export
 - **WHEN** a valid raw recording is exported

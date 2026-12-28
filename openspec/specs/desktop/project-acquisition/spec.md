@@ -9,7 +9,13 @@ This capability defines project-owned EEG acquisition, preview, recording, and p
 
 The desktop SHALL require every acquisition session to belong to one persisted research project. A project SHALL have a stable ID and number, user-facing metadata, and a project directory that defaults to a unique directory under the application's `data` folder, named from the project name. Users MAY choose another directory. Raw sessions SHALL be created only below that project's `recordings` directory.
 
-The live acquisition workspace SHALL NOT be a global navigation destination. The project action SHALL open a preparation page where the user selects a valid montage and a device-supported sampling rate. The desktop SHALL open the device stream in preview mode before navigating from preparation to the live acquisition workspace. Preview mode SHALL NOT create a raw manifest, sample chunk, or audit record. Raw persistence SHALL begin only after the user explicitly starts recording.
+#### Scenario: Enter acquisition from a project
+- **WHEN** a user opens the live workspace
+- **THEN** The live acquisition workspace SHALL NOT be a global navigation destination.
+- **AND** The project action SHALL open a preparation page where the user selects a valid montage and a device-supported sampling rate.
+- **AND** The desktop SHALL open the device stream in preview mode before navigating from preparation to the live acquisition workspace.
+- **AND** Preview mode SHALL NOT create a raw manifest, sample chunk, or audit record.
+- **AND** Raw persistence SHALL begin only after the user explicitly starts recording.
 
 #### Scenario: Create a project at the default location
 

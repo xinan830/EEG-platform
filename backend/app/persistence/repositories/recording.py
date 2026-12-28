@@ -1,11 +1,15 @@
 """SQLite persistence for recording sources and channel metadata."""
 
+from __future__ import annotations
+
 import json
 import sqlite3
 from pathlib import Path
 
 from app.models.recording import RecordingSummary
 from app.persistence import connect_database
+from app.persistence.database import PersistenceError
+from app.persistence.repositories.project import ProjectRepository
 
 
 class RecordingRepository:
@@ -119,6 +123,80 @@ class RecordingRepository:
         with connect_database(self._database_path) as connection:
             row = connection.execute("SELECT * FROM recordings WHERE id = ?", (recording_id,)).fetchone()
         return self._row_to_summary(row) if row is not None else None
+
+    def list_incomplete_identity_rows(self) -> list[dict]:
+        with connect_database(self._database_path) as connection:
+            rows = connection.execute(
+                """SELECT id, stored_name, channels_json, source_sha256, file_size_bytes,
+                   raw_channel_labels_json, canonical_channel_labels_json,
+                   channel_types_json, channel_units_json
+                   FROM recordings
+                   WHERE NULLIF(source_sha256, '') IS NULL OR file_size_bytes IS NULL
+                      OR (COALESCE(channels_json, '[]') NOT IN ('', '[]') AND (
+                          COALESCE(raw_channel_labels_json, '[]') IN ('', '[]')
+                          OR COALESCE(canonical_channel_labels_json, '[]') IN ('', '[]')
+                          OR COALESCE(channel_types_json, '[]') IN ('', '[]')
+                          OR COALESCE(channel_units_json, '[]') IN ('', '[]')))"""
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def update_identity_backfill(self, updates: list[tuple]) -> None:
+        if not updates:
+            return
+        with connect_database(self._database_path) as connection:
+            connection.executemany(
+                """UPDATE recordings SET source_sha256 = COALESCE(NULLIF(source_sha256, ''), ?),
+                   file_size_bytes = COALESCE(file_size_bytes, ?), raw_channel_labels_json = ?,
+                   canonical_channel_labels_json = ?, channel_types_json = ?, channel_units_json = ?
+                   WHERE id = ?""",
+                updates,
+            )
+
+    def publish_standalone(self, recording: RecordingSummary, check_cancelled) -> None:
+        try:
+            with connect_database(self._database_path, foreign_keys=True) as connection:
+                self.insert_with_metadata(connection, recording)
+                check_cancelled()
+        except sqlite3.Error as exc:
+            raise PersistenceError(
+                str(exc),
+                sqlite_errorcode=getattr(exc, "sqlite_errorcode", 0),
+                is_integrity=isinstance(exc, sqlite3.IntegrityError),
+            ) from exc
+
+    def publish_project(
+        self,
+        recording: RecordingSummary,
+        project_id: str,
+        session_id: str,
+        created_at: str,
+        age_at_recording_years: int | None,
+        validate_and_resolve,
+        check_cancelled,
+    ) -> str | None:
+        try:
+            with connect_database(self._database_path, foreign_keys=True) as connection:
+                # Serialize subject lookup + insert so concurrent imports reuse the same code.
+                connection.execute("BEGIN IMMEDIATE")
+                check_cancelled()
+                subject_id = validate_and_resolve(
+                    connection,
+                    ProjectRepository.project_exists(connection, project_id),
+                )
+                self.insert_with_metadata(connection, recording)
+                ProjectRepository.insert_session(
+                    connection, session_id, project_id, subject_id, recording.id,
+                    None, "", created_at, age_at_recording_years,
+                )
+                ProjectRepository.touch_project_updated_at(connection, project_id, created_at)
+                check_cancelled()
+                return subject_id
+        except sqlite3.Error as exc:
+            raise PersistenceError(
+                str(exc),
+                sqlite_errorcode=getattr(exc, "sqlite_errorcode", 0),
+                is_integrity=isinstance(exc, sqlite3.IntegrityError),
+            ) from exc
 
     def delete(self, recording_id: str) -> None:
         with connect_database(self._database_path) as connection:

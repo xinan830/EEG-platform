@@ -1,7 +1,8 @@
 # desktop/channel-configuration-draft Specification
 
 ## Purpose
-TBD - created by archiving change track-unsaved-channel-configuration. Update Purpose after archive.
+Allow channel configuration edits to be reviewed before they affect the active configuration.
+
 ## Requirements
 ### Requirement: Save action reflects unsaved channel configuration changes
 

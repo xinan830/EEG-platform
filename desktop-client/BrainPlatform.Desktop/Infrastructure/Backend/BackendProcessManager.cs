@@ -19,6 +19,7 @@ public sealed class BackendProcessManager : IDisposable
     private const int PollIntervalMs = 300;
 
     private Process? _process;
+    private StreamWriter? _ownerPipe;
     private bool _ownsProcess;
     private int? _ownedProcessId;
     private bool _disposed;
@@ -50,11 +51,14 @@ public sealed class BackendProcessManager : IDisposable
         {
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = true,
             WorkingDirectory = Path.GetDirectoryName(exePath)!,
         };
+        psi.Environment["BRAIN_OWNER_STDIN"] = "1";
 
         _process = Process.Start(psi)
             ?? throw new InvalidOperationException("无法启动后端进程");
+        _ownerPipe = _process.StandardInput;
         _ownsProcess = true;
         _ownedProcessId = _process.Id;
         WriteOwnershipMarker(exePath, _process.Id);
@@ -78,7 +82,7 @@ public sealed class BackendProcessManager : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var resp = await http.GetAsync(BackendUrl, cancellationToken);
+                using var resp = await http.GetAsync(BackendUrl, cancellationToken);
                 if (resp.IsSuccessStatusCode)
                     return true;
             }
@@ -184,7 +188,23 @@ public sealed class BackendProcessManager : IDisposable
         {
             if (_ownsProcess && _process is { HasExited: false })
             {
-                _process.Kill(entireProcessTree: true);
+                if (_ownerPipe is not null)
+                {
+                    // Signal explicitly even if another process inherited a writer.
+                    // Closing the pipe alone still covers an unexpected owner exit.
+                    try
+                    {
+                        using (_ownerPipe)
+                        {
+                            _ownerPipe.BaseStream.WriteByte(1);
+                            _ownerPipe.BaseStream.Flush();
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidOperationException)
+                    {
+                        DesktopLog.Warning("backend_owner_pipe_close_failed");
+                    }
+                }
                 if (!_process.WaitForExit(10_000))
                 {
                     DesktopLog.Warning("backend_process_exit_timeout");
@@ -205,6 +225,7 @@ public sealed class BackendProcessManager : IDisposable
         {
             if (stopped) ClearOwnershipMarkerIfOwnedProcessStopped();
             _process?.Dispose();
+            _ownerPipe = null;
             _process = null;
             _ownsProcess = false;
             _ownedProcessId = null;

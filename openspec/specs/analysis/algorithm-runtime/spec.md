@@ -147,10 +147,11 @@ The platform SHALL centrally manage the lifecycle and orchestration semantics
 for full dynamic analysis, on-demand dynamic analysis, and combined on-demand
 preview plus background full analysis. Each algorithm SHALL explicitly declare
 which strategies it supports and each reuse direction independently: full
-result to on-demand preview, and on-demand result to full Run. Shared orchestration SHALL own scheduling,
-cancellation, status, window identity, persistence, and reuse decisions;
-algorithm modules SHALL retain ownership of scientific calculation and
-algorithm-specific output/evidence.
+result to on-demand preview, and on-demand result to full Run.
+
+#### Scenario: Coordinate dynamic work
+- **WHEN** an algorithm selects a dynamic execution strategy
+- **THEN** Shared orchestration SHALL own scheduling, cancellation, status, window identity, persistence, and reuse decisions; algorithm modules SHALL retain ownership of scientific calculation and algorithm-specific output/evidence.
 
 #### Scenario: Run an on-demand dynamic window
 
@@ -186,7 +187,11 @@ algorithm-specific output/evidence.
 
 ### Requirement: Resolve official algorithm inputs through one typed signal boundary
 
-Every official algorithm SHALL receive recording-backed signal data through one typed runtime boundary. The boundary SHALL define V/float64 values, sample-major shape, channel names and order, sampling rate in Hz, absolute sample/time range, unavailable-source behavior, missing-sample semantics, selected montage identity, and preprocessing provenance. Algorithm modules SHALL declare the signal roles and preprocessing they require; the boundary SHALL apply only the declared projection and preprocessing and SHALL NOT own algorithm formulas.
+Every official algorithm SHALL receive recording-backed signal data through one typed runtime boundary. The boundary SHALL define V/float64 values, sample-major shape, channel names and order, sampling rate in Hz, absolute sample/time range, unavailable-source behavior, missing-sample semantics, selected montage identity, and preprocessing provenance.
+
+#### Scenario: Resolve input roles
+- **WHEN** an official module requests scientific input
+- **THEN** Algorithm modules SHALL declare the signal roles and preprocessing they require; the boundary SHALL apply only the declared projection and preprocessing and SHALL NOT own algorithm formulas.
 
 #### Scenario: Run with a selected montage and filter
 - **WHEN** an official algorithm requests declared source roles under a selected montage and filter contract

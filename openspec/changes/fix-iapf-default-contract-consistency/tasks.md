@@ -1,3 +1,5 @@
+> Historical change. The current IAPF contract uses 30-second windows and a 5-second step by default. The 20-second window and 2-second step below describe the earlier implementation and remain available explicitly. For current display and execution rules, see [the official algorithm specification](../../specs/analysis/official-algorithm-execution/spec.md).
+
 # Tasks
 
 ## 1. Defaults and execution

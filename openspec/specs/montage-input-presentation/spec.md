@@ -1,7 +1,8 @@
 # montage-input-presentation Specification
 
 ## Purpose
-TBD - created by archiving change show-montage-device-input-numbers. Update Purpose after archive.
+Explain which source channels feed a montage and how users select them.
+
 ## Requirements
 ### Requirement: Montage details expose saved device input numbers
 The desktop SHALL display positive and reference input numbers separately from

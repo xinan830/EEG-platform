@@ -275,3 +275,100 @@ def test_offline_bounded_window_cache_tracks_real_recording_identity_and_coalesc
     read_release.set()
     race_thread.join(timeout=5.0)
     assert all(key[0] != "rec-race" for key in service._window_entries)
+
+
+def test_bounded_window_qc_off_skips_continuous_and_waiter_cancel_keeps_leader():
+    from threading import Event
+    from app.services.preprocessing.bounded_window_cache import BoundedWindowCache
+    from app.services.preprocessing.bounded_window_preprocessing import PreparedWindow
+    from app.scientific.contracts.preprocessing import ArtifactRejectionSpec
+
+    cont_calls = 0
+
+    class _CountingContinuous:
+        def invalidate_recording(self, _):
+            pass
+
+        def load(self, *args, **kwargs):
+            nonlocal cont_calls
+            cont_calls += 1
+            raise AssertionError("prepare_continuous must not be called when QC is inactive")
+
+    class _SimpleSession:
+        def __init__(self):
+            self.identity = RecordingSourceIdentity("rec-no-qc", "sha-1", "v1", "view-1")
+            self.sampling_rate_hz = 200.0
+            self.sample_count = 4000
+            self.channel_names = ("F3", "F4")
+
+        def read_samples(self, start, end, channels=None, check_cancelled=None):
+            t = np.arange(end - start) / 200.0
+            vals = np.column_stack([np.sin(2 * np.pi * 10 * t), np.cos(2 * np.pi * 10 * t)]) * 20e-6
+            return SimpleNamespace(values_v=vals, unavailable_intervals=())
+
+    svc = OfflineScientificPreprocessingService(_CountingContinuous(), max_window_entries=2)
+    win = svc.prepare_bounded_window(
+        _SimpleSession(), start_sample=400, end_sample=1400, channels=["F3", "F4"],
+        low_hz=1.0, high_hz=40.0, notch_hz=50.0, context_s=1.0, algorithm_version="stft-v1",
+        artifact_rejection_spec=ArtifactRejectionSpec(policy="none"),
+    )
+    assert cont_calls == 0 and win.data.shape == (1000, 2)
+
+    # Coalesced waiter cancellation returns promptly without cancelling leader
+    cache = BoundedWindowCache(max_entries=2, max_bytes=1024 * 1024)
+    entered, release = Event(), Event()
+    cancel_waiter = Event()
+    results = {}
+
+    def leader_fn():
+        entered.set()
+        release.wait(timeout=3.0)
+        return PreparedWindow(np.zeros((10, 1)), 200.0, ("F3",), {})
+
+    class _WaiterCtx:
+        def check_cancelled(self):
+            if cancel_waiter.is_set():
+                raise InterruptedError("waiter cancelled")
+
+    t_leader = Thread(target=lambda: results.setdefault("leader", cache.get_or_create(("r", "k"), leader_fn)))
+    t_leader.start()
+    assert entered.wait(timeout=3.0)
+
+    def waiter_run():
+        try:
+            cache.get_or_create(("r", "k"), leader_fn, execution_context=_WaiterCtx())
+        except InterruptedError:
+            results["waiter"] = "cancelled"
+
+    t_waiter = Thread(target=waiter_run)
+    t_waiter.start()
+    cancel_waiter.set()
+    t_waiter.join(timeout=2.0)
+    assert results.get("waiter") == "cancelled"
+    release.set()
+    t_leader.join(timeout=3.0)
+    assert isinstance(results.get("leader"), PreparedWindow)
+
+
+def test_overlapping_rejected_intervals_count_union_once():
+    from app.scientific.primitives.signal_quality import evaluate_channel_quality
+
+    rate = 100.0
+    raw = np.ones(1000, dtype=np.float64) * 1e-5
+    proc = np.ones(1000, dtype=np.float64) * 1e-5
+    # Reject [1, 4) and [3, 5) s -> union [1, 5) s = 4 s rejected -> 6.0 s effective.
+    summary, _ = evaluate_channel_quality(
+        raw, proc, rate, start_sample=0,
+        rejected_intervals_rel=[(100, 400), (300, 500)],
+        processed_lowpass_hz=40.0, window_s=2.0, step_s=2.0,
+    )
+    assert summary["rejected_duration_s"] == 4.0
+    assert summary["effective_duration_s"] == 6.0
+    # Annotate (empty rejected intervals) drops 0 samples.
+    ann_summary, _ = evaluate_channel_quality(
+        raw, proc, rate, start_sample=0,
+        rejected_intervals_rel=[],
+        processed_lowpass_hz=40.0, window_s=2.0, step_s=2.0,
+    )
+    assert ann_summary["rejected_duration_s"] == 0.0
+    assert ann_summary["effective_duration_s"] == 10.0

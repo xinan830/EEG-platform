@@ -81,7 +81,7 @@ class Differences:
 
 
 def array_atol(key):
-    if key.endswith(("/psd", "/power_linear")):
+    if key.endswith(("/psd", "/power_linear", "/iapf_fit_psd_v2_per_hz")):
         return TOLERANCES["density_atol"]
     if key.endswith("/power_db"):
         return TOLERANCES["db_atol"]

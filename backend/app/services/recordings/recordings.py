@@ -41,13 +41,21 @@ class RecordingService:
         self._initialize_database()
 
     def add_delete_listener(self, listener: Callable[[str], None]) -> None:
-        self._delete_listeners.append(listener)
+        with self._analysis_provenance_lock:
+            if listener not in self._delete_listeners:
+                self._delete_listeners.append(listener)
+
+    def remove_delete_listener(self, listener: Callable[[str], None]) -> None:
+        with self._analysis_provenance_lock:
+            if listener in self._delete_listeners:
+                self._delete_listeners.remove(listener)
 
     def invalidate_recording(self, recording_id: str) -> None:
         with self._analysis_provenance_lock:
             for key in [key for key in self._analysis_provenance_cache if key[0] == recording_id]:
                 self._analysis_provenance_cache.pop(key, None)
-        for listener in self._delete_listeners:
+            listeners = tuple(self._delete_listeners)
+        for listener in listeners:
             listener(recording_id)
 
     def _initialize_database(self) -> None:

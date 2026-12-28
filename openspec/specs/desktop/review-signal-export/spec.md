@@ -8,7 +8,15 @@ Define export behavior for raw signal intervals in the desktop recording review 
 
 ### Requirement: Export the complete recording as raw EDF or BDF
 
-The review workspace SHALL offer EDF and BDF export for the complete recording sample range `[first_sample_counter, last_sample_counter + 1)`. The export SHALL use original stored `Reference` and `Bipolar` channels in source order and SHALL NOT apply display filters, sensitivity, or viewing montage. The device sample-counter channel and non-EEG auxiliary channels SHALL NOT be exported as EEG signals. Source labels that fit the EDF/BDF label field (1 to 16 printable ASCII characters) SHALL be preserved. Other source labels SHALL receive stable unique short aliases, and a companion `<export-file>.labels.json` SHALL preserve all source-to-export channel mappings, channel kinds, units, recording identity, sampling rate, recording start, and available hardware/channel configuration metadata. Hardware serial and device instance identifiers SHALL NOT be copied to the sidecar. Each EDF/BDF data record SHALL be 1 millisecond through 60 seconds; longer recordings SHALL be divided into complete records without dropping or padding samples. The exported EDF/BDF sampling frequency SHALL agree with the source rate within the format's 10-microsecond data-record-duration precision.
+The review workspace SHALL offer EDF and BDF export for the complete recording sample range `[first_sample_counter, last_sample_counter + 1)`. The export SHALL use original stored `Reference` and `Bipolar` channels in source order and SHALL NOT apply display filters, sensitivity, or viewing montage. The device sample-counter channel and non-EEG auxiliary channels SHALL NOT be exported as EEG signals.
+
+#### Scenario: Encode labels and sample timing
+- **WHEN** a recording is exported as EDF or BDF
+- **THEN** Source labels that fit the EDF/BDF label field (1 to 16 printable ASCII characters) SHALL be preserved.
+- **AND** Other source labels SHALL receive stable unique short aliases, and a companion `<export-file>.labels.json` SHALL preserve all source-to-export channel mappings, channel kinds, units, recording identity, sampling rate, recording start, and available hardware/channel configuration metadata.
+- **AND** Hardware serial and device instance identifiers SHALL NOT be copied to the sidecar.
+- **AND** Each EDF/BDF data record SHALL be 1 millisecond through 60 seconds; longer recordings SHALL be divided into complete records without dropping or padding samples.
+- **AND** The exported EDF/BDF sampling frequency SHALL agree with the source rate within the format's 10-microsecond data-record-duration precision.
 
 #### Scenario: Export a continuous recording
 

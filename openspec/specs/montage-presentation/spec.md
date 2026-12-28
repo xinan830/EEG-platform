@@ -1,7 +1,8 @@
 # montage-presentation Specification
 
 ## Purpose
-TBD - created by archiving change customize-montage-presentation. Update Purpose after archive.
+Show montage definitions and their effects on displayed channels.
+
 ## Requirements
 ### Requirement: Shared color selection
 The desktop SHALL use one business-independent color picker for event and montage

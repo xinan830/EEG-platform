@@ -2,7 +2,8 @@
              x:Name="Root"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="clr-namespace:BrainPlatform.Desktop.Shared.Controls">
+             xmlns:controls="clr-namespace:BrainPlatform.Desktop.Shared.Controls"
+             xmlns:toolbar="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Toolbar">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -12,7 +13,7 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <Grid>
-        <controls:EegToolButton x:Name="AnnotationButton" Content="事件标注" Glyph="&#xE70F;"
+        <controls:EegToolButton x:Name="AnnotationButton" Content="事件标注" IconGeometry="{x:Static toolbar:SessionToolIcons.Annotation}"
                                 Click="OnOpenClick"
                                 ToolTip="打开事件标注面板（支持单个事件与持续事件）"
                                 AutomationProperties.Name="事件标注">

@@ -66,6 +66,44 @@ def check_spectrum(path, evidence, freq, density, checks, *, rbp=False):
                 {name: value / total for name, value in powers.items()})
 
 
+def iapf_fit_input(path, values, fs, freq, density, checks):
+    """Verify the NumPy FFT independently before a roundoff-sensitive nonlinear fit."""
+    from scipy.signal import periodogram
+
+    size, step = round(4 * fs), round(2 * fs)
+    epochs = [values[i:i + size] for i in range(0, len(values) - size + 1, step)]
+    clean = np.stack([epoch.T for epoch in epochs if ref.clean(epoch)])
+    grid, spectra = periodogram(np.ascontiguousarray(clean), fs, window="hann", axis=-1)
+    band = (grid >= 1) & (grid <= 30)
+    expected = np.maximum(spectra[:, :, band].mean(axis=0), 1e-20)
+    checks.numeric(path + ".fft_grid", grid[band], freq, atol=0, rtol=0)
+    checks.numeric(path + ".fft_density", expected, density, atol=1e-22)
+    return expected
+
+
+def check_virtual_posterior(path, evidence, kind, fs, checks):
+    """Pz + virtual Oz has a time-domain derivation, not a single-electrode request."""
+    pz, left, right = [f"{site}-{kind}" for site in ("Pz", "O1", "O2")]
+    channels = [pz, f"virtual_Oz({left}+{right})"]
+    checks.exact(path + ".sfreq_hz", evidence["sfreq_hz"], fs)
+    checks.exact(path + ".channels", evidence["channels"], channels)
+    checks.exact(path + ".source_channels", evidence["source_channels"], [pz, left, right])
+    checks.exact(path + ".psd_unit", evidence["units"]["psd"], "V^2/Hz")
+    checks.exact(path + ".policy", evidence["quality"]["policy"], "strict")
+    checks.tree(path + ".filter_contract", evidence["filter_contract"], dict(
+        bandpass_hz=[1, 50], notch_hz=50, preprocessing_phase="zero_phase",
+        preprocessing_scope="configured_continuous_before_slice"))
+    checks.tree(path + ".welch_contract", evidence["welch_contract"], dict(
+        welch_segment_s=4, welch_step_s=2, welch_segment_overlap=.5,
+        welch_window="hann", welch_scaling="density"))
+    roi = evidence["posterior_roi"]
+    for key, expected in dict(roi_mode="posterior_roi_pz_virtual_oz", roi_channels=channels,
+                              source_channels=[pz, left, right], virtual_oz_sources=[left, right],
+                              virtual_oz_method="time_domain_mean_0.5*(O1+O2)",
+                              psd_aggregation="linear_psd_mean").items():
+        checks.exact(path + ".posterior_roi." + key, roi[key], expected)
+
+
 def check_extensions(path, point, algorithm, freq, density, checks, *, iapf_spectrum=None):
     official = point["official"]
     if algorithm == "iapf":
@@ -163,6 +201,7 @@ def validate_scenario(key, snapshot, arrays, source, labels, fs, checks, cache):
         cache[cache_key] = ref.filtered(source, fs, 1, high, notch)
     prepared = cache[cache_key][:, [labels.index(role) for role in roles]]
     posterior = posterior_signals(cache[cache_key], labels) if algorithm in {"iapf", "brainbeat_individualized"} else None
+    virtual_roi = algorithm == "iapf" and "Oz" not in labels and {"O1", "O2"}.issubset(labels)
     if algorithm == "iapf":
         prepared = posterior
     result = snapshot["result"]["structured" if structured else "metric"]
@@ -225,7 +264,19 @@ def validate_scenario(key, snapshot, arrays, source, labels, fs, checks, cache):
                 quality = point["failure"]["detail"]
             if algorithm != "stft" or not gate:
                 check_quality(path, quality, clean, total, checks)
-            if gate and algorithm != "stft":
+            if gate and algorithm == "iapf":
+                # The persisted fit carries the ROI mean in V²/Hz, not the first sensor's µV²/Hz.
+                checks.numeric(path + ".observed_hz", arrays["axis_iapf_fit_observed_frequency_hz"],
+                               freq, rtol=0, atol=0)
+                observed = arrays["iapf_fit_psd_v2_per_hz"]
+                checks.numeric(path + ".roi_psd", observed[index] if dynamic else observed,
+                               np.maximum(density.mean(axis=0), 1e-20), atol=1e-22)
+                density = iapf_fit_input(path, values, fs, freq, density, checks)
+                if virtual_roi:
+                    check_virtual_posterior(path, evidence["spectral_evidence"], kind, fs, checks)
+                    checks.tree(path + ".official_roi", point["official"]["iapf_evidence"]["posterior_roi"],
+                                evidence["spectral_evidence"]["posterior_roi"])
+            if gate and algorithm != "stft" and not virtual_roi:
                 check_spectrum(path, evidence["spectral_evidence"], freq, density, checks, rbp=algorithm == "rbp")
             if algorithm == "psd":
                 expected = density[0] if gate else np.full(len(frequency), np.nan)
@@ -254,6 +305,8 @@ def validate_scenario(key, snapshot, arrays, source, labels, fs, checks, cache):
                 config = SimpleNamespace(low_hz=8, high_hz=13, numerator_low_hz=4, numerator_high_hz=8,
                                          denominator_low_hz=13, denominator_high_hz=30, frequency_mode="standard")
                 roi_spectrum = ref.welch(posterior[round(start * fs):round(end * fs)], fs, 1, 30)[:2] if posterior is not None else None
+                if algorithm == "iapf":
+                    roi_spectrum = freq, density
                 scalar_value = ref.scalar(algorithm, freq, density, config, iapf_spectrum=roi_spectrum)
                 gate = scalar_value is not None
                 if gate:
@@ -279,7 +332,7 @@ def validate_scenario(key, snapshot, arrays, source, labels, fs, checks, cache):
         coordinate = evidence.get("extensions", {}).get("sample_coordinate") if dynamic and structured else point["official"].get("sample_coordinate")
         checks.exact(path + ".coordinate", coordinate, dict(coordinate_system="recording_relative_sample",
                      sfreq_hz=fs, sample_range=dict(start_sample=round(start * fs), end_sample=round(end * fs), half_open=True)))
-        if gate and algorithm != "faa":
+        if gate and algorithm != "faa" and not virtual_roi:
             typed = (evidence["calculation_trace"] if algorithm == "stft" else evidence["spectral_evidence"]).get("typed_source_request", {})
             expected = dict(roles=roles if algorithm.startswith("brainbeat") else selected, channel_order=selected,
                             start_sample=round(start * fs), end_sample=round(end * fs), sfreq_hz=fs,

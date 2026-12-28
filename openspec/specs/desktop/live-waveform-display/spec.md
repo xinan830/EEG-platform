@@ -1,7 +1,8 @@
 # desktop/live-waveform-display Specification
 
 ## Purpose
-TBD - created by archiving change smooth-live-waveform-rendering. Update Purpose after archive.
+Render incoming signals with continuous traces and explicit changes to display filtering.
+
 ## Requirements
 ### Requirement: Bounded live waveform rendering
 

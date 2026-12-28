@@ -22,12 +22,20 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="CheckGlyph" Grid.Column="0" FontFamily="Segoe MDL2 Assets" Text="&#xE73E;"
                                        FontSize="11" Foreground="#2563EB" VerticalAlignment="Center" Visibility="Collapsed" />
+                            <Viewbox x:Name="ToolVector" Grid.Column="0" Width="14" Height="14" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                <Canvas Width="24" Height="24">
+                                    <Path x:Name="ToolVectorPath"
+                                          Data="{Binding Tag.IconGeometry, RelativeSource={RelativeSource TemplatedParent}, FallbackValue={x:Null}}"
+                                          Stroke="#64748B" StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                </Canvas>
+                            </Viewbox>
                             <TextBlock x:Name="ToolGlyph" Grid.Column="0" FontFamily="Segoe MDL2 Assets"
                                        Text="{Binding Tag.Glyph, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=''}"
-                                       FontSize="12" Foreground="#64748B" VerticalAlignment="Center" />
+                                       FontSize="12" Foreground="#64748B" VerticalAlignment="Center" Visibility="Collapsed" />
                             <Image x:Name="ToolIcon" Grid.Column="0"
                                    Source="{Binding Tag.IconSource, RelativeSource={RelativeSource TemplatedParent}, FallbackValue={x:Null}}"
-                                   Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Left" />
+                                   Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Left" Visibility="Collapsed" />
                             <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" Margin="2,0,12,0" />
                             <TextBlock Grid.Column="2" Text="{Binding Tag.Category, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=''}"
                                        FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center" Visibility="Collapsed" />
@@ -36,14 +44,18 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="CheckGlyph" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="ToolVector" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="ToolGlyph" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="ToolIcon" Property="Visibility" Value="Collapsed" />
                         </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="#EFF6FF" />
+                            <Setter TargetName="ToolVectorPath" Property="Stroke" Value="#1D4ED8" />
                             <Setter Property="Foreground" Value="#1D4ED8" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="#94A3B8" />
+                            <Setter TargetName="ToolVectorPath" Property="Stroke" Value="#CBD5E1" />
                             <Setter Property="Cursor" Value="No" />
                         </Trigger>
                     </ControlTemplate.Triggers>

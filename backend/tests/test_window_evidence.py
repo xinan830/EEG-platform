@@ -31,7 +31,7 @@ def test_rbp_evidence_deduplicates_identical_quality_projection_and_restores_pub
     }
 
     encoded = encode_window_evidence(
-        [SimpleNamespace(evidence=evidence)], algorithm_id="rbp",
+        [SimpleNamespace(evidence=evidence)], compact_spectral_evidence=True,
     )
     decoded = decode_window_evidence(encoded)[0]
 
@@ -51,7 +51,7 @@ def test_rbp_psd_is_stored_as_numeric_matrix_and_restores_non_finite_values_as_n
     }
 
     encoded = encode_window_evidence_arrays(
-        [SimpleNamespace(evidence=evidence)], algorithm_id="rbp",
+        [SimpleNamespace(evidence=evidence)], compact_spectral_evidence=True,
     )
 
     assert encoded["__window_evidence_psd"].shape == (1, 3)
@@ -74,7 +74,7 @@ def test_compact_rbp_evidence_requires_its_psd_matrix():
             "channel_quality": channels,
             "quality": {"by_channel": channels},
         },
-    })], algorithm_id="rbp")
+    })], compact_spectral_evidence=True)
 
     with pytest.raises(ValueError, match="missing its PSD row"):
         decode_window_evidence(encoded["window_evidence_json"])
@@ -83,7 +83,7 @@ def test_compact_rbp_evidence_requires_its_psd_matrix():
 def test_rbp_psd_compaction_does_not_depend_on_quality_projection_shape():
     evidence = {"spectral_evidence": {"psd_uV2_per_hz": [3.0, 4.0]}}
     encoded = encode_window_evidence_arrays(
-        [SimpleNamespace(evidence=evidence)], algorithm_id="rbp",
+        [SimpleNamespace(evidence=evidence)], compact_spectral_evidence=True,
     )
 
     assert b"psd_uV2_per_hz" not in encoded["window_evidence_json"][0]

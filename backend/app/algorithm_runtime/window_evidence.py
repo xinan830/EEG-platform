@@ -21,20 +21,20 @@ def _encode_one_evidence(evidence: Any) -> bytes:
         return _EVIDENCE_ENCODER.encode(evidence).encode("utf-8")
 
 
-def encode_window_evidence(windows: Iterable[Any], *, algorithm_id: str | None = None) -> np.ndarray:
-    """Store compact UTF-8 JSON rows; RBP's identical quality projections are stored once."""
+def encode_window_evidence(windows: Iterable[Any], *, compact_spectral_evidence: bool = False) -> np.ndarray:
+    """Store compact UTF-8 JSON rows; callers opt into spectral evidence deduplication."""
     return np.asarray([
-        _encode_one_evidence(_compact_rbp_evidence(window.evidence) if algorithm_id == "rbp" else window.evidence)
+        _encode_one_evidence(_compact_rbp_evidence(window.evidence) if compact_spectral_evidence else window.evidence)
         for window in windows
     ])
 
 
 def encode_window_evidence_arrays(
-    windows: Iterable[Any], *, algorithm_id: str | None = None,
+    windows: Iterable[Any], *, compact_spectral_evidence: bool = False,
 ) -> dict[str, np.ndarray]:
-    """Keep RBP's per-window PSD as a numeric matrix instead of formatting it into JSON."""
+    """Keep per-window PSD as a numeric matrix when the algorithm declares compact storage."""
     items = list(windows)
-    if algorithm_id == "rbp" and items:
+    if compact_spectral_evidence and items:
         rows: list[bytes] = []
         spectra: list[list[float]] = []
         for window in items:
@@ -52,7 +52,7 @@ def encode_window_evidence_arrays(
                     "window_evidence_json": np.asarray(rows),
                     _RBP_SPECTRUM_ARRAY: np.asarray(spectra, dtype=np.float64),
                 }
-    return {"window_evidence_json": encode_window_evidence(items, algorithm_id=algorithm_id)}
+    return {"window_evidence_json": encode_window_evidence(items, compact_spectral_evidence=compact_spectral_evidence)}
 
 
 def decode_window_evidence(value: Any, psd_values: Any = None) -> list[dict[str, Any]]:

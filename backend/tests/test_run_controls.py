@@ -215,3 +215,67 @@ def test_worker_restores_native_limits_after_delayed_exit(monkeypatch):
         release.set()
         worker.stop()
     assert restored.is_set()
+
+
+def test_worker_partial_start_failure_drains_first_lane(monkeypatch):
+    original = threading.Thread.start
+
+    def start(thread):
+        if thread.name == "analysis-batch-worker":
+            raise RuntimeError("second lane")
+        return original(thread)
+
+    class Queue:
+        def process_next(self, lane):
+            return None
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    worker = RunWorker(Queue())
+    with pytest.raises(RuntimeError, match="second lane"):
+        worker.start()
+    assert not any(t.is_alive() for t in worker._threads)
+    assert worker._native_limits is None
+
+
+def test_stop_waits_for_noninterruptible_work_before_return():
+    entered, release, stopped = threading.Event(), threading.Event(), threading.Event()
+
+    class Queue:
+        def process_next(self, lane):
+            if lane == "interactive":
+                entered.set()
+                release.wait(6)
+            return None
+
+    worker = RunWorker(Queue())
+    worker.start()
+    assert entered.wait(2)
+
+    def stop():
+        worker.stop()
+        stopped.set()
+
+    thread = threading.Thread(target=stop)
+    thread.start()
+    try:
+        assert not stopped.wait(2.2)
+    finally:
+        release.set()
+        thread.join(3)
+    assert stopped.is_set() and all(not t.is_alive() for t in worker._threads)
+
+
+def test_stop_during_write_cleans_unpublished_artifact(tmp_path, monkeypatch):
+    queue, recording_id = _queue(tmp_path)
+    run = queue.enqueue(_request(recording_id))
+    original = queue.base.artifacts.write_npz
+
+    def stop_at_commit(*args, **kwargs):
+        artifact = original(*args, **kwargs)
+        queue.worker_stop.set()
+        return artifact
+
+    monkeypatch.setattr(queue.base.artifacts, "write_npz", stop_at_commit)
+    assert queue.process_next().status is RunStatus.CANCELLED
+    assert not queue.list_artifacts(run.run_id)
+    assert not list((tmp_path / "artifacts").rglob("*.npz"))

@@ -287,7 +287,7 @@ def estimate_spectrogram(data: np.ndarray, sfreq: float, *, low_hz: float = 1.0,
 
 def estimate_spectrogram_with_quality(data: np.ndarray, sfreq: float, *, low_hz: float = 1.0, high_hz: float = 30.0) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[dict[str, object]]]:
     """Return spectrogram power and one quality record for every time window."""
-    from .annotated_spectral import _evaluate_segment_quality_batch
+    from .spectral_segment_quality import _evaluate_segment_quality_batch
 
     values = np.asarray(data, dtype=float)
     segment_samples = int(round(4.0 * sfreq))

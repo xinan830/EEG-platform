@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from app.scientific.primitives.spectral import band_power
+from app.scientific.primitives import band_power
 from .amplitude import band_rms_uv
 from .official import RBP_BANDS
 

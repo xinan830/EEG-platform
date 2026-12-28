@@ -1,18 +1,15 @@
 """Cooperative cancellation crossing PAC HTTP, preparation and scientific workers."""
 
 from concurrent.futures import CancelledError
-from threading import Event
+from app.scientific.contracts.analysis_execution import ResearchAnalysisExecutionControl
 
 
-class PacExecutionControl:
+class PacExecutionControl(ResearchAnalysisExecutionControl):
     """One request owns cancellation; no hidden fitting or detached worker continues."""
 
     def __init__(self, request_id: str | None = None) -> None:
+        super().__init__()
         self.request_id = request_id
-        self._cancelled = Event()
-
-    def cancel(self) -> None:
-        self._cancelled.set()
 
     def check_cancelled(self) -> None:
         if self._cancelled.is_set():

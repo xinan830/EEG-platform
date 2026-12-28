@@ -45,7 +45,7 @@ public sealed partial class AcquisitionWorkspaceViewModel : ObservableObject, IA
         MontageProfileStore? montageStore = null)
     {
         var resolvedSettingsStore = settingsStore ?? new LocalAcquisitionSettingsStore();
-        this.deviceSession = deviceSession ?? new DeviceSessionManager(runtime ?? new ConfiguredAcquisitionRuntime());
+        this.deviceSession = deviceSession ?? new DeviceSessionManager(runtime ?? new ConfiguredAcquisitionRuntime(montageStore: montageStore));
         this.runtime = this.deviceSession.Runtime;
         if (runtime is not null && !ReferenceEquals(runtime, this.runtime))
         {

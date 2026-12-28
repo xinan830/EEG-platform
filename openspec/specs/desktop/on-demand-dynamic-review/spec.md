@@ -92,7 +92,11 @@ The recording Review Theta/Beta panel SHALL expose Standard and IAF-relative mod
 - **AND** it does not display a partial numeric ratio
 
 ### Requirement: Show the actual analysis range on PSD and RBP Review visualizations
-The data Review PSD spectrum and topomap, and the RBP history charts and topomap, SHALL show the current visualization's actual analysis start and end times in seconds at the lower-left. The displayed range SHALL come from the corresponding backend result response. If that response does not provide a valid range, the visualization SHALL show an unavailable state rather than infer a range from the playback cursor or display history, and it SHALL not show a stale successful result as the target result.
+The data Review PSD spectrum and topomap, and the RBP history charts and topomap, SHALL show the current visualization's actual analysis start and end times in seconds at the lower-left. The displayed range SHALL come from the corresponding backend result response.
+
+#### Scenario: Handle missing timing
+- **WHEN** the response omits a valid time range
+- **THEN** If that response does not provide a valid range, the visualization SHALL show an unavailable state rather than infer a range from the playback cursor or display history, and it SHALL not show a stale successful result as the target result.
 
 #### Scenario: Display a PSD spectrum range
 - **WHEN** a PSD dynamic-window response with an actual start and end is rendered as a spectrum

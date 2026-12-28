@@ -7,7 +7,7 @@ import numpy as np
 from scipy.special import expit
 
 from app.scientific.individualized_state import IndividualizedMetricState, LogEmaState, StabilityState
-from app.scientific.primitives.aperiodic import fit_aperiodic
+from app.scientific.primitives import fit_aperiodic
 from .spectrum import EPSILON, ROLES, MetricSpectra, band_power, bands
 
 

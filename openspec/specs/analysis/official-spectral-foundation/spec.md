@@ -1,7 +1,8 @@
 # analysis/official-spectral-foundation Specification
 
 ## Purpose
-TBD - created by archiving change add-official-spectral-foundation. Update Purpose after archive.
+Provide common spectral estimation, frequency and unit conventions for official algorithms.
+
 ## Requirements
 ### Requirement: Provide an explicit SI-unit real FFT primitive
 

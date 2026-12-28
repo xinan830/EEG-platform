@@ -1,7 +1,8 @@
 # analysis/results-export Specification
 
 ## Purpose
-TBD - created by archiving change add-results-validation-and-export. Update Purpose after archive.
+Export scientific results with enough context to interpret the data outside the application.
+
 ## Requirements
 ### Requirement: Export a reproducible result package
 

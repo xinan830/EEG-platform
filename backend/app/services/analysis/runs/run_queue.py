@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import json
 import logging
+from threading import Event
 import time
 from typing import Any
 from uuid import uuid4
@@ -63,6 +64,7 @@ class PersistentRunQueue:
         self._offline_window_reuse = OfflineWindowReuse(database_path, artifacts_dir)
         self.compute_coordinator = compute_coordinator or ScientificComputeCoordinator()
         self._cancelled_runs: set[str] = set()
+        self.worker_stop = Event()
         self.repository.recover_interrupted()
         self._offline_window_reuse.repository.recover_orphaned_full_producers()
 
@@ -121,6 +123,8 @@ class PersistentRunQueue:
         return created
 
     def process_next(self, lane: str | None = None) -> AnalysisRun | None:
+        if self.worker_stop.is_set():
+            return None
         run = self.repository.claim_next_queued(lane)
         if run is None:
             return None
@@ -153,7 +157,7 @@ class PersistentRunQueue:
                     run=run, resolved=resolved, registry=self.base.algorithm_runtime_registry,
                     source_sha256=recording.source_sha256 or ""),
                 compute_coordinator=self.compute_coordinator,
-                fast_is_cancelled=lambda: run.run_id in self._cancelled_runs,
+                fast_is_cancelled=lambda: self.worker_stop.is_set() or run.run_id in self._cancelled_runs,
             )
             resolved["execution_context"] = execution_context
             cached = self.repository.find_completed_cache(run.cache_key, run.project_id)
@@ -174,6 +178,7 @@ class PersistentRunQueue:
                 self.base.algorithm_runtime_registry, run, recording, resolved, result, execution_context, total,
             )
             stage_timings_ms["coverage_validation"] = _elapsed_ms(stage_started)
+            execution_context.check_cancelled(force=True)
             stage_started = time.perf_counter()
             published_windows = self._offline_window_reuse.publish_full_windows(run=run, resolved=resolved, registry=self.base.algorithm_runtime_registry, source_sha256=recording.source_sha256 or "", result=result, arrays=arrays)
             stage_timings_ms["full_window_publish"] = _elapsed_ms(stage_started)
@@ -218,10 +223,13 @@ class PersistentRunQueue:
             self.base.artifacts.verify(artifact)
             stage_timings_ms["artifact_verify"] = _elapsed_ms(stage_started)
             stage_started = time.perf_counter()
-            final = self.repository.update_status(
-                run.run_id, RunStatus.COMPLETED, actual_range=resolved["actual_range"],
-                result_summary={**result, "artifacts": [artifact.model_dump(mode="json")]},
-            )
+            if self.worker_stop.is_set():
+                final = self.repository.update_status(run.run_id, RunStatus.CANCELLED, actual_range=actual_range)
+            else:
+                final = self.repository.update_status(
+                    run.run_id, RunStatus.COMPLETED, actual_range=resolved["actual_range"],
+                    result_summary={**result, "artifacts": [artifact.model_dump(mode="json")]},
+                )
             stage_timings_ms["status_persist"] = _elapsed_ms(stage_started)
             if final.status is RunStatus.CANCELLED:
                 self.base.artifacts.discard_cancelled_write(artifact)
@@ -305,6 +313,8 @@ class PersistentRunQueue:
         return self.repository.list_artifacts(self.base.resolve_artifact_source_run_id(run_id))
 
     def _is_cancelled(self, run_id: str) -> bool:
+        if self.worker_stop.is_set():
+            return True
         current = self.get(run_id)
         return current.cancel_requested or current.status is RunStatus.CANCELLED
 

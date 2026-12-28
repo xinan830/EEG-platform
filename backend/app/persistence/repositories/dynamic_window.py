@@ -16,8 +16,8 @@ from uuid import uuid4
 from app.core.config import DATABASE_PATH
 from app.persistence import connect_database, migrate_database
 from app.persistence.clock import utc_now
-from app.algorithm_runtime.on_demand import DynamicWindowIdentity, OnDemandWindowState
-from app.algorithm_runtime.on_demand_lifecycle import TERMINAL_WINDOW_STATES, require_transition
+from app.core.dynamic_window import DynamicWindowIdentity, OnDemandWindowState
+from app.core.dynamic_window import TERMINAL_WINDOW_STATES, require_transition
 from .dynamic_attempt import DynamicAttemptRepositoryMixin
 from .dynamic_records import DynamicSessionRecord, DynamicWindowRecord, DynamicSubscriptionRecord
 

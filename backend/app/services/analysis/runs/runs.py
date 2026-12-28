@@ -8,8 +8,8 @@ from uuid import uuid4
 
 
 from app.core.config import ARTIFACTS_DIR, DATABASE_PATH
+from app.scientific.contracts.preprocessing_identity import with_offline_preprocessing
 from app.core.provenance import (
-    with_offline_preprocessing,
     execution_environment,
     implementation_version,
     sha256_json,

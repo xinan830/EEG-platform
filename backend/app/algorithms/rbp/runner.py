@@ -133,6 +133,7 @@ class RbpAlgorithm(RbpWindowCapability):
             requested_range={"start_s": config.start_s, "end_s": config.end_s},
             actual_range={"start_s": frames[0].window_start_s, "end_s": frames[-1].window_end_s} if frames else None,
             quality="clean" if windows and all(window.quality == "clean" for window in windows) else "partial",
+            compact_spectral_window_evidence=True,
             evidence={"extensions": {
                 "channel_order": {"channels": list(inputs.channels)},
                 "window_channel_failures": {"by_window": per_window_failures},
@@ -259,6 +260,7 @@ class RbpAlgorithm(RbpWindowCapability):
             requested_range={"start_s": config.start_s, "end_s": config.end_s},
             actual_range={"start_s": frames[0].window_start_s, "end_s": frames[-1].window_end_s},
             quality="clean" if all(w.quality == "clean" for w in final_windows) else "partial",
+            compact_spectral_window_evidence=True,
             evidence={"extensions": {
                 "channel_order": {"channels": list(inputs.channels)},
                 "window_channel_failures": {"by_window": per_window_failures},

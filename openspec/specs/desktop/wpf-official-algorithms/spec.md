@@ -1,7 +1,8 @@
 # desktop/wpf-official-algorithms Specification
 
 ## Purpose
-TBD - created by archiving change integrate-official-algorithms-into-wpf-client. Update Purpose after archive.
+Connect desktop analysis controls and displays to official algorithm contracts.
+
 ## Requirements
 ### Requirement: Register a completed WPF recording before analysis
 
@@ -46,12 +47,12 @@ The WPF algorithm-detail workspace SHALL submit an official Run only for a succe
 registered Recording and SHALL include the selected algorithm ID, exact scientific version,
 explicit source channel roles, its selected historical analysis montage identity, exact
 analysis output channels and order, requested range, mode, and validated parameter values.
-Every recording-review algorithm panel SHALL build requests from one captured revision of its
-workspace's shared montage selection; panels SHALL NOT maintain separate montage selections.
-In both workspaces, montage identity and output mapping SHALL be part of scientific request
-identity and SHALL NOT be inferred from waveform output. Explicit current compatible profiles
-SHALL be validated and persisted as immutable snapshots before selection; provenance SHALL
-distinguish acquisition from analysis snapshots.
+
+#### Scenario: Trace review input selection
+- **WHEN** a recording panel builds an analysis request
+- **THEN** Every recording-review algorithm panel SHALL build requests from one captured revision of its workspace's shared montage selection; panels SHALL NOT maintain separate montage selections.
+- **AND** In both workspaces, montage identity and output mapping SHALL be part of scientific request identity and SHALL NOT be inferred from waveform output.
+- **AND** Explicit current compatible profiles SHALL be validated and persisted as immutable snapshots before selection; provenance SHALL distinguish acquisition from analysis snapshots.
 
 #### Scenario: Submit a Run using the current review-workspace selection
 
@@ -222,9 +223,11 @@ from the active session for chart projection until that session is reset or
 closed. History retention SHALL NOT use a fixed window-count limit. Duplicate
 windows SHALL be replaced by identity, late recovered windows SHALL update
 their actual time positions, and unavailable windows and delivery gaps SHALL
-remain explicit. A panel-open time filter MAY hide earlier points from Review
-presentation, but SHALL NOT discard accepted history needed by the active
-session.
+remain explicit.
+
+#### Scenario: Filter visible history
+- **WHEN** an active TNK chart uses the panel-open time
+- **THEN** A panel-open time filter MAY hide earlier points from Review presentation, but SHALL NOT discard accepted history needed by the active session.
 
 #### Scenario: Playback continues beyond the former history limit
 

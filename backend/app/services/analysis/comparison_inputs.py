@@ -3,10 +3,10 @@ import hashlib
 
 import numpy as np
 
-from app.core.recording_time import floor_sample
 from app.models.connectivity import ConnectivityWindowRequest
 from app.models.specparam_panel import SpecparamAnalyzeRequest
 from app.models.source_localization import SourceLocalizationRequest
+from app.scientific.contracts import SampleRange
 from app.scientific.contracts.preprocessing import OfflinePreprocessingSpec, ScientificFilterSpec
 from app.scientific.primitives import (
     DEFAULT_SPECTRAL_GATEWAY, MIN_CORTICAL_CHANNELS, NON_CORTICAL_CHANNEL_KEYS,
@@ -17,7 +17,8 @@ from app.services.recordings.recording_channel_roles import source_channel_ident
 from .envelope_execution import EnvelopeAnalysisExecutionControl
 from .shared_spectrum import shared_spectrum
 from .montage_formula_validation import index_montage_formulas, validate_common_reference_group
-from .source_localization_bands import SOURCE_LOCALIZATION_BAND_PRESETS, build_window_artifact_mask
+from app.scientific.contracts.source_bands import SOURCE_LOCALIZATION_BAND_PRESETS
+from app.scientific.primitives import build_window_artifact_mask
 
 
 def resolve_comparison_channels(recordings, rec, side, provenance):
@@ -114,7 +115,8 @@ def welch(recordings, prep, side, *, target=None, check=None):
                                        notch_hz=side.notch_hz, preprocessing_spec=spec,
                                        execution_context=EnvelopeAnalysisExecutionControl(check) if check else None)
     rate = float(prepared.sfreq)
-    start, stop = floor_sample(side.start_s, rate), round(side.end_s * rate)
+    sample_range = SampleRange.from_seconds(side.start_s, side.end_s, rate)
+    start, stop = sample_range.start_sample, sample_range.end_sample
     if stop > len(prepared.data) or stop <= start:
         raise ValueError("有效样本范围与冻结窗口不匹配")
     indices = selected_indices(prepared.channel_names, side.channel_names)

@@ -9,10 +9,8 @@ from app.models.individual_source import IndividualSourceRequest
 from app.models.source_localization import SourceLocalizationRequest
 from app.scientific.primitives import SourceLocalizationUnavailableError
 from app.services.preprocessing.analysis_preprocess_cache import PreprocessedRecording
-from .source_localization_bands import (
-    BandQualityPolicy, ResolvedFrequencyBand, build_padded_valid_mask, build_window_artifact_mask,
-    compute_band_quality_policy, resolve_frequency_band,
-)
+from app.scientific.contracts.source_bands import BandQualityPolicy, ResolvedFrequencyBand, resolve_frequency_band
+from app.scientific.primitives import build_padded_valid_mask, build_window_artifact_mask, compute_band_quality_policy
 from .source_localization_sampling import SampledSourceWindow, compute_resampling_ratio, validate_and_slice_window
 
 MIN_CLEAN_SAMPLE_RATIO = 0.20

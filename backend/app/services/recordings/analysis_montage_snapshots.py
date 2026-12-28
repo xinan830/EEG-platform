@@ -11,7 +11,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.persistence import connect_database
+from app.persistence.repositories.analysis_montage_snapshot import AnalysisMontageSnapshotRepository
 from app.core.performance_trace import current_performance_trace, measure_performance
 from app.services.recordings.acquisition_analysis_signals import (
     AcquisitionSignalView, _catalogue_entry, _catalogue_projection_key, _field,
@@ -25,6 +25,7 @@ class AnalysisMontageSnapshots:
 
     def __init__(self, database_path: Path):
         self.database_path = database_path
+        self._repo = AnalysisMontageSnapshotRepository(database_path)
         self._resolved_views: OrderedDict[tuple[str, str, str, str], AcquisitionSignalView] = OrderedDict()
         self._cache_lock = threading.Lock()
         self._resolved_view_limit = 32
@@ -60,12 +61,7 @@ class AnalysisMontageSnapshots:
 
     def save(self, recording_id: str, pending: list[tuple[str, str, str, str]]) -> None:
         rows = [(recording_id, *item) for item in pending]
-        with connect_database(self.database_path, foreign_keys=True) as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            connection.executemany(
-                "INSERT OR IGNORE INTO analysis_montage_snapshots VALUES (?, ?, ?, ?, ?)", rows,
-            )
-            connection.commit()
+        self._repo.save_batch(rows)
 
     @staticmethod
     def _same_projection(view: AcquisitionSignalView, entry: dict) -> bool:
@@ -79,11 +75,7 @@ class AnalysisMontageSnapshots:
     def resolve(self, recording_id: str, directory: str | Path, montage_id: str | None) -> AcquisitionSignalView:
         if not montage_id:
             return read_acquisition_signal_view(directory, montage_id)
-        with connect_database(self.database_path) as connection:
-            row = connection.execute(
-                "SELECT * FROM analysis_montage_snapshots WHERE recording_id = ? AND snapshot_id = ?",
-                (recording_id, montage_id),
-            ).fetchone()
+        row = self._repo.get(recording_id, montage_id)
         if row is None:
             return read_acquisition_signal_view(directory, montage_id)
         manifest_digest = hashlib.sha256((Path(directory) / "manifest.json").read_bytes()).hexdigest()
@@ -122,11 +114,7 @@ class AnalysisMontageSnapshots:
     @measure_performance("montage_catalogue")
     def catalogue(self, recording_id: str, directory: str | Path) -> tuple[dict, ...]:
         """Read captured and saved choices once per complete, verified identity."""
-        with connect_database(self.database_path) as connection:
-            rows = connection.execute(
-                "SELECT * FROM analysis_montage_snapshots WHERE recording_id = ? ORDER BY created_at, snapshot_id",
-                (recording_id,),
-            ).fetchall()
+        rows = self._repo.list_for_recording(recording_id)
         trace = current_performance_trace()
         if trace is not None:
             trace.increment("montage_snapshot_rows", len(rows))

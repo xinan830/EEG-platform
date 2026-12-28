@@ -1,7 +1,8 @@
 # analysis/offline-stft-scientific-cache Specification
 
 ## Purpose
-TBD - created by archiving change share-stft-offline-scientific-window-identity. Update Purpose after archive.
+Identify reusable STFT computations while preserving their scientific parameters and time axes.
+
 ## Requirements
 ### Requirement: Normalize STFT inner time coordinates
 

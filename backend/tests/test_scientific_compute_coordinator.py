@@ -219,3 +219,48 @@ def test_batch_grant_resets_burst_even_with_another_slot_active():
             assert gate.snapshot()["active"] == 2
     assert gate.snapshot()["interactive_since_batch"] == 1
     assert gate.snapshot()["metrics"]["waited"] == {"batch": 0, "interactive": 0}
+
+
+def test_exception_releases_slot_and_close_is_idempotent():
+    import pytest
+
+    gate = ScientificComputeCoordinator(max_active=1, wait_poll_s=0.005)
+    with pytest.raises(RuntimeError, match="boom"):
+        with gate.acquire("interactive"):
+            assert gate.snapshot()["active"] == 1
+            raise RuntimeError("boom")
+    assert gate.snapshot()["active"] == 0
+    with gate.acquire("batch"):
+        assert gate.snapshot()["active"] == 1
+    gate.close()
+    gate.close()
+    assert gate.snapshot()["closed"] is True
+    with pytest.raises(ScientificComputeCoordinatorClosed):
+        gate.acquire("interactive")
+
+
+def test_waiting_acquire_cancel_does_not_affect_holder():
+    gate = ScientificComputeCoordinator(max_active=1, wait_poll_s=0.005)
+    holder = gate.acquire("batch")
+    cancelled = threading.Event()
+    errors: list[BaseException] = []
+
+    class Cancelled(Exception):
+        pass
+
+    def waiter() -> None:
+        try:
+            gate.acquire("interactive", check_cancelled=lambda: (_ for _ in ()).throw(Cancelled()) if cancelled.is_set() else None)
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=waiter)
+    thread.start()
+    time.sleep(0.02)
+    cancelled.set()
+    thread.join(timeout=1.0)
+    assert not thread.is_alive()
+    assert len(errors) == 1 and isinstance(errors[0], Cancelled)
+    assert gate.snapshot()["active"] == 1
+    holder.release()
+    assert gate.snapshot()["active"] == 0

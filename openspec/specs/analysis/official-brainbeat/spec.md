@@ -1,7 +1,8 @@
 # analysis/official-brainbeat Specification
 
 ## Purpose
-TBD - created by archiving change add-official-brainbeat. Update Purpose after archive.
+Describe the inputs, metrics and presentation of official BrainBeat analysis.
+
 ## Requirements
 ### Requirement: Brainbeat is a runnable official AnalysisRun algorithm
 The backend SHALL expose Brainbeat as a runnable official algorithm for static

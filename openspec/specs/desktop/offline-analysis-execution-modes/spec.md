@@ -1,7 +1,8 @@
 # desktop/offline-analysis-execution-modes Specification
 
 ## Purpose
-TBD - created by archiving change unify-offline-analysis-execution-modes. Update Purpose after archive.
+Distinguish the available offline execution modes and the conditions for using each.
+
 ## Requirements
 ### Requirement: Offer explicit offline execution strategies
 

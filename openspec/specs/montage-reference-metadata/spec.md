@@ -1,7 +1,8 @@
 # montage-reference-metadata Specification
 
 ## Purpose
-TBD - created by archiving change centralize-montage-reference-metadata. Update Purpose after archive.
+Record the reference information needed to interpret and reproduce channel formulas.
+
 ## Requirements
 ### Requirement: Shared recording montage metadata interpretation
 

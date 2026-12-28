@@ -7,6 +7,7 @@ from typing import Any, Callable, Sequence
 
 import numpy as np
 from .quality_spectrum import advisory_spectrum, band_ratio, finite_spectrum, line_metrics, window_line_metrics
+from .quality_comparison import paired_changes, rms_uv
 
 from app.scientific.primitives.signal_quality_dictionary import (
     BRIDGING_CORR_THRESHOLD,
@@ -115,6 +116,12 @@ def evaluate_channel_quality(
     win_n = max(1, int(round(window_s * rate)))
     step_n = max(1, int(round(step_s * rate)))
     lines = window_line_metrics(raw, rate, win_n, step_n)
+    proc_reason = ("NO_PROCESSED_COMPARISON" if proc is None else
+                   "LOWPASS_TRUNCATES_LINE_BAND" if processed_lowpass_hz is not None and processed_lowpass_hz < 54
+                   else None)
+    after_lines = None if proc_reason else window_line_metrics(
+        np.where(common_valid, proc, np.nan), rate, win_n, step_n)
+    proc_flat_count = proc_window_count = 0
 
     cells: list[dict[str, Any]] = []
     flat_count = 0
@@ -141,11 +148,20 @@ def evaluate_channel_quality(
             if raw_ptp is not None and raw_ptp > max_ptp_raw:
                 max_ptp_raw = raw_ptp
 
-        proc_ptp: float | None = None
+        proc_ptp = proc_flat = proc_rms = None
+        after_db, after_reason = (None, proc_reason) if after_lines is None else next(after_lines)
+        common = common_valid[s:e]
+        delta_rms, delta_ptp = paired_changes(seg_raw, None if proc is None else proc[s:e], common)
+        comparison_reason = ("NO_PROCESSED_COMPARISON" if proc is None else
+                             "INSUFFICIENT_SAMPLES" if delta_rms is None else None)
         if proc is not None:
             seg_p = proc[s:e]
             seg_pm = seg_p[proc_valid[s:e]]
             if seg_pm.size >= 2:
+                proc_rms = rms_uv(seg_pm)
+                proc_flat = bool(np.std(seg_pm) * 1e6 < FLATLINE_STD_THRESHOLD_UV)
+                proc_flat_count += int(proc_flat)
+                proc_window_count += 1
                 proc_ptp = float((np.max(seg_pm) - np.min(seg_pm)) * 1e6)
                 if max_ptp_proc is None or proc_ptp > max_ptp_proc:
                     max_ptp_proc = proc_ptp
@@ -170,11 +186,27 @@ def evaluate_channel_quality(
             "end_s": round((start_sample + e) / rate, 6),
             "coverage_ratio": round(seg_cov, 6),
             "missing_ratio": round(seg_miss, 6),
-            "flatline": is_flat,
+            "flatline": is_flat if seg_raw_f.size >= 2 else None,
+            "coverage_delta_pp": (seg_cov - (1 - seg_miss)) * 100,
             "raw_ptp_uv": round(raw_ptp, 4) if raw_ptp is not None else None,
             "processed_ptp_uv": round(proc_ptp, 4) if proc_ptp is not None else None,
             "raw_line_noise_db": round(line_db, 4) if line_db is not None else None,
             "raw_line_noise_reason": line_reason,
+            "processed_line_noise_db": round(after_db, 4) if after_db is not None else None,
+            "processed_line_noise_reason": after_reason,
+            "line_noise_delta_db": round(after_db - line_db, 4)
+            if after_db is not None and line_db is not None else None,
+            "raw_rms_uv": rms_uv(seg_raw_f),
+            "processed_rms_uv": proc_rms,
+            "rms_delta_uv": delta_rms,
+            "ptp_delta_uv": delta_ptp,
+            "comparison_reason": comparison_reason,
+            "processed_flatline": proc_flat,
+            "processed_missing_ratio": float(np.mean(~proc_finite[s:e] & ~rej_mask[s:e])) if proc is not None else None,
+            "rejected_ratio": float(np.mean(rej_mask[s:e] & raw_finite[s:e])),
+            "raw_valid_samples": int(seg_raw_f.size),
+            "processed_valid_samples": int(np.count_nonzero(proc_valid[s:e])),
+            "common_valid_samples": int(np.count_nonzero(common)),
             "flags": flags,
         })
 
@@ -194,7 +226,7 @@ def evaluate_channel_quality(
             )
     else:
         proc_line_db, proc_line_reason = None, "NO_PROCESSED_COMPARISON"
-        raw_common_line_db = raw_line_db
+        raw_common_line_db = None
 
     spectrum = advisory_spectrum(raw, rate)
     emg_ratio, emg_reason = band_ratio(spectrum, rate, (30.0, 45.0), (1.0, 45.0))
@@ -202,6 +234,13 @@ def evaluate_channel_quality(
     eog_note = None if has_dedicated_eog else "缺少独立 EOG 参考通道，仅基于本导低频占比提示"
 
     summary = {
+        "raw_rms_uv": rms_uv(raw[raw_valid]),
+        "processed_missing_ratio": float(np.mean(~proc_finite & ~rej_mask)) if proc is not None else None,
+        "rejected_ratio": rejected_n / max(1, n),
+        "processed_rms_uv": rms_uv(proc[proc_valid]) if proc is not None else None,
+        "rms_delta_uv": paired_changes(raw, proc, common_valid)[0],
+        "raw_common_line_noise_db": raw_common_line_db,
+        "processed_flatline_ratio": proc_flat_count / proc_window_count if proc_window_count else None,
         "raw_available_samples": raw_avail_n,
         "missing_samples": missing_n,
         "rejected_samples": rejected_n,

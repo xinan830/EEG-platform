@@ -1,7 +1,8 @@
 # desktop/review-algorithm-link Specification
 
 ## Purpose
-TBD - created by archiving change link-offline-review-psd. Update Purpose after archive.
+Coordinate analysis panels around a shared recording interval and cursor policy.
+
 ## Requirements
 ### Requirement: Review owns the only playback cursor
 Offline analysis panels SHALL consume the recording-relative review cursor.
@@ -50,8 +51,11 @@ when its result integrity is valid, observe compatible queued/running work, or
 create new work when no eligible Run exists. Execution failure or cancellation
 SHALL permit explicit retry with a new request identity. Scientific fingerprints
 SHALL exclude display montage, cursor, playback rate and display-only processing
-state. Shared high-pass, low-pass and notch values SHALL be captured as scientific
-configuration when the user applies analysis, and included in its fingerprint.
+state.
+
+#### Scenario: Capture shared filters
+- **WHEN** review resolves a compatible run
+- **THEN** Shared high-pass, low-pass and notch values SHALL be captured as scientific configuration when the user applies analysis, and included in its fingerprint.
 
 #### Scenario: Reopen the same configured panel
 - **WHEN** the same recording and scientific configuration have a verified completed Run
@@ -78,7 +82,12 @@ mouse release for all updates or submit a result request for every render tick.
 - **THEN** no additional window HTTP read or scientific Run is created.
 
 ### Requirement: Preserve review time across scientific configuration changes
-Changing the applied PSD channel set or scientific parameters SHALL preserve review position and playback state while creating a new configuration revision. The PSD configuration SHALL capture an immutable ordered analysis channel set and montage identity. Display channel selection and PSD frequency-bin selection SHALL be presentation state over the current result and SHALL NOT create a new Run. Display montage and filtered display samples SHALL remain separate from scientific inputs. The workspace SHALL own shared filter values and analysis window settings; PSD SHALL compute from the configured analysis recording inputs using its declared preprocessing contract.
+Changing the applied PSD channel set or scientific parameters SHALL preserve review position and playback state while creating a new configuration revision. The PSD configuration SHALL capture an immutable ordered analysis channel set and montage identity. Display channel selection and PSD frequency-bin selection SHALL be presentation state over the current result and SHALL NOT create a new Run.
+
+#### Scenario: Separate display and scientific changes
+- **WHEN** review updates analysis settings
+- **THEN** Display montage and filtered display samples SHALL remain separate from scientific inputs.
+- **AND** The workspace SHALL own shared filter values and analysis window settings; PSD SHALL compute from the configured analysis recording inputs using its declared preprocessing contract.
 
 #### Scenario: Edit shared settings while a Run is being prepared
 - **WHEN** shared filters or analysis window length change while old work is pending
@@ -127,20 +136,30 @@ instantiate the entire catalog workspace or implement scientific calculations.
 ### Requirement: Review exposes accepted algorithm panels through the shared lifecycle
 Review SHALL expose only algorithm panels whose current catalog entry and adapter support the declared on-demand contract. It SHALL keep one active panel, one registered recording identity, and one playback time coordinator. Each algorithm panel SHALL own its request configuration and result projection; Review SHALL NOT calculate scientific metrics or instantiate the standalone algorithm workspace.
 
-TNK SHALL use the existing ordered playback-event contract. Its five required source roles SHALL be explicitly mapped to distinct channels. Every canonical event required for state continuity SHALL be consumed in sequence, including windows earlier than the panel-open cursor. The visible chart history SHALL begin at the cursor captured when TNK opens and SHALL preserve actual backend window times, units, quality, unavailable values, and gaps.
+TNK SHALL use the existing ordered playback-event contract.
 
-Review SHALL retain every accepted TNK result window for the active delivery
-session, without a fixed window-count limit. The panel-open cursor filters the
-visible projection only; it SHALL NOT evict earlier accepted windows from the
-session history. Session reset or panel close clears that history.
+#### Scenario: Project TNK session history
+- **WHEN** the user opens TNK in Review
+- **THEN** The five TNK required source roles SHALL be explicitly mapped to distinct channels.
+- **AND** Every canonical event required for state continuity SHALL be consumed in sequence, including windows earlier than the panel-open cursor.
+- **AND** The visible chart history SHALL begin at the cursor captured when TNK opens and SHALL preserve actual backend window times, units, quality, unavailable values, and gaps.
+- **AND** Review SHALL retain every accepted TNK result window for the active delivery session, without a fixed window-count limit.
+- **AND** The panel-open cursor filters the visible projection only; it SHALL NOT evict earlier accepted windows from the session history.
+- **AND** Session reset or panel close clears that history.
 
-The Review TNK chart SHALL not render an algorithm-owned playback cursor or
-expand its time axis to the Review playback position. Its visible right edge
-SHALL follow the latest accepted result window, while the waveform remains the
-single visible owner of the shared playback cursor. The Review summary may use
-the shared cursor to select the current result and report analysis lag.
+#### Scenario: Coordinate the chart and waveform
+- **WHEN** TNK results arrive during playback
+- **THEN** The Review TNK chart SHALL not render an algorithm-owned playback cursor or expand its time axis to the Review playback position.
+- **AND** Its visible right edge SHALL follow the latest accepted result window, while the waveform remains the single visible owner of the shared playback cursor.
+- **AND** The Review summary may use the shared cursor to select the current result and report analysis lag.
 
-When TNK is active, Review SHALL dock its algorithm panel below the waveform preview. Inside that panel, Review SHALL place the selected group trend in the left algorithm column and show the composite meditation score, state-duration distribution, and recent valid metrics in a right-side summary alongside the five role-channel selectors. All nine metric-group selectors SHALL appear in one row above the trend chart and remain within the left algorithm column. Other algorithm panels SHALL retain the existing side-by-side dock. The chart, recent-valid metrics, and state-duration summary SHALL exclude results before panel open; prior windows may only seed backend state and SHALL not contribute to visible history or panel-open-relative duration totals.
+#### Scenario: Lay out the TNK panel
+- **WHEN** TNK is active in Review
+- **THEN** When TNK is active, Review SHALL dock its algorithm panel below the waveform preview.
+- **AND** Inside that panel, Review SHALL place the selected group trend in the left algorithm column and show the composite meditation score, state-duration distribution, and recent valid metrics in a right-side summary alongside the five role-channel selectors.
+- **AND** All nine metric-group selectors SHALL appear in one row above the trend chart and remain within the left algorithm column.
+- **AND** Other algorithm panels SHALL retain the existing side-by-side dock.
+- **AND** The chart, recent-valid metrics, and state-duration summary SHALL exclude results before panel open; prior windows may only seed backend state and SHALL not contribute to visible history or panel-open-relative duration totals.
 
 #### Scenario: Open TNK after playback has advanced
 - **WHEN** the user opens TNK at recording time 30 seconds
@@ -194,7 +213,15 @@ When TNK is active, Review SHALL dock its algorithm panel below the waveform pre
 - **AND** it does not fill the gap with zero or claim complete coverage.
 
 ### Requirement: Review maps one selected PSD band from the current result
-PSD Review SHALL use one channel-resolved PSD result for its spectrum and topomap. Its topomap selector SHALL list exactly Delta (1–4 Hz), Theta (4–8 Hz), Alpha (8–13 Hz), Beta (13–30 Hz), and Gamma (30–50 Hz), and SHALL bind each option to the matching canonical PSD band-mean-density field. For each channel, the backend SHALL integrate the PSD density over the exact band edges and divide by the complete band width. It SHALL retain `V^2/Hz` in the API and report the exact frequency bounds. WPF SHALL convert that value once for display as `µV²/Hz`. The map SHALL use the same current PSD window and bound montage snapshot. Selection SHALL NOT start another PSD Run, reread raw recording samples, calculate values in WPF, or use RBP band-power arrays. Review's shared time coordinator SHALL select the current eligible PSD window and prevent an obsolete response from replacing a newer cursor/window identity.
+PSD Review SHALL use one channel-resolved PSD result for its spectrum and topomap. Its topomap selector SHALL list exactly Delta (1–4 Hz), Theta (4–8 Hz), Alpha (8–13 Hz), Beta (13–30 Hz), and Gamma (30–50 Hz), and SHALL bind each option to the matching canonical PSD band-mean-density field. For each channel, the backend SHALL integrate the PSD density over the exact band edges and divide by the complete band width.
+
+#### Scenario: Map a PSD band
+- **WHEN** a user selects a PSD band in Review
+- **THEN** It SHALL retain `V^2/Hz` in the API and report the exact frequency bounds.
+- **AND** WPF SHALL convert that value once for display as `µV²/Hz`.
+- **AND** The map SHALL use the same current PSD window and bound montage snapshot.
+- **AND** Selection SHALL NOT start another PSD Run, reread raw recording samples, calculate values in WPF, or use RBP band-power arrays.
+- **AND** Review's shared time coordinator SHALL select the current eligible PSD window and prevent an obsolete response from replacing a newer cursor/window identity.
 
 #### Scenario: Select a canonical band for the current PSD window
 - **WHEN** the user selects one of the five canonical PSD bands
@@ -217,7 +244,10 @@ PSD Review SHALL use one channel-resolved PSD result for its spectrum and topoma
 
 The recording-review workspace SHALL expose PSD only when the current PSD catalog entry is runnable and declares on-demand dynamic-window support. PSD SHALL use Review's registered recording, single recording-relative playback cursor, shared analysis binding and backend window coordinator. It SHALL NOT instantiate a retired PSD-specific Review provider, read saved PSD windows through a legacy route, create a full Run per cursor update, or calculate PSD in WPF.
 
-PSD Review SHALL obtain its scientific version, default filter parameters and dynamic window/step values from the current algorithm catalog and configuration contract. It SHALL NOT duplicate those defaults independently in the desktop.
+#### Scenario: Resolve PSD defaults
+- **WHEN** Review creates an on-demand PSD request
+- **THEN** PSD Review SHALL obtain its scientific version, default filter parameters and dynamic window/step values from the current algorithm catalog and configuration contract.
+- **AND** It SHALL NOT duplicate those defaults independently in the desktop.
 
 #### Scenario: Open PSD at the current Review cursor
 
@@ -258,7 +288,12 @@ PSD Review SHALL obtain its scientific version, default filter parameters and dy
 
 ### Requirement: Review panel identity matches its algorithm execution route
 
-Each exposed Review algorithm panel SHALL bind its own algorithm ID, parameter configuration, result projection, and matching execution adapter. Selecting a panel SHALL submit the selected algorithm ID, retain the backend-declared scientific version and ordered channels, and display only results accepted by the existing recording, configuration and window identity checks. Shared presentation templates SHALL NOT change the selected algorithm, units, absolute sample range, quality state or provenance. A missing or mismatched adapter SHALL fail explicitly rather than route to another algorithm.
+Each exposed Review algorithm panel SHALL bind its own algorithm ID, parameter configuration, result projection, and matching execution adapter. Selecting a panel SHALL submit the selected algorithm ID, retain the backend-declared scientific version and ordered channels, and display only results accepted by the existing recording, configuration and window identity checks.
+
+#### Scenario: Verify the panel adapter
+- **WHEN** Review opens an algorithm panel
+- **THEN** Shared presentation templates SHALL NOT change the selected algorithm, units, absolute sample range, quality state or provenance.
+- **AND** A missing or mismatched adapter SHALL fail explicitly rather than route to another algorithm.
 
 #### Scenario: Select an algorithm with a shared scalar template
 

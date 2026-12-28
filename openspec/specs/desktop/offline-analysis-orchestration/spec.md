@@ -1,7 +1,8 @@
 # desktop/offline-analysis-orchestration Specification
 
 ## Purpose
-TBD - created by archiving change add-background-full-analysis-orchestration. Update Purpose after archive.
+Coordinate desktop requests, progress and results throughout offline analysis.
+
 ## Requirements
 ### Requirement: Offer explicit combined offline strategy
 

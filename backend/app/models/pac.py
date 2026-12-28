@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.analysis_config import OfflinePreprocessingRequest
-from app.scientific.primitives import DEFAULT_AMP_FREQS_HZ, DEFAULT_PHASE_FREQS_HZ, PAC_N_PHASE_BINS
+from app.scientific.contracts.analysis_defaults import DEFAULT_AMP_FREQS_HZ, DEFAULT_PHASE_FREQS_HZ, PAC_N_PHASE_BINS
 
 
 PositiveFrequency = Annotated[float, Field(gt=0, allow_inf_nan=False)]

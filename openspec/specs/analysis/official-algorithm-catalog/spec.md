@@ -1,7 +1,8 @@
 # analysis/official-algorithm-catalog Specification
 
 ## Purpose
-TBD - created by archiving change modularize-official-algorithm-boundaries. Update Purpose after archive.
+Identify the official algorithms and the capabilities available to clients.
+
 ## Requirements
 ### Requirement: Backend exposes an authoritative official-algorithm catalog
 
@@ -10,11 +11,12 @@ runtime module manifest, including Definition identity, scientific version,
 implementation identity, output schema, parameters, modes, strategy
 capabilities and availability. A non-runnable capability MAY use an explicit
 static descriptor only when that descriptor is declared by the authoritative
-catalog source. A missing runtime module for an executable manifest or any
-catalog/runtime identity mismatch SHALL fail the official catalog response;
-the API SHALL NOT synthesize parameters, policy, availability, or capability
-values. The active scientific version SHALL be explicitly declared for each
-official algorithm ID; catalog clients SHALL NOT select retired versions.
+catalog source.
+
+#### Scenario: Verify catalog consistency
+- **WHEN** the backend builds the official catalog
+- **THEN** A missing runtime module for an executable manifest or any catalog/runtime identity mismatch SHALL fail the official catalog response; the API SHALL NOT synthesize parameters, policy, availability, or capability values.
+- **AND** The active scientific version SHALL be explicitly declared for each official algorithm ID; catalog clients SHALL NOT select retired versions.
 
 #### Scenario: Read the catalog
 
@@ -113,7 +115,13 @@ and SHALL NOT declare required global roles.
 - **AND** scientific execution remains unavailable through an incomplete catalog entry
 
 ### Requirement: Official PSD publishes ordered channel-resolved spectra
-The current official PSD contract SHALL accept a nonempty, unique, explicitly ordered set of analysis channels and SHALL calculate each channel with the same declared Welch, filter, window, and preprocessing configuration. Results SHALL expose the exact requested `channel_order` and one shared, strictly increasing `frequency_hz` axis. Static `psd` values SHALL have shape `[channel, frequency]`; dynamic values SHALL have shape `[window, channel, frequency]`. Derived `band_share` values SHALL preserve the corresponding channel and window axes. Each channel in each window SHALL have its own quality state and unavailable reason. A rejected or unavailable channel SHALL NOT invalidate valid channels in the same window, and unavailable values SHALL NOT be replaced by zero, a neighboring channel, or a previous window.
+The current official PSD contract SHALL accept a nonempty, unique, explicitly ordered set of analysis channels and SHALL calculate each channel with the same declared Welch, filter, window, and preprocessing configuration. Results SHALL expose the exact requested `channel_order` and one shared, strictly increasing `frequency_hz` axis. Static `psd` values SHALL have shape `[channel, frequency]`; dynamic values SHALL have shape `[window, channel, frequency]`.
+
+#### Scenario: Retain channel identity
+- **WHEN** PSD publishes derived band shares
+- **THEN** Derived `band_share` values SHALL preserve the corresponding channel and window axes.
+- **AND** Each channel in each window SHALL have its own quality state and unavailable reason.
+- **AND** A rejected or unavailable channel SHALL NOT invalidate valid channels in the same window, and unavailable values SHALL NOT be replaced by zero, a neighboring channel, or a previous window.
 
 #### Scenario: Run PSD for an ordered channel set
 - **WHEN** a static or dynamic PSD request supplies a unique ordered channel set
@@ -136,7 +144,12 @@ The current official PSD contract SHALL accept a nonempty, unique, explicitly or
 - **AND** the result does not publish a misaligned matrix
 
 ### Requirement: Standardize shared band integration without flattening algorithm parameters
-The system SHALL use the shared band-power integration contract for PSD band shares and offline BrainBeat band powers. The integration SHALL interpolate PSD values at exact band edges and use trapezoidal integration. Standardizing integration SHALL NOT force algorithms to share frequency bands, denominators, filter settings, or Welch window lengths. Classic BrainBeat SHALL integrate fixed 4–8 Hz Fz and 8–12 Hz Pz absolute band powers and divide them without broadband normalization. `brainbeat_individualized` SHALL retain its IAPF-derived Theta and Alpha ranges and 1–30 Hz per-channel denominators. Both variants' persisted spectral metadata SHALL match the four-second Welch segment used by the shared spectral source.
+The system SHALL use the shared band-power integration contract for PSD band shares and offline BrainBeat band powers. The integration SHALL interpolate PSD values at exact band edges and use trapezoidal integration. Standardizing integration SHALL NOT force algorithms to share frequency bands, denominators, filter settings, or Welch window lengths.
+
+#### Scenario: Integrate BrainBeat bands
+- **WHEN** either BrainBeat variant computes band power
+- **THEN** Classic BrainBeat SHALL integrate fixed 4–8 Hz Fz and 8–12 Hz Pz absolute band powers and divide them without broadband normalization. `brainbeat_individualized` SHALL retain its IAPF-derived Theta and Alpha ranges and 1–30 Hz per-channel denominators.
+- **AND** Both variants' persisted spectral metadata SHALL match the four-second Welch segment used by the shared spectral source.
 
 #### Scenario: Compare band power under identical parameters
 - **WHEN** PSD and Brainbeat integrate the same PSD values over the same band
@@ -154,10 +167,11 @@ The official catalog SHALL expose classic `brainbeat` and
 `brainbeat_individualized` as separate runnable offline algorithm identities.
 Classic SHALL declare fixed 4–8 Hz Fz Theta and 8–12 Hz Pz Alpha
 absolute-power ratio semantics and SHALL NOT require IAPF. The individualized
-entry SHALL declare its IAPF-relative relative-power formula. Both entries
-SHALL expose explicit Fz/Pz roles, distinct scientific and implementation
-identities, output units, quality contracts, and 20-second/one-second dynamic
-defaults.
+entry SHALL declare its IAPF-relative relative-power formula.
+
+#### Scenario: Identify BrainBeat variants
+- **WHEN** the catalog exposes the two BrainBeat entries
+- **THEN** Both entries SHALL expose explicit Fz/Pz roles, distinct scientific and implementation identities, output units, quality contracts, and 20-second/one-second dynamic defaults.
 
 #### Scenario: Read both BrainBeat catalog entries
 - **WHEN** a client requests the official algorithm catalog

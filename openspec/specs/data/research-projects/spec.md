@@ -1,7 +1,8 @@
 # data/research-projects Specification
 
 ## Purpose
-TBD - created by archiving change add-projects-and-batch-runs. Update Purpose after archive.
+Organize subjects, recordings and research work within project boundaries.
+
 ## Requirements
 ### Requirement: Keep local research hierarchy without PII
 

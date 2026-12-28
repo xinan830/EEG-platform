@@ -20,6 +20,7 @@ from app.scientific.contracts.types import SampleRange
 from app.scientific.contracts.spectrogram import stft_context_s
 from app.scientific.contracts.analysis import ANALYSIS_CONTRACT
 
+from .batch import can_use_batch_stft, iter_batch_stft_frames
 from .config import StftConfig
 from .frame import execute_stft_frame, frequency_axis, relative_time_axis
 from .manifest import MANIFEST
@@ -147,10 +148,9 @@ class StftAlgorithm(StftWindowCapability):
         inner_times = relative_time_axis(inputs.sfreq_hz, window_s)
         frequencies = frequency_axis(inputs.sfreq_hz, config.low_hz, config.high_hz)
         context = inputs.execution_context
-        from app.services.analysis.batch_stft_source import can_use_batch_stft, iter_batch_stft_frames
 
-        if can_use_batch_stft(inputs, config, len(frames)):
-            return self._execute_dynamic_batch(inputs, config, frames, inner_times, frequencies, context, window_s, step_s, iter_batch_stft_frames)
+        if can_use_batch_stft(inputs, len(frames)):
+            return self._execute_dynamic_batch(inputs, config, frames, inner_times, frequencies, context, window_s, step_s)
 
         def execute_frame(planned: Any) -> tuple[dict[str, np.ndarray], StructuredSeriesWindow]:
             sample_range = SampleRange.from_seconds(planned.window_start_s, planned.window_end_s, inputs.sfreq_hz)
@@ -224,7 +224,6 @@ class StftAlgorithm(StftWindowCapability):
         context: Any,
         window_s: float,
         step_s: float,
-        iter_batch_stft_frames: Any,
     ) -> AlgorithmStructuredSeriesResult:
         n_frames = len(frames)
         power_linear = np.full((n_frames, inner_times.size, frequencies.size), np.nan, dtype=np.float64)

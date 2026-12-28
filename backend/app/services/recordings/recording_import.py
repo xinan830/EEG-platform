@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import sqlite3
 from collections.abc import AsyncIterable, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -13,7 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from app.models.recording import RecordingSummary
-from app.persistence import connect_database
+from app.persistence.database import PersistenceError
 from app.persistence.repositories.recording import RecordingRepository
 from app.services.recordings.recording_identity import RECORDING_IMPORT_VERSION, canonical_channel_label
 from app.services.recordings.recording_import_bindings import _bind_channel_configuration, _bind_export_channel_identity
@@ -79,10 +78,8 @@ class EdfBdfImportService:
         destination = self.storage_dir / stored_name
         os.replace(staged.path, destination)
         try:
-            with connect_database(self.database_path, foreign_keys=True) as connection:
-                RecordingRepository.insert_with_metadata(connection, recording)
-                check_cancelled()
-        except sqlite3.Error as exc:
+            RecordingRepository(self.database_path).publish_standalone(recording, check_cancelled)
+        except PersistenceError as exc:
             destination.unlink(missing_ok=True)
             raise publication_error(exc) from exc
         except BaseException:
@@ -113,25 +110,23 @@ class EdfBdfImportService:
         destination = self.storage_dir / stored_name
         os.replace(staged.path, destination)
         subject_code = new_subject_local_code.strip() if new_subject_local_code is not None else None
+
+        def _validate_and_resolve(connection, project_exists: bool) -> str | None:
+            validate_recording_age(age_at_recording_years)
+            if not project_exists:
+                raise RecordingImportError("PROJECT_NOT_FOUND", "目标项目不存在。", 404)
+            return resolve_subject(connection, project_id, created_at, subject_id=subject_id,
+                                   code=subject_code, name=new_subject_name, sex=new_subject_sex)
+
         try:
-            with connect_database(self.database_path, foreign_keys=True) as connection:
-                # Serialize subject lookup + insert so concurrent imports reuse the same code.
-                connection.execute("BEGIN IMMEDIATE")
-                check_cancelled()
-                validate_recording_age(age_at_recording_years)
-                if connection.execute("SELECT 1 FROM projects WHERE project_id = ?", (project_id,)).fetchone() is None:
-                    raise RecordingImportError("PROJECT_NOT_FOUND", "目标项目不存在。", 404)
-                subject_id = resolve_subject(connection, project_id, created_at, subject_id=subject_id,
-                                             code=subject_code, name=new_subject_name, sex=new_subject_sex)
-                RecordingRepository.insert_with_metadata(connection, recording)
-                connection.execute("INSERT INTO sessions(session_id, project_id, subject_id, recording_id, condition_id, label, created_at, age_at_recording_years) VALUES (?, ?, ?, ?, NULL, '', ?, ?)",
-                                   (session_id, project_id, subject_id, recording_id, created_at, age_at_recording_years))
-                connection.execute("UPDATE projects SET updated_at = ? WHERE project_id = ?", (created_at, project_id))
-                check_cancelled()
+            subject_id = RecordingRepository(self.database_path).publish_project(
+                recording, project_id, session_id, created_at, age_at_recording_years,
+                _validate_and_resolve, check_cancelled,
+            )
         except SubjectBindingError as exc:
             destination.unlink(missing_ok=True)
             raise RecordingImportError(exc.code, str(exc), exc.status_code) from exc
-        except sqlite3.Error as exc:
+        except PersistenceError as exc:
             destination.unlink(missing_ok=True)
             raise publication_error(exc) from exc
         except BaseException:

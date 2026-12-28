@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 
+from app.algorithm_runtime.batch_inputs import supports_strict_batch
 from app.algorithm_runtime.contracts import AlgorithmConfigBase, AlgorithmExecutionSnapshot, AlgorithmInputs, AlgorithmFailure, AlgorithmResult, AlgorithmSeriesResult
 from app.algorithm_runtime.parameter_schema import AlgorithmParameter, ParameterOption, ParameterSchema
 from app.algorithm_runtime.windows import build_dynamic_analysis_frames, controlled_frames
@@ -82,9 +83,8 @@ class BandRatioAlgorithm(ScalarDynamicWindowCapability):
                                                minimum_window_s=self.manifest.dynamic_policy.minimum_window_s, allow_warmup=self.manifest.dynamic_policy.allow_warmup)
         results: list[AlgorithmResult] = []
         if (
-            callable(getattr(inputs.payload, "iter_batch_strict_spectra", None))
+            supports_strict_batch(inputs.payload)
             and type(self)._load is BandRatioAlgorithm._load
-            and "load_spectrum" not in getattr(getattr(inputs.payload, "_spectral_analysis", None), "__dict__", {})
         ):
             sfreq = float(inputs.sfreq_hz)
             total_samples = int(round(inputs.duration_s * sfreq))
