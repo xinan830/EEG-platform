@@ -12,6 +12,7 @@ public enum ReviewAnalysisPanelKind
     Individualized,
     Connectivity,
     SleepStaging,
+    SpikeNet2Ied,
     Microstates,
     Specparam,
     Entropy,

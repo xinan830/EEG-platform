@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.scientific.contracts.execution_snapshot import SnapshotParamItem
+from app.services.analysis.execution_snapshot_builder import build_execution_snapshot
+from app.services.analysis.execution_snapshot_extractors import extract_signal_processing
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.models.dynamic_connectivity import (
     DynamicConnectivitySilhouetteCandidateDto,
@@ -103,6 +106,31 @@ def build_dynamic_connectivity_response(
         effective_clean_duration_s=clean_samples / sfreq,
         request_id=request_id,
     )
+    execution_snapshot = build_execution_snapshot(
+        effective_evidence=effective_ev,
+        algorithm_label="动态连接状态",
+        signal_processing=extract_signal_processing(
+            preprocessing=request.preprocessing.model_dump(mode="json") if request.preprocessing else None,
+            filter_low_hz=float(request.low_hz),
+            filter_high_hz=float(request.high_hz),
+            notch_hz=None if request.notch_hz is None else float(request.notch_hz),
+            filter_phase="zero_phase",
+            preprocessing_identity=str(source_identity),
+        ),
+        algorithm_params=[
+            SnapshotParamItem("metric", "连接方法", str(METRIC_LABELS[request.metric])),
+            SnapshotParamItem("band", "目标频段", f"{BAND_LABELS[request.band]} ({low_hz:g}–{high_hz:g} Hz)"),
+            SnapshotParamItem("window_s", "滑窗长度", f"{float(grid.effective_window_s):g} s"),
+            SnapshotParamItem("step_s", "滑窗步长", f"{float(grid.effective_step_s):g} s"),
+            SnapshotParamItem("state_count", "状态数 K", str(request.state_count)),
+            SnapshotParamItem("windows", "有效滑窗", f"{valid_cnt}/{len(records)}"),
+        ],
+        input_unit=str(request.metric),
+        scope_kind="interval",
+        explicit_coverage_ratio=float(clustering.coverage_ratio),
+        selected_montage_id=request.montage_id,
+        warnings=warnings,
+    )
     return DynamicConnectivityStatesResponse(
         recording_id=recording_id,
         algorithm_version=DYNAMIC_CONNECTIVITY_ALGORITHM_VERSION,
@@ -190,6 +218,7 @@ def build_dynamic_connectivity_response(
             "effective_reference": effective_ref,
             "effective_evidence": effective_ev,
             "input_digest": effective_ev["input_digest"],
+            "execution_snapshot": execution_snapshot,
             "filter": {
                 "low_hz": request.low_hz,
                 "high_hz": request.high_hz,

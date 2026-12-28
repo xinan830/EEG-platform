@@ -22,8 +22,9 @@ public partial class ReviewSessionEditor : Window
         MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height);
         MaxWidth = Math.Max(MinWidth, SystemParameters.WorkArea.Width);
         review = vm;
-        var session = vm.Session;
-        var source = session == null && seed != null && vm.HasAcceptedLinkSource(seed)
+        var eventSource = seed == "source_localization" && first.HasValue && last.HasValue;
+        var session = eventSource ? null : vm.Session;
+        var source = !eventSource && session == null && seed != null && vm.HasAcceptedLinkSource(seed)
             ? vm.CaptureLinkSnapshot(seed) : null;
         var initial = session?.Window ?? source?.Window;
         var end = last ?? initial?.EndSeconds ?? Math.Min(vm.DurationSeconds, Math.Max(30, vm.PositionSeconds));

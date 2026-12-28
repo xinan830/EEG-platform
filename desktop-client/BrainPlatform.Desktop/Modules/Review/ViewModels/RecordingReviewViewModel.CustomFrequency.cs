@@ -84,6 +84,12 @@ public sealed partial class RecordingReviewViewModel
             {
                 var applyStarted = Stopwatch.GetTimestamp();
                 CustomFrequencyInspection.ApplyBins(psd, rbp, values);
+                var snap = psd.ExecutionSnapshot
+                    ?? ExecutionSnapshotParser.TryExtractFromProvenance(psd.Provenance)
+                    ?? rbp.ExecutionSnapshot
+                    ?? ExecutionSnapshotParser.TryExtractFromProvenance(rbp.Provenance);
+                if (snap is not null)
+                    slot.SetExecutionSnapshot(snap);
                 RecordCustomFrequencyApply("bins", psd, rbp, fetchStarted, continuationMs, applyStarted);
                 customFrequencyBinsLoading = false;
                 if (CustomFrequencyInspection.Mode == ReviewCustomFrequencyMode.Range)

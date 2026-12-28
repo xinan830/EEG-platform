@@ -146,6 +146,7 @@ public sealed partial class RecordingReviewViewModel
                 GaussianHmmAnalysis.CursorSeconds = PositionSeconds;
                 GaussianHmmAnalysis.ApplyResponse(response);
                 slot.IsStale = false;
+                slot.SetExecutionSnapshot(ExecutionSnapshotParser.TryExtractFromProvenance(response.Provenance));
                 RememberLinkResult(GaussianHmmPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
                 slot.AnalysisPreparationText = $"K={response.StateCount} · BIC={response.Convergence.Bic:F0}";
                 RaiseActiveSlotPreparationIfSame(slot);

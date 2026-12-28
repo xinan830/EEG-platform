@@ -64,6 +64,8 @@ public sealed partial class ReviewAnalysisCardViewModel : ObservableObject
     public bool IsSpectralInspection => AlgorithmId is "spectral-values" or "custom-frequency-inspection";
     public bool IsConnectivity => AlgorithmId == RecordingReviewViewModel.ConnectivityPanelId;
     public bool IsSleepStaging => AlgorithmId == RecordingReviewViewModel.SleepStagingPanelId;
+    public bool IsSpikeNet2Ied => AlgorithmId == RecordingReviewViewModel.SpikeNet2IedPanelId;
+    public SpikeNet2ReviewViewModel SpikeNet2Analysis => owner.SpikeNet2Analysis;
     public bool IsMicrostates => AlgorithmId == RecordingReviewViewModel.MicrostatesPanelId;
     public bool IsSpecparam => AlgorithmId == RecordingReviewViewModel.SpecparamPanelId;
     public bool IsEntropy => AlgorithmId == RecordingReviewViewModel.EntropyPanelId;
@@ -83,6 +85,7 @@ public sealed partial class ReviewAnalysisCardViewModel : ObservableObject
         ReviewAnalysisPanelKind.Stft => "STFT",
         ReviewAnalysisPanelKind.Connectivity => "功能连接",
         ReviewAnalysisPanelKind.SleepStaging => "睡眠分期",
+        ReviewAnalysisPanelKind.SpikeNet2Ied => "AI 癫痫样放电检测",
         ReviewAnalysisPanelKind.Microstates => "脑电微状态",
         ReviewAnalysisPanelKind.Specparam => "FOOOF 谱分解",
         ReviewAnalysisPanelKind.Entropy => "熵值复杂度地图",
@@ -367,6 +370,7 @@ public sealed partial class ReviewAnalysisCardViewModel : ObservableObject
 
     internal void ApplyPresentation(WindowPreviewResponse? response)
     {
+        ApplyExecutionSnapshotFromWindow(response);
         if (IsSpectralInspection) return;
         registration?.Apply(response, startSeconds);
     }

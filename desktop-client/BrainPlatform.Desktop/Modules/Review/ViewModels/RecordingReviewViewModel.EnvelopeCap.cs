@@ -147,6 +147,7 @@ public sealed partial class RecordingReviewViewModel
                 EnvelopeCapAnalysis.CursorSeconds = PositionSeconds;
                 EnvelopeCapAnalysis.ApplyResponse(response);
                 slot.IsStale = false;
+                slot.SetExecutionSnapshot(ExecutionSnapshotParser.TryExtractFromProvenance(response.Provenance));
                 RememberLinkResult(EnvelopeCapPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
                 slot.AnalysisPreparationText = $"K={response.StateCount} · ARI={response.Stability.MeanAri:F2}";
                 RaiseActiveSlotPreparationIfSame(slot);

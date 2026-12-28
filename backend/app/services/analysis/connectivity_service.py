@@ -26,6 +26,9 @@ from app.scientific.contracts.preprocessing import (
     ArtifactRemovalSpec,
     BadChannelSpec,
 )
+from app.scientific.contracts.execution_snapshot import SnapshotParamItem
+from app.services.analysis.execution_snapshot_builder import build_execution_snapshot
+from app.services.analysis.execution_snapshot_extractors import extract_signal_processing
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.services.analysis.montage_formula_validation import is_single_electrode_formula as _is_single_electrode_formula
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
@@ -158,6 +161,31 @@ class ConnectivityService:
             sample_end=coverage_end,
             effective_clean_duration_s=result.clean_epoch_count * result.epoch_s,
         )
+        execution_snapshot = build_execution_snapshot(
+            effective_evidence=effective_ev,
+            algorithm_label="功能连接",
+            signal_processing=extract_signal_processing(
+                preprocessing={
+                    "bad_channels": effective_bad.to_evidence(),
+                    "artifact_rejection": effective_artifact.to_evidence(),
+                    "artifact_removal": effective_removal.to_evidence(),
+                },
+                filter_low_hz=float(request.low_hz),
+                filter_high_hz=float(request.high_hz),
+                notch_hz=None if request.notch_hz is None else float(request.notch_hz),
+                filter_phase="zero_phase",
+                preprocessing_identity=str(effective_ev.get("preprocessing_identity") or ""),
+            ),
+            algorithm_params=[
+                SnapshotParamItem("metric", "连接方法", str(result.metric_label)),
+                SnapshotParamItem("band", "目标频段", f"{result.band_label} ({result.band_range_hz[0]:g}–{result.band_range_hz[1]:g} Hz)"),
+                SnapshotParamItem("pairs", "通道对数", f"{len(result.edges)}"),
+                SnapshotParamItem("epochs", "有效分段", f"{result.clean_epoch_count}/{result.epoch_count} ({result.epoch_s:g} s/段)"),
+            ],
+            input_unit=str(result.metric),
+            scope_kind="window",
+            selected_montage_id=request.montage_id,
+        )
         return ConnectivityWindowResponse(
             recording_id=recording_id,
             metric=result.metric,
@@ -208,5 +236,6 @@ class ConnectivityService:
                 "channel_formula_status": "validated" if provenance_info.get("formulas") else "unavailable",
                 "effective_evidence": effective_ev,
                 "input_digest": effective_ev["input_digest"],
+                "execution_snapshot": execution_snapshot,
             },
         )

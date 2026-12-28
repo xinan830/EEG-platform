@@ -94,6 +94,7 @@ public sealed partial class RecordingReviewViewModel
             if (!ReferenceEquals(source, SleepStagingAnalysis.Result)) return;
             sleepDetection?.Cancel();
             SleepStagingAnalysis.ApplyResponse(response, PositionSeconds, TimeDisplay);
+            GetOpenSlot(SleepStagingPanelId)?.SetExecutionSnapshot(response.ExecutionSnapshot);
         }
         catch (Exception ex)
         {
@@ -224,6 +225,7 @@ public sealed partial class RecordingReviewViewModel
             if (slot.IsClosed || revision != Volatile.Read(ref sleepStagingRevision)) return;
 
             SleepStagingAnalysis.ApplyResponse(response, PositionSeconds, TimeDisplay);
+            GetOpenSlot(SleepStagingPanelId)?.SetExecutionSnapshot(response.ExecutionSnapshot);
             slot.IsStale = false;
             slot.AnalysisPreparationText = string.Empty;
             RaiseActiveSlotPreparationIfSame(slot);

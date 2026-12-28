@@ -124,6 +124,7 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
         InitializeCustomFrequencyInspection();
         InitializeConnectivityAnalysis();
         InitializeSleepStagingAnalysis();
+        InitializeSpikeNet2Analysis();
         InitializeMicrostatesAnalysis();
         InitializeSpecparamAnalysis();
         InitializeEntropyAnalysis();

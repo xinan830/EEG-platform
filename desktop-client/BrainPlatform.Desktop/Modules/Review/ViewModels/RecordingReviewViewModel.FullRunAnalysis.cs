@@ -54,6 +54,9 @@ public sealed partial class RecordingReviewViewModel
         AnalysisRunResponse run, CancellationToken cancellationToken)
     {
         var runId = run.RunId;
+        var runSnapshot = ExecutionSnapshotParser.TryExtractFromProvenance(run.AnalysisProvenance);
+        if (runSnapshot is not null)
+            slot.SetExecutionSnapshot(runSnapshot);
         var pageProgress = new Progress<(int LoadedWindows, int TotalWindows)>(page =>
         {
             if (slot.IsClosed || cancellationToken.IsCancellationRequested) return;

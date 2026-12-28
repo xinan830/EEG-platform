@@ -11,6 +11,7 @@ from typing import Any, Sequence
 import numpy as np
 
 from app.models.recording import RecordingSummary
+from app.services.analysis.sleep_staging_snapshot import build_sleep_staging_execution_snapshot
 from app.models.sleep_staging import (
     SleepStagingChannelCandidate,
     SleepStagingEpoch,
@@ -314,6 +315,26 @@ class SleepStagingService:
             warnings.append("已应用导入量程校准，请核对设备增益。详情见下方模型信息。")
         if any(result.flags):
             warnings.append(f"{sum(bool(x) for x in result.flags)} 个窗存在局部恒值，请复核。")
+        execution_snapshot = build_sleep_staging_execution_snapshot(
+            recording_id=recording.id,
+            source_sha256=source_sha256,
+            algorithm_version=SLEEP_STAGING_ALGORITHM_VERSION,
+            sfreq_hz=sfreq,
+            epoch_count=result.statistics.epoch_count,
+            epoch_duration_s=result.statistics.epoch_duration_s,
+            trailing_unscored_s=result.trailing_unscored_s,
+            engine_name=result.engine_name,
+            engine_version=result.engine_version,
+            classifier_model_id=result.classifier_model_id,
+            modality_mode=mode,
+            eeg_channel=eeg_cand.name,
+            eog_channel=eog_cand.name if eog_cand else None,
+            emg_channel=emg_cand.name if emg_cand else None,
+            effective_montage=effective_montage,
+            analysis_reference=provenance_info.get("analysis_reference"),
+            signal_view_sha256=signal_view_sha256,
+            warnings=warnings,
+        )
         return SleepStagingResponse(
             recording_id=recording.id,
             epochs=[
@@ -365,4 +386,5 @@ class SleepStagingService:
                 preprocessing_note="未经过 1–50 Hz 带通滤波的原始宽带物理 V（YASA 内部 100 Hz 重采样与 0.4–30 Hz 滤波）",
                 warnings=warnings,
             ),
+            execution_snapshot=execution_snapshot,
         )

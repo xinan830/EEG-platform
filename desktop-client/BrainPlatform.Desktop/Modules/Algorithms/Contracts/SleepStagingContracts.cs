@@ -101,6 +101,7 @@ public sealed record SleepStagingResponse(
     [property: JsonPropertyName("epochs")] IReadOnlyList<SleepStagingEpochDto> Epochs,
     [property: JsonPropertyName("statistics")] SleepStagingStatisticsDto Statistics,
     [property: JsonPropertyName("provenance")] SleepStagingProvenanceDto Provenance,
+    [property: JsonPropertyName("execution_snapshot")] AnalysisExecutionSnapshotDto? ExecutionSnapshot = null,
     [property: JsonPropertyName("staging_digest")] string? StagingDigest = null,
     [property: JsonPropertyName("review")] SleepReviewDto? Review = null);
 

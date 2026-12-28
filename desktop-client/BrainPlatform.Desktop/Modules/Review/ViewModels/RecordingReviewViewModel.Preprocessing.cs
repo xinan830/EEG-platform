@@ -55,6 +55,7 @@ public sealed partial class RecordingReviewViewModel
     {
         Preprocessing.RefreshContextMetadata();
         Preprocessing.InvalidateSignalInputs();
+        RefreshAllOpenPanelInspections();
     }
 
     private void OnPreprocessingViewportChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -73,6 +74,7 @@ public sealed partial class RecordingReviewViewModel
         SleepStagingAnalysis.ClearMicrostructure();
         if (OpenAnalysisSlots.Count > 0)
             InvalidateSlots(OpenAnalysisSlots.Where(slot => !slot.IsSleepStaging).ToArray());
+        RefreshAllOpenPanelInspections();
     }
 
     private async Task<(string RecordingId, string? MontageId, double DurationSeconds)> EnsureBackendRecordingForPreprocessingAsync(

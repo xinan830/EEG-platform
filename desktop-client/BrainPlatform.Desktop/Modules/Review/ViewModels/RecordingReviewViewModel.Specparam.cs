@@ -132,6 +132,7 @@ public sealed partial class RecordingReviewViewModel
 
                 using (LinkCoordinator.BeginProgrammaticSync()) SpecparamAnalysis.ApplyResponse(response);
                 slot.IsStale = false;
+                slot.SetExecutionSnapshot(ExecutionSnapshotParser.TryExtractFromProvenance(response.Provenance));
                 RememberLinkResult(SpecparamPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
                 slot.AnalysisPreparationText = string.Empty;
                 RaiseActiveSlotPreparationIfSame(slot);

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, computed_field
 
@@ -135,6 +135,7 @@ class SleepStagingResponse(BaseModel):
     epochs: list[SleepStagingEpoch]
     statistics: SleepStagingStatistics
     provenance: SleepStagingProvenance
+    execution_snapshot: dict[str, Any] | None = None
 
     @computed_field
     @property

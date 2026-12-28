@@ -10,6 +10,12 @@ import mne
 import numpy as np
 
 from app.core.provenance import implementation_version
+from app.scientific.contracts.execution_snapshot import (
+    SnapshotParamItem,
+    solver_rereferenced_scope,
+)
+from app.services.analysis.execution_snapshot_builder import build_execution_snapshot
+from app.services.analysis.execution_snapshot_extractors import extract_signal_processing
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.models.source_localization import (
     SOLVER_EFFECTIVE_REFERENCE,
@@ -230,6 +236,42 @@ def build_source_localization_response(
         request_id=request_id,
         extra={"snr": float(result.snr), "model_version": evidence.model_version, "manifest_sha256": evidence.manifest_sha256},
     )
+    execution_snapshot = build_execution_snapshot(
+        effective_evidence=effective_ev,
+        algorithm_label="3D 源定位 (模板)",
+        signal_processing=extract_signal_processing(
+            filter_low_hz=float(request.low_hz),
+            filter_high_hz=float(request.high_hz),
+            notch_hz=float(request.notch_hz) if request.notch_hz is not None else None,
+            filter_phase="zero_phase",
+            preprocessing_identity=evidence.preprocessing_identity,
+            bad_channel_policy_override=evidence.bad_channel_policy,
+            bad_channels_override=tuple(request.preprocessing.bad_channels.channels),
+            artifact_rejection_policy_override=evidence.artifact_rejection_policy,
+            artifact_removal_method_override=evidence.artifact_removal_method,
+            artifact_removal_applied_override=bool(evidence.artifact_removal_applied),
+            artifact_removal_reason_override=evidence.artifact_removal_reason,
+            ica_excluded_override=tuple(request.preprocessing.artifact_removal.ica_exclude_components or ()) if evidence.ica_applied else (),
+            ica_confirmed_override=bool(evidence.ica_applied) if evidence.artifact_removal_method == "ica_infomax" else None,
+            ica_fingerprint_override=evidence.ica_review_model_fingerprint,
+        ),
+        algorithm_params=[
+            SnapshotParamItem("head_model", "标准头模", f"{SOURCE_MODEL_ID} ({evidence.model_version})"),
+            SnapshotParamItem("method", "逆解方法", str(result.method)),
+            SnapshotParamItem("band", "分析频段", f"{evidence.frequency_band_label}"),
+            SnapshotParamItem("summary_mode", "汇总方式", "RMS" if request.summary_mode == "rms" else "Mean"),
+            SnapshotParamItem("snr", "信噪比 SNR", f"{float(result.snr):g}"),
+            SnapshotParamItem("edge_trim_s", "边缘裁剪", f"{float(evidence.edge_trim_s):.3f} s"),
+            SnapshotParamItem("vertices", "皮层顶点数", f"{lh_n + int(result.rh_vertex_count)}"),
+        ],
+        pipeline_kind="solver_rereferenced",
+        dependency_scope=solver_rereferenced_scope(solver_reference_label="19 导平均参考投影 (CAR)"),
+        input_unit=summary_unit,
+        scope_kind="window",
+        explicit_coverage_ratio=float(evidence.effective_sample_ratio),
+        selected_montage_id=request.montage_id,
+        warnings=evidence.warnings,
+    )
     provenance = SourceLocalizationProvenanceDto(
         algorithm_version=SOURCE_LOCALIZATION_ALGORITHM_VERSION,
         model_id=SOURCE_MODEL_ID,
@@ -297,6 +339,7 @@ def build_source_localization_response(
         asset_manifest_sha256=evidence.manifest_sha256,
         input_digest=effective_ev["input_digest"],
         effective_evidence=effective_ev,
+        execution_snapshot=execution_snapshot,
     )
 
     return SourceLocalizationResponse(

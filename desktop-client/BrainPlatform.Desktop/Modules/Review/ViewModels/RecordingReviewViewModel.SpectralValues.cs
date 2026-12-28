@@ -79,7 +79,15 @@ public sealed partial class RecordingReviewViewModel
                 ReviewSpectralSources.Bands.Select(band => $"rbp.amplitude.{band}").ToArray());
             await Task.WhenAll(density, amplitude);
             if (IsCurrentSpectralProjection(revision, psd, rbp) && !request.IsCancellationRequested)
+            {
                 SpectralValues.Apply(psd, rbp, await density, await amplitude);
+                var snap = psd.ExecutionSnapshot
+                    ?? ExecutionSnapshotParser.TryExtractFromProvenance(psd.Provenance)
+                    ?? rbp.ExecutionSnapshot
+                    ?? ExecutionSnapshotParser.TryExtractFromProvenance(rbp.Provenance);
+                if (snap is not null)
+                    slot.SetExecutionSnapshot(snap);
+            }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception exception)

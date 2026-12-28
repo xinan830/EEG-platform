@@ -19,6 +19,7 @@ from .recording_identity_registry import RecordingIdentityRegistryRepository
 from .report_snapshot import ReportSnapshotRepository
 from .research_batch import ResearchBatchRepository
 from .run import RunRepository, ValidationRepository
+from .spikenet2_ied import SpikeNet2IedRepository
 
 __all__ = [
     "AlgorithmPresetRepository",
@@ -38,5 +39,6 @@ __all__ = [
     "ReportSnapshotRepository",
     "ResearchBatchRepository",
     "RunRepository",
+    "SpikeNet2IedRepository",
     "ValidationRepository",
 ]

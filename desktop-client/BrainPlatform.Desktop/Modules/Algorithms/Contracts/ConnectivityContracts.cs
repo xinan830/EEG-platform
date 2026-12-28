@@ -48,4 +48,5 @@ public sealed record ConnectivityWindowResponse(
     [property: JsonPropertyName("clean_epoch_count")] int CleanEpochCount,
     [property: JsonPropertyName("epoch_s")] double EpochSeconds,
     [property: JsonPropertyName("algorithm_version")] string AlgorithmVersion,
-    [property: JsonPropertyName("excluded_unusable_channels")] IReadOnlyList<string>? ExcludedUnusableChannels = null);
+    [property: JsonPropertyName("excluded_unusable_channels")] IReadOnlyList<string>? ExcludedUnusableChannels = null,
+    [property: JsonPropertyName("provenance")] IReadOnlyDictionary<string, object?>? Provenance = null);

@@ -144,6 +144,7 @@ class RecordingAccessSession:
         self.sample_count = int(sample_count)
         self.channel_names = tuple(channel_names)
         self.events = tuple(events)
+        self.rejected_annotations: tuple[tuple[float, float], ...] = ()
         self.applied_bad_channel_spec = (
             applied_bad_channel_spec.normalized() if applied_bad_channel_spec is not None else BadChannelSpec()
         )
@@ -344,10 +345,7 @@ class RecordingAccessService:
                 )
             channel_names = tuple(recording.channels)
             sample_count = int(raw.n_times)
-            events = tuple(
-                {"elapsed_s": float(onset), "label": str(label)}
-                for onset, label in zip(raw.annotations.onset, raw.annotations.description)
-            )
+            events, rejected = EdfSampleReader.annotations(raw)
             reader = EdfSampleReader(raw, recording.import_physical_range_overrides_json)
             from app.services.recordings.recording_geometry import recording_electrode_geometry
             geometry = recording_electrode_geometry(recording, storage_dir=self._storage_dir)
@@ -400,6 +398,7 @@ class RecordingAccessService:
                 identity, reader, sfreq, sample_count, channel_names, events,
                 lambda: _ensure_file_signature(path, signature), serialize_reads=True, applied_bad_channel_spec=applied_bad,
             )
+            session.rejected_annotations = rejected
         except BaseException:
             raw.close()
             raise

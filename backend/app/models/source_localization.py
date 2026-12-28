@@ -201,6 +201,7 @@ class SourceLocalizationProvenanceDto(BaseModel):
     asset_manifest_sha256: str
     input_digest: str | None = None
     effective_evidence: dict[str, Any] | None = None
+    execution_snapshot: dict[str, Any] | None = None
 
 
 class SourceLobeRms(BaseModel):

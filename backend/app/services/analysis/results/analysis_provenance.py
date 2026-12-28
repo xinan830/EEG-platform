@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.models.run import AnalysisRun
+from app.core.execution_snapshot_builder import build_run_execution_snapshot
 from app.core.effective_evidence import build_effective_evidence_v1
 from app.algorithm_runtime.registry import AlgorithmRegistry
 from app.algorithm_runtime.offline_execution import OFFLINE_EXECUTION_CONTRACT_VERSION
@@ -161,6 +162,13 @@ def build_analysis_provenance(
         high_hz=float(freq_info["high_hz"]) if "high_hz" in freq_info else None,
         quality_status=str(run.status.value),
     )
+    welch_info = _welch(evidence)
+    execution_snapshot = build_run_execution_snapshot(
+        run,
+        effective_evidence=effective_ev,
+        welch=welch_info,
+        frequency=freq_info,
+    )
     return {
         "contract_version": CONTRACT_VERSION,
         "status": run.status.value,
@@ -185,14 +193,40 @@ def build_analysis_provenance(
         "filter": evidence.get("filter_contract", run.filters) or None,
         "preprocessing": module_fields.get("preprocessing"),
         "method": module_fields.get("method"),
-        "welch": _welch(evidence),
+        "welch": welch_info,
         "frequency": module_fields.get("frequency") or _frequency(evidence),
         "quality_label_zh": module_fields.get("quality_label_zh"),
         "quality": quality_payload,
         "effective_evidence": effective_ev,
         "input_digest": effective_ev["input_digest"],
+        "execution_snapshot": execution_snapshot,
         "extensions": [*_extensions(metric, point, evidence), *projection.get("extensions", [])],
     }
+
+
+def build_window_preview_snapshot(
+    run: AnalysisRun,
+    selection: Any,
+    response: dict[str, object],
+    *,
+    algorithm_registry: AlgorithmRegistry | None = None,
+) -> dict[str, object]:
+    """Build execution-snapshot-v1 for a single window-preview response."""
+    prov = build_analysis_provenance(run, algorithm_registry=algorithm_registry)
+    eff_ev = prov.get("effective_evidence") if isinstance(prov.get("effective_evidence"), dict) else {}
+    win = selection.window
+    return build_run_execution_snapshot(
+        run,
+        effective_evidence=eff_ev,
+        welch=prov.get("welch") if isinstance(prov.get("welch"), dict) else None,
+        frequency=prov.get("frequency") if isinstance(prov.get("frequency"), dict) else None,
+        window_context={
+            "window_start_s": response.get("window_start_s"),
+            "window_end_s": response.get("window_end_s"),
+            "quality_status": win.quality_status if win is not None else selection.status,
+            "reason_codes": list(win.reason_codes) if win is not None else list(selection.reason_codes),
+        },
+    )
 
 
 def serialize_analysis_run(

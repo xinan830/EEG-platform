@@ -131,6 +131,7 @@ public sealed partial class RecordingReviewViewModel
 
                 MicrostatesAnalysis.ApplyResponse(response, PositionSeconds);
                 slot.IsStale = false;
+                slot.SetExecutionSnapshot(ExecutionSnapshotParser.TryExtractFromProvenance(response.Provenance));
                 RememberLinkResult(MicrostatesPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
                 slot.AnalysisPreparationText = string.Empty;
                 RaiseActiveSlotPreparationIfSame(slot);

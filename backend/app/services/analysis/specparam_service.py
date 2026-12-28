@@ -25,6 +25,9 @@ from app.scientific.primitives import (
     SPECPARAM_PANEL_ALGORITHM_VERSION, SpecparamUnavailableError,
     build_exponent_topomap, compute_specparam_decomposition,
 )
+from app.scientific.contracts.execution_snapshot import SnapshotParamItem
+from app.services.analysis.execution_snapshot_builder import build_execution_snapshot
+from app.services.analysis.execution_snapshot_extractors import extract_signal_processing
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.services.analysis.generation_bounded_cache import GenerationBoundedResponseCache
 from app.services.preprocessing.offline_scientific_preprocessing import OfflineScientificPreprocessingService
@@ -280,6 +283,33 @@ class SpecparamService:
             preprocessing_identity=source_id, band_id=f"{request.aperiodic_mode}_{result.effective_freq_min_hz:g}_{result.effective_freq_max_hz:g}",
             low_hz=float(result.effective_freq_min_hz), high_hz=float(result.effective_freq_max_hz), unit="uV^2/Hz", quality_status="valid",
             sample_start=start_sample, sample_end=end_sample, effective_clean_duration_s=float(result.effective_duration_s), request_id=request_id)
+        r2_vals = [float(ch.r_squared) for ch in result.channels if ch.r_squared is not None]
+        err_vals = [float(ch.error) for ch in result.channels if ch.error is not None]
+        mean_r2 = f"{sum(r2_vals) / len(r2_vals):.3f}" if r2_vals else "—"
+        mean_err = f"{sum(err_vals) / len(err_vals):.3f}" if err_vals else "—"
+        execution_snapshot = build_execution_snapshot(
+            effective_evidence=effective_ev,
+            algorithm_label="FOOOF 谱分解",
+            signal_processing=extract_signal_processing(
+                preprocessing=request.preprocessing.model_dump(mode="json") if request.preprocessing else None,
+                filter_low_hz=float(request.low_hz),
+                filter_high_hz=float(request.high_hz),
+                notch_hz=None if request.notch_hz is None else float(request.notch_hz),
+                filter_phase="zero_phase",
+                preprocessing_identity=source_id,
+            ),
+            algorithm_params=[
+                SnapshotParamItem("fit_range", "拟合范围", f"{result.effective_freq_min_hz:g}–{result.effective_freq_max_hz:g} Hz"),
+                SnapshotParamItem("aperiodic_mode", "非周期模式", str(result.aperiodic_mode)),
+                SnapshotParamItem("max_n_peaks", "最大峰数", str(request.max_n_peaks)),
+                SnapshotParamItem("mean_r2", "平均 R²", mean_r2),
+                SnapshotParamItem("mean_error", "平均拟合误差", mean_err),
+            ],
+            input_unit="µV²/Hz",
+            scope_kind="window",
+            selected_montage_id=request.montage_id,
+            warnings=warnings,
+        )
         response = SpecparamAnalyzeResponse(
             recording_id=recording_id,
             requested_start_s=float(request.start_s),
@@ -338,6 +368,7 @@ class SpecparamService:
                 "algorithm_version": SPECPARAM_PANEL_ALGORITHM_VERSION,
                 "effective_evidence": effective_ev,
                 "input_digest": effective_ev["input_digest"],
+                "execution_snapshot": execution_snapshot,
                 "specparam_library_version": _installed_specparam_version(),
                 "preprocessing_active": preprocessing_active,
                 "artifact_policy": artifact_policy,

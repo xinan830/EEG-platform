@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 
 from app.core.recording_time import analysis_samples
+from app.services.analysis.microstates_snapshot import build_microstates_execution_snapshot
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.models.microstates import (
     MicrostateClassSummary,
@@ -307,6 +308,20 @@ class MicrostatesService:
             quality_status="valid" if result.used_gfp_peak_count > 0 else "invalid",
             sample_start=start_sample, sample_end=end_sample, effective_clean_duration_s=result.clean_duration_s,
         )
+        execution_snapshot = build_microstates_execution_snapshot(
+            effective_evidence=effective_ev,
+            preprocessing=request.preprocessing.model_dump(mode="json") if getattr(request, "preprocessing", None) else None,
+            bandpass_hz=bp,
+            notch_hz=getattr(request, "notch_hz", None),
+            preprocessing_identity=str(getattr(prepared, "source_identity", "") or ""),
+            n_clusters=request.n_clusters,
+            used_gfp_peak_count=result.used_gfp_peak_count,
+            gfp_peak_count=result.gfp_peak_count,
+            global_gev=result.global_gev,
+            min_segment_ms=float(request.min_segment_ms),
+            effective_montage_id=effective_montage_id,
+            warnings=warnings,
+        )
         response = MicrostatesAnalyzeResponse(
             recording_id=recording_id,
             requested_start_s=float(request.start_s),
@@ -360,6 +375,7 @@ class MicrostatesService:
                 "bandpass_hz": [1.0, 40.0] if request.bandpass == "1-40" else [2.0, 20.0],
                 "effective_evidence": effective_ev,
                 "input_digest": effective_ev["input_digest"],
+                "execution_snapshot": execution_snapshot,
                 "preprocessing_active": preprocessing_active,
                 "entropy_definition": "empirical_conditional_entropy_bits_per_switch",
                 "bad_interval_count": len(bad_intervals_rel),

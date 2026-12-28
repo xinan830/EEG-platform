@@ -1,0 +1,416 @@
+"""Comprehensive Phase 3 tests for SpikeNet2 backend scan, events, storage, HTTP API, and cache."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+import sqlite3
+from threading import Event
+import time
+from types import SimpleNamespace
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+import numpy as np
+import pytest
+
+from app.api.domain_errors import spikenet2_domain_error_handler
+from app.api.spikenet2_ied import router as spikenet2_ied_router
+from app.persistence.migrations import MIGRATIONS, CURRENT_SCHEMA_VERSION, get_schema_version, migrate_database
+from app.persistence.repositories.spikenet2_ied import SpikeNet2IedRepository
+from app.scientific.contracts.spikenet2_ied import SPIKENET2_MONO_19_CHANNELS
+from app.scientific.primitives.spikenet2_events import (
+    SpikeNet2ScoredWindow,
+    compute_valid_coverage_seconds,
+    generate_spikenet2_candidates,
+)
+from app.scientific.primitives.spikenet2_input import plan_spikenet2_grid_windows, resolve_spikenet2_19_channels
+from app.scientific.primitives.spikenet2_resampling import (
+    extract_aligned_128hz_windows_from_clean_run,
+    resolve_spikenet2_resample_ratio,
+)
+from app.services.analysis.spikenet2_ied_service import SpikeNet2DomainError, SpikeNet2IedService
+from app.services.analysis.spikenet2_scan_runner import execute_spikenet2_scan
+from app.services.analysis.spikenet2_score_cache import SpikeNet2ScoreCache
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+REAL_RECORDING_DIR = Path(r"D:\AI\Data\实验\recordings\20261001-165105_8e0c630a60d14913ae9f5c60d7b23edf")
+
+
+@dataclass
+class _FakeBlock:
+    data: np.ndarray
+    unavailable_intervals: tuple = ()
+
+
+class _FakeSession:
+    def __init__(self, data_ch_t: np.ndarray, sfreq: float, channel_names: tuple[str, ...], unavailable=()):
+        self._data = data_ch_t
+        self.sfreq = sfreq
+        self.sample_count = int(data_ch_t.shape[1])
+        self.channel_names = channel_names
+        self._unavailable = unavailable
+
+    def read(self, start: int, stop: int) -> _FakeBlock:
+        return _FakeBlock(self._data[:, start:stop].copy(), self._unavailable)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+class _FakeRecordings:
+    def __init__(self, rec_map: dict[str, tuple[SimpleNamespace, np.ndarray, tuple]]):
+        self._map = rec_map
+
+    def require_recording(self, recording_id: str):
+        if recording_id not in self._map:
+            raise KeyError(recording_id)
+        return self._map[recording_id][0]
+
+    def open_access_session(self, recording, **kwargs):
+        _, data, unavail = self._map[recording.id]
+        return _FakeSession(data, float(recording.sfreq), tuple(recording.channels), unavail)
+
+
+class _DeterministicEngine:
+    """Deterministic scoring engine based on RMS of normalized channel 0."""
+
+    def __init__(self, bias: float = 0.0) -> None:
+        self.calls = 0
+        self._bias = bias
+
+    def predict_batch(self, windows_f32: np.ndarray) -> np.ndarray:
+        self.calls += 1
+        vals = np.mean(np.abs(windows_f32[:, 0, :]), axis=-1)
+        scores = np.clip(0.15 + 0.55 * vals + self._bias, 0.0, 1.0)
+        return scores.astype(np.float64)
+
+
+def _make_19ch_volts(sfreq: float, duration_s: float, *, spike_windows_s: tuple[float, ...] = ()) -> np.ndarray:
+    n = int(round(sfreq * duration_s))
+    t = np.arange(n, dtype=np.float64) / sfreq
+    phases = np.linspace(0.0, 2.0 * np.pi, 19, endpoint=False)[:, None]
+    uv = 45.0 * np.sin(2.0 * np.pi * 8.0 * t[None, :] + phases)
+    for sw in spike_windows_s:
+        mask = (t >= sw) & (t < sw + 0.5)
+        uv[0, mask] += 220.0 * np.sin(2.0 * np.pi * 16.0 * t[mask])
+    return uv / 1e6
+
+
+def _wait_terminal(client: TestClient, rec_id: str, run_id: str, timeout_s: float = 10.0) -> dict:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        resp = client.get(f"/api/recordings/{rec_id}/ied/runs/{run_id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        if body["status"] in {"completed", "failed", "cancelled"}:
+            return body
+        time.sleep(0.02)
+    raise AssertionError(f"Run {run_id} did not finish within {timeout_s}s")
+
+
+def test_migration_029_to_030_is_additive_and_preserves_legacy_rows(tmp_path):
+    db = tmp_path / "legacy.sqlite3"
+    migrate_database(db, MIGRATIONS[:-1])
+    assert get_schema_version(db) == 29
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO event_markers (id, recording_id, time_s, label, duration_s, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            ("ev1", "rec1", 12.5, "manual", 0.0, "2026-01-01T00:00:00Z"),
+        )
+        conn.commit()
+    assert migrate_database(db) == CURRENT_SCHEMA_VERSION == 30
+    with sqlite3.connect(db) as conn:
+        row = conn.execute("SELECT id, label FROM event_markers WHERE id='ev1'").fetchone()
+        assert row == ("ev1", "manual")
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert {"spikenet2_runs", "spikenet2_candidate_versions", "spikenet2_candidates", "spikenet2_review_revisions"} <= tables
+
+
+@pytest.mark.parametrize("sfreq", [128.0, 200.0, 250.0, 300.0, 500.0, 1000.0])
+def test_aligned_resampling_full_vs_chunked_parity(sfreq):
+    up, down = resolve_spikenet2_resample_ratio(sfreq)
+    assert up >= 1 and down >= 1
+    data_v = _make_19ch_volts(sfreq, 10.0, spike_windows_s=(4.0,))
+    rec = SimpleNamespace(
+        id="rec_rs", sfreq=sfreq, duration_s=10.0,
+        channels=SPIKENET2_MONO_19_CHANNELS, source_sha256="a" * 64, import_version="v1",
+    )
+    mapping, issues = resolve_spikenet2_19_channels(rec.channels)
+    assert mapping is not None and not issues
+    windows = plan_spikenet2_grid_windows(0.0, 10.0, sfreq_hz=sfreq, total_samples=data_v.shape[1], step_samples=32)
+    assert len(windows) > 10
+
+    sess = _FakeSession(data_v, sfreq, rec.channels)
+    full_res = execute_spikenet2_scan(
+        access_session=sess, mapping=mapping, windows=windows, sfreq_hz=sfreq,
+        total_samples=data_v.shape[1], quality_rejection_intervals=(),
+        engine=_DeterministicEngine(), chunk_duration_s=60.0, batch_size=64,
+        cancel_event=Event(), is_epoch_valid=lambda: True, on_progress=lambda _: None,
+    )
+    chunk_res = execute_spikenet2_scan(
+        access_session=sess, mapping=mapping, windows=windows, sfreq_hz=sfreq,
+        total_samples=data_v.shape[1], quality_rejection_intervals=(),
+        engine=_DeterministicEngine(), chunk_duration_s=2.0, batch_size=16,
+        cancel_event=Event(), is_epoch_valid=lambda: True, on_progress=lambda _: None,
+    )
+    assert full_res is not None and chunk_res is not None
+    full_w, _, _ = full_res
+    chunk_w, _, _ = chunk_res
+    assert [w.window_index for w in full_w] == [w.window_index for w in chunk_w]
+    for a, b in zip(full_w, chunk_w):
+        assert a.raw_start_sample == b.raw_start_sample and a.raw_end_sample == b.raw_end_sample
+        assert a.is_valid == b.is_valid
+        if a.is_valid:
+            assert a.score is not None and b.score is not None
+            assert abs(a.score - b.score) <= 1e-5
+
+
+def test_resampling_rejects_low_sfreq():
+    for bad in (64.0, 100.0, 0.0, -128.0):
+        with pytest.raises(ValueError, match="SPIKENET2_SFREQ_"):
+            resolve_spikenet2_resample_ratio(bad)
+
+
+def test_candidate_generation_merges_ties_and_blocks_across_gaps():
+    assert compute_valid_coverage_seconds([(0.0, 1.0), (0.25, 1.25), (3.0, 4.0)]) == pytest.approx(2.25)
+
+    # Zero valid windows => density MUST be None (never 0.0).
+    empty_cands, cov_s, cov_m, dens = generate_spikenet2_candidates(
+        [SpikeNet2ScoredWindow(0, 0.0, 1.0, 0, 128, None, False, "gap_or_unavailable")],
+        generation_threshold=0.5, merge_gap_s=0.5,
+    )
+    assert empty_cands == () and cov_s == 0.0 and cov_m is None and dens is None
+
+    # Valid windows with zero hits => density is 0.0.
+    zero_cands, cov_s, cov_m, dens = generate_spikenet2_candidates(
+        [SpikeNet2ScoredWindow(0, 0.0, 1.0, 0, 128, 0.2, True),
+         SpikeNet2ScoredWindow(1, 0.25, 1.25, 32, 160, 0.3, True)],
+        generation_threshold=0.5, merge_gap_s=0.5,
+    )
+    assert zero_cands == () and cov_s == pytest.approx(1.25) and dens == 0.0
+
+    # Overlapping + equal-score tie-break to earliest + strict no-merge across invalid window 3.
+    wins = [
+        SpikeNet2ScoredWindow(0, 0.0, 1.0, 0, 128, 0.9, True),
+        SpikeNet2ScoredWindow(1, 0.25, 1.25, 32, 160, 0.9, True),  # tie -> keep idx 0
+        SpikeNet2ScoredWindow(2, 0.5, 1.5, 64, 192, 0.8, True),
+        SpikeNet2ScoredWindow(3, 0.75, 1.75, 96, 224, None, False, "gap_or_unavailable"),
+        SpikeNet2ScoredWindow(4, 1.0, 2.0, 128, 256, 0.85, True),
+    ]
+    cands, _, _, _ = generate_spikenet2_candidates(wins, generation_threshold=0.5, merge_gap_s=1.0)
+    assert len(cands) == 2
+    assert cands[0].representative_window_index == 0 and cands[0].representative_time_s == pytest.approx(0.5)
+    assert cands[1].representative_window_index == 4 and cands[1].window_count == 1
+
+
+def test_http_api_lifecycle_review_versioning_export_and_cache(tmp_path):
+    db = tmp_path / "app.sqlite3"
+    migrate_database(db)
+    data_v = _make_19ch_volts(250.0, 8.0, spike_windows_s=(2.0, 5.0))
+    rec = SimpleNamespace(
+        id="rec_a", sfreq=250.0, duration_s=8.0,
+        channels=SPIKENET2_MONO_19_CHANNELS, source_sha256="b" * 64, import_version="v1",
+    )
+    recs = _FakeRecordings({"rec_a": (rec, data_v, ())})
+    from app.services.workspace.events import EventMarkerService
+    markers = EventMarkerService(db)
+    engine = _DeterministicEngine()
+    svc = SpikeNet2IedService(
+        recs, db, tmp_path, event_marker_service=markers,
+        model_dir=tmp_path / "no-model", engine_factory=lambda: engine, chunk_duration_s=4.0,
+    )
+    app = FastAPI()
+    app.state.spikenet2_ied_service = svc
+    app.add_exception_handler(SpikeNet2DomainError, spikenet2_domain_error_handler)
+    app.include_router(spikenet2_ied_router)
+
+    try:
+        client = TestClient(app)
+        # Reject unknown override parameters (422)
+        bad = client.post("/api/recordings/rec_a/ied/runs", json={"start_s": 0.0, "end_s": 5.0, "high_cut_hz": 40})
+        assert bad.status_code == 422
+
+        # Start run & wait for completion
+        r1 = client.post("/api/recordings/rec_a/ied/runs", json={"start_s": 0.0, "end_s": 8.0})
+        assert r1.status_code == 202
+        run_id = r1.json()["run_id"]
+        done = _wait_terminal(client, "rec_a", run_id)
+        assert done["status"] == "completed" and done["valid_window_count"] > 0
+
+        # Reusable inference key hit (no second inference call)
+        calls_after_r1 = engine.calls
+        r2 = client.post("/api/recordings/rec_a/ied/runs", json={"start_s": 0.0, "end_s": 8.0})
+        assert r2.json()["run_id"] == run_id and engine.calls == calls_after_r1
+
+        # Cross-recording ownership rejected (404)
+        assert client.get(f"/api/recordings/other/ied/runs/{run_id}").status_code == 404
+
+        # Rebuild candidate version without re-inference
+        ver_resp = client.post(
+            f"/api/recordings/rec_a/ied/runs/{run_id}/candidates",
+            json={"generation_threshold": 0.2, "merge_gap_s": 0.25},
+        )
+        assert ver_resp.status_code == 200 and engine.calls == calls_after_r1
+        ver_id = ver_resp.json()["version_id"]
+
+        page = client.get(f"/api/recordings/rec_a/ied/runs/{run_id}/candidates?version_id={ver_id}").json()
+        assert page["total_candidates"] >= 1
+        evt_id = page["items"][0]["event_id"]
+        sleep = client.post(
+            f"/api/recordings/rec_a/ied/runs/{run_id}/versions/{ver_id}/sleep",
+            json={"recording_id": "rec_a", "staging_digest": "a" * 64,
+                  "epochs": [{"start_s": 0, "end_s": 8, "stage": "N2"}]},
+        )
+        assert sleep.status_code == 200 and engine.calls == calls_after_r1
+        n2 = next(row for row in sleep.json() if row["stage"] == "N2")
+        assert n2["candidates"] == page["total_candidates"] and 0 < n2["coverage_s"] <= 8
+
+        # Display filter does not alter total_candidates
+        filt = client.get(
+            f"/api/recordings/rec_a/ied/runs/{run_id}/candidates?version_id={ver_id}&display_min_score=0.999"
+        ).json()
+        assert filt["total_candidates"] == page["total_candidates"]
+        assert filt["filtered_count"] <= filt["total_candidates"]
+
+        # Review patch + optimistic lock conflict (409)
+        rev = client.patch(
+            f"/api/recordings/rec_a/ied/candidates/{evt_id}/review",
+            json={"expected_revision": 0, "status": "confirmed", "note": "private note"},
+        )
+        assert rev.status_code == 200 and rev.json()["revision"] == 1
+        conflict = client.patch(
+            f"/api/recordings/rec_a/ied/candidates/{evt_id}/review",
+            json={"expected_revision": 0, "status": "excluded"},
+        )
+        assert conflict.status_code == 409
+
+        # Explicit marker write deduplicates
+        m1 = client.post(f"/api/recordings/rec_a/ied/candidates/{evt_id}/marker").json()
+        m2 = client.post(f"/api/recordings/rec_a/ied/candidates/{evt_id}/marker").json()
+        assert m1["deduplicated"] is False and m2["deduplicated"] is True and m1["marker_id"] == m2["marker_id"]
+
+        # De-identified export omits free notes by default
+        exp_json = client.get(f"/api/recordings/rec_a/ied/runs/{run_id}/export?version_id={ver_id}").json()
+        assert exp_json["metadata"]["include_free_notes"] is False
+        assert exp_json["metadata"]["include_paths_or_identity"] is False
+        assert all(it["note"] is None for it in exp_json["items"])
+        exp_csv = client.get(f"/api/recordings/rec_a/ied/runs/{run_id}/export?version_id={ver_id}&format=csv")
+        assert exp_csv.status_code == 200 and "private note" not in exp_csv.text
+
+        # Clearing rebuildable cache removes .npz but keeps SQLite candidates & review
+        assert svc.cache_stats()[0] == 1
+        svc.clear_caches()
+        assert svc.cache_stats()[0] == 0
+        still_there = client.get(f"/api/recordings/rec_a/ied/runs/{run_id}/candidates?version_id={ver_id}").json()
+        assert still_there["items"][0]["review_status"] == "confirmed"
+
+        # Cancel on completed run is idempotent
+        assert client.post(f"/api/recordings/rec_a/ied/runs/{run_id}/cancel").json()["status"] == "completed"
+
+        # Deleting recording cleans DB + cache
+        svc.invalidate_recording("rec_a")
+        assert client.get("/api/recordings/rec_a/ied/runs").json() == []
+    finally:
+        svc.shutdown(wait=True)
+
+
+def test_model_missing_returns_503_and_crash_recovery_marks_interrupted(tmp_path):
+    db = tmp_path / "app.sqlite3"
+    migrate_database(db)
+    repo = SpikeNet2IedRepository(db)
+    repo.create_run(
+        run_id="ied_stale", recording_id="rec_x", requested_start_s=0.0, requested_end_s=5.0,
+        actual_start_s=0.0, actual_end_s=5.0, actual_start_sample=0, actual_end_sample=1250,
+        inference_key="k1", contract_version="spikenet2-ied-input-v1",
+        model_version="1.0.0", onnx_sha256="0" * 64, quality_mask_version="spikenet2-quality-v1",
+    )
+    repo.update_run_progress("ied_stale", status="running", progress=0.4)
+
+    cache = SpikeNet2ScoreCache(tmp_path)
+    stale_tmp = tmp_path / "cache" / "spikenet2_scores" / "rec_x" / "ied_stale.1234.tmp.npz"
+    stale_tmp.parent.mkdir(parents=True, exist_ok=True)
+    stale_tmp.write_bytes(b"partial")
+
+    data_v = _make_19ch_volts(250.0, 4.0)
+    rec = SimpleNamespace(
+        id="rec_x", sfreq=250.0, duration_s=4.0,
+        channels=SPIKENET2_MONO_19_CHANNELS, source_sha256="c" * 64, import_version="v1",
+    )
+    svc = SpikeNet2IedService(_FakeRecordings({"rec_x": (rec, data_v, ())}), db, tmp_path, model_dir=tmp_path / "absent")
+    try:
+        recovered = svc.get_run("rec_x", "ied_stale")
+        assert recovered.status == "failed" and recovered.error_code == "SPIKENET2_RUN_INTERRUPTED"
+        assert not stale_tmp.exists()
+
+        app = FastAPI()
+        app.state.spikenet2_ied_service = svc
+        app.add_exception_handler(SpikeNet2DomainError, spikenet2_domain_error_handler)
+        app.include_router(spikenet2_ied_router)
+        resp = TestClient(app).post("/api/recordings/rec_x/ied/runs", json={"start_s": 0.0, "end_s": 4.0})
+        assert resp.status_code == 503 and resp.json()["code"] == "SPIKENET2_MODEL_MISSING"
+    finally:
+        svc.shutdown(wait=True)
+
+
+def test_montage_and_preprocessing_changes_do_not_alter_inference_or_trigger_rescan(tmp_path):
+    """Task 4.4: Switching viewer montage/filter/notch/preprocessing/ICA cannot affect SpikeNet2."""
+    db = tmp_path / "invariance.sqlite3"
+    migrate_database(db)
+    data_v = _make_19ch_volts(250.0, 8.0, spike_windows_s=(2.0, 5.0))
+    rec = SimpleNamespace(
+        id="rec_inv", sfreq=250.0, duration_s=8.0,
+        channels=SPIKENET2_MONO_19_CHANNELS, source_sha256="d" * 64, import_version="v1",
+    )
+    recs = _FakeRecordings({"rec_inv": (rec, data_v, ())})
+    engine = _DeterministicEngine()
+    svc = SpikeNet2IedService(recs, db, tmp_path, engine_factory=lambda: engine, chunk_duration_s=4.0)
+    app = FastAPI()
+    app.state.spikenet2_ied_service = svc
+    app.add_exception_handler(SpikeNet2DomainError, spikenet2_domain_error_handler)
+    app.include_router(spikenet2_ied_router)
+
+    try:
+        client = TestClient(app)
+        # First baseline run
+        r1 = client.post("/api/recordings/rec_inv/ied/runs", json={"start_s": 0.0, "end_s": 8.0}).json()
+        done1 = _wait_terminal(client, "rec_inv", r1["run_id"])
+        scores1 = client.get(f"/api/recordings/rec_inv/ied/runs/{r1['run_id']}/scores").json()
+        cands1 = client.get(f"/api/recordings/rec_inv/ied/runs/{r1['run_id']}/candidates").json()
+        calls_after_first = engine.calls
+
+        # Attempting to pass any viewer montage/filter/ICA parameter is rejected (422)
+        for bad_payload in (
+            {"start_s": 0.0, "end_s": 8.0, "montage_id": "avg"},
+            {"start_s": 0.0, "end_s": 8.0, "montage_id": "bipolar"},
+            {"start_s": 0.0, "end_s": 8.0, "notch_hz": 50.0},
+            {"start_s": 0.0, "end_s": 8.0, "low_cut_hz": 1.0, "high_cut_hz": 40.0},
+            {"start_s": 0.0, "end_s": 8.0, "preprocessing_enabled": True},
+            {"start_s": 0.0, "end_s": 8.0, "ica_enabled": True},
+        ):
+            assert client.post("/api/recordings/rec_inv/ied/runs", json=bad_payload).status_code == 422
+
+        # With cache intact: identical request reuses run with 0 new inference calls.
+        r_cached = client.post("/api/recordings/rec_inv/ied/runs", json={"start_s": 0.0, "end_s": 8.0}).json()
+        assert r_cached["run_id"] == r1["run_id"] and engine.calls == calls_after_first
+
+        # Bypass cache (delete score file & run DB row) and re-run: exact 0.0 score invariance.
+        svc.invalidate_recording("rec_inv")
+        r2 = client.post("/api/recordings/rec_inv/ied/runs", json={"start_s": 0.0, "end_s": 8.0}).json()
+        done2 = _wait_terminal(client, "rec_inv", r2["run_id"])
+        scores2 = client.get(f"/api/recordings/rec_inv/ied/runs/{r2['run_id']}/scores").json()
+        cands2 = client.get(f"/api/recordings/rec_inv/ied/runs/{r2['run_id']}/candidates").json()
+
+        assert done1["inference_key"] == done2["inference_key"]
+        assert done1["valid_window_count"] == done2["valid_window_count"]
+        assert len(scores1) == len(scores2)
+        for s1, s2 in zip(scores1, scores2):
+            assert s1["is_valid"] == s2["is_valid"]
+            assert s1["score"] == s2["score"]
+        assert cands1["total_candidates"] == cands2["total_candidates"]
+        assert [c["representative_time_s"] for c in cands1["items"]] == [c["representative_time_s"] for c in cands2["items"]]
+    finally:
+        svc.shutdown(wait=True)

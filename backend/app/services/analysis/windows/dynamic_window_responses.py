@@ -3,6 +3,7 @@
 from typing import Any
 
 from app.algorithm_runtime.on_demand import DynamicSessionIdentity, DynamicWindowPlan
+from app.core.execution_snapshot_dynamic import build_dynamic_window_execution_snapshot
 from app.core.provenance import sha256_json
 from app.algorithm_runtime.offline_execution import (
     OFFLINE_EXECUTION_CONTRACT_VERSION, scientific_cache_key, scientific_cache_configuration_sha256,
@@ -62,6 +63,18 @@ def response(session_id: str, window: DynamicWindowRecord, plan: DynamicWindowPl
         "start_sample": window.start_sample,
         "end_sample": window.end_sample,
     }
+    out_result = result
+    if isinstance(result, dict):
+        out_result = dict(result)
+        prov = dict(out_result["provenance"]) if isinstance(out_result.get("provenance"), dict) else {}
+        if "execution_snapshot" not in prov:
+            prov["execution_snapshot"] = build_dynamic_window_execution_snapshot(
+                plan=plan,
+                window=window,
+                scientific_configuration_json=scientific_configuration_json,
+                result=out_result,
+            )
+        out_result["provenance"] = prov
     return {"session_id": session_id, "window_id": window.window_id,
             "request_id": request_id or f"window-status-{window.window_id}", "state": window.state,
             "subscription_id": subscription_id,
@@ -71,7 +84,7 @@ def response(session_id: str, window: DynamicWindowRecord, plan: DynamicWindowPl
             "identity": {**identity, "generation": window.generation},
             "plan": plan.model_dump(mode="json"), "range": {"start_sample": window.start_sample, "end_sample": window.end_sample,
             "start_s": window.start_s, "end_s": window.end_s}, "quality": window.quality,
-            "failure": window.failure, "result": result}
+            "failure": window.failure, "result": out_result}
 
 
 def window_provenance(session: Any, window_id: str, current: dict) -> dict:

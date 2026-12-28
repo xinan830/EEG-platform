@@ -14,6 +14,7 @@ public sealed partial class RecordingReviewViewModel
         {
             ConnectivityPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "功能连接", ReviewAnalysisPanelKind.Connectivity, null, coordinator, PositionSeconds),
             SleepStagingPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "睡眠分期", ReviewAnalysisPanelKind.SleepStaging, null, coordinator, PositionSeconds),
+            SpikeNet2IedPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "AI 癫痫样放电检测", ReviewAnalysisPanelKind.SpikeNet2Ied, null, coordinator, PositionSeconds),
             MicrostatesPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "脑电微状态", ReviewAnalysisPanelKind.Microstates, null, coordinator, PositionSeconds),
             SpecparamPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "FOOOF 谱分解", ReviewAnalysisPanelKind.Specparam, null, coordinator, PositionSeconds),
             EntropyPanelId => new ReviewAnalysisCardViewModel(this, algorithmId, "熵值复杂度地图", ReviewAnalysisPanelKind.Entropy, null, coordinator, PositionSeconds),
@@ -30,6 +31,7 @@ public sealed partial class RecordingReviewViewModel
     {
         if (slot.IsConnectivity) { ClearConnectivitySlot(slot); return true; }
         if (slot.IsSleepStaging) { ClearSleepStagingSlot(slot); return true; }
+        if (slot.IsSpikeNet2Ied) { ClearSpikeNet2Slot(slot); return true; }
         if (slot.IsMicrostates) { ClearMicrostatesSlot(slot); return true; }
         if (slot.IsSpecparam) { ClearSpecparamSlot(slot); return true; }
         if (slot.IsEntropy) { ClearEntropySlot(slot); return true; }
@@ -65,6 +67,7 @@ public sealed partial class RecordingReviewViewModel
     internal Task<bool> TryRefreshStandaloneSlotAsync(ReviewAnalysisCardViewModel slot, CancellationToken token = default)
     {
         if (slot.IsSleepStaging) return RunTrueAsync(RefreshSleepStagingSlotAsync(slot, externalToken: token));
+        if (slot.IsSpikeNet2Ied) return RunTrueAsync(RefreshSpikeNet2SlotAsync(slot, externalToken: token));
         if (slot.SupportsWindowCursorControl) return RunTrueAsync(RefreshWindowedSlotForCursorAsync(slot, token: token));
         return Task.FromResult(false);
     }

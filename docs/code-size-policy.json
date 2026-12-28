@@ -3,6 +3,21 @@
   "strong_review_lines": 600,
   "critical_lines": 1000,
   "reviews": {
+    "backend/app/services/analysis/microstates_service.py": {
+      "decision": "keep",
+      "max_lines": 418,
+      "reason": "保留微状态请求与结果自检的统一上下文。若继续扩展地形输出，优先独立网格插值与绘图数据准备。"
+    },
+    "backend/app/services/analysis/results/results.py": {
+      "decision": "keep",
+      "max_lines": 415,
+      "reason": "结果预览和导出共享运行记录与校验信息。下一次增加导出格式时将清单和 CSV 序列化提取为独立导出模块。"
+    },
+    "desktop-client/BrainPlatform.Desktop/Shared/Styles/AnalysisStyles.xaml": {
+      "decision": "keep",
+      "max_lines": 434,
+      "reason": "分析标题栏控件模板依赖同一组颜色资源与下拉项样式。后续扩展时按标题栏资源字典整体拆出，避免破坏资源加载顺序。"
+    },
     "backend/app/scientific/primitives/source_localization_gate.py": {
       "decision": "keep",
       "max_lines": 410,

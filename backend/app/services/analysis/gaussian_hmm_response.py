@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.scientific.contracts.execution_snapshot import SnapshotParamItem
+from app.services.analysis.execution_snapshot_builder import build_execution_snapshot
+from app.services.analysis.execution_snapshot_extractors import extract_signal_processing
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.scientific.contracts.preprocessing import STANDARD_MONTAGE_NAME
 from app.models.envelope_cap import EnvelopeCapTopomapDto, EnvelopeCapTopomapPointDto
@@ -122,6 +125,30 @@ def build_gaussian_hmm_response(
         effective_clean_duration_s=float(fit_result.valid_duration_s),
         request_id=request_id,
     )
+    execution_snapshot = build_execution_snapshot(
+        effective_evidence=effective_ev,
+        algorithm_label="Gaussian-HMM",
+        signal_processing=extract_signal_processing(
+            preprocessing=request.preprocessing.model_dump(mode="json") if request.preprocessing else None,
+            filter_low_hz=float(request.low_hz),
+            filter_high_hz=float(request.high_hz),
+            notch_hz=None if request.notch_hz is None else float(request.notch_hz),
+            filter_phase="zero_phase",
+            preprocessing_identity=str(source_identity),
+        ),
+        algorithm_params=[
+            SnapshotParamItem("band", "目标频段", f"{BAND_LABELS[request.band]} ({low_hz:g}–{high_hz:g} Hz)"),
+            SnapshotParamItem("bin_ms", "时间分箱", f"{float(request.envelope_bin_ms):g} ms"),
+            SnapshotParamItem("state_count", "状态数 K", str(request.state_count)),
+            SnapshotParamItem("covariance", "协方差类型", str(request.covariance_type)),
+            SnapshotParamItem("convergence", "收敛状态", f"已收敛 ({fit_result.n_iter_used} 轮)"),
+        ],
+        input_unit="posterior_prob",
+        scope_kind="interval",
+        explicit_coverage_ratio=float(fit_result.coverage_ratio),
+        selected_montage_id=request.montage_id,
+        warnings=warnings,
+    )
     return GaussianHmmAnalyzeResponse(
         recording_id=recording_id,
         algorithm_version=GAUSSIAN_HMM_ALGORITHM_VERSION,
@@ -219,6 +246,7 @@ def build_gaussian_hmm_response(
             "effective_reference": effective_ref,
             "effective_evidence": effective_ev,
             "input_digest": effective_ev["input_digest"],
+            "execution_snapshot": execution_snapshot,
             "electrode_geometry": electrode_geometry,
             "topomap_coordinate_source": "recording_geometry" if electrode_geometry else "standard_montage",
             "topomap_standard_montage": None if electrode_geometry else STANDARD_MONTAGE_NAME,

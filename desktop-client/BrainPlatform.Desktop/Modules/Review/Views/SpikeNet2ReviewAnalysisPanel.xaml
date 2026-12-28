@@ -1,0 +1,206 @@
+<UserControl x:Class="BrainPlatform.Desktop.Modules.Review.Views.SpikeNet2ReviewAnalysisPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="clr-namespace:BrainPlatform.Desktop.Modules.Review.Controls"
+             xmlns:shared="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis"
+             Background="#F8FAFC">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Modules/Review/Views/SpikeNet2Styles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <shared:AnalysisPanelShell Title="{Binding CardHeaderTitle, FallbackValue='AI 癫痫样放电检测'}"
+                               CloseCommand="{Binding CloseAnalysisCommand}"
+                               DockCommand="{Binding DockCommand, FallbackValue={x:Null}}"
+                               DockToolTip="{Binding DockToolTip, FallbackValue=停靠 / 分离}"
+                               MaximizeCommand="{Binding MaximizeCommand, FallbackValue={x:Null}}"
+                               MaximizeToolTip="{Binding MaximizeToolTip, FallbackValue=放大 / 还原}"
+                               IsMaximizeVisible="{Binding CanMaximize, FallbackValue=False}"
+                               IsMaximized="{Binding IsMaximized, FallbackValue=False}"
+                               InspectionState="{Binding InspectionState, FallbackValue={x:Null}}"
+                               IsInspectionOpen="{Binding IsInspectionOpen, Mode=TwoWay, FallbackValue=False}"
+                               ToggleInspectionCommand="{Binding ToggleInspectionCommand, FallbackValue={x:Null}}"
+                               CloseInspectionCommand="{Binding CloseInspectionCommand, FallbackValue={x:Null}}"
+                               CopyInspectionCommand="{Binding CopyInspectionJsonCommand, FallbackValue={x:Null}}"
+                               ExportInspectionCommand="{Binding ExportInspectionJsonCommand, FallbackValue={x:Null}}"
+                               InspectionStatusLevel="{Binding InspectionStatusLevel, FallbackValue=empty}"
+                               InspectionStatusText="{Binding InspectionStatusText, FallbackValue=待计算}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="10" DataContext="{Binding SpikeNet2Analysis}">
+            <!-- Header & Fixed vs Viewer Contrast -->
+            <Border Style="{StaticResource IedCardBorder}" Margin="0,0,0,8">
+                <StackPanel>
+                    <DockPanel LastChildFill="False">
+                        <TextBlock DockPanel.Dock="Left" Text="AI 癫痫样放电检测" FontSize="14" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" />
+                        <Border DockPanel.Dock="Left" Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="8,0,0,0">
+                            <TextBlock Text="离线科研复核 · 非诊断" FontSize="10.5" Foreground="#92400E" />
+                        </Border>
+                        <Border DockPanel.Dock="Right" Background="#F1F5F9" CornerRadius="4" Padding="6,2">
+                            <TextBlock Text="{Binding ModelBadgeText}" FontSize="10.5" Foreground="#334155" />
+                        </Border>
+                    </DockPanel>
+                    <TextBlock Text="{Binding FixedConfigSummary}" FontSize="11" Foreground="#475569" Margin="0,6,0,2" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding ViewerContrastText}" FontSize="11" Foreground="#0F766E" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding EligibilityStatusText}" FontSize="11" Foreground="#334155" Margin="0,4,0,0" TextWrapping="Wrap" />
+                    <CheckBox Content="我已核实 19 个原始 EEG 电极使用同一采集参考" Margin="0,6,0,0"
+                              Visibility="{Binding NeedsReference, Converter={StaticResource BoolToVis}}" IsChecked="{Binding ReferenceConfirmed}" />
+                    <ItemsControl ItemsSource="{Binding EligibilityIssues}" Margin="0,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" FontSize="11" Foreground="#B91C1C" TextWrapping="Wrap" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- Scan Controls -->
+            <Border Style="{StaticResource IedCardBorder}" Margin="0,0,0,8">
+                <StackPanel>
+                    <WrapPanel VerticalAlignment="Center">
+                        <TextBlock Text="起点(s)" VerticalAlignment="Center" FontSize="11.5" Margin="0,0,4,4" />
+                        <TextBox Width="60" Text="{Binding ScanStartSecondsText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,4" Padding="4,2" />
+                        <TextBlock Text="终点(s)" VerticalAlignment="Center" FontSize="11.5" Margin="0,0,4,4" />
+                        <TextBox Width="60" Text="{Binding ScanEndSecondsText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,10,4" Padding="4,2" />
+                        <Button Content="开始扫描" Style="{StaticResource IedPrimaryButton}" Command="{Binding StartScanCommand}" IsEnabled="{Binding CanStartScan}" Margin="0,0,6,4" />
+                        <Button Content="取消" Style="{StaticResource IedActionButton}" Command="{Binding CancelScanCommand}" IsEnabled="{Binding CanCancelScan}" Margin="0,0,6,4" />
+                        <Button Content="刷新" Style="{StaticResource IedActionButton}" Command="{Binding RefreshCommand}" Margin="0,0,0,4" />
+                    </WrapPanel>
+                    <ProgressBar Height="5" Minimum="0" Maximum="1" Value="{Binding ProgressValue, Mode=OneWay}" Margin="0,4,0,4"
+                                 Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Text="{Binding RunStatusText}" FontSize="11.5" Foreground="#334155" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding ExcludedReasonsText}" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,2,0,0" />
+                    <TextBlock Text="{Binding ErrorMessage}" FontSize="11" Foreground="#B91C1C" TextWrapping="Wrap"
+                               Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}" Margin="0,2,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- 4 KPI Cards -->
+            <UniformGrid Columns="4" Margin="0,0,0,8">
+                <Border Style="{StaticResource IedCardBorder}" Margin="0,0,4,0">
+                    <StackPanel>
+                        <TextBlock Text="有效覆盖" Style="{StaticResource IedKpiLabel}" />
+                        <TextBlock Text="{Binding CoverageSummaryText}" Style="{StaticResource IedKpiValue}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource IedCardBorder}" Margin="2,0">
+                    <StackPanel>
+                        <TextBlock Text="候选数 / 密度" Style="{StaticResource IedKpiLabel}" />
+                        <TextBlock Style="{StaticResource IedKpiValue}" FontSize="13">
+                            <Run Text="{Binding TotalCandidatesCount, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding CandidateDensityText, Mode=OneWay}" />
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource IedCardBorder}" Margin="2,0">
+                    <StackPanel>
+                        <TextBlock Text="已确认 / 密度" Style="{StaticResource IedKpiLabel}" />
+                        <TextBlock Style="{StaticResource IedKpiValue}" FontSize="13">
+                            <Run Text="{Binding ConfirmedCount, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding ConfirmedDensityText, Mode=OneWay}" />
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource IedCardBorder}" Margin="4,0,0,0">
+                    <StackPanel>
+                        <TextBlock Text="筛选显示" Style="{StaticResource IedKpiLabel}" />
+                        <TextBlock Style="{StaticResource IedKpiValue}" FontSize="13">
+                            <Run Text="{Binding FilteredCandidatesCount, Mode=OneWay}" /><Run Text=" / " /><Run Text="{Binding TotalCandidatesCount, Mode=OneWay}" />
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <!-- Score Trend Chart -->
+            <Border Style="{StaticResource IedCardBorder}" Margin="0,0,0,8" Padding="6">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,4">
+                        <TextBlock Text="逐窗分数趋势（灰区=排除/缺口，红点=候选代表时刻，绿线=当前游标）" FontSize="11" Foreground="#475569" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <ctrl:SpikeNet2ScoreChartControl x:Name="ScoreChart" Height="138"
+                                                     Scores="{Binding WindowScores}"
+                                                     Candidates="{Binding Candidates}"
+                                                     Threshold="{Binding DisplayMinScore}"
+                                                     CursorSeconds="{Binding CursorSeconds}"
+                                                     TotalDurationSeconds="{Binding TotalDurationSeconds}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Filter, Pagination & Export Toolbar -->
+            <Border Style="{StaticResource IedCardBorder}" Margin="0,0,0,8">
+                <StackPanel>
+                    <WrapPanel VerticalAlignment="Center">
+                        <TextBlock Text="显示阈值" VerticalAlignment="Center" FontSize="11.5" Margin="0,0,4,4" />
+                        <Slider Width="80" Minimum="0" Maximum="1" TickFrequency="0.05" Value="{Binding DisplayMinScore}" VerticalAlignment="Center" Margin="0,0,4,4" />
+                        <TextBlock Text="{Binding DisplayMinScore, StringFormat=F2}" Width="30" VerticalAlignment="Center" FontSize="11.5" Margin="0,0,8,4" />
+                        <Button Content="应用筛选" Style="{StaticResource IedActionButton}" Command="{Binding ApplyFilterCommand}" Margin="0,0,8,4" />
+                        <Button Content="上一页" Style="{StaticResource IedActionButton}" Command="{Binding PreviousPageCommand}" IsEnabled="{Binding CanGoPreviousPage}" Margin="0,0,4,4" />
+                        <Button Content="下一页" Style="{StaticResource IedActionButton}" Command="{Binding NextPageCommand}" IsEnabled="{Binding CanGoNextPage}" Margin="0,0,8,4" />
+                        <TextBlock Text="{Binding PageSummaryText}" VerticalAlignment="Center" FontSize="11" Foreground="#64748B" Margin="0,0,8,4" />
+                        <CheckBox Content="含自由备注" IsChecked="{Binding IncludeFreeNotesInExport}" VerticalAlignment="Center" FontSize="11" Margin="0,0,8,4" />
+                        <Button Content="导出 JSON" Style="{StaticResource IedActionButton}" Click="OnExportJsonClick" Margin="0,0,4,4" />
+                        <Button Content="导出 CSV" Style="{StaticResource IedActionButton}" Click="OnExportCsvClick" Margin="0,0,0,4" />
+                    </WrapPanel>
+                    <Expander Header="重建候选规则（不重跑模型推理，生成新版本）" FontSize="11.5" Margin="0,4,0,0">
+                        <WrapPanel Margin="0,6,0,0">
+                            <TextBlock Text="生成阈值" VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <TextBox Width="52" Text="{Binding RebuildThresholdText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" Padding="3,2" />
+                            <TextBlock Text="合并间隔(s)" VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <TextBox Width="52" Text="{Binding RebuildMergeGapText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" Padding="3,2" />
+                            <Button Content="生成新版本" Style="{StaticResource IedActionButton}" Command="{Binding RebuildCandidatesCommand}" IsEnabled="{Binding CanRebuildCandidates}" />
+                        </WrapPanel>
+                    </Expander>
+                </StackPanel>
+            </Border>
+
+            <!-- Candidate List -->
+            <Border Style="{StaticResource IedCardBorder}" Margin="0,0,0,8" Padding="0">
+                <DataGrid ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate, Mode=TwoWay}"
+                          AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                          MaxHeight="220" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                          BorderThickness="0" Background="White">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="起点(s)" Binding="{Binding SpanStartSeconds, StringFormat=F2}" Width="72" />
+                        <DataGridTextColumn Header="终点(s)" Binding="{Binding SpanEndSeconds, StringFormat=F2}" Width="72" />
+                        <DataGridTextColumn Header="代表中心(s)" Binding="{Binding RepresentativeTimeSeconds, StringFormat=F2}" Width="84" />
+                        <DataGridTextColumn Header="峰值分数" Binding="{Binding PeakScore, StringFormat=F3}" Width="72" />
+                        <DataGridTextColumn Header="窗数" Binding="{Binding WindowCount}" Width="48" />
+                        <DataGridTextColumn Header="状态" Binding="{Binding ReviewStatus}" Width="78" />
+                        <DataGridTextColumn Header="修订" Binding="{Binding ReviewRevision}" Width="48" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Border>
+
+            <!-- Human Review Footer -->
+            <Border Style="{StaticResource IedCardBorder}">
+                <StackPanel>
+                    <TextBlock Text="{Binding SelectedCandidateSummaryText}" FontSize="11.5" Foreground="#334155" TextWrapping="Wrap" Margin="0,0,0,6" />
+                    <WrapPanel Margin="0,0,0,6">
+                        <Button Content="确认" Style="{StaticResource IedPrimaryButton}" Command="{Binding ConfirmCandidateCommand}" IsEnabled="{Binding HasSelectedCandidate}" />
+                        <Button Content="排除" Style="{StaticResource IedActionButton}" Command="{Binding ExcludeCandidateCommand}" IsEnabled="{Binding HasSelectedCandidate}" />
+                        <Button Content="重置待审" Style="{StaticResource IedActionButton}" Command="{Binding ResetCandidateCommand}" IsEnabled="{Binding HasSelectedCandidate}" />
+                        <Button Content="写入波形标注" Style="{StaticResource IedActionButton}" Command="{Binding WriteMarkerCommand}" IsEnabled="{Binding HasSelectedCandidate}" />
+                    </WrapPanel>
+                    <DockPanel LastChildFill="True">
+                        <Button DockPanel.Dock="Right" Content="保存备注" Style="{StaticResource IedActionButton}" Command="{Binding SaveNoteCommand}" IsEnabled="{Binding HasSelectedCandidate}" Margin="6,0,0,0" />
+                        <TextBox Text="{Binding NoteDraft, UpdateSourceTrigger=PropertyChanged}" Padding="5,3" FontSize="12" />
+                    </DockPanel>
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="按睡眠分期统计" Style="{StaticResource IedActionButton}"
+                                Command="{Binding SleepSummaryCommand}" IsEnabled="{Binding CanRebuildCandidates}" />
+                        <Button Content="3D 源定位 · 选择区间…" Style="{StaticResource IedActionButton}"
+                                Command="{Binding SourceCommand}" IsEnabled="{Binding HasSelectedCandidate}"
+                                ToolTip="按候选区间预填上下文，请核对后应用。应用会更新当前联动会话。" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding SleepSummary}" FontSize="12" Foreground="#334155" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding LastActionMessage}" FontSize="11" Foreground="#0F766E" Margin="0,6,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+    </shared:AnalysisPanelShell>
+</UserControl>

@@ -347,4 +347,51 @@ __all__ = [
     "source_lobe_rms",
     "solve_template_sloreta",
     "source_model_manifest_sha256",
+    "build_spikenet2_37_montage",
+    "acquisition_reference_issue",
+    "inspect_spikenet2_model",
+    "plan_spikenet2_grid_windows",
+    "preprocess_spikenet2_window",
+    "reset_spikenet2_runtime_cache",
+    "resolve_spikenet2_19_channels",
+    "resolve_spikenet2_model_dir",
+    "SpikeNet2OnnxEngine",
+    "volts_to_microvolts_once",
+    "SpikeNet2MergedCandidate",
+    "SpikeNet2ScoredWindow",
+    "compute_valid_coverage_seconds",
+    "extract_aligned_128hz_windows_from_clean_run",
+    "generate_spikenet2_candidates",
+    "sleep_distribution",
+    "resample_filter_half_raw_samples",
+    "resample_filter_margin_raw_samples",
+    "resolve_spikenet2_resample_ratio",
 ]
+
+from .spikenet2_input import (
+    acquisition_reference_issue,
+    build_spikenet2_37_montage,
+    plan_spikenet2_grid_windows,
+    preprocess_spikenet2_window,
+    resolve_spikenet2_19_channels,
+    volts_to_microvolts_once,
+)
+from .spikenet2_events import (
+    SpikeNet2MergedCandidate,
+    SpikeNet2ScoredWindow,
+    compute_valid_coverage_seconds,
+    generate_spikenet2_candidates,
+    sleep_distribution,
+)
+from .spikenet2_resampling import (
+    extract_aligned_128hz_windows_from_clean_run,
+    resample_filter_half_raw_samples,
+    resample_filter_margin_raw_samples,
+    resolve_spikenet2_resample_ratio,
+)
+from .spikenet2_runtime import (
+    SpikeNet2OnnxEngine,
+    inspect_spikenet2_model,
+    reset_spikenet2_runtime_cache,
+    resolve_spikenet2_model_dir,
+)

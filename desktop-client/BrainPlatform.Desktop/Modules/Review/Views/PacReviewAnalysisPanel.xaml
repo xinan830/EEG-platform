@@ -14,6 +14,14 @@
     </UserControl.Resources>
 
     <shared:AnalysisPanelShell Title="{Binding CardHeaderTitle, FallbackValue='PAC 相位耦合'}"
+                               InspectionState="{Binding InspectionState, FallbackValue={x:Null}}"
+                               IsInspectionOpen="{Binding IsInspectionOpen, Mode=TwoWay, FallbackValue=False}"
+                               ToggleInspectionCommand="{Binding ToggleInspectionCommand, FallbackValue={x:Null}}"
+                               CloseInspectionCommand="{Binding CloseInspectionCommand, FallbackValue={x:Null}}"
+                               CopyInspectionCommand="{Binding CopyInspectionJsonCommand, FallbackValue={x:Null}}"
+                               ExportInspectionCommand="{Binding ExportInspectionJsonCommand, FallbackValue={x:Null}}"
+                               InspectionStatusLevel="{Binding InspectionStatusLevel, FallbackValue=empty}"
+                               InspectionStatusText="{Binding InspectionStatusText, FallbackValue=待计算}"
                                CloseCommand="{Binding CloseAnalysisCommand}"
                                DockCommand="{Binding DockCommand, FallbackValue={x:Null}}"
                                DockToolTip="{Binding DockToolTip, FallbackValue=停靠 / 分离}"

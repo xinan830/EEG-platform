@@ -140,6 +140,15 @@ def build_app_lifecycle(
             stop=application.state.waveform_playback_service.close_all,
         ),
         LifecycleStep(
+            name="spikenet2_ied_service",
+            owner="spikenet2_ied_service",
+            scope="process",
+            stop=lambda: (
+                getattr(application.state, "spikenet2_ied_service", None) is not None
+                and application.state.spikenet2_ied_service.shutdown(wait=True)
+            ),
+        ),
+        LifecycleStep(
             name="persistent_run_worker",
             owner="run_worker",
             scope="process",

@@ -9,9 +9,12 @@ from fastapi import FastAPI
 from app.api.comparisons_multi import router as comparisons_multi_router
 from app.api.research_batch import router as research_batch_router
 from app.api.signal_quality import router as signal_quality_router
+from app.api.spikenet2_ied import router as spikenet2_ied_router
+from app.core.config import DATABASE_PATH, STORAGE_DIR
 from app.services.analysis.comparison_multi_service import MultiWindowComparisonService
 from app.services.analysis.research_batch_service import ResearchBatchService
 from app.services.analysis.signal_quality_service import SignalQualityService
+from app.services.analysis.spikenet2_ied_service import SpikeNet2IedService
 
 
 def wire_research_workflow(app: FastAPI) -> None:
@@ -34,6 +37,14 @@ def wire_research_workflow(app: FastAPI) -> None:
     app.include_router(signal_quality_router)
     app.include_router(comparisons_multi_router)
     app.include_router(research_batch_router)
+    app.state.spikenet2_ied_service = SpikeNet2IedService(
+        app.state.recording_service,
+        DATABASE_PATH,
+        STORAGE_DIR,
+        event_marker_service=app.state.event_marker_service,
+    )
+    app.state.recording_service.add_delete_listener(app.state.spikenet2_ied_service.invalidate_recording)
+    app.include_router(spikenet2_ied_router)
 
 
 def analysis_cache_services(app: FastAPI) -> tuple[object, ...]:
@@ -124,6 +135,11 @@ def inspect_analysis_caches(app: FastAPI) -> tuple[int, int]:
         uc, ub = reuse.cache_stats()
         entry_count += uc
         total_bytes += ub
+    spikenet2 = getattr(app.state, "spikenet2_ied_service", None)
+    if spikenet2 is not None and callable(getattr(spikenet2, "cache_stats", None)):
+        sc, sb = spikenet2.cache_stats()
+        entry_count += sc
+        total_bytes += sb
     return (entry_count, total_bytes)
 
 
@@ -144,5 +160,8 @@ def bind_analysis_caches(app: FastAPI) -> Callable[[], None]:
         recordings = getattr(app.state, "recording_service", None)
         if recordings is not None and callable(getattr(recordings, "clear_runtime_caches", None)):
             recordings.clear_runtime_caches()
+        spikenet2 = getattr(app.state, "spikenet2_ied_service", None)
+        if spikenet2 is not None and callable(getattr(spikenet2, "clear_caches", None)):
+            spikenet2.clear_caches()
 
     return clear_all

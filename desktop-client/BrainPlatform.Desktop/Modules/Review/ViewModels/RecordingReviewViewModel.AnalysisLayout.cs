@@ -41,6 +41,7 @@ public sealed partial class RecordingReviewViewModel
     public bool IsCustomFrequencySlotOpen => GetOpenSlot(CustomFrequencyInspectionPanelId) is not null;
     public bool IsConnectivitySlotOpen => GetOpenSlot(ConnectivityPanelId) is not null;
     public bool IsSleepStagingSlotOpen => GetOpenSlot(SleepStagingPanelId) is not null;
+    public bool IsSpikeNet2SlotOpen => GetOpenSlot(SpikeNet2IedPanelId) is not null;
     public bool IsMicrostatesSlotOpen => GetOpenSlot(MicrostatesPanelId) is not null;
     public bool IsSpecparamSlotOpen => GetOpenSlot(SpecparamPanelId) is not null;
     public bool IsEntropySlotOpen => GetOpenSlot(EntropyPanelId) is not null;

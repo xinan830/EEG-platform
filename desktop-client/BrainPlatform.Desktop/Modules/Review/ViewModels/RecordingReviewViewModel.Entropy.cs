@@ -119,6 +119,7 @@ public sealed partial class RecordingReviewViewModel
 
                 using (LinkCoordinator.BeginProgrammaticSync()) EntropyAnalysis.ApplyResponse(response, endSeconds);
                 slot.IsStale = false;
+                slot.SetExecutionSnapshot(ExecutionSnapshotParser.TryExtractFromProvenance(response.Provenance));
                 RememberLinkResult(EntropyPanelId, slot, response.StartSeconds, response.EndSeconds);
                 slot.AnalysisPreparationText = $"PE / SE 已就绪 ({response.StartSeconds:F1}–{response.EndSeconds:F1}s)";
                 RaiseActiveSlotPreparationIfSame(slot);

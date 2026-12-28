@@ -127,6 +127,7 @@ public sealed partial class RecordingReviewViewModel
                 // An all-channel request selects its first displayed channel only after the response.
                 if (targetChannels is null) slot.RequestedInputs = CaptureWindowInputs(slot);
                 slot.IsStale = false;
+                slot.SetExecutionSnapshot(ExecutionSnapshotParser.TryExtractFromProvenance(response.Provenance));
                 RememberLinkResult(PacPanelId, slot, response.StartSeconds, response.EndSeconds);
                 slot.AnalysisPreparationText = $"PAC 就绪 ({response.StartSeconds:F1}–{response.EndSeconds:F1}s)";
                 RaiseActiveSlotPreparationIfSame(slot);

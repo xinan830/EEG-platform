@@ -56,3 +56,5 @@ backend/app/assets/source_model/*.fif
 **/.isolated-build/
 /.tmp/
 /backend/.tmp/
+/下载/
+/storage/models/

@@ -126,6 +126,14 @@
 
     <!-- StatusText 留空以消除横在头部正中间的冗长灰色系统字 -->
     <shared:AnalysisPanelShell Title="{Binding CardHeaderTitle, FallbackValue=''}"
+                               InspectionState="{Binding InspectionState, FallbackValue={x:Null}}"
+                               IsInspectionOpen="{Binding IsInspectionOpen, Mode=TwoWay, FallbackValue=False}"
+                               ToggleInspectionCommand="{Binding ToggleInspectionCommand, FallbackValue={x:Null}}"
+                               CloseInspectionCommand="{Binding CloseInspectionCommand, FallbackValue={x:Null}}"
+                               CopyInspectionCommand="{Binding CopyInspectionJsonCommand, FallbackValue={x:Null}}"
+                               ExportInspectionCommand="{Binding ExportInspectionJsonCommand, FallbackValue={x:Null}}"
+                               InspectionStatusLevel="{Binding InspectionStatusLevel, FallbackValue=empty}"
+                               InspectionStatusText="{Binding InspectionStatusText, FallbackValue=待计算}"
                                DockCommand="{Binding DockCommand, FallbackValue={x:Null}}"
                                DockToolTip="{Binding DockToolTip, FallbackValue=停靠 / 分离}"
                                MaximizeCommand="{Binding MaximizeCommand, FallbackValue={x:Null}}"

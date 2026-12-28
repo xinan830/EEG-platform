@@ -147,6 +147,7 @@ public class ReviewWindowAnalysisAdapter : IReviewAlgorithmAdapter
             item => item.Key,
             item => JsonSerializer.SerializeToElement(new { unit = item.Value }))
             ?? new Dictionary<string, JsonElement>();
+        var executionSnapshot = ExecutionSnapshotParser.TryExtractFromProvenance(result?.Provenance);
         return new WindowPreviewResponse(
             response.SessionId, recordingId, cursorSample, cursorSeconds, state, reasons,
             new WindowPreviewWindow(response.WindowId, 0, startSample, endSample,
@@ -159,7 +160,8 @@ public class ReviewWindowAnalysisAdapter : IReviewAlgorithmAdapter
             identity.TryGetProperty("scientific_version", out var science) ? science.GetString() : null,
             identity.TryGetProperty("implementation_identity", out var implementation) ? implementation.GetString() : null,
             identity.Clone(), response.ScientificConfigurationJson, result?.Evidence, result?.Provenance,
-            plan?.StartSeconds ?? range?.StartSeconds, plan?.EndSeconds ?? range?.EndSeconds)
+            plan?.StartSeconds ?? range?.StartSeconds, plan?.EndSeconds ?? range?.EndSeconds,
+            ExecutionSnapshot: executionSnapshot)
         {
             DynamicResponse = response,
         };

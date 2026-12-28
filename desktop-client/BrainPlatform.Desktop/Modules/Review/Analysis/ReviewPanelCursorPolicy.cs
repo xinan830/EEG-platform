@@ -46,6 +46,7 @@ public static class ReviewPanelCursorPolicy
         Solver("gaussian_hmm", state: true), Solver("entropy"), Solver("microstates", state: true),
         Solver("pac"),
         new("sleep_staging", ReviewPanelExecutionMode.FullRunLookup, Standalone: true),
+        new("spikenet2_ied", ReviewPanelExecutionMode.FullRunLookup, Standalone: true),
         .. new[] { "spectral-values", "custom-frequency-inspection", "faa", "iapf", "brainbeat",
             "theta_beta", "meditation_feedback", "fatigue_index", "brainbeat_individualized", "cortical_hai" }
             .Select(id => new Capability(id, ReviewPanelExecutionMode.FullRunLookup))

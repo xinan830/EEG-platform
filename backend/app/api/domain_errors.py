@@ -7,7 +7,13 @@ from app.algorithm_runtime.availability import RETIRED_ALGORITHM_ERROR_CODE, Ret
 from app.core.api_contract import error_response, http_exception_handler
 from app.scientific.contracts.artifact_removal import IcaReviewError
 from app.services.analysis.comparison_errors import ComparisonDomainError
+from app.services.analysis.spikenet2_ied_service import SpikeNet2DomainError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+
+async def spikenet2_domain_error_handler(request: Request, exc: SpikeNet2DomainError) -> JSONResponse:
+    """Translate SpikeNet2 domain errors into structured HTTP error responses."""
+    return error_response(request, exc.status_code, exc.code, str(exc))
 
 
 async def ica_review_exception_handler(request: Request, exc: Exception) -> JSONResponse:

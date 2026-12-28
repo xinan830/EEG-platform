@@ -1,0 +1,234 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:analysis="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Analysis">
+    <Style TargetType="{x:Type analysis:AnalysisPanelShell}">
+        <Setter Property="Background" Value="{DynamicResource AnalysisSurfaceBrush}" />
+        <Setter Property="Padding" Value="{DynamicResource AnalysisPanelPadding}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type analysis:AnalysisPanelShell}">
+                    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" /><RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <StackPanel>
+                                <Border x:Name="PART_HeaderBar" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,6">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock x:Name="PART_DragGrip" Text="⋮⋮" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8"
+                                                       VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed"
+                                                       ToolTip="按住标题栏空白处或拖拽图标可拆分、合并标签页或弹出为独立窗口" />
+                                            <TextBlock x:Name="PART_TitleText" Text="{TemplateBinding Title}" FontSize="13.5" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource AnalysisHeadingBrush}" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" Margin="0,0,6,0" />
+                                        </StackPanel>
+                                        <ContentPresenter x:Name="PART_HeaderContent" Grid.Column="1"
+                                                          Content="{TemplateBinding HeaderContent}"
+                                                          VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button x:Name="PART_InspectionButton" Command="{TemplateBinding ToggleInspectionCommand}"
+                                                    ToolTip="查看实际执行参数与输入质量自检" AutomationProperties.Name="分析信息"
+                                                    Cursor="Hand" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                                                    Padding="6,2" Height="22" Margin="0,0,4,0" VerticalAlignment="Center">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                                        </Border>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Ellipse x:Name="PART_StatusDot" Width="6" Height="6" Fill="#94A3B8" Margin="0,0,4,0" VerticalAlignment="Center" />
+                                                    <TextBlock Text="分析信息" FontSize="10.5" Foreground="#334155" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
+                                            <Button x:Name="PART_LinkButton" Style="{StaticResource AnalysisHeaderIconButtonStyle}"
+                                                    Command="{TemplateBinding LinkCommand}" ToolTip="将当前面板参数联动到其他分析面板"
+                                                    AutomationProperties.Name="参数联动" Margin="0,0,2,0">
+                                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE71B;" FontSize="10.5" />
+                                            </Button>
+                                            <Button x:Name="PART_MaximizeButton" Style="{StaticResource AnalysisHeaderIconButtonStyle}"
+                                                    Command="{TemplateBinding MaximizeCommand}"
+                                                    ToolTip="{TemplateBinding MaximizeToolTip}" AutomationProperties.Name="放大或还原"
+                                                    Visibility="Collapsed" Margin="0,0,2,0">
+                                                <TextBlock x:Name="PART_MaximizeGlyph" FontFamily="Segoe MDL2 Assets" Text="&#xE740;" FontSize="10.5" />
+                                            </Button>
+                                            <Button x:Name="PART_DockButton" Style="{StaticResource AnalysisHeaderIconButtonStyle}"
+                                                    ToolTip="{TemplateBinding DockToolTip}" AutomationProperties.Name="停靠 / 分离" Margin="0,0,2,0">
+                                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8A7;" FontSize="11" />
+                                            </Button>
+                                            <Button Style="{StaticResource AnalysisHeaderCloseButtonStyle}" Command="{TemplateBinding CloseCommand}"
+                                                    ToolTip="关闭分析面板" AutomationProperties.Name="关闭分析面板" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                                <Border x:Name="PART_LinkBanner" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,0,0,6" Visibility="Collapsed">
+                                    <DockPanel LastChildFill="True">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <Button x:Name="PART_UnlinkTimeBtn" Content="×时间" Command="{TemplateBinding UnlinkTimeCommand}" Visibility="Collapsed" Margin="0,0,4,0" Padding="5,1" FontSize="10" Cursor="Hand" Background="#FFFFFF" BorderBrush="#BFDBFE" Foreground="#1D4ED8" />
+                                            <Button x:Name="PART_UnlinkBandBtn" Content="×频段" Command="{TemplateBinding UnlinkBandCommand}" Visibility="Collapsed" Margin="0,0,4,0" Padding="5,1" FontSize="10" Cursor="Hand" Background="#FFFFFF" BorderBrush="#BFDBFE" Foreground="#1D4ED8" />
+                                            <Button x:Name="PART_UnlinkChanBtn" Content="×通道" Command="{TemplateBinding UnlinkChannelCommand}" Visibility="Collapsed" Margin="0,0,4,0" Padding="5,1" FontSize="10" Cursor="Hand" Background="#FFFFFF" BorderBrush="#BFDBFE" Foreground="#1D4ED8" />
+                                            <Button Content="解除" Command="{TemplateBinding UnlinkAllCommand}" Padding="6,1" FontSize="10" Cursor="Hand" Background="#FFFFFF" BorderBrush="#93C5FD" Foreground="#1E40AF" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                        <TextBlock Text="{TemplateBinding LinkBannerText}" FontSize="10.5" Foreground="#1E40AF" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{TemplateBinding LinkBannerText}" />
+                                    </DockPanel>
+                                </Border>
+                                <Border x:Name="PART_ExpiredBanner" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,0,0,6" Visibility="Collapsed">
+                                    <DockPanel LastChildFill="True">
+                                        <Button DockPanel.Dock="Right" Content="重新计算" Command="{TemplateBinding RecomputeCommand}" Margin="8,0,0,0" Padding="6,1" FontSize="10" Cursor="Hand" Background="#FFFFFF" BorderBrush="#F59E0B" Foreground="#92400E" FontWeight="SemiBold" />
+                                        <TextBlock Text="{TemplateBinding ExpiredBannerText}" FontSize="10.5" Foreground="#92400E" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{TemplateBinding ExpiredBannerText}" />
+                                    </DockPanel>
+                                </Border>
+                            </StackPanel>
+                            <ContentPresenter x:Name="PART_Parameters" Grid.Row="1" Content="{TemplateBinding Parameters}"
+                                              Margin="{DynamicResource AnalysisSectionSpacing}" />
+                            <Grid x:Name="PART_StatusRow" Grid.Row="2" Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="PART_StatusText" Text="{TemplateBinding StatusText}" Style="{StaticResource AnalysisStatusTextStyle}"
+                                           Margin="0,0,10,0" />
+                                <Button x:Name="PART_ApplyButton" Grid.Column="1" Content="应用并分析"
+                                        Command="{TemplateBinding ApplyCommand}" Style="{DynamicResource ModernDialogPrimaryButtonStyle}"
+                                        Height="28" Padding="10,0" FontSize="11.5" />
+                            </Grid>
+                            <Grid x:Name="PART_BodyGrid" Grid.Row="3">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter x:Name="PART_BodyContent" Grid.Column="0" Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                                <Border x:Name="PART_InspectionDrawerHost" Grid.Column="1" Width="336" Visibility="Collapsed">
+                                    <analysis:AnalysisInspectionDrawerControl
+                                        State="{TemplateBinding InspectionState}"
+                                        CloseCommand="{TemplateBinding CloseInspectionCommand}"
+                                        CopyCommand="{TemplateBinding CopyInspectionCommand}"
+                                        ExportCommand="{TemplateBinding ExportInspectionCommand}"
+                                        RecomputeCommand="{TemplateBinding RecomputeCommand}" />
+                                </Border>
+                                <Border x:Name="PART_LoadingSurface" Grid.Column="0" Grid.ColumnSpan="2"
+                                        Background="{TemplateBinding Background}"
+                                        Visibility="Collapsed">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
+                                        <ProgressBar x:Name="PART_LoadingBar"
+                                                     Style="{StaticResource AnalysisLoadingBarStyle}"
+                                                     HorizontalAlignment="Center" />
+                                        <TextBlock x:Name="PART_LoadingText"
+                                                   Text="{TemplateBinding LoadingText}"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource AnalysisMutedBrush}"
+                                                   HorizontalAlignment="Center"
+                                                   TextAlignment="Center"
+                                                   TextWrapping="Wrap"
+                                                   MaxWidth="320"
+                                                   Margin="0,12,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsDockDragEnabled" Value="True">
+                            <Setter Property="Padding" Value="0" />
+                            <Setter TargetName="PART_HeaderBar" Property="Background" Value="#F8FAFC" />
+                            <Setter TargetName="PART_HeaderBar" Property="BorderBrush" Value="#E2E8F0" />
+                            <Setter TargetName="PART_HeaderBar" Property="BorderThickness" Value="0,0,0,1" />
+                            <Setter TargetName="PART_HeaderBar" Property="Padding" Value="6,3,6,3" />
+                            <Setter TargetName="PART_HeaderBar" Property="Margin" Value="0,0,0,4" />
+                            <Setter TargetName="PART_HeaderBar" Property="Cursor" Value="SizeAll" />
+                            <Setter TargetName="PART_DragGrip" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="PART_TitleText" Property="FontSize" Value="12" />
+                            <Setter TargetName="PART_Parameters" Property="Margin" Value="6,0,6,6" />
+                            <Setter TargetName="PART_StatusRow" Property="Margin" Value="6,0,6,4" />
+                            <Setter TargetName="PART_BodyContent" Property="Margin" Value="6,0,6,6" />
+                        </Trigger>
+                        <Trigger Property="IsMaximizeVisible" Value="True">
+                            <Setter TargetName="PART_MaximizeButton" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsMaximized" Value="True">
+                            <Setter TargetName="PART_MaximizeGlyph" Property="Text" Value="&#xE73F;" />
+                        </Trigger>
+                        <Trigger Property="HasLinkBanner" Value="True">
+                            <Setter TargetName="PART_LinkBanner" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsCursorResultExpired" Value="True">
+                            <Setter TargetName="PART_ExpiredBanner" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="CanUnlinkTime" Value="True">
+                            <Setter TargetName="PART_UnlinkTimeBtn" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="CanUnlinkBand" Value="True">
+                            <Setter TargetName="PART_UnlinkBandBtn" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="CanUnlinkChannel" Value="True">
+                            <Setter TargetName="PART_UnlinkChanBtn" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="LinkCommand" Value="{x:Null}">
+                            <Setter TargetName="PART_LinkButton" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="ToggleInspectionCommand" Value="{x:Null}">
+                            <Setter TargetName="PART_InspectionButton" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="IsInspectionOpen" Value="True">
+                            <Setter TargetName="PART_InspectionDrawerHost" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsInspectionOpen" Value="True" />
+                                <Condition Property="IsInspectionCompact" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="PART_BodyContent" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="PART_InspectionDrawerHost" Property="Grid.Column" Value="0" />
+                            <Setter TargetName="PART_InspectionDrawerHost" Property="Grid.ColumnSpan" Value="2" />
+                            <Setter TargetName="PART_InspectionDrawerHost" Property="Width" Value="Auto" />
+                            <Setter TargetName="PART_InspectionDrawerHost" Property="HorizontalAlignment" Value="Stretch" />
+                        </MultiTrigger>
+                        <Trigger Property="InspectionStatusLevel" Value="ok">
+                            <Setter TargetName="PART_StatusDot" Property="Fill" Value="#16A34A" />
+                        </Trigger>
+                        <Trigger Property="InspectionStatusLevel" Value="warning">
+                            <Setter TargetName="PART_StatusDot" Property="Fill" Value="#D97706" />
+                        </Trigger>
+                        <Trigger Property="InspectionStatusLevel" Value="changed">
+                            <Setter TargetName="PART_StatusDot" Property="Fill" Value="#D97706" />
+                        </Trigger>
+                        <Trigger Property="InspectionStatusLevel" Value="error">
+                            <Setter TargetName="PART_StatusDot" Property="Fill" Value="#DC2626" />
+                        </Trigger>
+                        <Trigger Property="Parameters" Value="{x:Null}">
+                            <Setter TargetName="PART_Parameters" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="HeaderContent" Value="{x:Null}">
+                            <Setter TargetName="PART_HeaderContent" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="StatusText" Value="" />
+                                <Condition Property="ApplyCommand" Value="{x:Null}" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="PART_StatusRow" Property="Visibility" Value="Collapsed" />
+                        </MultiTrigger>
+                        <Trigger Property="ApplyCommand" Value="{x:Null}">
+                            <Setter TargetName="PART_ApplyButton" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="LoadingText" Value="">
+                            <Setter TargetName="PART_LoadingText" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="IsLoading" Value="True">
+                            <Setter TargetName="PART_BodyContent" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="PART_LoadingSurface" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="PART_StatusRow" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="PART_ExpiredBanner" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

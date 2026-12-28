@@ -47,6 +47,7 @@ internal static class ReviewSessionToolbarFactory
             new("review.source_localization", "3D 源定位 (模板)", "脑网络", "标准模板 fsaverage 3D 源定位（sLORETA，受科研门禁保护，非个体 MRI）", vm.OpenSourceLocalizationAnalysisCommand, menuTitle: "3D 源定位 (fsaverage sLORETA)", glyph: "\uE9D9", defaultPinned: false, keywords: "source localization sloreta fsaverage 3d 源定位", iconKey: "source_localization"),
             new("review.microstates", "微状态", "脑网络", "静息态脑电微状态分析（数据驱动微状态地形图、毫秒序列带与转移网络）", vm.OpenMicrostatesAnalysisCommand, menuTitle: "脑电微状态 (Microstates)", glyph: "\uE9D9", defaultPinned: true, keywords: "microstates ms1 ms2 ms3 ms4 gfp transition 脑电微状态", iconKey: "microstates"),
             new("review.sleep_staging", "睡眠分期", "睡眠分析", "基于 YASA 的离线 30 秒 AASM 五期自动睡眠分期（W / N1 / N2 / N3 / R）", vm.OpenSleepStagingAnalysisCommand, menuTitle: "睡眠分期 (YASA Hypnogram)", glyph: "\uE708", defaultPinned: true, keywords: "sleep staging hypnogram yasa 睡眠分期 脑电分期", iconKey: "sleep_staging"),
+            new("review.spikenet2_ied", "AI 癫痫样放电检测", "事件检测", "基于 SpikeNet2 的离线疑似癫痫样放电候选筛查与人工复核（非临床诊断）", vm.OpenSpikeNet2AnalysisCommand, menuTitle: "AI 癫痫样放电检测 (SpikeNet2)", glyph: "\uE9D2", defaultPinned: false, keywords: "spikenet2 ied spike 癫痫 异常放电", iconKey: "spikenet2_ied"),
         };
 
         var presets = new List<SessionToolbarPreset>
@@ -79,6 +80,7 @@ internal static class ReviewSessionToolbarFactory
             SetActive(controller, "review.source_localization", vm.IsSourceLocalizationSlotOpen);
             SetActive(controller, "review.microstates", vm.IsMicrostatesSlotOpen);
             SetActive(controller, "review.sleep_staging", vm.IsSleepStagingSlotOpen);
+            SetActive(controller, "review.spikenet2_ied", vm.IsSpikeNet2SlotOpen);
             SetActive(controller, "review.preprocessing", vm.Preprocessing.HasAnyActivePreprocessing);
             SetActive(controller, "review.point_line", view.IsPointLineModeEnabled);
             SetActive(controller, "review.data_info", view.IsDataInfoOpen);

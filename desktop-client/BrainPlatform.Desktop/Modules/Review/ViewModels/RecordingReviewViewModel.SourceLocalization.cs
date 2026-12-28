@@ -228,7 +228,10 @@ public sealed partial class RecordingReviewViewModel
                 SourceLocalizationAnalysis.ApplyResponse(response, surface, recorded.Id, montage.Id, lastFsaverageCortexJson);
                 slot.IsStale = false;
                 if (SourceLocalizationAnalysis.HasData)
+                {
+                    slot.SetExecutionSnapshot(response.Provenance?.ExecutionSnapshot);
                     RememberLinkResult(SourceLocalizationPanelId, slot, response.StartSeconds, response.EndSeconds);
+                }
                 else
                     slot.ClearComputedWindowRange();
                 slot.AnalysisPreparationText = SourceLocalizationAnalysis.HasData

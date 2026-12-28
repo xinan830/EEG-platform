@@ -9,6 +9,9 @@ import hashlib
 from contextlib import nullcontext
 
 from app.core.provenance import execution_environment, implementation_version
+from app.scientific.contracts.execution_snapshot import SnapshotParamItem
+from app.services.analysis.execution_snapshot_builder import build_execution_snapshot
+from app.services.analysis.execution_snapshot_extractors import extract_signal_processing
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.scientific.contracts.preprocessing import OfflinePreprocessingSpec, ScientificFilterSpec
 from app.services.analysis.pac_execution import PacExecutionControl
@@ -234,6 +237,30 @@ class PacService:
             unit="tort_mi", quality_status="valid", sample_start=start_sample, sample_end=end_sample,
             request_id=request_id,
         )
+        p_freqs = list(res.phase_freqs_hz)
+        a_freqs = list(res.amp_freqs_hz)
+        execution_snapshot = build_execution_snapshot(
+            effective_evidence=effective_ev,
+            algorithm_label="PAC 相位耦合",
+            signal_processing=extract_signal_processing(
+                preprocessing=request.preprocessing.model_dump(mode="json") if request.preprocessing else None,
+                filter_low_hz=float(request.low_hz),
+                filter_high_hz=float(request.high_hz),
+                notch_hz=None if request.notch_hz is None else float(request.notch_hz),
+                filter_phase="zero_phase",
+                preprocessing_identity=str(getattr(getattr(prepared, "contract", None), "identity", None) or getattr(prepared, "source_identity", "") or ""),
+            ),
+            algorithm_params=[
+                SnapshotParamItem("phase_band", "相位频段", f"{p_freqs[0]:g}–{p_freqs[-1]:g} Hz ({len(p_freqs)} 点)" if p_freqs else "—"),
+                SnapshotParamItem("amp_band", "振幅频段", f"{a_freqs[0]:g}–{a_freqs[-1]:g} Hz ({len(a_freqs)} 点)" if a_freqs else "—"),
+                SnapshotParamItem("n_surrogates", "置换次数", str(res.n_surrogates)),
+                SnapshotParamItem("sig_cells", "显著单元数", str(sig_count)),
+            ],
+            input_unit="tort_mi",
+            scope_kind="window",
+            selected_montage_id=request.montage_id,
+            warnings=warnings,
+        )
         response = PacAnalyzeResponse(
             recording_id=recording_id,
             algorithm_version=res.algorithm_version,
@@ -282,6 +309,7 @@ class PacService:
                 "montage_id": request.montage_id,
                 "effective_evidence": effective_ev,
                 "input_digest": effective_ev["input_digest"],
+                "execution_snapshot": execution_snapshot,
                 "filter": {"low_hz": request.low_hz, "high_hz": request.high_hz, "notch_hz": request.notch_hz},
                 "preprocessing": request.preprocessing.model_dump(mode="json"),
                 "algorithm_version": res.algorithm_version,

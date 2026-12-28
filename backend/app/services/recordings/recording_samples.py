@@ -246,6 +246,18 @@ class WpfSampleReader:
 
 
 class EdfSampleReader:
+    @staticmethod
+    def annotations(raw: Any):
+        events, rejected = [], []
+        durations = getattr(raw.annotations, "duration", ())
+        for i, (onset, label) in enumerate(zip(raw.annotations.onset, raw.annotations.description)):
+            events.append({"elapsed_s": float(onset), "label": str(label)})
+            duration = float(durations[i]) if i < len(durations) else 0
+            if duration > 0 and str(label).strip().casefold().startswith(("bad", "坏段")):
+                start = float(onset - getattr(raw, "first_time", 0))
+                rejected.append((start, start + duration))
+        return tuple(events), tuple(rejected)
+
     def __init__(self, raw: Any, physical_range_overrides_json: str | None = None):
         self.raw = raw
         self.sfreq = float(raw.info["sfreq"])

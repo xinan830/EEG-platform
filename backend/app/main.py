@@ -122,7 +122,9 @@ from app.api.domain_errors import (
     ica_review_exception_handler,
     invalid_current_result_handler,
     retired_algorithm_exception_handler,
+    spikenet2_domain_error_handler,
 )
+from app.services.analysis.spikenet2_ied_service import SpikeNet2DomainError
 
 
 configure_logging(STORAGE_DIR)
@@ -146,6 +148,7 @@ app.add_exception_handler(IcaReviewError, ica_review_exception_handler)
 app.add_exception_handler(InvalidCurrentResultError, invalid_current_result_handler)
 app.add_exception_handler(RetiredAlgorithmUnavailableError, retired_algorithm_exception_handler)
 app.add_exception_handler(ComparisonDomainError, comparison_domain_error_handler)
+app.add_exception_handler(SpikeNet2DomainError, spikenet2_domain_error_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
 app.add_middleware(
     CORSMiddleware,

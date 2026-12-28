@@ -118,6 +118,7 @@ public sealed partial class RecordingReviewViewModel
 
                 ConnectivityAnalysis.ApplyResponse(response, TimeDisplay);
                 slot.IsStale = false;
+                slot.SetExecutionSnapshot(ExecutionSnapshotParser.TryExtractFromProvenance(response.Provenance));
                 RememberLinkResult(ConnectivityPanelId, slot, response.ActualStartSeconds, response.ActualEndSeconds);
                 slot.AnalysisPreparationText = string.Empty;
                 RaiseActiveSlotPreparationIfSame(slot);

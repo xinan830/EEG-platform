@@ -1,0 +1,273 @@
+<UserControl x:Class="BrainPlatform.Desktop.Shared.Controls.Analysis.AnalysisInspectionDrawerControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="#FFFFFF">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <Style x:Key="DrawerSectionTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#0F172A" />
+            <Setter Property="Margin" Value="0,10,0,5" />
+        </Style>
+        <Style x:Key="DrawerActionButton" TargetType="Button">
+            <Setter Property="Background" Value="#F8FAFC" />
+            <Setter Property="BorderBrush" Value="#CBD5E1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#334155" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="Padding" Value="7,2" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#EFF6FF" />
+                                <Setter Property="BorderBrush" Value="#93C5FD" />
+                                <Setter Property="Foreground" Value="#1D4ED8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <DataTemplate x:Key="KvRowTemplate">
+            <Grid Margin="0,1.5">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="96" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Label}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="11" Foreground="#0F172A"
+                           TextWrapping="Wrap" FontWeight="Medium" />
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Border BorderBrush="#CBD5E1" BorderThickness="1,0,0,0" Background="#FFFFFF">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Drawer Header -->
+            <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,8">
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                        <Button Content="复制" Style="{StaticResource DrawerActionButton}"
+                                Command="{Binding CopyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                Margin="0,0,4,0" ToolTip="复制脱敏执行快照 JSON" />
+                        <Button Content="导出" Style="{StaticResource DrawerActionButton}"
+                                Command="{Binding ExportCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                Margin="0,0,6,0" ToolTip="导出脱敏执行快照 JSON 文件" />
+                        <Button Content="×" Style="{StaticResource DrawerActionButton}"
+                                FontSize="13" FontWeight="SemiBold" Padding="6,1" MinWidth="24"
+                                Command="{Binding CloseCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                ToolTip="收起分析信息" />
+                    </StackPanel>
+                    <StackPanel Orientation="Vertical">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="#94A3B8" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding State.StatusLevel, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="ok">
+                                                <Setter Property="Fill" Value="#16A34A" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding State.StatusLevel, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="warning">
+                                                <Setter Property="Fill" Value="#D97706" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding State.StatusLevel, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="changed">
+                                                <Setter Property="Fill" Value="#D97706" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding State.StatusLevel, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="error">
+                                                <Setter Property="Fill" Value="#DC2626" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="分析信息与自检" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding State.AlgorithmTitle, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                   FontSize="10.5" Foreground="#64748B" Margin="13,1,0,0" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Drawer Body -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="12,8,12,12">
+                <StackPanel DataContext="{Binding State, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                    <!-- Empty state -->
+                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,8,0,0">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasSnapshot}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="尚未收到后端执行快照。完成一次分析计算后，这里将展示实际使用的通道、导联、预处理步骤与质量自检结果。"
+                                   FontSize="11" Foreground="#64748B" TextWrapping="Wrap" LineHeight="17" />
+                    </Border>
+
+                    <StackPanel Visibility="{Binding HasSnapshot, Converter={StaticResource BoolToVis}}">
+                        <!-- Setting Drift Banner -->
+                        <Border Background="#FFFBEB" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="6" Padding="8,7" Margin="0,0,0,6"
+                                Visibility="{Binding HasDrift, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <DockPanel LastChildFill="True">
+                                    <Button DockPanel.Dock="Right" Content="重新计算"
+                                            Command="{Binding RecomputeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            Background="#FFFFFF" BorderBrush="#F59E0B" BorderThickness="1" Foreground="#92400E"
+                                            FontSize="10" FontWeight="SemiBold" Padding="6,1" Cursor="Hand" Margin="6,0,0,0" />
+                                    <TextBlock Text="{Binding DriftNoticeText}" FontSize="11" Foreground="#92400E"
+                                               FontWeight="SemiBold" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <ItemsControl ItemsSource="{Binding DriftRows}" Margin="0,6,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,1.5">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="58" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="16" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding FieldLabel}" FontSize="10.5" Foreground="#78350F" FontWeight="SemiBold" />
+                                                <TextBlock Grid.Column="1" Text="{Binding LastComputedValue}" FontSize="10.5" Foreground="#92400E" TextWrapping="Wrap" />
+                                                <TextBlock Grid.Column="2" Text="→" FontSize="10.5" Foreground="#B45309" HorizontalAlignment="Center" />
+                                                <TextBlock Grid.Column="3" Text="{Binding CurrentSettingValue}" FontSize="10.5" Foreground="#0F172A" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Pipeline Isolation Notice -->
+                        <Border Background="#F0FDFA" BorderBrush="#99F6E4" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,4"
+                                Visibility="{Binding HasIsolationNotice, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding IsolationNotice}" FontSize="10.5" Foreground="#115E59" TextWrapping="Wrap" LineHeight="15" />
+                        </Border>
+
+                        <!-- 1. Data Input -->
+                        <TextBlock Text="① 数据输入" Style="{StaticResource DrawerSectionTitle}" />
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8,6">
+                            <ItemsControl ItemsSource="{Binding DataInputRows}" ItemTemplate="{StaticResource KvRowTemplate}" />
+                        </Border>
+
+                        <!-- 2. Time Window -->
+                        <TextBlock Text="② 计算范围" Style="{StaticResource DrawerSectionTitle}" />
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8,6">
+                            <StackPanel>
+                                <ItemsControl ItemsSource="{Binding TimeWindowRows}" ItemTemplate="{StaticResource KvRowTemplate}" />
+                                <StackPanel Margin="0,6,0,0" Visibility="{Binding HasValidCoverage, Converter={StaticResource BoolToVis}}">
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,2">
+                                        <TextBlock DockPanel.Dock="Left" Text="有效数据覆盖率" FontSize="10.5" Foreground="#475569" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ValidCoverageText}" FontSize="10.5" FontWeight="SemiBold" Foreground="#0F172A" />
+                                    </DockPanel>
+                                    <ProgressBar Height="5" Minimum="0" Maximum="100" Value="{Binding ValidCoveragePercent, Mode=OneWay}"
+                                                 Foreground="#2563EB" Background="#E2E8F0" BorderThickness="0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 3. Signal Processing -->
+                        <TextBlock Text="③ 信号处理（实际执行）" Style="{StaticResource DrawerSectionTitle}" />
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8,6">
+                            <StackPanel>
+                                <Border CornerRadius="4" Padding="6,2.5" HorizontalAlignment="Left" Margin="0,0,0,5">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#E2E8F0" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding PreprocessingMode}" Value="scientific_preprocessing">
+                                                    <Setter Property="Background" Value="#DCFCE7" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding PreprocessingMode}" Value="fixed_model_preprocessing">
+                                                    <Setter Property="Background" Value="#CCFBF1" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{Binding PreprocessingBadgeText}" FontSize="10.5" FontWeight="SemiBold" Foreground="#0F172A" />
+                                </Border>
+                                <ItemsControl ItemsSource="{Binding AppliedSteps}" Margin="0,0,0,4">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Padding="5,1.5" Margin="0,0,4,4">
+                                                <TextBlock Text="{Binding}" FontSize="10" Foreground="#334155" />
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <ItemsControl ItemsSource="{Binding SignalProcessingRows}" ItemTemplate="{StaticResource KvRowTemplate}" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 4. Algorithm Params -->
+                        <TextBlock Text="④ 算法参数" Style="{StaticResource DrawerSectionTitle}" />
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8,6">
+                            <ItemsControl ItemsSource="{Binding AlgorithmParamRows}" ItemTemplate="{StaticResource KvRowTemplate}" />
+                        </Border>
+
+                        <!-- 5. Quality Checks -->
+                        <TextBlock Text="⑤ 质量与警告" Style="{StaticResource DrawerSectionTitle}" />
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8,6">
+                            <ItemsControl ItemsSource="{Binding QualityChecks}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,2">
+                                            <TextBlock DockPanel.Dock="Left" Text="{Binding Glyph}" FontSize="10" Margin="0,1,6,0" VerticalAlignment="Top">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="#16A34A" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Level}" Value="warning">
+                                                                <Setter Property="Foreground" Value="#D97706" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Level}" Value="error">
+                                                                <Setter Property="Foreground" Value="#DC2626" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Message}" FontSize="11" Foreground="#1E293B" TextWrapping="Wrap" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Footer -->
+            <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="12,6">
+                <TextBlock Text="{Binding State.ReproducibilitySummary, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                           FontSize="10" Foreground="#64748B" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding State.ReproducibilitySummary, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+            </Border>
+        </Grid>
+    </Border>
+</UserControl>

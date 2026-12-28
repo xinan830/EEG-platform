@@ -28,6 +28,7 @@
             <DataTemplate x:Key="CustomFrequencyInspectionPanelTemplate"><analysis:ReviewCustomFrequencyInspectionPanel /></DataTemplate>
             <DataTemplate x:Key="ConnectivityPanelTemplate"><analysis:ConnectivityReviewAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="SleepStagingPanelTemplate"><analysis:SleepStagingReviewAnalysisPanel /></DataTemplate>
+            <DataTemplate x:Key="SpikeNet2IedPanelTemplate"><analysis:SpikeNet2ReviewAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="MicrostatesPanelTemplate"><analysis:MicrostatesReviewAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="SpecparamPanelTemplate"><analysis:SpecparamReviewAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="EntropyPanelTemplate"><analysis:EntropyReviewAnalysisPanel /></DataTemplate>
@@ -64,6 +65,9 @@
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.SleepStaging}">
                         <Setter Property="ContentTemplate" Value="{StaticResource SleepStagingPanelTemplate}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.SpikeNet2Ied}">
+                        <Setter Property="ContentTemplate" Value="{StaticResource SpikeNet2IedPanelTemplate}" />
                     </DataTrigger>
                     <DataTrigger Binding="{Binding ActiveAnalysisPanelKind}" Value="{x:Static reviewAnalysis:ReviewAnalysisPanelKind.Microstates}">
                         <Setter Property="ContentTemplate" Value="{StaticResource MicrostatesPanelTemplate}" />

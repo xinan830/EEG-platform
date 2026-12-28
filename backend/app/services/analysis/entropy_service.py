@@ -12,6 +12,9 @@ import numpy as np
 from app.core.recording_time import analysis_samples
 from app.services.analysis.window_rejections import WindowRejections
 from app.services.analysis.cortical_inputs import select_cortical_channels, spatial_cache_inputs
+from app.scientific.contracts.execution_snapshot import SnapshotParamItem
+from app.services.analysis.execution_snapshot_builder import build_execution_snapshot
+from app.services.analysis.execution_snapshot_extractors import extract_signal_processing
 from app.services.analysis.effective_evidence import build_effective_evidence_v1
 from app.models.entropy import (
     EntropyAnalyzeRequest,
@@ -238,6 +241,28 @@ class EntropyService:
             sample_end=end_sample,
             request_id=request_id,
         )
+        execution_snapshot = build_execution_snapshot(
+            effective_evidence=effective_ev,
+            algorithm_label="熵值复杂度",
+            signal_processing=extract_signal_processing(
+                preprocessing=request.preprocessing.model_dump(mode="json") if request.preprocessing else None,
+                filter_low_hz=float(request.low_hz),
+                filter_high_hz=float(request.high_hz),
+                notch_hz=None if request.notch_hz is None else float(request.notch_hz),
+                filter_phase="zero_phase",
+                preprocessing_identity=source_id,
+            ),
+            algorithm_params=[
+                SnapshotParamItem("perm_order", "排列熵阶数 m", str(result.perm_order)),
+                SnapshotParamItem("perm_delay", "嵌入延迟 τ", str(result.perm_delay)),
+                SnapshotParamItem("spectral_band", "谱熵频段", f"{result.spectral_low_hz:g}–{result.spectral_high_hz:g} Hz"),
+                SnapshotParamItem("windows", "有效分段", f"{result.total_window_count} ({result.window_s:g} s/步 {result.step_s:g} s)"),
+            ],
+            input_unit="normalized_entropy",
+            scope_kind="window",
+            selected_montage_id=request.montage_id,
+            warnings=warnings,
+        )
         response = EntropyAnalyzeResponse(
             recording_id=recording_id,
             algorithm_version=result.algorithm_version,
@@ -269,6 +294,7 @@ class EntropyService:
                 "montage_id": request.montage_id,
                 "effective_evidence": effective_ev,
                 "input_digest": effective_ev["input_digest"],
+                "execution_snapshot": execution_snapshot,
                 "filter": {"low_hz": request.low_hz, "high_hz": request.high_hz, "notch_hz": request.notch_hz},
                 "preprocessing": request.preprocessing.model_dump(mode="json"),
                 "algorithm_version": result.algorithm_version,

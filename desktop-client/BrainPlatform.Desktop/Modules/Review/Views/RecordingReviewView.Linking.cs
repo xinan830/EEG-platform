@@ -17,12 +17,14 @@ public partial class RecordingReviewView
             {
                 subscribedLinkViewModel.LinkDialogRequested -= OnLinkDialogRequested;
                 subscribedLinkViewModel.SessionRangeRequested -= OpenRange;
+                subscribedLinkViewModel.SpikeNet2Analysis.SourceRequested -= OpenIedSource;
             }
         subscribedLinkViewModel = viewModel;
         if (subscribedLinkViewModel is not null)
             {
                 subscribedLinkViewModel.LinkDialogRequested += OnLinkDialogRequested;
                 subscribedLinkViewModel.SessionRangeRequested += OpenRange;
+                subscribedLinkViewModel.SpikeNet2Analysis.SourceRequested += OpenIedSource;
             }
     }
 
@@ -36,6 +38,8 @@ public partial class RecordingReviewView
         if (ViewModel is null || !ViewModel.IsCrossPanelLinkingEnabled) return;
         OpenAnalysisLinkDialog(null);
     }
+
+    private void OpenIedSource(double start, double end) => OpenAnalysisLinkDialog("source_localization", start, end);
 
     private void OpenRange(double start, double end) => OpenAnalysisLinkDialog(null, start, end);
 

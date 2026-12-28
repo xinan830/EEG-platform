@@ -63,6 +63,24 @@ public sealed class AnalysisPanelShell : ContentControl
         nameof(IsLoading), typeof(bool), typeof(AnalysisPanelShell), new PropertyMetadata(false));
     public static readonly DependencyProperty LoadingTextProperty = DependencyProperty.Register(
         nameof(LoadingText), typeof(string), typeof(AnalysisPanelShell), new PropertyMetadata(string.Empty));
+    public static readonly DependencyProperty InspectionStateProperty = DependencyProperty.Register(
+        nameof(InspectionState), typeof(object), typeof(AnalysisPanelShell), new PropertyMetadata(null));
+    public static readonly DependencyProperty IsInspectionOpenProperty = DependencyProperty.Register(
+        nameof(IsInspectionOpen), typeof(bool), typeof(AnalysisPanelShell), new PropertyMetadata(false));
+    public static readonly DependencyProperty ToggleInspectionCommandProperty = DependencyProperty.Register(
+        nameof(ToggleInspectionCommand), typeof(ICommand), typeof(AnalysisPanelShell));
+    public static readonly DependencyProperty CloseInspectionCommandProperty = DependencyProperty.Register(
+        nameof(CloseInspectionCommand), typeof(ICommand), typeof(AnalysisPanelShell));
+    public static readonly DependencyProperty CopyInspectionCommandProperty = DependencyProperty.Register(
+        nameof(CopyInspectionCommand), typeof(ICommand), typeof(AnalysisPanelShell));
+    public static readonly DependencyProperty ExportInspectionCommandProperty = DependencyProperty.Register(
+        nameof(ExportInspectionCommand), typeof(ICommand), typeof(AnalysisPanelShell));
+    public static readonly DependencyProperty InspectionStatusLevelProperty = DependencyProperty.Register(
+        nameof(InspectionStatusLevel), typeof(string), typeof(AnalysisPanelShell), new PropertyMetadata("empty"));
+    public static readonly DependencyProperty InspectionStatusTextProperty = DependencyProperty.Register(
+        nameof(InspectionStatusText), typeof(string), typeof(AnalysisPanelShell), new PropertyMetadata("待计算"));
+    public static readonly DependencyProperty IsInspectionCompactProperty = DependencyProperty.Register(
+        nameof(IsInspectionCompact), typeof(bool), typeof(AnalysisPanelShell), new PropertyMetadata(false));
     public static readonly DependencyProperty IsDockDragEnabledProperty = DependencyProperty.RegisterAttached(
         "IsDockDragEnabled", typeof(bool), typeof(AnalysisPanelShell),
         new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
@@ -104,6 +122,15 @@ public sealed class AnalysisPanelShell : ContentControl
     public ICommand? RecomputeCommand { get => (ICommand?)GetValue(RecomputeCommandProperty); set => SetValue(RecomputeCommandProperty, value); }
     public bool IsLoading { get => (bool)GetValue(IsLoadingProperty); set => SetValue(IsLoadingProperty, value); }
     public string LoadingText { get => (string)GetValue(LoadingTextProperty); set => SetValue(LoadingTextProperty, value); }
+    public object? InspectionState { get => GetValue(InspectionStateProperty); set => SetValue(InspectionStateProperty, value); }
+    public bool IsInspectionOpen { get => (bool)GetValue(IsInspectionOpenProperty); set => SetValue(IsInspectionOpenProperty, value); }
+    public ICommand? ToggleInspectionCommand { get => (ICommand?)GetValue(ToggleInspectionCommandProperty); set => SetValue(ToggleInspectionCommandProperty, value); }
+    public ICommand? CloseInspectionCommand { get => (ICommand?)GetValue(CloseInspectionCommandProperty); set => SetValue(CloseInspectionCommandProperty, value); }
+    public ICommand? CopyInspectionCommand { get => (ICommand?)GetValue(CopyInspectionCommandProperty); set => SetValue(CopyInspectionCommandProperty, value); }
+    public ICommand? ExportInspectionCommand { get => (ICommand?)GetValue(ExportInspectionCommandProperty); set => SetValue(ExportInspectionCommandProperty, value); }
+    public string InspectionStatusLevel { get => (string)GetValue(InspectionStatusLevelProperty); set => SetValue(InspectionStatusLevelProperty, value); }
+    public string InspectionStatusText { get => (string)GetValue(InspectionStatusTextProperty); set => SetValue(InspectionStatusTextProperty, value); }
+    public bool IsInspectionCompact { get => (bool)GetValue(IsInspectionCompactProperty); set => SetValue(IsInspectionCompactProperty, value); }
     public bool IsDockDragEnabled { get => GetIsDockDragEnabled(this); set => SetIsDockDragEnabled(this, value); }
 
     public static bool GetIsDockDragEnabled(DependencyObject obj) => (bool)obj.GetValue(IsDockDragEnabledProperty);
@@ -140,6 +167,15 @@ public sealed class AnalysisPanelShell : ContentControl
             headerDragBar.PreviewMouseMove += OnHeaderMouseMove;
             headerDragBar.PreviewMouseLeftButtonUp += OnHeaderMouseUp;
         }
+        if (ActualWidth > 0)
+            IsInspectionCompact = ActualWidth < 680;
+    }
+
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        if (sizeInfo.WidthChanged)
+            IsInspectionCompact = sizeInfo.NewSize.Width < 680;
     }
 
     private void OnDockClick(object sender, RoutedEventArgs e)
