@@ -13,13 +13,28 @@ from app.models.spikenet2_ied import (
     SpikeNet2ExportResponse,
     SpikeNet2ReviewPatchRequest,
     SpikeNet2ReviewRevisionDto,
+    SpikeNet2SuppressedChannelDto,
     SpikeNet2WindowScoreDto,
 )
+from app.scientific.contracts.spikenet2_ied import SPIKENET2_COMBINED_37_CHANNELS
 from app.services.analysis.spikenet2_export import (
     build_spikenet2_export_response,
     render_spikenet2_export_csv,
 )
 from app.services.analysis.spikenet2_scan_runner import build_candidate_events_payload
+
+
+def _decode_suppressed_channels(low_mask: int, high_mask: int) -> list[SpikeNet2SuppressedChannelDto]:
+    if not low_mask and not high_mask:
+        return []
+    items: list[SpikeNet2SuppressedChannelDto] = []
+    for idx, ch_name in enumerate(SPIKENET2_COMBINED_37_CHANNELS):
+        bit = 1 << idx
+        if high_mask & bit:
+            items.append(SpikeNet2SuppressedChannelDto(channel=ch_name, reason="above_max_uv"))
+        elif low_mask & bit:
+            items.append(SpikeNet2SuppressedChannelDto(channel=ch_name, reason="below_min_uv"))
+    return items
 
 
 def build_window_scores_page(
@@ -49,6 +64,7 @@ def build_window_scores_page(
             raw_start_sample=w.raw_start_sample, raw_end_sample=w.raw_end_sample,
             score=w.score, is_valid=w.is_valid, invalid_reason=w.invalid_reason,
             suppressed_channel_count=w.suppressed_channel_count,
+            suppressed_channels=_decode_suppressed_channels(w.suppressed_low_mask, w.suppressed_high_mask),
         )
         for w in sliced
     ]

@@ -19,6 +19,11 @@ public sealed partial class SpikeNet2ReviewViewModel
         NeedsReference = ReferenceConfirmed = false;
         IsEligible = false;
         TotalDurationSeconds = 0;
+        scanGrid = null;
+        UpdateScanRange();
+        RunStatusText = "正在检查录音与模型…";
+        EligibilityStatusText = "正在检查输入资格…";
+        ModelBadgeText = "检查中";
         ErrorMessage = "";
         LastActionMessage = "";
         EligibilityIssues.Clear();
@@ -53,7 +58,7 @@ public sealed partial class SpikeNet2ReviewViewModel
             }
             else
             {
-                RunStatusText = IsEligible ? "就绪（点击「开始扫描」执行）" : "当前录音或模型不满足扫描条件。";
+                RunStatusText = IsEligible ? "留空扫描全段，输入区间后点击「开始扫描」。" : "当前录音或模型不满足扫描条件。";
             }
         }
         catch (OperationCanceledException) { }
@@ -69,7 +74,11 @@ public sealed partial class SpikeNet2ReviewViewModel
 
     public async Task RefreshCurrentStateAsync()
     {
-        if (client is null || string.IsNullOrWhiteSpace(recordingId)) return;
+        if (client is null || string.IsNullOrWhiteSpace(recordingId))
+        {
+            if (RetryRegistrationAsync is not null) await RetryRegistrationAsync();
+            return;
+        }
         if (CurrentRun is { Status: "completed" } run)
         {
             var gen = Volatile.Read(ref generation);
@@ -84,9 +93,7 @@ public sealed partial class SpikeNet2ReviewViewModel
     {
         if (client is null || string.IsNullOrWhiteSpace(recordingId) || !CanStartScan) return;
         ErrorMessage = "";
-        double? startS = ParseOptionalSeconds(ScanStartSecondsText, "起点");
-        double? endS = ParseOptionalSeconds(ScanEndSecondsText, "终点");
-        if (ErrorMessage.Length > 0) return;
+        var (startS, endS, _) = ReadScanRange();
 
         var gen = Interlocked.Increment(ref generation);
         StopPolling();
@@ -170,12 +177,17 @@ public sealed partial class SpikeNet2ReviewViewModel
             ErrorMessage = "合并间隔必须在 0.0 到 30.0 秒之间。";
             return;
         }
+        if (!int.TryParse(RebuildMaxSuppressedText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var maxSup) || maxSup is < 0 or > 36)
+        {
+            ErrorMessage = "最大抑制通道数必须在 0 到 36 之间。";
+            return;
+        }
         ErrorMessage = "";
         var gen = Volatile.Read(ref generation);
         try
         {
             var ver = await client.CreateSpikeNet2CandidateVersionAsync(
-                recordingId, run.RunId, new SpikeNet2CreateCandidateVersionRequest(thr, gap));
+                recordingId, run.RunId, new SpikeNet2CreateCandidateVersionRequest(thr, gap, maxSup));
             if (!IsCurrentGeneration(gen)) return;
             Page = 1;
             await LoadCandidatesPageAsync(ver.VersionId);
@@ -346,21 +358,7 @@ public sealed partial class SpikeNet2ReviewViewModel
         RaisePropertyChanged(nameof(NoteDraft));
         RaisePropertyChanged(nameof(SelectedCandidateSummaryText));
         RaiseReviewCommands();
-    }
-
-    private void ApplyEligibility(SpikeNet2EligibilityResponse elig)
-    {
-        TotalDurationSeconds = elig.DurationSeconds;
-        NeedsReference = elig.Issues.Any(i => i.Code == "SPIKENET2_CONFIRM_REFERENCE");
-        IsEligible = elig.IsEligible || (NeedsReference && elig.Issues.Count == 1 && elig.Model.Available);
-        RaiseActionStates();
-        ModelBadgeText = elig.Model.Available ? $"模型就绪 ({elig.Model.ModelVersion})" : $"模型不可用 ({elig.Model.Code})";
-        EligibilityIssues.Clear();
-        foreach (var issue in elig.Issues) EligibilityIssues.Add($"{issue.Code}: {issue.Message}");
-        if (!elig.Model.Available) EligibilityIssues.Add($"{elig.Model.Code}: {elig.Model.Message}");
-        EligibilityStatusText = NeedsReference ? "请检查采集参考与通道身份" : elig.IsEligible
-            ? $"符合契约 · 原始 {elig.SourceSfreqHz:F0} Hz · 时长 {elig.DurationSeconds:F1} s · 已映射 19 导"
-            : "不满足扫描条件（请查看下方阻断原因）";
+        RaisePresentationStateChanged();
     }
 
     private void ApplyRun(SpikeNet2RunResponse run)
@@ -371,28 +369,20 @@ public sealed partial class SpikeNet2ReviewViewModel
         CoverageSummaryText = run.ValidCoverageSeconds > 0 ? $"{run.ValidCoverageSeconds / 60.0:F2} 分钟 ({run.ValidCoverageSeconds:F1} s)" : "无有效覆盖";
         ExcludedReasonsText = run.ExcludedReasons.Count == 0
             ? ""
-            : "排除原因：" + string.Join(" · ", run.ExcludedReasons.Select(kv => $"{kv.Key}={kv.Value}"));
+            : "排除原因：" + string.Join(" · ", run.ExcludedReasons.Select(kv => kv.Key == "all_channels_suppressed"
+                ? $"全部 37 导峰峰值均超出允许范围（20–2000 µV），{kv.Value} 窗未评分" : $"{kv.Key}={kv.Value}"));
         RunStatusText = run.Status switch
         {
             "queued" => "排队中…",
             "running" => $"正在扫描… {ProgressValue * 100:F0}%",
+            "completed" when run.ValidWindowCount == 0 => $"扫描完成 · 无有效窗（排除 {run.InvalidWindowCount} 窗），无法判断，请换区间",
             "completed" => $"扫描完成 · 有效窗 {run.ValidWindowCount} / 无效窗 {run.InvalidWindowCount}",
             "cancelled" => "已取消（未发布完成缓存）",
             "failed" => $"扫描失败：{run.ErrorCode} {run.ErrorMessage}",
             _ => run.Status,
         };
         if (run.Status == "failed") ErrorMessage = run.ErrorMessage ?? run.ErrorCode ?? "扫描失败";
-    }
-
-    private double? ParseOptionalSeconds(string text, string label)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return null;
-        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value) || value < 0.0)
-        {
-            ErrorMessage = $"{label}时间格式无效。";
-            return null;
-        }
-        return value;
+        RaisePresentationStateChanged();
     }
 
     private bool IsCurrentGeneration(long gen) => Volatile.Read(ref generation) == gen;

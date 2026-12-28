@@ -70,6 +70,10 @@ public sealed record SpikeNet2RunResponse(
     [property: JsonPropertyName("updated_at")] string UpdatedAt,
     [property: JsonPropertyName("execution_snapshot")] AnalysisExecutionSnapshotDto? ExecutionSnapshot = null);
 
+public sealed record SpikeNet2SuppressedChannelDto(
+    [property: JsonPropertyName("channel")] string Channel,
+    [property: JsonPropertyName("reason")] string Reason);
+
 public sealed record SpikeNet2WindowScoreDto(
     [property: JsonPropertyName("window_index")] int WindowIndex,
     [property: JsonPropertyName("start_s")] double StartSeconds,
@@ -79,7 +83,8 @@ public sealed record SpikeNet2WindowScoreDto(
     [property: JsonPropertyName("score")] double? Score,
     [property: JsonPropertyName("is_valid")] bool IsValid,
     [property: JsonPropertyName("invalid_reason")] string? InvalidReason,
-    [property: JsonPropertyName("suppressed_channel_count")] int SuppressedChannelCount);
+    [property: JsonPropertyName("suppressed_channel_count")] int SuppressedChannelCount,
+    [property: JsonPropertyName("suppressed_channels")] IReadOnlyList<SpikeNet2SuppressedChannelDto>? SuppressedChannels = null);
 
 public sealed record SpikeNet2CreateCandidateVersionRequest(
     [property: JsonPropertyName("generation_threshold")] double GenerationThreshold,

@@ -235,12 +235,19 @@ def preprocess_spikenet2_window(mono_19_window_uv: np.ndarray) -> SpikeNet2Windo
 
     combined = build_spikenet2_37_montage(arr)
     suppressed: list[int] = []
+    low_mask = 0
+    high_mask = 0
     for ch_idx in range(combined.shape[0]):
         row = combined[ch_idx, :]
         pp = float(row.max() - row.min())
-        if pp < SPIKENET2_PP_MIN_UV or pp > SPIKENET2_PP_MAX_UV:
+        if pp < SPIKENET2_PP_MIN_UV:
             combined[ch_idx, :] = 0.0
             suppressed.append(ch_idx)
+            low_mask |= 1 << ch_idx
+        elif pp > SPIKENET2_PP_MAX_UV:
+            combined[ch_idx, :] = 0.0
+            suppressed.append(ch_idx)
+            high_mask |= 1 << ch_idx
 
     suppressed_tuple = tuple(suppressed)
     suppressed_names = tuple(SPIKENET2_COMBINED_37_CHANNELS[idx] for idx in suppressed_tuple)
@@ -251,6 +258,8 @@ def preprocess_spikenet2_window(mono_19_window_uv: np.ndarray) -> SpikeNet2Windo
             suppressed_channel_names=suppressed_names,
             is_valid=False,
             invalid_reason="all_channels_suppressed",
+            suppressed_low_mask=low_mask,
+            suppressed_high_mask=high_mask,
         )
 
     q95 = np.quantile(np.abs(combined), q=SPIKENET2_NORM_QUANTILE, method="linear", axis=-1, keepdims=True)
@@ -262,6 +271,8 @@ def preprocess_spikenet2_window(mono_19_window_uv: np.ndarray) -> SpikeNet2Windo
             suppressed_channel_names=suppressed_names,
             is_valid=False,
             invalid_reason="non_finite_normalized",
+            suppressed_low_mask=low_mask,
+            suppressed_high_mask=high_mask,
         )
 
     return SpikeNet2WindowPreprocessResult(
@@ -270,6 +281,8 @@ def preprocess_spikenet2_window(mono_19_window_uv: np.ndarray) -> SpikeNet2Windo
         suppressed_channel_names=suppressed_names,
         is_valid=True,
         invalid_reason=None,
+        suppressed_low_mask=low_mask,
+        suppressed_high_mask=high_mask,
     )
 
 

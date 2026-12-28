@@ -73,7 +73,8 @@ public sealed partial class RecordingReviewViewModel
         CancelSleepDetection();
         SleepStagingAnalysis.ClearMicrostructure();
         if (OpenAnalysisSlots.Count > 0)
-            InvalidateSlots(OpenAnalysisSlots.Where(slot => !slot.IsSleepStaging).ToArray());
+            InvalidateSlots(OpenAnalysisSlots.Where(slot => !slot.IsSleepStaging && !slot.IsSpikeNet2Ied).ToArray());
+        SyncSpikeNet2ViewerContrast();
         RefreshAllOpenPanelInspections();
     }
 

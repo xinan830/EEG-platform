@@ -22,6 +22,7 @@ from app.scientific.primitives import (
     resample_filter_margin_raw_samples,
     volts_to_microvolts_once,
 )
+from app.services.recordings.recording_access import RecordingAccessSession
 
 DEFAULT_GENERATION_THRESHOLD = 0.5
 DEFAULT_MERGE_GAP_S = 0.5
@@ -74,7 +75,7 @@ def _mark_interval_false(mask: np.ndarray, origin: int, start_sample: int, end_s
 
 def execute_spikenet2_scan(
     *,
-    access_session: Any,
+    access_session: RecordingAccessSession,
     mapping: SpikeNet2ChannelMapping,
     windows: Sequence[SpikeNet2GridWindow],
     sfreq_hz: float,
@@ -100,7 +101,6 @@ def execute_spikenet2_scan(
         for s, e in quality_rejection_intervals
         if e > s
     ]
-    source_idx = list(mapping.source_indices)
 
     for chunk_idx, chunk_wins in enumerate(chunks):
         if cancel_event.is_set() or not is_epoch_valid():
@@ -111,26 +111,16 @@ def execute_spikenet2_scan(
         read_lo = max(0, raw_lo - margin)
         read_hi = min(total_samples, raw_hi + margin)
 
-        if hasattr(access_session, "read_samples"):
-            block = access_session.read_samples(read_lo, read_hi, list(mapping.source_names))
-            raw_vals = np.asarray(block.values, dtype=np.float64)
-            sub_volts = raw_vals.T if raw_vals.shape == (read_hi - read_lo, len(mapping.source_names)) else raw_vals
-        else:
-            block = access_session.read(read_lo, read_hi)
-            data = np.asarray(block.data, dtype=np.float64)
-            if data.shape == (read_hi - read_lo, len(access_session.channel_names)):
-                data = data.T
-            sub_volts = np.asarray(data[source_idx, :], dtype=np.float64)
+        block = access_session.read_samples(read_lo, read_hi, mapping.source_names)
+        sub_volts = block.values_v.T
         if cancel_event.is_set() or not is_epoch_valid():
             return None
 
         actual_len = int(sub_volts.shape[1])
 
         gap_mask = np.ones(actual_len, dtype=bool)
-        for iv in getattr(block, "unavailable_intervals", ()) or ():
-            iv_start = int(getattr(iv, "start_sample", 0))
-            iv_end = int(getattr(iv, "end_sample", 0))
-            _mark_interval_false(gap_mask, read_lo, iv_start, iv_end)
+        for iv in block.unavailable_intervals:
+            _mark_interval_false(gap_mask, read_lo, iv.start_sample, iv.end_sample)
         quality_mask = np.ones(actual_len, dtype=bool)
         for r_lo, r_hi in rejected_sample_intervals:
             _mark_interval_false(quality_mask, read_lo, r_lo, r_hi)
@@ -152,7 +142,7 @@ def execute_spikenet2_scan(
             extracted.update(seg_windows)
 
         pending_tensors: list[np.ndarray] = []
-        pending_meta: list[tuple[SpikeNet2GridWindow, int]] = []
+        pending_meta: list[tuple[SpikeNet2GridWindow, int, int, int]] = []
         chunk_scored: dict[int, SpikeNet2ScoredWindow] = {}
 
         for win in chunk_wins:
@@ -196,11 +186,18 @@ def execute_spikenet2_scan(
                     is_valid=False,
                     invalid_reason=reason,
                     suppressed_channel_count=len(prep.suppressed_channel_indices),
+                    suppressed_low_mask=prep.suppressed_low_mask,
+                    suppressed_high_mask=prep.suppressed_high_mask,
                 )
                 continue
 
             pending_tensors.append(prep.tensor_f32)
-            pending_meta.append((win, len(prep.suppressed_channel_indices)))
+            pending_meta.append((
+                win,
+                len(prep.suppressed_channel_indices),
+                prep.suppressed_low_mask,
+                prep.suppressed_high_mask,
+            ))
 
         # Bounded CPU inference batches.
         step = max(1, int(batch_size))
@@ -209,7 +206,7 @@ def execute_spikenet2_scan(
                 return None
             batch_arr = np.stack(pending_tensors[offset:offset + step], axis=0).astype(np.float32, copy=False)
             scores = engine.predict_batch(batch_arr)
-            for (win, supp_cnt), sc in zip(pending_meta[offset:offset + step], scores):
+            for (win, supp_cnt, low_mask, high_mask), sc in zip(pending_meta[offset:offset + step], scores):
                 chunk_scored[win.window_index] = SpikeNet2ScoredWindow(
                     window_index=win.window_index,
                     start_s=win.start_s,
@@ -220,6 +217,8 @@ def execute_spikenet2_scan(
                     is_valid=True,
                     invalid_reason=None,
                     suppressed_channel_count=supp_cnt,
+                    suppressed_low_mask=low_mask,
+                    suppressed_high_mask=high_mask,
                 )
 
         scored_windows.extend(chunk_scored[w.window_index] for w in chunk_wins)

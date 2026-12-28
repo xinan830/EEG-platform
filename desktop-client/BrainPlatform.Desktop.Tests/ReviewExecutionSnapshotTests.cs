@@ -203,4 +203,38 @@ public sealed class ReviewExecutionSnapshotTests
         Assert.DoesNotContain(state.DataInputRows, r => r.Value.Contains('{'));
         Assert.DoesNotContain(state.QualityChecks, c => c.Message.Contains('{'));
     }
+
+    [Fact]
+    public void MontageSnapshotHashId_MatchesResolvedBackendId_AndDisplaysFriendlyName()
+    {
+        const string hashId = "analysis-montage-17af685f4c2a57a7aaa7e5dc442f2ffb7b3219a4b85dd478abd43b088247547f";
+        var snap = CreateSnapshot(selectedMontageId: hashId, selectedRef: hashId, effectiveRef: hashId);
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [hashId] = "POP默认通道配置 平均参考",
+        };
+        var current = new ReviewCurrentSettingsContext(
+            MontageId: hashId,
+            ReferenceLabel: "POP默认通道配置 平均参考",
+            PreprocessingEnabled: false,
+            BadChannelPolicy: "none",
+            BadChannels: [],
+            ArtifactRejectionPolicy: "none",
+            ArtifactRemovalMethod: "none",
+            ConfirmedIcaExcluded: [],
+            FilterLowHz: null,
+            FilterHighHz: null,
+            NotchHz: null,
+            CursorModeLabel: "全段查表",
+            LinkStatusLabel: "未联动",
+            MontageDisplayNames: names);
+
+        var state = ReviewExecutionSnapshotDiff.BuildState(snap, current);
+
+        Assert.False(state.HasDrift);
+        Assert.Equal("ok", state.StatusLevel);
+        Assert.Equal("POP默认通道配置 平均参考", state.DataInputRows.Single(r => r.Label == "参考方式").Value);
+        Assert.Equal("AVG", state.KpiChannelsSubtext);
+        Assert.DoesNotContain(state.DataInputRows, r => r.Value.Contains("analysis-montage-", StringComparison.OrdinalIgnoreCase));
+    }
 }

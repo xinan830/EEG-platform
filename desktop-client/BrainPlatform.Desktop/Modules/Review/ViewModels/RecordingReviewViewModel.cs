@@ -413,7 +413,8 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
         {
             if (analysisRecording is { } registered)
                 UpdateAlgorithmMontageInputs(registered, previous, selected);
-            InvalidateAnalysisConfiguration();
+            InvalidateSlots(OpenAnalysisSlots.Where(slot => !slot.IsSpikeNet2Ied).ToArray());
+            SyncSpikeNet2ViewerContrast();
         }
         if (session.TemporaryMontageProfile is not null)
             await session.SetTemporaryMontageProfileAsync(null);

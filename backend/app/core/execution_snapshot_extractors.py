@@ -40,6 +40,8 @@ def normalize_reference_label(raw_ref: Any) -> tuple[str, str | None]:
             return "", None
         if text in _REFERENCE_CODE_LABELS:
             return _REFERENCE_CODE_LABELS[text], None
+        if re.fullmatch(r"analysis-montage-[0-9a-f]{16,}", text, re.IGNORECASE):
+            return "自定义分析导联", text
         if text.startswith("{") and text.endswith("}"):
             try:
                 loaded = json.loads(text)
@@ -68,20 +70,38 @@ def normalize_reference_label(raw_ref: Any) -> tuple[str, str | None]:
         return explicit_name, montage_id
 
     formulas = montage_obj.get("formulas")
+    formula_list = [item for item in (formulas if isinstance(formulas, (list, tuple)) else ()) if isinstance(item, Mapping)]
     neg_kinds = {
         str(item.get("negative_kind") or "").strip().lower()
-        for item in (formulas if isinstance(formulas, (list, tuple)) else ())
-        if isinstance(item, Mapping)
+        for item in formula_list
     }
     mid_low = (montage_id or "").lower()
     if "originalhardwarereference" in neg_kinds or "ref" in mid_low:
         return "原始硬件参考 (REF)", montage_id
-    if "commonaverage" in neg_kinds or "average" in neg_kinds or "avg" in mid_low or "car" in mid_low:
+    if "mean" in neg_kinds or "commonaverage" in neg_kinds or "average" in neg_kinds or "avg" in mid_low or "car" in mid_low:
         return "平均参考 (AVG)", montage_id
+    if "channel" in neg_kinds:
+        all_negs: set[str] = set()
+        for item in formula_list:
+            raw_labels = item.get("negative_labels")
+            if isinstance(raw_labels, (list, tuple)):
+                for lbl in raw_labels:
+                    s = str(lbl).strip()
+                    if s:
+                        all_negs.add(s)
+        upper_negs = {n.upper() for n in all_negs}
+        if len(all_negs) == 1:
+            single_neg = next(iter(all_negs))
+            return f"单电极参考 ({single_neg})", montage_id
+        if upper_negs and upper_negs.issubset({"M1", "M2", "A1", "A2"}):
+            return "双耳参考 (M1/M2)", montage_id
+        return "双极导联", montage_id
     if "bipolar" in neg_kinds or "bipolar" in mid_low:
         return "双极导联", montage_id
     if "linkedears" in neg_kinds or "m1m2" in mid_low:
         return "双耳参考 (M1/M2)", montage_id
+    if montage_id and re.fullmatch(r"analysis-montage-[0-9a-f]{16,}", montage_id, re.IGNORECASE):
+        return "自定义分析导联", montage_id
     return montage_id or str(parsed.get("mode") or "未指定"), montage_id
 
 

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Windows.Input;
 using BrainPlatform.Desktop.Modules.Algorithms.Api;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
@@ -22,6 +23,9 @@ public sealed partial class SpikeNet2ReviewViewModel : ObservableObject
     private string viewerContrastText = "当前阅图：未绑定 · 推理始终独立于显示参考/滤波/预处理/ICA";
     private string scanStartSecondsText = "";
     private string scanEndSecondsText = "";
+    private SpikeNet2EligibilityResponse? scanGrid;
+    private string rangeError = "";
+    internal Func<Task>? RetryRegistrationAsync { get; set; }
     private SpikeNet2RunResponse? currentRun;
     private string runStatusText = "就绪（点击「开始扫描」执行；游标移动/播放不会触发扫描）";
     private double progressValue;
@@ -94,13 +98,57 @@ public sealed partial class SpikeNet2ReviewViewModel : ObservableObject
     public string EligibilityStatusText { get => eligibilityStatusText; private set => SetProperty(ref eligibilityStatusText, value); }
     public string ModelBadgeText { get => modelBadgeText; private set => SetProperty(ref modelBadgeText, value); }
     public string ViewerContrastText { get => viewerContrastText; private set => SetProperty(ref viewerContrastText, value); }
-    public string ScanStartSecondsText { get => scanStartSecondsText; set => SetProperty(ref scanStartSecondsText, value); }
-    public string ScanEndSecondsText { get => scanEndSecondsText; set => SetProperty(ref scanEndSecondsText, value); }
+    public string ScanStartSecondsText
+    {
+        get => scanStartSecondsText;
+        set { if (SetProperty(ref scanStartSecondsText, value)) UpdateScanRange(); }
+    }
+    public string ScanEndSecondsText
+    {
+        get => scanEndSecondsText;
+        set { if (SetProperty(ref scanEndSecondsText, value)) UpdateScanRange(); }
+    }
+
+    private void UpdateScanRange()
+    {
+        RaisePropertyChanged(nameof(ScanRangeLabel));
+        rangeError = ReadScanRange().Error;
+        RaisePropertyChanged(nameof(ErrorMessage));
+        RaisePropertyChanged(nameof(HasError));
+        RaisePropertyChanged(nameof(CanStartScan));
+    }
+
+    private (double? Start, double? End, string Error) ReadScanRange()
+    {
+        static double? Parse(string text) => string.IsNullOrWhiteSpace(text) ? null :
+            double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : double.NaN;
+
+        var start = Parse(ScanStartSecondsText);
+        var end = Parse(ScanEndSecondsText);
+        var from = start ?? 0;
+        var to = end ?? TotalDurationSeconds;
+        if (!double.IsFinite(from) || !double.IsFinite(to) || from < 0 || to < 0)
+            return (null, null, "起点和终点请填写非负秒数，或留空。");
+        if (scanGrid is not { } grid) return (start, end, "");
+        if (from >= to)
+            return (null, null, $"起点须早于终点，录音范围为 0–{TotalDurationSeconds:0.######} 秒。");
+        if (to > TotalDurationSeconds)
+            return (null, null, $"终点超出录音时长 {TotalDurationSeconds:0.######} 秒。");
+        if (grid.FixedSfreqHz > 0 && grid.DefaultStepSamples > 0)
+        {
+            // The backend anchors complete windows at recording time zero.
+            var step = (double)grid.DefaultStepSamples / grid.FixedSfreqHz;
+            var width = (double)grid.FixedWindowSamples / grid.FixedSfreqHz;
+            if (Math.Ceiling(from / step) * step + width > to)
+                return (null, null, $"区间须包含完整的 {width:0.###} 秒窗口，窗起点每 {step:0.###} 秒一个。");
+        }
+        return (start, end, "");
+    }
     public Action<AnalysisExecutionSnapshotDto?>? SnapshotChanged { get; set; }
-    public SpikeNet2RunResponse? CurrentRun { get => currentRun; private set { if (SetProperty(ref currentRun, value)) { RaiseActionStates(); SnapshotChanged?.Invoke(value?.ExecutionSnapshot); } } }
+    public SpikeNet2RunResponse? CurrentRun { get => currentRun; private set { if (SetProperty(ref currentRun, value)) { RaiseActionStates(); RaisePresentationStateChanged(); SnapshotChanged?.Invoke(value?.ExecutionSnapshot); } } }
     public string RunStatusText { get => runStatusText; private set => SetProperty(ref runStatusText, value); }
     public double ProgressValue { get => progressValue; private set => SetProperty(ref progressValue, value); }
-    public bool IsScanning { get => isScanning; private set { if (SetProperty(ref isScanning, value)) RaiseActionStates(); } }
+    public bool IsScanning { get => isScanning; private set { if (SetProperty(ref isScanning, value)) { RaiseActionStates(); RaisePresentationStateChanged(); } } }
     private bool needsReference;
     private bool referenceConfirmed;
     public bool NeedsReference { get => needsReference; private set => SetProperty(ref needsReference, value); }
@@ -110,32 +158,36 @@ public sealed partial class SpikeNet2ReviewViewModel : ObservableObject
         set { if (SetProperty(ref referenceConfirmed, value)) RaiseActionStates(); }
     }
 
-    public bool CanStartScan => (!NeedsReference || ReferenceConfirmed) && !IsScanning && IsEligible && client is not null && !string.IsNullOrWhiteSpace(recordingId);
+    public bool CanStartScan => rangeError.Length == 0 && (!NeedsReference || ReferenceConfirmed) && !IsScanning && IsEligible && client is not null && !string.IsNullOrWhiteSpace(recordingId);
     public bool CanCancelScan => IsScanning && CurrentRun is not null;
-    public string ErrorMessage { get => errorMessage; private set { if (SetProperty(ref errorMessage, value)) RaisePropertyChanged(nameof(HasError)); } }
+    public string ErrorMessage
+    {
+        get => rangeError.Length == 0 ? errorMessage : rangeError;
+        private set { if (SetProperty(ref errorMessage, value)) RaisePropertyChanged(nameof(HasError)); }
+    }
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
     public string CoverageSummaryText { get => coverageSummaryText; private set => SetProperty(ref coverageSummaryText, value); }
     public string ExcludedReasonsText { get => excludedReasonsText; private set => SetProperty(ref excludedReasonsText, value); }
-    public double TotalDurationSeconds { get => totalDurationSeconds; private set => SetProperty(ref totalDurationSeconds, value); }
-    public IReadOnlyList<SpikeNet2WindowScoreDto> WindowScores { get => windowScores; private set { if (SetProperty(ref windowScores, value)) RaiseActionStates(); } }
+    public double TotalDurationSeconds { get => totalDurationSeconds; private set { if (SetProperty(ref totalDurationSeconds, value)) RaisePresentationStateChanged(); } }
+    public IReadOnlyList<SpikeNet2WindowScoreDto> WindowScores { get => windowScores; private set { if (SetProperty(ref windowScores, value)) { RebuildWindowAndQualityPresentation(); RaiseActionStates(); RaisePresentationStateChanged(); } } }
     public double CursorSeconds { get => cursorSeconds; private set => SetProperty(ref cursorSeconds, value); }
 
     public double DisplayMinScore { get => displayMinScore; set => SetProperty(ref displayMinScore, Math.Clamp(value, 0.0, 1.0)); }
     public string ReviewStatusFilter { get => reviewStatusFilter; set => SetProperty(ref reviewStatusFilter, value); }
     public int Page { get => page; private set { if (SetProperty(ref page, value)) RaisePagination(); } }
     public int PageSize { get => pageSize; set { if (SetProperty(ref pageSize, Math.Clamp(value, 1, 500))) RaisePagination(); } }
-    public int TotalCandidatesCount { get => totalCandidatesCount; private set => SetProperty(ref totalCandidatesCount, value); }
-    public int FilteredCandidatesCount { get => filteredCandidatesCount; private set { if (SetProperty(ref filteredCandidatesCount, value)) RaisePagination(); } }
+    public int TotalCandidatesCount { get => totalCandidatesCount; private set { if (SetProperty(ref totalCandidatesCount, value)) RaisePresentationStateChanged(); } }
+    public int FilteredCandidatesCount { get => filteredCandidatesCount; private set { if (SetProperty(ref filteredCandidatesCount, value)) { RaisePagination(); RaisePresentationStateChanged(); } } }
     public int ConfirmedCount { get => confirmedCount; private set => SetProperty(ref confirmedCount, value); }
     public int ExcludedCount { get => excludedCount; private set => SetProperty(ref excludedCount, value); }
     public string CandidateDensityText { get => candidateDensityText; private set => SetProperty(ref candidateDensityText, value); }
     public string ConfirmedDensityText { get => confirmedDensityText; private set => SetProperty(ref confirmedDensityText, value); }
     public string PageSummaryText => $"第 {Page} 页 · 筛选 {FilteredCandidatesCount} / 总计 {TotalCandidatesCount}";
-    public SpikeNet2CandidateVersionDto? CurrentVersion { get => currentVersion; private set { SetProperty(ref currentVersion, value); ResetSleepSummary(); } }
+    public SpikeNet2CandidateVersionDto? CurrentVersion { get => currentVersion; private set { SetProperty(ref currentVersion, value); ResetSleepSummary(); RaisePresentationStateChanged(); } }
     public string RebuildThresholdText { get => rebuildThresholdText; set => SetProperty(ref rebuildThresholdText, value); }
     public string RebuildMergeGapText { get => rebuildMergeGapText; set => SetProperty(ref rebuildMergeGapText, value); }
     public bool IncludeFreeNotesInExport { get => includeFreeNotesInExport; set => SetProperty(ref includeFreeNotesInExport, value); }
-    public string LastActionMessage { get => lastActionMessage; private set => SetProperty(ref lastActionMessage, value); }
+    public string LastActionMessage { get => lastActionMessage; private set { if (SetProperty(ref lastActionMessage, value)) RaisePresentationStateChanged(); } }
 
     public SpikeNet2CandidateEventDto? SelectedCandidate
     {
@@ -153,7 +205,7 @@ public sealed partial class SpikeNet2ReviewViewModel : ObservableObject
 
     public string SelectedCandidateSummaryText => SelectedCandidate is not { } ev
         ? "选择候选事件可定位原始波形并进行人工复核。"
-        : $"区间 {FormatTime(ev.SpanStartSeconds)}–{FormatTime(ev.SpanEndSeconds)} · 代表时刻（最高分窗中心，非真实波峰）{FormatTimeMs(ev.RepresentativeTimeSeconds)} · 分数 {ev.PeakScore:F3} · {ev.WindowCount} 窗 · {TranslateStatus(ev.ReviewStatus)} (rev {ev.ReviewRevision})";
+        : $"区间 {FormatTimeMs(ev.SpanStartSeconds)}–{FormatTimeMs(ev.SpanEndSeconds)} · 代表时刻（最高分窗中心，非真实波峰）{FormatTimeMs(ev.RepresentativeTimeSeconds)} · 分数 {ev.PeakScore:F3} · {ev.WindowCount} 窗 · {TranslateStatus(ev.ReviewStatus)} (rev {ev.ReviewRevision})";
 
     public string NoteDraft { get => noteDraft; set => SetProperty(ref noteDraft, value); }
 
@@ -175,7 +227,7 @@ public sealed partial class SpikeNet2ReviewViewModel : ObservableObject
     internal Func<SleepStagingResponse?>? SleepResult { get; set; }
     internal event Action<double, double>? SourceRequested;
     private string sleepSummary = "";
-    public string SleepSummary { get => sleepSummary; private set => SetProperty(ref sleepSummary, value); }
+    public string SleepSummary { get => sleepSummary; private set { if (SetProperty(ref sleepSummary, value)) RaisePropertyChanged(nameof(HasSleepSummary)); } }
     private CancellationTokenSource? sleepQuery;
 
     internal void ResetSleepSummary()
@@ -235,6 +287,7 @@ public sealed partial class SpikeNet2ReviewViewModel : ObservableObject
         Page = 1;
         Candidates.Clear();
         WindowScores = [];
+        ActiveResultTabIndex = 0;
         CurrentRun = null;
         CurrentVersion = null;
         SelectedCandidate = null;
@@ -251,6 +304,10 @@ public sealed partial class SpikeNet2ReviewViewModel : ObservableObject
         StopPolling();
         client = null;
         recordingId = null;
+        NeedsReference = ReferenceConfirmed = false;
+        TotalDurationSeconds = 0;
+        scanGrid = null;
+        UpdateScanRange();
         IsEligible = false;
         EligibilityIssues.Clear();
         ResetRunData();
@@ -281,6 +338,8 @@ public sealed partial class SpikeNet2ReviewViewModel : ObservableObject
     private void RaisePagination()
     {
         RaisePropertyChanged(nameof(PageSummaryText));
+        RaisePropertyChanged(nameof(CompactPageText));
+        RaisePropertyChanged(nameof(ShowPagination));
         RaisePropertyChanged(nameof(CanGoPreviousPage));
         RaisePropertyChanged(nameof(CanGoNextPage));
     }
@@ -293,8 +352,11 @@ public sealed partial class SpikeNet2ReviewViewModel : ObservableObject
         old.Dispose();
     }
 
-    public static string FormatTime(double seconds) => TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"hh\:mm\:ss");
-    public static string FormatTimeMs(double seconds) => TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"hh\:mm\:ss\.ff");
+    public static string FormatTime(double seconds) => FormatTimeMs(seconds).Split('.')[0];
+    public static string FormatTimeMs(double seconds) {
+        var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return $"{(long)time.TotalHours:00}:{time:mm\\:ss\\.ff}";
+    }
 
     public static string TranslateStatus(string status) => status switch
     {

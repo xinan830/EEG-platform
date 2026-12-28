@@ -19,6 +19,8 @@ class SpikeNet2ScoredWindow:
     is_valid: bool
     invalid_reason: str | None = None
     suppressed_channel_count: int = 0
+    suppressed_low_mask: int = 0
+    suppressed_high_mask: int = 0
 
 
 @dataclass(frozen=True)

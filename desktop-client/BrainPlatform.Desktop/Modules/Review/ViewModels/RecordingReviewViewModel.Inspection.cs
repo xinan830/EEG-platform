@@ -7,8 +7,30 @@ public sealed partial class RecordingReviewViewModel
     internal ReviewCurrentSettingsContext CaptureCurrentSettingsContext(ReviewAnalysisCardViewModel slot)
     {
         var selectedMontage = montageSelection.Capture().SelectedMontage;
-        var montageId = selectedMontage?.Id ?? string.Empty;
-        var refLabel = selectedMontage?.DisplayName ?? AcquisitionMontage?.DisplayName ?? "原始采集导联";
+        var resolvedMontage = analysisRecording is not null
+            ? ResolveAnalysisMontage(analysisRecording, selectedMontage)
+            : null;
+        var montageId = resolvedMontage?.Id ?? selectedMontage?.Id ?? string.Empty;
+        var refLabel = selectedMontage?.DisplayName ?? resolvedMontage?.Label ?? AcquisitionMontage?.DisplayName ?? "原始采集导联";
+        var montageNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var profile in montageSelection.AvailableMontages)
+        {
+            if (!string.IsNullOrWhiteSpace(profile.Id) && !string.IsNullOrWhiteSpace(profile.DisplayName))
+                montageNames[profile.Id] = profile.DisplayName;
+        }
+        if (analysisRecording?.MontageCatalogue is { } catalogue)
+        {
+            foreach (var desc in catalogue)
+            {
+                if (string.IsNullOrWhiteSpace(desc.Id)) continue;
+                var display = !string.IsNullOrWhiteSpace(desc.SourceProfileId) &&
+                              montageNames.TryGetValue(desc.SourceProfileId, out var matched)
+                    ? matched
+                    : desc.Label;
+                if (!string.IsNullOrWhiteSpace(display))
+                    montageNames[desc.Id] = display;
+            }
+        }
         var badPolicy = Preprocessing?.BadChannelPolicy ?? "none";
         var badChannels = Preprocessing?.SelectedBadChannels ?? [];
         var artPolicy = Preprocessing?.ArtifactPolicy ?? "none";
@@ -37,7 +59,8 @@ public sealed partial class RecordingReviewViewModel
             FilterHighHz: null,
             NotchHz: null,
             CursorModeLabel: cursorModeLabel,
-            LinkStatusLabel: linkLabel);
+            LinkStatusLabel: linkLabel,
+            MontageDisplayNames: montageNames);
     }
 
     internal void RefreshAllOpenPanelInspections()

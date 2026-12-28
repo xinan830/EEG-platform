@@ -273,3 +273,41 @@ def test_normalize_stringified_montage_snapshot_dict_in_reference() -> None:
     ref_check = next(c for c in snap["quality_checks"] if c["code"] == "reference_ok")
     assert "{" not in ref_check["message"]
     assert "source_mapping" not in ref_check["message"]
+
+
+def test_normalize_mean_and_channel_reference_formulas() -> None:
+    from app.core.execution_snapshot_extractors import normalize_reference_label
+
+    hash_id = "analysis-montage-" + "17af" * 16
+    avg_ref = {
+        "mode": "analysis_montage_snapshot",
+        "analysis_montage": {
+            "id": hash_id,
+            "formulas": [{"name": "Fp1-AVG", "positive": "Fp1", "negative_kind": "mean", "negative_labels": ["Fp1", "Fp2"]}],
+        },
+    }
+    label, mid = normalize_reference_label(avg_ref)
+    assert label == "平均参考 (AVG)"
+    assert mid == hash_id
+
+    bare_label, bare_mid = normalize_reference_label(hash_id)
+    assert bare_label == "自定义分析导联"
+    assert bare_mid == hash_id
+
+    cz_ref = {
+        "id": "custom-cz",
+        "formulas": [
+            {"name": "Fp1-Cz", "negative_kind": "channel", "negative_labels": ["Cz"]},
+            {"name": "Fp2-Cz", "negative_kind": "channel", "negative_labels": ["Cz"]},
+        ],
+    }
+    assert normalize_reference_label(cz_ref) == ("单电极参考 (Cz)", "custom-cz")
+
+    bipolar_ref = {
+        "id": "custom-bp",
+        "formulas": [
+            {"name": "Fp1-F3", "negative_kind": "channel", "negative_labels": ["F3"]},
+            {"name": "F3-C3", "negative_kind": "channel", "negative_labels": ["C3"]},
+        ],
+    }
+    assert normalize_reference_label(bipolar_ref) == ("双极导联", "custom-bp")

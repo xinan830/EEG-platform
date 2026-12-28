@@ -25,6 +25,8 @@ public sealed partial class RecordingReviewViewModel
                 SpikeNet2Analysis.ResetSleepSummary();
         };
         SpikeNet2Analysis.SeekToTimeRequested = seconds => _ = SeekAsync(seconds);
+        SpikeNet2Analysis.RetryRegistrationAsync = () =>
+            GetOpenSlot(SpikeNet2IedPanelId) is { } slot ? RefreshSpikeNet2SlotAsync(slot) : Task.CompletedTask;
         SpikeNet2Analysis.SnapshotChanged = snapshot => GetOpenSlot(SpikeNet2IedPanelId)?.SetExecutionSnapshot(snapshot);
     }
 
@@ -68,16 +70,26 @@ public sealed partial class RecordingReviewViewModel
             SpikeNet2Analysis.Clear("当前后端客户端未实现 SpikeNet2 IED 接口。");
             return;
         }
-        if (analysisRecording is null || string.IsNullOrWhiteSpace(analysisRecording.Id))
-        {
-            SpikeNet2Analysis.Clear("当前录音尚未登记至后端分析服务。");
-            return;
-        }
         CancelSpikeNet2Request();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(analysisLifetime.Token, externalToken);
         spikeNet2Cancellation = cts;
-        slot.AnalysisPreparationText = "固定输入独立于阅图设置 · 未自动扫描";
-        await SpikeNet2Analysis.LoadRecordingAsync(client, analysisRecording.Id, cts.Token);
-        GetOpenSlot(SpikeNet2IedPanelId)?.SetExecutionSnapshot(SpikeNet2Analysis.CurrentRun?.ExecutionSnapshot);
+        var token = cts.Token;
+        try
+        {
+            if (analysisRecording is null)
+                SpikeNet2Analysis.Clear("正在登记当前录音…");
+            var recording = await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, token);
+            if (token.IsCancellationRequested || slot.IsClosed) return;
+            slot.AnalysisPreparationText = "固定输入独立于阅图设置 · 未自动扫描";
+            await SpikeNet2Analysis.LoadRecordingAsync(client, recording.Id, token);
+            if (!token.IsCancellationRequested && !slot.IsClosed)
+                slot.SetExecutionSnapshot(SpikeNet2Analysis.CurrentRun?.ExecutionSnapshot);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested && !slot.IsClosed)
+                SpikeNet2Analysis.Clear($"无法准备录音，请点击「刷新」重试。{ex.Message}");
+        }
     }
 }

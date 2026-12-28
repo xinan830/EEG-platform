@@ -48,6 +48,8 @@ class SpikeNet2ScoreCache:
         scores = np.array([np.nan if w.score is None else float(w.score) for w in windows], dtype=np.float64)
         is_valid = np.array([w.is_valid for w in windows], dtype=bool)
         suppressed = np.array([w.suppressed_channel_count for w in windows], dtype=np.int32)
+        suppressed_low = np.array([w.suppressed_low_mask for w in windows], dtype=np.uint64)
+        suppressed_high = np.array([w.suppressed_high_mask for w in windows], dtype=np.uint64)
         reasons = np.array([w.invalid_reason or "" for w in windows], dtype=str) if n else np.empty((0,), dtype=str)
 
         try:
@@ -62,6 +64,8 @@ class SpikeNet2ScoreCache:
                     score=scores,
                     is_valid=is_valid,
                     suppressed_channel_count=suppressed,
+                    suppressed_low_mask=suppressed_low,
+                    suppressed_high_mask=suppressed_high,
                     invalid_reason=reasons,
                 )
                 fh.flush()
@@ -93,6 +97,8 @@ class SpikeNet2ScoreCache:
                 scores = data["score"]
                 is_valid = data["is_valid"]
                 suppressed = data["suppressed_channel_count"]
+                suppressed_low = data["suppressed_low_mask"] if "suppressed_low_mask" in data.files else None
+                suppressed_high = data["suppressed_high_mask"] if "suppressed_high_mask" in data.files else None
                 try:
                     reasons = data["invalid_reason"]
                 except ValueError:
@@ -112,6 +118,8 @@ class SpikeNet2ScoreCache:
                         is_valid=bool(is_valid[i]),
                         invalid_reason=reason,
                         suppressed_channel_count=int(suppressed[i]),
+                        suppressed_low_mask=0 if suppressed_low is None else int(suppressed_low[i]),
+                        suppressed_high_mask=0 if suppressed_high is None else int(suppressed_high[i]),
                     ))
                 return result
 

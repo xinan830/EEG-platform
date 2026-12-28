@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
+from contextlib import nullcontext
 import sqlite3
 from threading import Event
 import time
@@ -32,15 +31,7 @@ from app.scientific.primitives.spikenet2_resampling import (
 from app.services.analysis.spikenet2_ied_service import SpikeNet2DomainError, SpikeNet2IedService
 from app.services.analysis.spikenet2_scan_runner import execute_spikenet2_scan
 from app.services.analysis.spikenet2_score_cache import SpikeNet2ScoreCache
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-REAL_RECORDING_DIR = Path(r"D:\AI\Data\实验\recordings\20261001-165105_8e0c630a60d14913ae9f5c60d7b23edf")
-
-
-@dataclass
-class _FakeBlock:
-    data: np.ndarray
-    unavailable_intervals: tuple = ()
+from app.services.recordings.sample_access_contract import SampleBlock
 
 
 class _FakeSession:
@@ -51,14 +42,10 @@ class _FakeSession:
         self.channel_names = channel_names
         self._unavailable = unavailable
 
-    def read(self, start: int, stop: int) -> _FakeBlock:
-        return _FakeBlock(self._data[:, start:stop].copy(), self._unavailable)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
+    def read_samples(self, start: int, stop: int, channels: tuple[str, ...]) -> SampleBlock:
+        indices = [self.channel_names.index(name) for name in channels]
+        return SampleBlock(None, start, stop, self.sfreq, channels, ("V",) * len(channels),
+                           self._data[indices, start:stop].T, self._unavailable)
 
 
 class _FakeRecordings:
@@ -72,7 +59,7 @@ class _FakeRecordings:
 
     def open_access_session(self, recording, **kwargs):
         _, data, unavail = self._map[recording.id]
-        return _FakeSession(data, float(recording.sfreq), tuple(recording.channels), unavail)
+        return nullcontext(_FakeSession(data, float(recording.sfreq), tuple(recording.channels), unavail))
 
 
 class _DeterministicEngine:
@@ -135,16 +122,12 @@ def test_aligned_resampling_full_vs_chunked_parity(sfreq):
     up, down = resolve_spikenet2_resample_ratio(sfreq)
     assert up >= 1 and down >= 1
     data_v = _make_19ch_volts(sfreq, 10.0, spike_windows_s=(4.0,))
-    rec = SimpleNamespace(
-        id="rec_rs", sfreq=sfreq, duration_s=10.0,
-        channels=SPIKENET2_MONO_19_CHANNELS, source_sha256="a" * 64, import_version="v1",
-    )
-    mapping, issues = resolve_spikenet2_19_channels(rec.channels)
+    mapping, issues = resolve_spikenet2_19_channels(SPIKENET2_MONO_19_CHANNELS)
     assert mapping is not None and not issues
     windows = plan_spikenet2_grid_windows(0.0, 10.0, sfreq_hz=sfreq, total_samples=data_v.shape[1], step_samples=32)
     assert len(windows) > 10
 
-    sess = _FakeSession(data_v, sfreq, rec.channels)
+    sess = _FakeSession(data_v, sfreq, SPIKENET2_MONO_19_CHANNELS)
     full_res = execute_spikenet2_scan(
         access_session=sess, mapping=mapping, windows=windows, sfreq_hz=sfreq,
         total_samples=data_v.shape[1], quality_rejection_intervals=(),
@@ -159,6 +142,7 @@ def test_aligned_resampling_full_vs_chunked_parity(sfreq):
     )
     assert full_res is not None and chunk_res is not None
     full_w, _, _ = full_res
+    assert any(w.score is not None for w in full_w)
     chunk_w, _, _ = chunk_res
     assert [w.window_index for w in full_w] == [w.window_index for w in chunk_w]
     for a, b in zip(full_w, chunk_w):
@@ -414,3 +398,56 @@ def test_montage_and_preprocessing_changes_do_not_alter_inference_or_trigger_res
         assert [c["representative_time_s"] for c in cands1["items"]] == [c["representative_time_s"] for c in cands2["items"]]
     finally:
         svc.shutdown(wait=True)
+
+
+def test_score_cache_masks_roundtrip_legacy_npz_and_window_scores_dto(tmp_path):
+    from app.services.analysis.spikenet2_review_ops import build_window_scores_page
+
+    cache = SpikeNet2ScoreCache(tmp_path)
+    low_mask = 1 << 0   # Fp1-F7
+    high_mask = (1 << 12) | (1 << 13)  # Fp2-F4, F4-C4
+    win = SpikeNet2ScoredWindow(
+        window_index=0, start_s=0.25, end_s=1.25,
+        raw_start_sample=32, raw_end_sample=160,
+        score=0.000084, is_valid=True, invalid_reason=None,
+        suppressed_channel_count=3,
+        suppressed_low_mask=low_mask,
+        suppressed_high_mask=high_mask,
+    )
+    cache.write_atomic("rec_m", "run_new", [win])
+    loaded = cache.read_scores("rec_m", "run_new")
+    assert loaded is not None and len(loaded) == 1
+    assert loaded[0].suppressed_low_mask == low_mask
+    assert loaded[0].suppressed_high_mask == high_mask
+
+    dtos = build_window_scores_page(cache, "rec_m", "run_new", error_cls=SpikeNet2DomainError)
+    assert len(dtos) == 1
+    ch_map = {item.channel: item.reason for item in dtos[0].suppressed_channels}
+    assert ch_map == {
+        "Fp1-F7": "below_min_uv",
+        "Fp2-F4": "above_max_uv",
+        "F4-C4": "above_max_uv",
+    }
+
+    # Legacy .npz without mask arrays stays readable with masks defaulting to 0.
+    legacy_path = cache._safe_run_path("rec_m", "run_old")
+    legacy_path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        legacy_path,
+        window_index=np.array([0], dtype=np.int64),
+        start_s=np.array([0.0], dtype=np.float64),
+        end_s=np.array([1.0], dtype=np.float64),
+        raw_start_sample=np.array([0], dtype=np.int64),
+        raw_end_sample=np.array([128], dtype=np.int64),
+        score=np.array([0.25], dtype=np.float64),
+        is_valid=np.array([True], dtype=bool),
+        suppressed_channel_count=np.array([2], dtype=np.int32),
+        invalid_reason=np.array([""], dtype=str),
+    )
+    legacy_loaded = cache.read_scores("rec_m", "run_old")
+    assert legacy_loaded is not None and len(legacy_loaded) == 1
+    assert legacy_loaded[0].suppressed_channel_count == 2
+    assert legacy_loaded[0].suppressed_low_mask == 0
+    assert legacy_loaded[0].suppressed_high_mask == 0
+    legacy_dtos = build_window_scores_page(cache, "rec_m", "run_old", error_cls=SpikeNet2DomainError)
+    assert legacy_dtos[0].suppressed_channels == []

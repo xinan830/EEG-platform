@@ -332,4 +332,78 @@ public sealed class ReviewSpikeNet2IedTests
         thread.Join();
         Assert.Null(failure);
     }
+
+    [Fact]
+    public async Task SingleWindowMode_AndThresholdSeparation_WorkAsExpected()
+    {
+        var vm = new SpikeNet2ReviewViewModel();
+        var client = new FakeSpikeNet2Client();
+        await vm.LoadRecordingAsync(client, "rec-s001");
+
+        // Changing display filter slider must NOT alter generation threshold.
+        vm.DisplayMinScore = 0.67;
+        Assert.Equal(0.50, vm.GenerationThreshold, 6);
+        Assert.Equal("┄ 候选阈值 0.50", vm.GenerationThresholdLegendText);
+
+        // Switching to window scores tab works cleanly.
+        vm.SwitchToWindowScoresTabCommand.Execute(null);
+        Assert.Equal(1, vm.ActiveResultTabIndex);
+        Assert.True(vm.IsWindowScoresTabActive);
+    }
+
+    [Fact]
+    public void QualityModels_BuildExactAndLegacyFallbackRows()
+    {
+        var exact = new SpikeNet2WindowScoreDto(
+            0, 0.25, 1.25, 32, 160, 0.000084, true, null, 3,
+            [
+                new SpikeNet2SuppressedChannelDto("Fp2-F4", "above_max_uv"),
+                new SpikeNet2SuppressedChannelDto("F4-C4", "above_max_uv"),
+                new SpikeNet2SuppressedChannelDto("F4-avg", "below_min_uv"),
+            ]);
+        var winRows = SpikeNet2QualityModels.BuildWindowScoreRows([exact]);
+        Assert.Single(winRows);
+        Assert.Equal("0.000084", winRows[0].ScoreText);
+        Assert.Equal("3/37", winRows[0].SuppressedText);
+        Assert.Equal("有效", winRows[0].StatusText);
+
+        var (rows, suppCount, _) = SpikeNet2QualityModels.BuildInputQuality([exact], null);
+        Assert.Equal(3, suppCount);
+        Assert.Equal(4, rows.Count);
+        Assert.Equal("Fp2-F4", rows[0].LeadName);
+        Assert.Equal("F4-AVG", rows[2].LeadName);
+        Assert.Contains("其余 34 导", rows[3].LeadName);
+
+        var legacy = new SpikeNet2WindowScoreDto(0, 0.0, 1.0, 0, 128, 0.12, true, null, 2);
+        var (legacyRows, legacyCount, _) = SpikeNet2QualityModels.BuildInputQuality([legacy], null);
+        Assert.Equal(2, legacyCount);
+        Assert.Contains("重新扫描", legacyRows[0].ReasonText);
+    }
+
+    [Fact]
+    public async Task InlineCandidateActions_AndMockupLabels_WorkAsExpected()
+    {
+        var vm = new SpikeNet2ReviewViewModel();
+        var client = new FakeSpikeNet2Client();
+        await vm.LoadRecordingAsync(client, "rec-inline");
+        await vm.StartScanAsync();
+        Assert.True(vm.Candidates.Count >= 1);
+
+        var first = vm.Candidates[0];
+        var seeks = new List<double>();
+        vm.SeekToTimeRequested = s => seeks.Add(s);
+
+        // ViewCandidate must seek waveform even when re-clicked on the same active row.
+        vm.ViewCandidate(first);
+        vm.ViewCandidate(first);
+        Assert.Equal(2, seeks.Count);
+        Assert.Equal(first.RepresentativeTimeSeconds, seeks[0], 6);
+
+        // Inline review updates status directly without requiring a separate bottom bar.
+        await vm.ReviewCandidateAsync(first, "confirmed");
+        Assert.Equal("confirmed", vm.Candidates[0].ReviewStatus);
+        Assert.Contains("阈值 0.50", vm.TrendChartTitleText);
+        Assert.Contains("候选放电事件", vm.CandidatesSectionTitleText);
+        Assert.StartsWith("SpikeNet2", vm.ModelVersionChipText);
+    }
 }

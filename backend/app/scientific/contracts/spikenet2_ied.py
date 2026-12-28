@@ -104,6 +104,8 @@ class SpikeNet2WindowPreprocessResult:
     suppressed_channel_names: tuple[str, ...]
     is_valid: bool
     invalid_reason: str | None = None
+    suppressed_low_mask: int = 0
+    suppressed_high_mask: int = 0
 
 
 @dataclass(frozen=True)

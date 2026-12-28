@@ -191,12 +191,19 @@ def test_volts_to_uv_montage_order_suppression_and_normalization():
     assert res.is_valid and res.tensor_f32 is not None
     assert res.tensor_f32.dtype == np.float32 and res.tensor_f32.shape == (37, 128)
     assert len(res.suppressed_channel_indices) > 0
+    assert res.suppressed_high_mask != 0
+    assert res.suppressed_low_mask == 0 or (res.suppressed_low_mask & res.suppressed_high_mask) == 0
+    assert (res.suppressed_low_mask | res.suppressed_high_mask).bit_count() == len(res.suppressed_channel_indices)
     for idx in res.suppressed_channel_indices:
         assert np.all(res.tensor_f32[idx] == 0.0)
+        bit = 1 << idx
+        assert bool((res.suppressed_low_mask | res.suppressed_high_mask) & bit)
 
     # All-flat window => all 37 channels suppressed => invalid window.
     flat_res = preprocess_spikenet2_window(np.zeros((19, 128), dtype=np.float64))
     assert not flat_res.is_valid and flat_res.invalid_reason == "all_channels_suppressed"
+    assert flat_res.suppressed_low_mask.bit_count() == 37
+    assert flat_res.suppressed_high_mask == 0
 
     # Non-finite input => invalid window.
     nan_win = _synthetic_19ch_uv()

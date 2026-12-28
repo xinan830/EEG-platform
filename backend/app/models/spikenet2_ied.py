@@ -141,6 +141,11 @@ class SpikeNet2RunResponse(BaseModel):
     execution_snapshot: dict[str, Any] | None = None
 
 
+class SpikeNet2SuppressedChannelDto(BaseModel):
+    channel: str
+    reason: Literal["below_min_uv", "above_max_uv"]
+
+
 class SpikeNet2WindowScoreDto(BaseModel):
     window_index: int = Field(ge=0)
     start_s: float = Field(ge=0.0)
@@ -151,6 +156,7 @@ class SpikeNet2WindowScoreDto(BaseModel):
     is_valid: bool
     invalid_reason: Optional[str] = None
     suppressed_channel_count: int = Field(default=0, ge=0)
+    suppressed_channels: list[SpikeNet2SuppressedChannelDto] = Field(default_factory=list)
 
 
 class SpikeNet2CreateCandidateVersionRequest(BaseModel):

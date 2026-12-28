@@ -22,7 +22,8 @@ public sealed record ReviewCurrentSettingsContext(
     double? FilterHighHz,
     double? NotchHz,
     string CursorModeLabel,
-    string LinkStatusLabel);
+    string LinkStatusLabel,
+    IReadOnlyDictionary<string, string>? MontageDisplayNames = null);
 
 /// <summary>Immutable UI projection of a backend execution snapshot + drift comparison.</summary>
 public sealed class ReviewSnapshotInspectionState
@@ -98,8 +99,8 @@ public static class ReviewExecutionSnapshotDiff
         var sp = snapshot.SignalProcessing;
         var dep = snapshot.DependencyScope;
 
-        var cleanSelRef = SanitizeReferenceText(di.SelectedReference);
-        var cleanEffRef = SanitizeReferenceText(di.EffectiveReference);
+        var cleanSelRef = ResolveDisplayReference(di.SelectedReference, di.SelectedMontageId, current.MontageDisplayNames);
+        var cleanEffRef = ResolveDisplayReference(di.EffectiveReference, di.SelectedMontageId, current.MontageDisplayNames);
         var displayRef = cleanEffRef == cleanSelRef || cleanSelRef == "—"
             ? cleanEffRef
             : (cleanEffRef == "—" ? cleanSelRef : $"{cleanSelRef} → {cleanEffRef}");
@@ -151,7 +152,7 @@ public static class ReviewExecutionSnapshotDiff
             {
                 var lvl = NormalizeLevel(c.Level);
                 var glyph = lvl == "error" ? "●" : (lvl == "warning" ? "▲" : "●");
-                return new InspectionCheckRow(lvl, glyph, SanitizeCheckMessage(c.Message));
+                return new InspectionCheckRow(lvl, glyph, SanitizeCheckMessage(c.Message, di.SelectedMontageId, current.MontageDisplayNames));
             })
             .ToList();
 
@@ -232,21 +233,51 @@ public static class ReviewExecutionSnapshotDiff
         return text;
     }
 
-    private static string SanitizeCheckMessage(string? message)
+    public static string ResolveDisplayReference(
+        string? rawRef,
+        string? montageId,
+        IReadOnlyDictionary<string, string>? montageNames)
+    {
+        var sanitized = SanitizeReferenceText(rawRef);
+        var isHashOrGeneric = string.IsNullOrWhiteSpace(rawRef)
+            || sanitized == "—"
+            || sanitized == "自定义分析导联"
+            || sanitized.StartsWith("analysis-montage-", StringComparison.OrdinalIgnoreCase);
+        if (isHashOrGeneric && montageNames is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(montageId) && montageNames.TryGetValue(montageId, out var byId) && !string.IsNullOrWhiteSpace(byId))
+                return byId;
+            if (!string.IsNullOrWhiteSpace(rawRef) && montageNames.TryGetValue(rawRef.Trim(), out var byRaw) && !string.IsNullOrWhiteSpace(byRaw))
+                return byRaw;
+        }
+        if (sanitized.StartsWith("analysis-montage-", StringComparison.OrdinalIgnoreCase) && sanitized.Length > 28)
+            return "自定义分析导联";
+        return sanitized;
+    }
+
+    private static string SanitizeCheckMessage(
+        string? message,
+        string? montageId,
+        IReadOnlyDictionary<string, string>? montageNames)
     {
         if (string.IsNullOrWhiteSpace(message)) return string.Empty;
-        if (message.StartsWith("参考导联：", StringComparison.Ordinal) && message.Contains('{'))
-            return $"参考导联：{SanitizeReferenceText(message["参考导联：".Length..])}";
+        if (message.StartsWith("参考导联：", StringComparison.Ordinal))
+        {
+            var tail = message["参考导联：".Length..];
+            if (tail.Contains('{') || tail.StartsWith("analysis-montage-", StringComparison.OrdinalIgnoreCase) || tail == "自定义分析导联")
+                return $"参考导联：{ResolveDisplayReference(tail, montageId, montageNames)}";
+        }
         return message;
     }
 
     private static string ShortReferenceTag(string cleanRef)
     {
-        if (cleanRef.Contains("REF", StringComparison.OrdinalIgnoreCase)) return "REF";
-        if (cleanRef.Contains("AVG", StringComparison.OrdinalIgnoreCase)) return "AVG";
+        if (cleanRef.Contains("平均参考", StringComparison.Ordinal) || cleanRef.Contains("AVG", StringComparison.OrdinalIgnoreCase)) return "AVG";
+        if (cleanRef.Contains("硬件参考", StringComparison.Ordinal) || cleanRef.Contains("REF", StringComparison.OrdinalIgnoreCase)) return "REF";
         if (cleanRef.Contains("CAR", StringComparison.OrdinalIgnoreCase)) return "CAR";
         if (cleanRef.Contains("双极", StringComparison.Ordinal)) return "双极";
         if (cleanRef.Contains("M1/M2", StringComparison.OrdinalIgnoreCase)) return "M1/M2";
+        if (cleanRef == "自定义分析导联") return "自定义";
         return cleanRef.Length > 10 ? cleanRef[..10] : cleanRef;
     }
 
@@ -261,7 +292,9 @@ public static class ReviewExecutionSnapshotDiff
             !string.IsNullOrWhiteSpace(cur.MontageId) &&
             !string.Equals(di.SelectedMontageId, cur.MontageId, StringComparison.OrdinalIgnoreCase))
         {
-            drifts.Add(new("参考导联", SanitizeReferenceText(di.SelectedReference), SanitizeReferenceText(cur.ReferenceLabel)));
+            drifts.Add(new("参考导联",
+                ResolveDisplayReference(di.SelectedReference, di.SelectedMontageId, cur.MontageDisplayNames),
+                ResolveDisplayReference(cur.ReferenceLabel, cur.MontageId, cur.MontageDisplayNames)));
         }
 
         if (dep.DependsOnBadChannels)
