@@ -33,19 +33,25 @@
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                             <Button x:Name="PART_InspectionButton" Command="{TemplateBinding ToggleInspectionCommand}"
                                                     ToolTip="查看实际执行参数与输入质量自检" AutomationProperties.Name="分析信息"
-                                                    Cursor="Hand" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
-                                                    Padding="6,2" Height="22" Margin="0,0,4,0" VerticalAlignment="Center">
+                                                    Cursor="Hand" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                                                    Padding="7,2" Height="22" Margin="0,0,4,0" VerticalAlignment="Center">
                                                 <Button.Template>
                                                     <ControlTemplate TargetType="Button">
-                                                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                                        <Border x:Name="PillBd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="11" Padding="{TemplateBinding Padding}">
                                                             <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
                                                         </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="PillBd" Property="Background" Value="#F1F5F9" />
+                                                                <Setter TargetName="PillBd" Property="BorderBrush" Value="#CBD5E1" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
                                                     </ControlTemplate>
                                                 </Button.Template>
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Ellipse x:Name="PART_StatusDot" Width="6" Height="6" Fill="#94A3B8" Margin="0,0,4,0" VerticalAlignment="Center" />
-                                                    <TextBlock Text="分析信息" FontSize="10.5" Foreground="#334155" VerticalAlignment="Center" />
+                                                    <Ellipse x:Name="PART_StatusDot" Width="6" Height="6" Fill="#94A3B8" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                                    <TextBlock Text="分析信息" FontSize="10.5" FontWeight="Medium" Foreground="#334155" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
                                             <Button x:Name="PART_LinkButton" Style="{StaticResource AnalysisHeaderIconButtonStyle}"
@@ -177,6 +183,8 @@
                         </Trigger>
                         <Trigger Property="IsInspectionOpen" Value="True">
                             <Setter TargetName="PART_InspectionDrawerHost" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="PART_InspectionButton" Property="Background" Value="#EFF6FF" />
+                            <Setter TargetName="PART_InspectionButton" Property="BorderBrush" Value="#BFDBFE" />
                         </Trigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>

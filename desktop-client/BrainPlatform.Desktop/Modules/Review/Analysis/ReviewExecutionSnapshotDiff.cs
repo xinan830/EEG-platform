@@ -43,6 +43,12 @@ public sealed class ReviewSnapshotInspectionState
     public string StatusText { get; init; } = "待计算";
     public string AlgorithmTitle { get; init; } = string.Empty;
     public string AlgorithmVersionText { get; init; } = string.Empty;
+    public string KpiChannelsValue { get; init; } = "—";
+    public string KpiChannelsSubtext { get; init; } = "—";
+    public string KpiCoverageValue { get; init; } = "—";
+    public string KpiCoverageSubtext { get; init; } = "—";
+    public string KpiPreprocessingValue { get; init; } = "—";
+    public string KpiPreprocessingSubtext { get; init; } = "—";
     public bool HasIsolationNotice { get; init; }
     public string IsolationNotice { get; init; } = string.Empty;
     public bool HasDrift { get; init; }
@@ -55,6 +61,7 @@ public sealed class ReviewSnapshotInspectionState
     public string PreprocessingBadgeText { get; init; } = string.Empty;
     public IReadOnlyList<string> AppliedSteps { get; init; } = [];
     public IReadOnlyList<InspectionKeyValueRow> SignalProcessingRows { get; init; } = [];
+    public bool HasAlgorithmParams { get; init; }
     public IReadOnlyList<InspectionKeyValueRow> AlgorithmParamRows { get; init; } = [];
     public IReadOnlyList<InspectionCheckRow> QualityChecks { get; init; } = [];
     public double ValidCoveragePercent { get; init; }
@@ -91,14 +98,18 @@ public static class ReviewExecutionSnapshotDiff
         var sp = snapshot.SignalProcessing;
         var dep = snapshot.DependencyScope;
 
+        var cleanSelRef = SanitizeReferenceText(di.SelectedReference);
+        var cleanEffRef = SanitizeReferenceText(di.EffectiveReference);
+        var displayRef = cleanEffRef == cleanSelRef || cleanSelRef == "—"
+            ? cleanEffRef
+            : (cleanEffRef == "—" ? cleanSelRef : $"{cleanSelRef} → {cleanEffRef}");
+
         var dataRows = new List<InspectionKeyValueRow>
         {
             new("原始通道", di.OriginalChannelCount is int oc ? $"{oc} 导" : "—"),
             new("有效电极", $"{di.EffectiveChannelCount} 导"),
             new("排除通道", di.ExcludedChannels.Count == 0 ? "无" : string.Join("、", di.ExcludedChannels)),
-            new("参考方式", di.EffectiveReference == di.SelectedReference || string.IsNullOrWhiteSpace(di.SelectedReference)
-                ? (string.IsNullOrWhiteSpace(di.EffectiveReference) ? di.SelectedReference : di.EffectiveReference)
-                : $"{di.SelectedReference} → {di.EffectiveReference}"),
+            new("参考方式", displayRef),
             new("原始采样率", di.OriginalSfreqHz is double osf ? $"{osf:0.##} Hz" : "—"),
             new("计算采样率", di.EffectiveSfreqHz is double esf ? $"{esf:0.##} Hz" : "—"),
             new("输入单位", string.IsNullOrWhiteSpace(di.InputUnit) ? "—" : di.InputUnit),
@@ -107,7 +118,7 @@ public static class ReviewExecutionSnapshotDiff
         var timeRows = new List<InspectionKeyValueRow>
         {
             new("请求区间", FormatRange(tw.RequestedStartSeconds, tw.RequestedEndSeconds)),
-            new("实际计算区间", FormatRange(tw.EffectiveStartSeconds, tw.EffectiveEndSeconds)),
+            new("实际区间", FormatRange(tw.EffectiveStartSeconds, tw.EffectiveEndSeconds)),
             new("区间时长", tw.DurationSeconds is double dur ? $"{dur:0.##} s" : "—"),
             new("有效数据", tw.EffectiveCleanDurationSeconds is double clean ? $"{clean:0.##} s" : "—"),
             new("坏段排除", tw.RejectedArtifactDurationSeconds is double rej && rej > 0 ? $"{rej:0.##} s" : "0 s"),
@@ -115,17 +126,17 @@ public static class ReviewExecutionSnapshotDiff
             new("联动状态", current.LinkStatusLabel),
         };
 
-        var (prepBadge, prepMode) = sp.PipelineMode switch
+        var (prepBadge, prepMode, kpiPrepVal) = sp.PipelineMode switch
         {
-            "fixed_model_preprocessing" => ("独立固定管线（与前端隔离）", "fixed_model_preprocessing"),
-            "scientific_preprocessing" => ("预处理：已开启", "scientific_preprocessing"),
-            _ => ("预处理：未开启（仅滤波/原始）", "raw_or_filter_only"),
+            "fixed_model_preprocessing" => ("独立固定管线", "fixed_model_preprocessing", "固定管线"),
+            "scientific_preprocessing" => ("科学预处理 · 已开启", "scientific_preprocessing", "已开启"),
+            _ => ("科学预处理 · 未开启", "raw_or_filter_only", "未开启"),
         };
 
         var sigRows = new List<InspectionKeyValueRow>
         {
-            new("高通 / 低通", sp.FilterLowHz is double lo && sp.FilterHighHz is double hi ? $"{lo:0.##}–{hi:0.##} Hz" : "未应用"),
-            new("陷波", sp.NotchHz is double n ? $"{n:0.##} Hz" : "未开启"),
+            new("滤波范围", sp.FilterLowHz is double lo && sp.FilterHighHz is double hi ? $"{lo:0.##}–{hi:0.##} Hz" : "未应用"),
+            new("工频陷波", sp.NotchHz is double n ? $"{n:0.##} Hz" : "未开启"),
             new("坏导处理", FormatBadChannel(sp.BadChannelPolicy, sp.BadChannels)),
             new("坏段处理", FormatArtifactRejection(sp.ArtifactRejectionPolicy, sp.ArtifactRejectedDurationSeconds)),
             new("去伪迹", FormatArtifactRemoval(sp.ArtifactRemovalMethod, sp.ArtifactRemovalApplied, sp.IcaExcludedComponents, sp.ArtifactRemovalReason)),
@@ -140,7 +151,7 @@ public static class ReviewExecutionSnapshotDiff
             {
                 var lvl = NormalizeLevel(c.Level);
                 var glyph = lvl == "error" ? "●" : (lvl == "warning" ? "▲" : "●");
-                return new InspectionCheckRow(lvl, glyph, c.Message);
+                return new InspectionCheckRow(lvl, glyph, SanitizeCheckMessage(c.Message));
             })
             .ToList();
 
@@ -148,6 +159,9 @@ public static class ReviewExecutionSnapshotDiff
         var covPct = tw.ValidCoverageRatio is double r ? Math.Clamp(r * 100.0, 0.0, 100.0) : 0.0;
         var digest = snapshot.Reproducibility.InputDigest;
         var shortDigest = !string.IsNullOrWhiteSpace(digest) && digest.Length > 12 ? $"{digest[..12]}…" : (digest ?? "—");
+        var prepSub = sp.FilterLowHz is double plo && sp.FilterHighHz is double phi
+            ? $"{plo:0.##}–{phi:0.##} Hz"
+            : (di.EffectiveSfreqHz is double psf ? $"{psf:0.##} Hz 固定" : "—");
 
         return new ReviewSnapshotInspectionState
         {
@@ -156,10 +170,16 @@ public static class ReviewExecutionSnapshotDiff
             StatusText = statusText,
             AlgorithmTitle = snapshot.AlgorithmLabel,
             AlgorithmVersionText = snapshot.AlgorithmVersion,
+            KpiChannelsValue = $"{di.EffectiveChannelCount} 导",
+            KpiChannelsSubtext = ShortReferenceTag(cleanEffRef),
+            KpiCoverageValue = hasCov ? $"{covPct:0}%" : "—",
+            KpiCoverageSubtext = tw.EffectiveCleanDurationSeconds is double kc ? $"{kc:0.#} s" : "—",
+            KpiPreprocessingValue = kpiPrepVal,
+            KpiPreprocessingSubtext = prepSub,
             HasIsolationNotice = !string.IsNullOrWhiteSpace(dep.IsolationNotice),
             IsolationNotice = dep.IsolationNotice ?? string.Empty,
             HasDrift = hasDrift,
-            DriftNoticeText = hasDrift ? "当前设置已发生变化，显示的仍是上一次计算结果，请重新计算。" : string.Empty,
+            DriftNoticeText = hasDrift ? "输入设置已变化，当前仍为上次计算结果" : string.Empty,
             DriftRows = driftRows,
             DataInputRows = dataRows,
             TimeWindowRows = timeRows,
@@ -168,14 +188,66 @@ public static class ReviewExecutionSnapshotDiff
             PreprocessingBadgeText = prepBadge,
             AppliedSteps = sp.AppliedSteps,
             SignalProcessingRows = sigRows,
+            HasAlgorithmParams = paramRows.Count > 0,
             AlgorithmParamRows = paramRows,
             QualityChecks = checkRows,
             HasValidCoverage = hasCov,
             ValidCoveragePercent = covPct,
             ValidCoverageText = hasCov ? $"{covPct:0.0}%" : "—",
-            ReproducibilitySummary = $"{snapshot.Reproducibility.RecordingKey} · 摘要 {shortDigest}",
+            ReproducibilitySummary = $"{snapshot.Reproducibility.RecordingKey} · {shortDigest}",
             RawJson = ExecutionSnapshotParser.SerializePrettyJson(snapshot),
         };
+    }
+
+    public static string SanitizeReferenceText(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "—";
+        var text = raw.Trim();
+        switch (text)
+        {
+            case "average_reference_projection":
+                return "19 导平均参考投影 (CAR)";
+            case "algorithm_average_reference_cortical":
+                return "皮层平均参考 (CAR)";
+            case "selected_montage_reference":
+                return "当前分析导联参考";
+        }
+        if (text.Contains('{') && (
+            text.Contains("acquisition_montage_snapshot", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("analysis_montage", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("formulas", StringComparison.OrdinalIgnoreCase) ||
+            text.Contains("source_mapping", StringComparison.OrdinalIgnoreCase)))
+        {
+            var lower = text.ToLowerInvariant();
+            if (lower.Contains("originalhardwarereference") || lower.Contains("system-ant-ref") || lower.Contains("-ref"))
+                return "原始硬件参考 (REF)";
+            if (lower.Contains("commonaverage") || lower.Contains("average") || lower.Contains("-avg") || lower.Contains("car"))
+                return "平均参考 (AVG)";
+            if (lower.Contains("bipolar"))
+                return "双极导联";
+            if (lower.Contains("linkedears") || lower.Contains("m1m2"))
+                return "双耳参考 (M1/M2)";
+            return "自定义导联快照";
+        }
+        return text;
+    }
+
+    private static string SanitizeCheckMessage(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return string.Empty;
+        if (message.StartsWith("参考导联：", StringComparison.Ordinal) && message.Contains('{'))
+            return $"参考导联：{SanitizeReferenceText(message["参考导联：".Length..])}";
+        return message;
+    }
+
+    private static string ShortReferenceTag(string cleanRef)
+    {
+        if (cleanRef.Contains("REF", StringComparison.OrdinalIgnoreCase)) return "REF";
+        if (cleanRef.Contains("AVG", StringComparison.OrdinalIgnoreCase)) return "AVG";
+        if (cleanRef.Contains("CAR", StringComparison.OrdinalIgnoreCase)) return "CAR";
+        if (cleanRef.Contains("双极", StringComparison.Ordinal)) return "双极";
+        if (cleanRef.Contains("M1/M2", StringComparison.OrdinalIgnoreCase)) return "M1/M2";
+        return cleanRef.Length > 10 ? cleanRef[..10] : cleanRef;
     }
 
     private static List<InspectionDriftRow> DetectDrift(AnalysisExecutionSnapshotDto snap, ReviewCurrentSettingsContext cur)
@@ -189,7 +261,7 @@ public static class ReviewExecutionSnapshotDiff
             !string.IsNullOrWhiteSpace(cur.MontageId) &&
             !string.Equals(di.SelectedMontageId, cur.MontageId, StringComparison.OrdinalIgnoreCase))
         {
-            drifts.Add(new("参考导联", di.SelectedReference, cur.ReferenceLabel));
+            drifts.Add(new("参考导联", SanitizeReferenceText(di.SelectedReference), SanitizeReferenceText(cur.ReferenceLabel)));
         }
 
         if (dep.DependsOnBadChannels)
@@ -249,9 +321,6 @@ public static class ReviewExecutionSnapshotDiff
 
     private static string FormatRange(double? s, double? e) =>
         s is double sv && e is double ev ? $"{sv:0.##}–{ev:0.##} s" : "—";
-
-    private static string FormatFilter(double lo, double hi, double? notch) =>
-        notch is double n ? $"{lo:0.##}–{hi:0.##} Hz / 陷波 {n:0.##} Hz" : $"{lo:0.##}–{hi:0.##} Hz";
 
     private static string FormatBadChannel(string policy, IReadOnlyList<string> channels) => policy switch
     {

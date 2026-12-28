@@ -183,4 +183,24 @@ public sealed class ReviewExecutionSnapshotTests
         Assert.Equal("execution-snapshot-v1", preview.ExecutionSnapshot!.SchemaVersion);
         Assert.Equal("PSD 功率谱", preview.ExecutionSnapshot.AlgorithmLabel);
     }
+
+    [Fact]
+    public void RawDictReference_IsSanitizedDefensivelyInWpf()
+    {
+        var raw = "{'mode': 'acquisition_montage_snapshot', 'analysis_montage': {'id': 'system-ant-ref', 'formulas': [{'name': 'Fp1-REF', 'negative_kind': 'originalhardwarereference'}]}}";
+        var snap = CreateSnapshot(selectedMontageId: "system-ant-ref", selectedRef: raw, effectiveRef: raw) with
+        {
+            QualityChecks = [new("reference_ok", "ok", $"参考导联：{raw}")],
+        };
+        var current = new ReviewCurrentSettingsContext(
+            "system-ant-ref", "REF", false, "none", [], "none", "none", [], null, null, null, "全段查表", "未联动");
+
+        var state = ReviewExecutionSnapshotDiff.BuildState(snap, current);
+
+        var refRow = state.DataInputRows.Single(r => r.Label == "参考方式");
+        Assert.Equal("原始硬件参考 (REF)", refRow.Value);
+        Assert.Equal("REF", state.KpiChannelsSubtext);
+        Assert.DoesNotContain(state.DataInputRows, r => r.Value.Contains('{'));
+        Assert.DoesNotContain(state.QualityChecks, c => c.Message.Contains('{'));
+    }
 }
