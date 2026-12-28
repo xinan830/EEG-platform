@@ -28,10 +28,12 @@ from app.scientific.primitives import (
     EngineRunner,
     SleepStagingUnavailableError,
     complete_sleep_epoch_extent,
+    resolve_packaged_classifier,
     run_yasa_sleep_staging,
 )
 from app.scientific.quality import LOW_INPUT_STD_UV
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
+from app.services.analysis.sleep_review import review_projection, calibration_details
 from app.services.analysis.sleep_staging_roles import (
     build_modality_warnings,
     compute_modality_mode,
@@ -136,6 +138,9 @@ class SleepStagingService:
         )
 
     def compute_sleep_staging(self, recording_id: str, request: SleepStagingRequest) -> SleepStagingResponse:
+        if request.review is not None:
+            source = self.compute_sleep_staging(recording_id, request.model_copy(update={"review": None}))
+            return review_projection(source, request.review)
         with self._lock:
             generation_at_start = self._cache.snapshot_generation()
         recording = self._recordings.require_recording(recording_id)
@@ -158,7 +163,11 @@ class SleepStagingService:
 
         eeg_cand, eog_cand, emg_cand = selection.eeg_channel, selection.eog_channel, selection.emg_channel
         effective_montage = request.montage_id or target.selected_montage_id
+        classifier_sha = None
+        if self._engine_runner is None:
+            _, _, classifier_sha = resolve_packaged_classifier(eog_cand is not None, emg_cand is not None)
         cache_key = (
+            classifier_sha,
             recording.id, target.source_sha256, role_fp, effective_montage or "",
             target.import_version, target.import_physical_range_overrides_json,
             provenance.get("montage_fingerprint"),
@@ -300,11 +309,17 @@ class SleepStagingService:
                 f"睡眠分期输入幅值偏低（30 秒片段标准差中位数：{readings}，提示阈值 {LOW_INPUT_STD_UV:g} µV）。"
                 "可能影响分期，包括漏判 N3。请核对通道接线、原始单位与导出增益；本次仍按原始幅值计算。"
             )
+        calibration = calibration_details(self._recordings.storage_dir, recording)
+        if calibration:
+            warnings.append("已应用导入量程校准，请核对设备增益。详情见下方模型信息。")
+        if any(result.flags):
+            warnings.append(f"{sum(bool(x) for x in result.flags)} 个窗存在局部恒值，请复核。")
         return SleepStagingResponse(
             recording_id=recording.id,
             epochs=[
                 SleepStagingEpoch(
                     epoch_index=ep.epoch_index, start_s=ep.start_s, end_s=ep.end_s,
+                    quality_flags=result.flags[ep.epoch_index],
                     stage=ep.stage, confidence=ep.confidence, probabilities=ep.probabilities,  # type: ignore[arg-type]
                 )
                 for ep in result.epochs
@@ -346,6 +361,7 @@ class SleepStagingService:
                 sampling_rate_hz=sfreq,
                 epoch_count=result.statistics.epoch_count,
                 trailing_unscored_s=result.trailing_unscored_s,
+                median_std_uv=result.median_std_uv, calibration=calibration,
                 preprocessing_note="未经过 1–50 Hz 带通滤波的原始宽带物理 V（YASA 内部 100 Hz 重采样与 0.4–30 Hz 滤波）",
                 warnings=warnings,
             ),

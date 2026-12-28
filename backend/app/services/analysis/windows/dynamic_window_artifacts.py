@@ -320,6 +320,10 @@ class DynamicWindowArtifactStore:
             except OSError:
                 self.logger.warning("dynamic_artifact_cleanup_failed artifact_id=%s suffix=%s", artifact_id, suffix)
 
+    def cache_stats(self) -> tuple[int, int]:
+        with self._read_lock:
+            return (len(self._read_cache), max(0, int(self._cache_bytes)))
+
 
 def _memory_bytes(value) -> int:
     size = sys.getsizeof(value)

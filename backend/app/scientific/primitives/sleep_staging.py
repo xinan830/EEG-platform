@@ -11,9 +11,9 @@ from typing import Any, Callable, Mapping, Sequence
 import mne
 import numpy as np
 
-from app.scientific.quality.sleep_staging import low_sleep_input_amplitudes
+from app.scientific.quality.sleep_staging import inspect_sleep_inputs, LOW_INPUT_STD_UV
 
-SLEEP_STAGING_ALGORITHM_VERSION = "sleep-staging-yasa-v1"
+SLEEP_STAGING_ALGORITHM_VERSION = "sleep-staging-yasa-v2"
 SLEEP_EPOCH_DURATION_S = 30.0
 MIN_SLEEP_DURATION_S = 300.0
 MIN_SLEEP_EPOCHS = 10
@@ -85,6 +85,8 @@ class SleepStagingComputationResult:
     classifier_sha256: str
     trailing_unscored_s: float
     low_input_std_uv: dict[str, float]
+    median_std_uv: dict[str, float]
+    flags: list[list[str]]
 
 
 @dataclass(frozen=True)
@@ -213,7 +215,7 @@ def _normalize_probabilities(raw_row: Mapping[str, float]) -> dict[str, float]:
     return mapped
 
 
-def _compute_statistics(
+def compute_sleep_statistics(
     stages: Sequence[str],
     raw_stats: Mapping[str, Any] | None,
 ) -> SleepStagingStatisticsOutput:
@@ -339,6 +341,10 @@ def run_yasa_sleep_staging(
             "睡眠分期输入样本列数与所选通道数量不一致。",
         )
 
+    try:
+        amplitudes, flags = inspect_sleep_inputs(scored_v, sfreq, epoch_count, 30, ch_names)
+    except ValueError as exc:
+        raise SleepStagingUnavailableError("SLEEP_STAGING_FLAT_SIGNAL", str(exc)) from exc
     info = mne.create_info(ch_names=ch_names, sfreq=sfreq, ch_types=ch_types)
     raw = mne.io.RawArray(scored_v.T, info, verbose=False)
 
@@ -364,6 +370,9 @@ def run_yasa_sleep_staging(
     epochs: list[SleepStagingEpochOutput] = []
     for idx, (stage, raw_prob) in enumerate(zip(canonical_stages, raw_pred.probabilities)):
         probs = _normalize_probabilities(raw_prob)
+        if probs[stage] + 1e-6 < max(probs.values()):
+            raise SleepStagingUnavailableError("SLEEP_STAGING_ENGINE_UNAVAILABLE",
+                                              "分期标签与模型概率不一致，请核对模型版本。", status_code=503)
         epochs.append(
             SleepStagingEpochOutput(
                 epoch_index=idx,
@@ -375,7 +384,7 @@ def run_yasa_sleep_staging(
             )
         )
 
-    stats = _compute_statistics(canonical_stages, raw_pred.statistics)
+    stats = compute_sleep_statistics(canonical_stages, raw_pred.statistics)
     return SleepStagingComputationResult(
         epochs=tuple(epochs),
         statistics=stats,
@@ -385,7 +394,7 @@ def run_yasa_sleep_staging(
         classifier_model_id=raw_pred.classifier_model_id or asset_name,
         classifier_sha256=raw_pred.classifier_sha256 or "unknown",
         trailing_unscored_s=trailing_unscored_s,
-        low_input_std_uv=low_sleep_input_amplitudes(
-            scored_v, sfreq, epoch_count, SLEEP_EPOCH_DURATION_S, has_eog=eog_name is not None,
-        ),
+        median_std_uv=amplitudes, flags=flags,
+        low_input_std_uv={role: amplitudes[name] for role, name in (("EEG", eeg_name), ("EOG", eog_name))
+                          if name and amplitudes[name] < LOW_INPUT_STD_UV},
     )

@@ -41,11 +41,16 @@
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="CardBorder" Property="BorderBrush" Value="{StaticResource BlueBrandPrimaryBrush}" />
-                                    <Setter TargetName="CardBorder" Property="Background" Value="#FFFFFF" />
+                                    <Setter TargetName="CardBorder" Property="Background" Value="#FAFCFF" />
+                                    <Setter TargetName="CardBorder" Property="Effect">
+                                        <Setter.Value>
+                                            <DropShadowEffect Color="#2563EB" BlurRadius="14" ShadowDepth="2" Opacity="0.08" Direction="270" />
+                                        </Setter.Value>
+                                    </Setter>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
                                     <Setter TargetName="CardBorder" Property="BorderBrush" Value="{StaticResource BlueBrandPrimaryBrush}" />
-                                    <Setter TargetName="CardBorder" Property="Background" Value="#F8FAFC" />
+                                    <Setter TargetName="CardBorder" Property="Background" Value="#F1F5F9" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -219,33 +224,32 @@
 
             <!-- ==================== 分组 3：系统维护 ==================== -->
             <TextBlock Text="系统维护" Style="{StaticResource SectionLabelStyle}" />
-            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
-                    CornerRadius="12" Padding="20,18" DataContext="{Binding CacheMaintenance}">
+            <Button x:Name="CacheMaintenanceEntryButton" Style="{StaticResource SettingCardButtonStyle}"
+                    Click="OnOpenCacheMaintenanceClick" DataContext="{Binding CacheMaintenance}"
+                    AutomationProperties.Name="缓存管理">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Style="{StaticResource SettingIconBoxStyle}" Background="#F1F5F9">
+                    <Border Grid.Column="0" Style="{StaticResource SettingIconBoxStyle}">
                         <Path Data="M 4,7 H 20 M 6,7 L 7,20 H 17 L 18,7 M 9,7 V 4 H 15 V 7"
                               Width="19" Height="19" Stretch="Uniform"
-                              Stroke="#64748B" StrokeThickness="1.8"
+                              Stroke="{StaticResource BlueBrandPrimaryBrush}" StrokeThickness="1.8"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                               HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,20,0">
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
                         <TextBlock Text="缓存管理" FontSize="15" FontWeight="SemiBold" Foreground="#0F172A" />
-                        <TextBlock Text="{Binding StatusText}" FontSize="12.5" Foreground="#64748B"
-                                   ToolTip="{Binding StatusText}"
+                        <TextBlock Text="{Binding EntrySummaryText}" FontSize="12.5" Foreground="#64748B"
+                                   ToolTip="{Binding EntrySummaryText}"
                                    TextTrimming="CharacterEllipsis" Margin="0,3,0,0"
                                    AutomationProperties.LiveSetting="Polite" />
                     </StackPanel>
-                    <Button Grid.Column="2" Content="{Binding ButtonText}" Command="{Binding ClearCommand}"
-                            Style="{StaticResource ModernDialogSecondaryButtonStyle}" VerticalAlignment="Center"
-                            Padding="18,8" MinWidth="104" AutomationProperties.Name="清除缓存" />
+                    <Path Grid.Column="2" Style="{StaticResource CardChevronStyle}" />
                 </Grid>
-            </Border>
+            </Button>
 
             <!-- ==================== 分组 4：关于与合规 ==================== -->
             <TextBlock Text="关于与合规" Style="{StaticResource SectionLabelStyle}" />

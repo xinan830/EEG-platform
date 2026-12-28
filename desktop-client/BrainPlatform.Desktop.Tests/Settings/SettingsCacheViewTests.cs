@@ -12,7 +12,7 @@ namespace BrainPlatform.Desktop.Tests.Settings;
 public sealed class SettingsCacheViewTests
 {
     [Fact]
-    public async Task SettingsBindsActionBusyStateAndCompletionText()
+    public async Task SettingsRendersEntryCardAndDetailViewBindsGranularClearState()
     {
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
@@ -22,29 +22,38 @@ public sealed class SettingsCacheViewTests
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
                 var pending = new TaskCompletionSource<CacheClearResult>();
                 var model = new CacheMaintenanceViewModel(() => pending.Task);
-                var view = new SettingsView { DataContext = new { CacheMaintenance = model }, Width = 1100, Height = 760 };
-                view.Measure(new Size(1100, 760));
-                view.Arrange(new Rect(0, 0, 1100, 760));
-                view.UpdateLayout();
+                var settings = new SettingsView { DataContext = new { CacheMaintenance = model }, Width = 1100, Height = 760 };
+                settings.Measure(new Size(1100, 760));
+                settings.Arrange(new Rect(0, 0, 1100, 760));
+                settings.UpdateLayout();
                 Pump();
-                var button = Descendants<Button>(view).Single(item => Equals(item.Content, "清除缓存"));
-                Assert.Same(model.ClearCommand, button.Command);
-                Assert.True(button.IsEnabled);
-                button.Command.Execute(null);
+                var entryButton = Descendants<Button>(settings).Single(item => item.Name == "CacheMaintenanceEntryButton");
+                Assert.True(entryButton.IsEnabled);
+                Assert.DoesNotContain(Descendants<Button>(settings), item => Equals(item.Content, "清除缓存"));
+
+                var detail = new CacheMaintenanceView { DataContext = new { CacheMaintenance = model }, Width = 1100, Height = 760 };
+                detail.Measure(new Size(1100, 760));
+                detail.Arrange(new Rect(0, 0, 1100, 760));
+                detail.UpdateLayout();
                 Pump();
-                Assert.False(button.IsEnabled);
-                Assert.Equal("正在清理…", button.Content);
+                var clearButton = Descendants<Button>(detail).Single(item => Equals(item.Content, "清理已选项目"));
+                Assert.Same(model.ClearSelectedCommand, clearButton.Command);
+                Assert.True(clearButton.IsEnabled);
+                clearButton.Command.Execute(null);
+                Pump();
+                Assert.False(clearButton.IsEnabled);
+                Assert.Equal("正在清理…", clearButton.Content);
                 pending.SetResult(new CacheClearResult(2, 4, 1024 * 1024, 3));
                 Pump();
-                Assert.True(button.IsEnabled);
-                Assert.Equal("清除缓存", button.Content);
-                Assert.Contains(Descendants<TextBlock>(view), item => item.Text.Contains("已清除 2 个动态窗口"));
+                Assert.True(clearButton.IsEnabled);
+                Assert.Equal("清理已选项目", clearButton.Content);
+                Assert.Contains(Descendants<TextBlock>(detail), item => item.Text.Contains("已清除 2 个动态窗口"));
                 var preview = Environment.GetEnvironmentVariable("BRAIN_SETTINGS_PREVIEW_PATH");
                 if (!string.IsNullOrWhiteSpace(preview))
                 {
-                    view.UpdateLayout();
+                    detail.UpdateLayout();
                     var bitmap = new RenderTargetBitmap(1100, 760, 96, 96, PixelFormats.Pbgra32);
-                    bitmap.Render(view);
+                    bitmap.Render(detail);
                     var png = new PngBitmapEncoder();
                     png.Frames.Add(BitmapFrame.Create(bitmap));
                     using var file = File.Create(preview);

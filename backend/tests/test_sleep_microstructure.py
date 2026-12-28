@@ -52,3 +52,24 @@ def test_yasa_receives_microvolts_and_cross_stage_events_are_filtered(monkeypatc
     assert calls["data"][0] == 20.0
     assert calls["kwargs"]["include"] == (2, 3)
     assert events == []
+
+
+def test_rejected_signal_cannot_change_neighbors_or_exposure():
+    rate = 200
+    t = np.arange(60000) / rate
+    signal = np.random.default_rng(11).normal(0, 5, len(t)) + 12 * np.sin(2 * np.pi * 1.3 * t)
+    for point in (10, 50, 80, 99, 101.8, 155):
+        signal += 45 * np.sin(2 * np.pi * 13 * t) * np.exp(-((t - point) / .3) ** 2)
+    bad = [(20000, 20200)]
+    mask = build_sleep_event_mask(len(t), rate, [(0, 300, "N2")], bad)
+
+    def run(gain):
+        copy = signal.copy()
+        copy[20000:20200] += gain
+        _, events, exposure = sleep_microstructure.detect_valid_runs(copy * 1e-6, rate, "C4", mask, bad)
+        assert (exposure == 2).sum() == 289 * rate
+        assert all(e.end_s < 95 or e.start_s >= 106 for e in events)
+        assert any(e.peak_s > 150 for e in events)
+        return events
+
+    assert run(0) == run(5000)

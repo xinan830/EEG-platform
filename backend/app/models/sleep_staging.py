@@ -49,7 +49,15 @@ class SleepStagingOptionsResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class SleepReview(BaseModel):
+    original_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    first_epoch: int = Field(ge=0)
+    end_exclusive: int = Field(gt=0)
+    corrections: dict[int, CanonicalSleepStage] = Field(default_factory=dict)
+
+
 class SleepStagingRequest(BaseModel):
+    review: SleepReview | None = None
     montage_id: Optional[str] = None
     eeg_channel: Optional[str] = None
     eog_source_key: Optional[str] = None
@@ -60,6 +68,8 @@ class SleepStagingEpoch(BaseModel):
     epoch_index: int = Field(ge=0)
     start_s: float = Field(ge=0.0)
     end_s: float = Field(gt=0.0)
+    quality_flags: list[str] = Field(default_factory=list)
+    original_stage: CanonicalSleepStage | None = None
     stage: CanonicalSleepStage
     confidence: float = Field(ge=0.0, le=1.0)
     probabilities: dict[CanonicalSleepStage, float]
@@ -113,11 +123,14 @@ class SleepStagingProvenance(BaseModel):
     signal_unit: Literal["V"] = "V"
     epoch_count: int
     trailing_unscored_s: float
+    median_std_uv: dict[str, float] = Field(default_factory=dict)
+    calibration: list[str] = Field(default_factory=list)
     preprocessing_note: str
     warnings: list[str] = Field(default_factory=list)
 
 
 class SleepStagingResponse(BaseModel):
+    review: SleepReview | None = None
     recording_id: str
     epochs: list[SleepStagingEpoch]
     statistics: SleepStagingStatistics
@@ -130,5 +143,6 @@ class SleepStagingResponse(BaseModel):
         return sha256_json({
             "recording_id": self.recording_id,
             "provenance": identity,
+            "review": self.review.model_dump(mode="json") if self.review else None,
             "epochs": [(ep.start_s, ep.end_s, ep.stage) for ep in self.epochs],
         })

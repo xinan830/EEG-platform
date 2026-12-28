@@ -51,6 +51,82 @@ def analysis_cache_services(app: FastAPI) -> tuple[object, ...]:
     )
 
 
+def _estimate_entry_bytes(item: object) -> int:
+    data = getattr(item, "data", None)
+    if hasattr(data, "nbytes"):
+        return int(data.nbytes)
+    signals = getattr(item, "signals", None)
+    if hasattr(signals, "nbytes"):
+        return int(signals.nbytes)
+    if hasattr(item, "nbytes"):
+        return int(item.nbytes)
+    return 0
+
+
+def inspect_analysis_caches(app: FastAPI) -> tuple[int, int]:
+    """Read-only (entry_count, estimated_bytes) across rebuildable memory caches."""
+    entry_count = 0
+    total_bytes = 0
+    offline = app.state.offline_scientific_preprocessing_service
+    prepared = getattr(offline, "prepared_cache", None)
+    if prepared is not None:
+        lock = getattr(prepared, "_lock", None)
+        entries = getattr(prepared, "_entries", None)
+        if isinstance(entries, dict):
+            if lock is not None:
+                with lock:
+                    values = list(entries.values())
+            else:
+                values = list(entries.values())
+            entry_count += len(values)
+            total_bytes += sum(_estimate_entry_bytes(v) for v in values)
+    window_cache = getattr(offline, "_window_cache", None)
+    if window_cache is not None:
+        lock = getattr(window_cache, "_lock", None)
+        entries = getattr(window_cache, "_entries", None)
+        if isinstance(entries, dict):
+            if lock is not None:
+                with lock:
+                    values = list(entries.values())
+            else:
+                values = list(entries.values())
+            entry_count += len(values)
+            total_bytes += sum(_estimate_entry_bytes(v) for v in values)
+    seen_ids: set[int] = set()
+    for service in analysis_cache_services(app):
+        for attr in vars(service).values():
+            if id(attr) in seen_ids:
+                continue
+            est = getattr(attr, "estimated_bytes", None)
+            if isinstance(est, int) and hasattr(attr, "__len__"):
+                seen_ids.add(id(attr))
+                entry_count += len(attr)
+                total_bytes += max(0, est)
+    waveform = getattr(app.state, "recording_waveform_service", None)
+    if waveform is not None and callable(getattr(waveform, "cache_stats", None)):
+        wc, wb = waveform.cache_stats()
+        entry_count += wc
+        total_bytes += wb
+    recordings = getattr(app.state, "recording_service", None)
+    if recordings is not None and callable(getattr(recordings, "runtime_cache_stats", None)):
+        rc, rb = recordings.runtime_cache_stats()
+        entry_count += rc
+        total_bytes += rb
+    windows = getattr(app.state, "dynamic_window_service", None)
+    w_store = getattr(windows, "_artifact_store", None)
+    if w_store is not None and callable(getattr(w_store, "cache_stats", None)):
+        sc, sb = w_store.cache_stats()
+        entry_count += sc
+        total_bytes += sb
+    run_svc = getattr(app.state, "run_service", None)
+    reuse = getattr(getattr(run_svc, "_offline_window_reuse", None), "artifacts", None)
+    if reuse is not None and reuse is not w_store and callable(getattr(reuse, "cache_stats", None)):
+        uc, ub = reuse.cache_stats()
+        entry_count += uc
+        total_bytes += ub
+    return (entry_count, total_bytes)
+
+
 def bind_analysis_caches(app: FastAPI) -> Callable[[], None]:
     """Use the same service instances for recording deletion and maintenance."""
     services = analysis_cache_services(app)
@@ -62,5 +138,11 @@ def bind_analysis_caches(app: FastAPI) -> Callable[[], None]:
         app.state.offline_scientific_preprocessing_service.clear_caches()
         for service in services:
             service.clear_caches()
+        waveform = getattr(app.state, "recording_waveform_service", None)
+        if waveform is not None and callable(getattr(waveform, "clear_caches", None)):
+            waveform.clear_caches()
+        recordings = getattr(app.state, "recording_service", None)
+        if recordings is not None and callable(getattr(recordings, "clear_runtime_caches", None)):
+            recordings.clear_runtime_caches()
 
     return clear_all

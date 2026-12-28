@@ -18,7 +18,7 @@ from app.models.sleep_staging import SleepStagingRequest
 from app.scientific.primitives.sleep_staging import (
     RawEnginePrediction,
     SleepStagingUnavailableError,
-    _compute_statistics,
+    compute_sleep_statistics,
     _normalize_probabilities,
     resolve_packaged_classifier,
     run_yasa_sleep_staging,
@@ -182,8 +182,8 @@ def test_invalid_probability_stage_sets_are_rejected(last_stage: dict[str, float
 
 @pytest.mark.parametrize("engine_stats", [None, {"Lat_REM": 2.5}])
 def test_rem_latency_uses_recording_clock(engine_stats: dict | None) -> None:
-    assert _compute_statistics(["W", "W", "N2", "N2", "N2", "R"], engine_stats).rem_latency_min == 2.5
-    assert _compute_statistics(["W"] * 10, None).rem_latency_min is None
+    assert compute_sleep_statistics(["W", "W", "N2", "N2", "N2", "R"], engine_stats).rem_latency_min == 2.5
+    assert compute_sleep_statistics(["W"] * 10, None).rem_latency_min is None
 
 
 def test_service_modality_modes_wideband_isolation_and_invalidation(tmp_path: Path) -> None:
@@ -238,6 +238,20 @@ def test_service_modality_modes_wideband_isolation_and_invalidation(tmp_path: Pa
 
     # Cache hit
     service.compute_sleep_staging(recording.id, SleepStagingRequest())
+    assert call_count == 1
+
+    review = SleepStagingRequest(review={
+        "original_digest": res_full.staging_digest, "first_epoch": 1,
+        "end_exclusive": 9, "corrections": {"2": "R"},
+    })
+    revised = service.compute_sleep_staging(recording.id, review)
+    assert revised.epochs[2].original_stage == res_full.epochs[2].stage
+    assert revised.epochs[2].stage == "R" and revised.statistics.tib_min == 4
+    assert revised.staging_digest != res_full.staging_digest
+    assert service.compute_sleep_staging(recording.id, SleepStagingRequest()) == res_full
+    review.review.original_digest = "0" * 64
+    with pytest.raises(SleepStagingUnavailableError, match="复核"):
+        service.compute_sleep_staging(recording.id, review)
     assert call_count == 1
 
     # 2. Switch EOG to Fp1 proxy + Chin EMG -> eeg_eog_proxy_emg
@@ -368,3 +382,14 @@ def test_real_yasa_endpoint_end_to_end(tmp_path: Path, monkeypatch: pytest.Monke
     assert body["provenance"]["classifier_model_id"] == "clf_eeg+eog_lgb_0.5.0.joblib"
     assert body["provenance"]["modality_mode"] == "eeg_eog_proxy"
     assert body["statistics"]["epoch_count"] == 10
+
+
+@pytest.mark.parametrize("column", [0, 1, 2])
+def test_flat_epoch_blocks_prediction_before_model(column):
+    data = np.random.default_rng(7).normal(0, 10e-6, (30000, 3))
+    data[3000:6000, column] = 0 if column == 0 else 1e-6
+    with pytest.raises(SleepStagingUnavailableError) as error:
+        run_yasa_sleep_staging(data, 100, eeg_name="C4", eog_name="LOC", emg_name="Chin",
+                               engine_runner=lambda *_: pytest.fail("flat channel passed gate"))
+    assert error.value.code == "SLEEP_STAGING_FLAT_SIGNAL"
+    assert "第 2" in str(error.value)

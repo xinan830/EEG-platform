@@ -76,7 +76,12 @@ from app.services.live_analysis.live_spectral_algorithms import LiveSpectrumAlgo
 from app.services.live_analysis.live_topomap_algorithm import LiveTopomapAlgorithm
 from app.services.analysis.windows.on_demand_dynamic import DynamicWindowService
 from app.lifecycle import build_app_lifecycle
-from app.research_workflow_wiring import analysis_cache_services, bind_analysis_caches, wire_research_workflow
+from app.research_workflow_wiring import (
+    analysis_cache_services,
+    bind_analysis_caches,
+    inspect_analysis_caches,
+    wire_research_workflow,
+)
 from app.services.analysis.windows.cache_maintenance import CacheMaintenanceService
 from app.core.cache_maintenance_gate import CacheMaintenanceGate, CacheMaintenanceMiddleware
 from app.services.analysis.scientific_compute_coordinator import ScientificComputeCoordinator
@@ -279,8 +284,9 @@ app.state.source_localization_service = SourceLocalizationService(
     app.state.offline_scientific_preprocessing_service,
     compute_coordinator=app.state.scientific_compute_coordinator,
 )
+mri_registration_store = MriRegistrationStore(STORAGE_DIR / "individual-source" / "registration")
 app.state.mri_registration_service = MriRegistrationService(
-    MriRegistrationStore(STORAGE_DIR / "individual-source" / "registration"),
+    mri_registration_store,
     compute_coordinator=app.state.scientific_compute_coordinator,
 )
 app.state.comparison_service = ComparisonService(
@@ -301,6 +307,11 @@ app.state.sleep_microstructure_service = SleepMicrostructureService(
 app.state.cache_maintenance_service = CacheMaintenanceService(
     app.state.dynamic_window_service, app.state.run_service._offline_window_reuse.artifacts,
     bind_analysis_caches(app),
+    inspect_memory_caches=lambda: inspect_analysis_caches(app),
+    mri_registration_store=mri_registration_store,
+    logs_dir=STORAGE_DIR / "logs",
+    temp_exports_dir=app.state.recording_signal_exporter.output_root,
+    export_gate=app.state.recording_signal_exporter.gate,
 )
 app.include_router(recordings_router)
 app.include_router(preprocessing_router)

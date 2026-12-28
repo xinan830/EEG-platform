@@ -100,6 +100,15 @@ class WpfRecordingFactsCache:
         while len(self._entries) > self._max_entries:
             self._entries.popitem(last=False)
 
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+    def stats(self) -> tuple[int, int]:
+        with self._lock:
+            count = len(self._entries)
+            return (count, count * 4096)
+
 
 class ArraySampleReader:
     """Adapter for in-memory sources and synthetic test providers."""

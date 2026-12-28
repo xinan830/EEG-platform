@@ -8,37 +8,8 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Modules/Review/Views/SleepStagingStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <BooleanToVisibilityConverter x:Key="BoolToVis" />
-            <Style x:Key="SubtleDrawerToggleStyle" TargetType="ToggleButton">
-                <Setter Property="Background" Value="#F8FAFC" />
-                <Setter Property="BorderBrush" Value="#E2E8F0" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="Foreground" Value="#475569" />
-                <Setter Property="FontSize" Value="11.5" />
-                <Setter Property="Padding" Value="9,3" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ToggleButton">
-                            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#F1F5F9" />
-                                </Trigger>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#EFF6FF" />
-                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#93C5FD" />
-                                    <Setter Property="Foreground" Value="#1D4ED8" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -64,42 +35,46 @@
                     <TextBlock Text="{Binding SleepStagingAnalysis.ShortModalityBadgeText}"
                                FontSize="11.5" FontWeight="SemiBold" Foreground="#1D4ED8" />
                 </Border>
-                <ToggleButton Content="通道设置"
+                <ToggleButton Content="通道设置" Margin="0,0,6,0"
                               IsChecked="{Binding SleepStagingAnalysis.IsChannelSettingsOpen, Mode=TwoWay}"
                               Style="{StaticResource SubtleDrawerToggleStyle}"
                               ToolTip="展开或收起 EEG / EOG / 下颌 EMG 输入通道设置" />
+                <ToggleButton Content="人工复核"
+                              IsChecked="{Binding SleepStagingAnalysis.IsReviewDrawerOpen, Mode=TwoWay}"
+                              Style="{StaticResource SubtleDrawerToggleStyle}"
+                              ToolTip="展开或收起人工修订、卧床区间与复核导入导出" />
             </StackPanel>
         </shared:AnalysisPanelShell.HeaderContent>
 
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#FFFFFF">
-            <StackPanel Margin="12,10,12,12">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="#F8FAFC">
+            <StackPanel Margin="14,12,14,16">
                 <!-- Collapsible Channel Picker Drawer -->
-                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8"
-                        Visibility="{Binding SleepStagingAnalysis.IsChannelSettingsOpen, Converter={StaticResource BoolToVis}}">
+                <Border Style="{StaticResource SleepCardBorderStyle}" Background="#FFFFFF" Padding="12,10" Margin="0,0,0,10"
+                        Visibility="{Binding SleepStagingAnalysis.IsChannelSettingsOpen, Converter={StaticResource SleepBoolToVis}}">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="10" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="10" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
-                            <TextBlock Text="主脑电 EEG" FontSize="10.5" Foreground="#64748B" Margin="0,0,0,4" />
+                            <TextBlock Text="主脑电 EEG" FontSize="11" Foreground="#64748B" Margin="0,0,0,4" />
                             <ComboBox ItemsSource="{Binding SleepStagingAnalysis.EegOptions}"
                                       SelectedValuePath="Id" DisplayMemberPath="Label"
                                       SelectedValue="{Binding SleepStagingAnalysis.SelectedEegChannel, UpdateSourceTrigger=PropertyChanged}"
                                       Style="{StaticResource AnalysisHeaderComboBoxStyle}" />
                         </StackPanel>
                         <StackPanel Grid.Column="2">
-                            <TextBlock Text="眼电 EOG" FontSize="10.5" Foreground="#64748B" Margin="0,0,0,4" />
+                            <TextBlock Text="眼电 EOG" FontSize="11" Foreground="#64748B" Margin="0,0,0,4" />
                             <ComboBox ItemsSource="{Binding SleepStagingAnalysis.EogOptions}"
                                       SelectedValuePath="Id" DisplayMemberPath="Label"
                                       SelectedValue="{Binding SleepStagingAnalysis.SelectedEogSourceKey, UpdateSourceTrigger=PropertyChanged}"
                                       Style="{StaticResource AnalysisHeaderComboBoxStyle}" />
                         </StackPanel>
                         <StackPanel Grid.Column="4">
-                            <TextBlock Text="下颌 EMG" FontSize="10.5" Foreground="#64748B" Margin="0,0,0,4" />
+                            <TextBlock Text="下颌 EMG" FontSize="11" Foreground="#64748B" Margin="0,0,0,4" />
                             <ComboBox ItemsSource="{Binding SleepStagingAnalysis.EmgOptions}"
                                       SelectedValuePath="Id" DisplayMemberPath="Label"
                                       SelectedValue="{Binding SleepStagingAnalysis.SelectedEmgSourceKey, UpdateSourceTrigger=PropertyChanged}"
@@ -108,8 +83,35 @@
                     </Grid>
                 </Border>
 
+                <!-- Collapsible Manual Review & TIB Drawer -->
+                <Border Style="{StaticResource SleepCardBorderStyle}" Padding="14,10" Margin="0,0,0,10"
+                        Visibility="{Binding SleepStagingAnalysis.IsReviewDrawerOpen, Converter={StaticResource SleepBoolToVis}}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock Text="人工复核与卧床区间" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" />
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding SleepStagingAnalysis.ActiveChannelsBriefText}"
+                                       FontSize="11" Foreground="#64748B" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <TextBlock Text="点击分期图选中 30 s 窗口后再点阶段修订；概率条保留 AI 原值。关闭或重新分期前请保存复核记录。"
+                                   FontSize="11" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <WrapPanel>
+                            <Button Content="W" Tag="W" Click="OnReview" Style="{StaticResource SleepActionChipButtonStyle}" Margin="0,0,6,4" Foreground="#B45309" BorderBrush="#FCD34D" />
+                            <Button Content="N1" Tag="N1" Click="OnReview" Style="{StaticResource SleepActionChipButtonStyle}" Margin="0,0,6,4" Foreground="#0369A1" BorderBrush="#7DD3FC" />
+                            <Button Content="N2" Tag="N2" Click="OnReview" Style="{StaticResource SleepActionChipButtonStyle}" Margin="0,0,6,4" Foreground="#1D4ED8" BorderBrush="#93C5FD" />
+                            <Button Content="N3" Tag="N3" Click="OnReview" Style="{StaticResource SleepActionChipButtonStyle}" Margin="0,0,6,4" Foreground="#4338CA" BorderBrush="#A5B4FC" />
+                            <Button Content="REM" Tag="R" Click="OnReview" Style="{StaticResource SleepActionChipButtonStyle}" Margin="0,0,12,4" Foreground="#B91C1C" BorderBrush="#FCA5A5" />
+                            <Button Content="撤销本期" Tag="undo" Click="OnReview" Style="{StaticResource SleepActionChipButtonStyle}" Margin="0,0,6,4" />
+                            <Button Content="本期起关灯" Tag="start" Click="OnReview" Style="{StaticResource SleepActionChipButtonStyle}" Margin="0,0,6,4" />
+                            <Button Content="本期末开灯" Tag="end" Click="OnReview" Style="{StaticResource SleepActionChipButtonStyle}" Margin="0,0,6,4" />
+                            <Button Content="恢复全夜 AI" Tag="reset" Click="OnReview" Style="{StaticResource SleepActionChipButtonStyle}" Margin="0,0,12,4" />
+                            <Button Content="载入复核" Tag="load" Click="OnReview" Style="{StaticResource SleepActionChipButtonStyle}" Margin="0,0,6,4" />
+                            <Button Content="保存复核 JSON" Tag="export" Click="OnReview" Style="{StaticResource SleepActionChipButtonStyle}" Margin="0,0,0,4" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- Scientific Modality Warning (only when present) -->
-                <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="6" Padding="9,5" Margin="0,0,0,8">
+                <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,10">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="Visibility" Value="Visible" />
@@ -120,13 +122,13 @@
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-                    <TextBlock Text="{Binding SleepStagingAnalysis.WarningsText}" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding SleepStagingAnalysis.WarningsText}" FontSize="11.5" Foreground="#92400E" TextWrapping="Wrap" />
                 </Border>
 
                 <!-- Unavailable / Loading Banner -->
-                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,8">
+                <Border Padding="14" Margin="0,0,0,10">
                     <Border.Style>
-                        <Style TargetType="Border">
+                        <Style TargetType="Border" BasedOn="{StaticResource SleepCardBorderStyle}">
                             <Setter Property="Visibility" Value="Visible" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding SleepStagingAnalysis.StatusText}" Value="">
@@ -138,185 +140,241 @@
                     <TextBlock Text="{Binding SleepStagingAnalysis.StatusText}" FontSize="12" Foreground="#475569" TextWrapping="Wrap" />
                 </Border>
 
-                <!-- Main 3-Layer Sleep Staging Content -->
-                <StackPanel Visibility="{Binding SleepStagingAnalysis.HasResult, Converter={StaticResource BoolToVis}}">
-                    <!-- Layer 1: Hero Color-Coded Hypnogram + Compact Cursor Readout -->
-                    <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="10,8,10,10" Margin="0,0,0,10">
+                <!-- Clinical 3-Layer Content -->
+                <StackPanel Visibility="{Binding SleepStagingAnalysis.HasResult, Converter={StaticResource SleepBoolToVis}}">
+                    <!-- Layer 1: Hero AASM Hypnogram + Compact 30s Epoch Inspector -->
+                    <Border Style="{StaticResource SleepCardBorderStyle}" Padding="14,12,14,12" Margin="0,0,0,12">
                         <StackPanel>
+                            <WrapPanel Margin="0,0,0,4">
+                                <StackPanel Margin="0,0,18,5" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="整夜睡眠分期图" FontSize="13.5" FontWeight="SemiBold" Foreground="#0F172A" />
+                                    <Border Background="#F1F5F9" CornerRadius="5" Padding="6,1.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="AASM · 30 s" FontSize="10.5" Foreground="#475569" FontWeight="Medium" />
+                                    </Border>
+                                    <Border Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="5"
+                                            Padding="7,1.5" Margin="8,0,0,0" VerticalAlignment="Center"
+                                            Visibility="{Binding SleepStagingAnalysis.IsHypnogramZoomed, Converter={StaticResource SleepBoolToVis}}">
+                                        <TextBlock Text="{Binding SleepStagingAnalysis.HypnogramViewportText}" FontSize="10.5" Foreground="#047857" FontWeight="Medium" />
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,0,5" Orientation="Horizontal" VerticalAlignment="Center"
+                                            ToolTip="滚轮缩放 · 拖动平移 · 双击恢复整夜 · 单击跳转波形">
+                                    <RadioButton Content="整夜" Tag="full" GroupName="HypnoZoom" Style="{StaticResource SleepFilterChipRadioStyle}" IsChecked="{Binding SleepStagingAnalysis.IsZoomFull, Mode=OneWay}" Click="OnHypnogramZoomClick" Margin="0,0,4,0" />
+                                    <RadioButton Content="60分" Tag="60" GroupName="HypnoZoom" Style="{StaticResource SleepFilterChipRadioStyle}" IsChecked="{Binding SleepStagingAnalysis.IsZoom60m, Mode=OneWay}" Click="OnHypnogramZoomClick" Margin="0,0,4,0" />
+                                    <RadioButton Content="30分" Tag="30" GroupName="HypnoZoom" Style="{StaticResource SleepFilterChipRadioStyle}" IsChecked="{Binding SleepStagingAnalysis.IsZoom30m, Mode=OneWay}" Click="OnHypnogramZoomClick" Margin="0,0,4,0" />
+                                    <RadioButton Content="10分" Tag="10" GroupName="HypnoZoom" Style="{StaticResource SleepFilterChipRadioStyle}" IsChecked="{Binding SleepStagingAnalysis.IsZoom10m, Mode=OneWay}" Click="OnHypnogramZoomClick" Margin="0,0,4,0" />
+                                    <RadioButton Content="5分" Tag="5" GroupName="HypnoZoom" Style="{StaticResource SleepFilterChipRadioStyle}" IsChecked="{Binding SleepStagingAnalysis.IsZoom5m, Mode=OneWay}" Click="OnHypnogramZoomClick" />
+                                </StackPanel>
+                            </WrapPanel>
+
                             <views:HypnogramChartControl x:Name="HypnogramChart"
-                                                         Height="205"
+                                                         Height="225"
                                                          Epochs="{Binding SleepStagingAnalysis.Epochs}"
-                                                         CursorSeconds="{Binding SleepStagingAnalysis.CursorSeconds}" />
-                            <Border Height="1" Background="#F1F5F9" Margin="0,8,0,8" />
-                            <DockPanel Margin="0,0,0,6">
-                                <TextBlock DockPanel.Dock="Left" Text="{Binding SleepStagingAnalysis.CurrentEpochTimeText}"
-                                           FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" />
-                                <Border DockPanel.Dock="Left" Background="{Binding SleepStagingAnalysis.CurrentEpochStageBrush}"
-                                        CornerRadius="5" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding SleepStagingAnalysis.CurrentEpochBadgeText}"
-                                               FontSize="11" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                                                         CursorSeconds="{Binding SleepStagingAnalysis.CursorSeconds}"
+                                                         ReviewStartEpoch="{Binding SleepStagingAnalysis.ReviewStartEpoch}"
+                                                         ReviewEndExclusive="{Binding SleepStagingAnalysis.ReviewEndExclusive}" />
+
+                            <Border Height="1" Background="#F1F5F9" Margin="0,8,0,9" />
+                            <WrapPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SleepStagingAnalysis.CurrentEpochTimeText}" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="#0F172A" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Border Background="{Binding SleepStagingAnalysis.CurrentEpochStageBrush}" CornerRadius="5" Padding="8,2" Margin="9,2,16,2">
+                                    <TextBlock Text="{Binding SleepStagingAnalysis.CurrentEpochBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
                                 </Border>
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding SleepStagingAnalysis.CurrentEpochProbInlineText}"
-                                           FontSize="11" Foreground="#64748B" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
-                            <views:SleepStageBarControl Height="6" Segments="{Binding SleepStagingAnalysis.CurrentProbabilitySegments}" />
+                                <TextBlock Text="{Binding SleepStagingAnalysis.CurrentEpochProbInlineText}" TextWrapping="Wrap"
+                                           FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="0,3,0,3" />
+                            </WrapPanel>
                         </StackPanel>
                     </Border>
 
-                    <!-- Layer 2: Headline 4-KPI Strip (Borderless with Hairline Dividers) -->
-                    <Grid Margin="2,0,2,12">
+                    <!-- Layer 2: 4 Core Sleep KPIs + Sleep Architecture Distribution -->
+                    <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="1" />
+                            <ColumnDefinition Width="10" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="1" />
+                            <ColumnDefinition Width="10" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="1" />
+                            <ColumnDefinition Width="10" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Margin="6,2">
-                            <TextBlock Text="总睡眠 TST" FontSize="10.5" Foreground="#64748B" />
-                            <TextBlock Text="{Binding SleepStagingAnalysis.TstText}" FontSize="16" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0" />
-                        </StackPanel>
-                        <Border Grid.Column="1" Background="#E2E8F0" Margin="0,4" />
-                        <StackPanel Grid.Column="2" Margin="10,2">
-                            <TextBlock Text="睡眠效率 SE" FontSize="10.5" Foreground="#64748B" />
-                            <TextBlock Text="{Binding SleepStagingAnalysis.SeText}" FontSize="16" FontWeight="Bold" Foreground="#2563EB" Margin="0,2,0,0" />
-                        </StackPanel>
-                        <Border Grid.Column="3" Background="#E2E8F0" Margin="0,4" />
-                        <StackPanel Grid.Column="4" Margin="10,2">
-                            <TextBlock Text="入睡潜伏 SOL" FontSize="10.5" Foreground="#64748B" />
-                            <TextBlock Text="{Binding SleepStagingAnalysis.SolText}" FontSize="16" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0" />
-                        </StackPanel>
-                        <Border Grid.Column="5" Background="#E2E8F0" Margin="0,4" />
-                        <StackPanel Grid.Column="6" Margin="10,2">
-                            <TextBlock Text="总卧床 TIB" FontSize="10.5" Foreground="#64748B" />
-                            <TextBlock Text="{Binding SleepStagingAnalysis.TibText}" FontSize="16" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0" />
-                        </StackPanel>
+                        <Border Grid.Column="0" Style="{StaticResource SleepKpiCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="总睡眠 TST" FontSize="11" Foreground="#64748B" />
+                                <TextBlock Text="{Binding SleepStagingAnalysis.TstText}" FontSize="19" FontWeight="Bold" Foreground="#0F172A" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="2" Style="{StaticResource SleepKpiCardStyle}" Background="#F8FBFF" BorderBrush="#DBEAFE">
+                            <StackPanel>
+                                <TextBlock Text="睡眠效率 SE" FontSize="11" Foreground="#1D4ED8" FontWeight="Medium" />
+                                <TextBlock Text="{Binding SleepStagingAnalysis.SeText}" FontSize="19" FontWeight="Bold" Foreground="#2563EB" Margin="0,3,0,4" />
+                                <ProgressBar Minimum="0" Maximum="1" Value="{Binding SleepStagingAnalysis.SleepEfficiencyRatio, Mode=OneWay}"
+                                             Height="3.5" BorderThickness="0" Background="#DBEAFE" Foreground="#2563EB" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="4" Style="{StaticResource SleepKpiCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="入睡潜伏 SOL" FontSize="11" Foreground="#64748B" />
+                                <TextBlock Text="{Binding SleepStagingAnalysis.SolText}" FontSize="19" FontWeight="Bold" Foreground="#0F172A" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="6" Style="{StaticResource SleepKpiCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="统计区间 TIB" FontSize="11" Foreground="#64748B" />
+                                <TextBlock Text="{Binding SleepStagingAnalysis.TibText}" FontSize="19" FontWeight="Bold" Foreground="#0F172A" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </Border>
                     </Grid>
 
-                    <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,12">
+                    <Border Style="{StaticResource SleepCardBorderStyle}" Padding="14,12" Margin="0,0,0,12">
                         <StackPanel>
-                            <DockPanel Margin="0,0,0,8">
-                                <TextBlock Text="睡眠微结构" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" />
-                                <Button DockPanel.Dock="Right" Content="检测纺锤波 / 慢波" Padding="10,4"
-                                        Click="OnDetectMicrostructure" />
-                            </DockPanel>
-                            <TextBlock Text="{Binding SleepStagingAnalysis.MicrostructureStatusText}" FontSize="11" Foreground="#64748B" Margin="0,0,0,8" />
-                            <ItemsControl ItemsSource="{Binding SleepStagingAnalysis.MicrostructureSummaries}" Margin="0,0,0,8">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><UniformGrid Columns="4" /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,6,0">
-                                            <StackPanel HorizontalAlignment="Center">
-                                                <TextBlock Text="{Binding KindText}" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
-                                                <TextBlock Text="{Binding Stage}" HorizontalAlignment="Center" FontWeight="SemiBold" />
-                                                <TextBlock Text="{Binding EventCount, StringFormat={}{0} 个}" HorizontalAlignment="Center" FontSize="12" />
-                                                <TextBlock Text="{Binding DensityPerMinute, StringFormat={}{0:F1} 个/分钟}" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
-                                            </StackPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Grid Margin="4,0,4,4">
+                            <Grid Margin="0,0,0,8">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="90" />
-                                    <ColumnDefinition Width="55" />
-                                    <ColumnDefinition Width="100" />
-                                    <ColumnDefinition Width="100" />
                                     <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="类型" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
-                                <TextBlock Grid.Column="1" Text="阶段" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
-                                <TextBlock Grid.Column="2" Text="开始时间" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
-                                <TextBlock Grid.Column="3" Text="峰值时间" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
-                                <TextBlock Grid.Column="4" Text="幅值" HorizontalAlignment="Center" FontSize="10" Foreground="#64748B" />
+                                <TextBlock Grid.Column="0" Text="睡眠阶段分布" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" />
+                                <TextBlock Grid.Column="1" Text="色条占统计区间 · W 占总时长，其余占总睡眠" FontSize="10.5" Foreground="#64748B" VerticalAlignment="Center" />
                             </Grid>
-                            <ListView ItemsSource="{Binding SleepStagingAnalysis.MicrostructureEvents}" MaxHeight="220"
-                                      BorderThickness="1" BorderBrush="#E2E8F0">
-                                <ListView.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="4,3" MouseLeftButtonUp="OnMicrostructureEventClicked">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="90" />
-                                                <ColumnDefinition Width="55" />
-                                                <ColumnDefinition Width="100" />
-                                                <ColumnDefinition Width="100" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="{Binding KindText}" HorizontalAlignment="Center" />
-                                            <TextBlock Grid.Column="1" Text="{Binding Stage}" HorizontalAlignment="Center" />
-                                            <TextBlock Grid.Column="2" Text="{Binding StartSeconds, StringFormat={}{0:F2}s}" HorizontalAlignment="Center" />
-                                            <TextBlock Grid.Column="3" Text="{Binding PeakSeconds, StringFormat={}{0:F2}s}" HorizontalAlignment="Center" />
-                                            <TextBlock Grid.Column="4" Text="{Binding AmplitudeUv, StringFormat={}{0:F1} µV}" HorizontalAlignment="Center" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ListView.ItemTemplate>
-                            </ListView>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Layer 3: Stage Composition Bar + Clean Legend + Collapsible Details -->
-                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12,10">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,7">
-                                <TextBlock DockPanel.Dock="Left" Text="睡眠阶段分布" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" />
-                                <TextBlock DockPanel.Dock="Right" Text="W 占总时长 · 睡眠期占总睡眠" FontSize="10.5" Foreground="#64748B" HorizontalAlignment="Right" />
-                            </DockPanel>
-                            <views:SleepStageBarControl Height="10" Margin="0,0,0,10" Segments="{Binding SleepStagingAnalysis.StageCompositionSegments}" />
-                            <ItemsControl ItemsSource="{Binding SleepStagingAnalysis.StageSummaryCards}">
+                            <views:SleepStageBarControl Height="12" Margin="0,0,0,10" Segments="{Binding SleepStagingAnalysis.StageCompositionSegments}" />
+                            <ItemsControl ItemsSource="{Binding SleepStagingAnalysis.StageSummaryCards}"
+                                          ItemTemplate="{StaticResource SleepStageSummaryCardTemplate}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate><UniformGrid Columns="5" /></ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="2,0">
-                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                                                <Border Width="8" Height="8" CornerRadius="2" Background="{Binding AccentBrush, Mode=OneWay}" VerticalAlignment="Center" Margin="0,0,5,0" />
-                                                <TextBlock Text="{Binding Label, Mode=OneWay}" FontSize="10.5" Foreground="#475569" />
-                                            </StackPanel>
-                                            <TextBlock Text="{Binding DurationText, Mode=OneWay}" FontSize="12" FontWeight="Bold" Foreground="#0F172A" />
-                                            <TextBlock Text="{Binding PercentageText, Mode=OneWay}" FontSize="10" Foreground="#64748B" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <Border Height="1" Background="#E2E8F0" Margin="0,10,0,8" />
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Left" Text="{Binding SleepStagingAnalysis.ActiveChannelsBriefText}"
-                                           FontSize="10.5" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                <ToggleButton DockPanel.Dock="Right" Content="更多指标与溯源" HorizontalAlignment="Right"
+                            <Border Height="1" Background="#F1F5F9" Margin="0,10,0,8" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding SleepStagingAnalysis.ActiveChannelsBriefText}"
+                                           FontSize="11" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0" />
+                                <ToggleButton Grid.Column="1" Content="更多指标与溯源"
                                               IsChecked="{Binding SleepStagingAnalysis.IsDetailsExpanded, Mode=TwoWay}"
                                               Style="{StaticResource SubtleDrawerToggleStyle}" />
-                            </DockPanel>
+                            </Grid>
 
-                            <StackPanel Margin="0,8,0,0"
-                                        Visibility="{Binding SleepStagingAnalysis.IsDetailsExpanded, Converter={StaticResource BoolToVis}}">
+                            <StackPanel Margin="0,10,0,0"
+                                        Visibility="{Binding SleepStagingAnalysis.IsDetailsExpanded, Converter={StaticResource SleepBoolToVis}}">
                                 <UniformGrid Columns="4" Margin="0,0,0,8">
                                     <StackPanel Margin="2,0">
-                                        <TextBlock Text="睡眠期 SPT" FontSize="10" Foreground="#64748B" />
-                                        <TextBlock Text="{Binding SleepStagingAnalysis.SptText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
+                                        <TextBlock Text="睡眠期 SPT" FontSize="10.5" Foreground="#64748B" />
+                                        <TextBlock Text="{Binding SleepStagingAnalysis.SptText}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" />
                                     </StackPanel>
                                     <StackPanel Margin="2,0">
-                                        <TextBlock Text="入睡后清醒 WASO" FontSize="10" Foreground="#64748B" />
-                                        <TextBlock Text="{Binding SleepStagingAnalysis.WasoText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
+                                        <TextBlock Text="入睡后清醒 WASO" FontSize="10.5" Foreground="#64748B" />
+                                        <TextBlock Text="{Binding SleepStagingAnalysis.WasoText}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" />
                                     </StackPanel>
                                     <StackPanel Margin="2,0">
-                                        <TextBlock Text="睡眠维持效率 SME" FontSize="10" Foreground="#64748B" />
-                                        <TextBlock Text="{Binding SleepStagingAnalysis.SmeText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
+                                        <TextBlock Text="睡眠维持效率 SME" FontSize="10.5" Foreground="#64748B" />
+                                        <TextBlock Text="{Binding SleepStagingAnalysis.SmeText}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" />
                                     </StackPanel>
                                     <StackPanel Margin="2,0">
-                                        <TextBlock Text="REM 潜伏期（自录音开始）" FontSize="10" Foreground="#64748B" />
-                                        <TextBlock Text="{Binding SleepStagingAnalysis.RemLatText}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
+                                        <TextBlock Text="REM 潜伏期（自录音开始）" FontSize="10.5" Foreground="#64748B" />
+                                        <TextBlock Text="{Binding SleepStagingAnalysis.RemLatText}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" />
                                     </StackPanel>
                                 </UniformGrid>
                                 <TextBlock Text="{Binding SleepStagingAnalysis.ModelProvenanceDetailText}"
                                            FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" />
                             </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Layer 3: Sleep Microstructure (Clean Header, Filter Chips & Aligned Table) -->
+                    <Border Style="{StaticResource SleepCardBorderStyle}" Padding="14,12">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="睡眠微结构" FontSize="13.5" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" />
+                                    <Border Background="#F1F5F9" CornerRadius="6" Padding="8,2" Margin="9,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding SleepStagingAnalysis.MicrostructureCompactBadgeText}"
+                                                   FontSize="11" Foreground="#475569" FontWeight="Medium" />
+                                    </Border>
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="检测纺锤波 / 慢波"
+                                        Style="{StaticResource SleepPrimaryActionButtonStyle}"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        Click="OnDetectMicrostructure" />
+                            </Grid>
+
+                            <TextBlock Text="{Binding SleepStagingAnalysis.MicrostructureStatusText}" FontSize="11.5" Foreground="#64748B" Margin="0,0,0,10" />
+
+                            <ItemsControl ItemsSource="{Binding SleepStagingAnalysis.MicrostructureSummaries}"
+                                          ItemTemplate="{StaticResource SleepMicroSummaryCardTemplate}" Margin="0,0,0,10"
+                                          Visibility="{Binding SleepStagingAnalysis.HasMicrostructureData, Converter={StaticResource SleepBoolToVis}}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Columns="4" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+
+                            <!-- Filter Chips -->
+                            <Grid Margin="0,0,0,6" Visibility="{Binding SleepStagingAnalysis.HasMicrostructureData, Converter={StaticResource SleepBoolToVis}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                    <RadioButton Content="全部" GroupName="MicroFilter" Style="{StaticResource SleepFilterChipRadioStyle}"
+                                                 IsChecked="{Binding SleepStagingAnalysis.IsFilterAll, Mode=TwoWay}" Margin="0,0,6,0" />
+                                    <RadioButton Content="纺锤波" GroupName="MicroFilter" Style="{StaticResource SleepFilterChipRadioStyle}"
+                                                 IsChecked="{Binding SleepStagingAnalysis.IsFilterSpindle, Mode=TwoWay}" Margin="0,0,6,0" />
+                                    <RadioButton Content="慢波" GroupName="MicroFilter" Style="{StaticResource SleepFilterChipRadioStyle}"
+                                                 IsChecked="{Binding SleepStagingAnalysis.IsFilterSlowWave, Mode=TwoWay}" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="点击事件行跳转至波形峰值" FontSize="11" Foreground="#94A3B8"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <!-- Aligned 7-Column Event Table -->
+                            <Border BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" ClipToBounds="True"
+                                    Visibility="{Binding SleepStagingAnalysis.HasMicrostructureData, Converter={StaticResource SleepBoolToVis}}">
+                                <StackPanel>
+                                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="10,6">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="1.0*" /><ColumnDefinition Width="0.65*" /><ColumnDefinition Width="1.0*" /><ColumnDefinition Width="1.0*" /><ColumnDefinition Width="1.0*" /><ColumnDefinition Width="0.95*" /><ColumnDefinition Width="0.9*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="类型" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                                            <TextBlock Grid.Column="1" Text="阶段" HorizontalAlignment="Center" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                                            <TextBlock Grid.Column="2" Text="开始时间" HorizontalAlignment="Center" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                                            <TextBlock Grid.Column="3" Text="峰值时间" HorizontalAlignment="Center" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                                            <TextBlock Grid.Column="4" Text="峰峰值" HorizontalAlignment="Right" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                                            <TextBlock Grid.Column="5" Text="持续时间" HorizontalAlignment="Right" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                                            <TextBlock Grid.Column="6" Text="频率" HorizontalAlignment="Right" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                                        </Grid>
+                                    </Border>
+                                    <ListView ItemsSource="{Binding SleepStagingAnalysis.FilteredMicrostructureEvents}"
+                                              ItemContainerStyle="{StaticResource SleepEventRowContainerStyle}"
+                                              MaxHeight="240" BorderThickness="0" Background="Transparent"
+                                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <ListView.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="10,6" MouseLeftButtonUp="OnMicrostructureEventClicked">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="1.0*" /><ColumnDefinition Width="0.65*" /><ColumnDefinition Width="1.0*" /><ColumnDefinition Width="1.0*" /><ColumnDefinition Width="1.0*" /><ColumnDefinition Width="0.95*" /><ColumnDefinition Width="0.9*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Grid.Column="0" Style="{StaticResource SleepMicroKindPillStyle}">
+                                                        <TextBlock Text="{Binding KindText}" Style="{StaticResource SleepMicroKindTextStyle}" />
+                                                    </Border>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Stage}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding StartSeconds, StringFormat={}{0:F2}s}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Foreground="#334155" />
+                                                    <TextBlock Grid.Column="3" Text="{Binding PeakSeconds, StringFormat={}{0:F2}s}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Foreground="#0F172A" FontWeight="Medium" />
+                                                    <TextBlock Grid.Column="4" Text="{Binding AmplitudeUv, StringFormat={}{0:F1} µV}" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Foreground="#334155" />
+                                                    <TextBlock Grid.Column="5" Text="{Binding DurationSeconds, StringFormat={}{0:F3} s}" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Foreground="#64748B" />
+                                                    <TextBlock Grid.Column="6" Text="{Binding FrequencyHz, StringFormat={}{0:F2} Hz, TargetNullValue=—}" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Foreground="#64748B" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListView.ItemTemplate>
+                                    </ListView>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
                 </StackPanel>

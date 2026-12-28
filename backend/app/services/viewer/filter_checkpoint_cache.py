@@ -51,3 +51,22 @@ class FilterCheckpointCache:
             matching = [key for key in self._groups if key and key[0] == recording_id]
             for key in matching:
                 self._groups.pop(key, None)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._groups.clear()
+
+    def stats(self) -> tuple[int, int]:
+        """Return (checkpoint_count, estimated_bytes) across all cached filter states."""
+        with self._lock:
+            count = 0
+            estimated_bytes = 0
+            for checkpoints in self._groups.values():
+                count += len(checkpoints)
+                for state in checkpoints.values():
+                    for value in vars(state).values() if hasattr(state, "__dict__") else ():
+                        if hasattr(value, "nbytes"):
+                            estimated_bytes += int(value.nbytes)
+                        elif isinstance(value, (list, tuple)):
+                            estimated_bytes += sum(int(v.nbytes) for v in value if hasattr(v, "nbytes"))
+            return (count, estimated_bytes)

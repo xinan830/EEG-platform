@@ -50,6 +50,18 @@ class RecordingService:
             if listener in self._delete_listeners:
                 self._delete_listeners.remove(listener)
 
+    def clear_runtime_caches(self) -> None:
+        """Clear rebuildable in-memory recording caches without touching files or listeners."""
+        with self._analysis_provenance_lock:
+            self._analysis_provenance_cache.clear()
+        self._wpf_recording_facts.clear()
+
+    def runtime_cache_stats(self) -> tuple[int, int]:
+        with self._analysis_provenance_lock:
+            prov_count = len(self._analysis_provenance_cache)
+        facts_count, facts_bytes = self._wpf_recording_facts.stats()
+        return (prov_count + facts_count, prov_count * 2048 + facts_bytes)
+
     def invalidate_recording(self, recording_id: str) -> None:
         with self._analysis_provenance_lock:
             for key in [key for key in self._analysis_provenance_cache if key[0] == recording_id]:

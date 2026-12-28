@@ -46,6 +46,7 @@ class SleepMicrostructureResponse(BaseModel):
     channel: str
     sampling_rate_hz: float
     scored_duration_s: float
+    isolated_rejections: bool = False
     engine_version: str
     events: list[SleepMicrostructureEvent]
     summaries: list[SleepMicrostructureStageSummary]

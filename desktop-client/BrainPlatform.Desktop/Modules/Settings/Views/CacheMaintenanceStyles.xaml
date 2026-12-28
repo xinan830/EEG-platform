@@ -1,0 +1,318 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <BooleanToVisibilityConverter x:Key="CacheBoolToVis" />
+
+    <!-- Section header -->
+    <Style x:Key="CacheGroupTitleStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="#475569" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Elevated KPI card with subtle hover lift -->
+    <Style x:Key="CacheKpiCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="#FFFFFF" />
+        <Setter Property="BorderBrush" Value="#E2E8F0" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="Padding" Value="20,16" />
+        <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+        <Setter Property="RenderTransform">
+            <Setter.Value>
+                <TranslateTransform Y="0" />
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Effect">
+            <Setter.Value>
+                <DropShadowEffect Color="#0F172A" BlurRadius="16" ShadowDepth="3" Opacity="0.045" Direction="270" />
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions>
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                             To="-2" Duration="0:0:0.16">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut" />
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                             To="0" Duration="0:0:0.18">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseOut" />
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </Trigger.ExitActions>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- Tactile preset chip -->
+    <Style x:Key="CachePresetChipButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="#FFFFFF" />
+        <Setter Property="Foreground" Value="#334155" />
+        <Setter Property="BorderBrush" Value="#CBD5E1" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="13,6" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+        <Setter Property="RenderTransform">
+            <Setter.Value>
+                <ScaleTransform ScaleX="1" ScaleY="1" />
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Chip" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="8" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chip" Property="BorderBrush" Value="#2563EB" />
+                            <Setter TargetName="Chip" Property="Background" Value="#EFF6FF" />
+                            <Setter Property="Foreground" Value="#1D4ED8" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter Property="RenderTransform">
+                                <Setter.Value>
+                                    <ScaleTransform ScaleX="0.96" ScaleY="0.96" />
+                                </Setter.Value>
+                            </Setter>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Custom rounded vector CheckBox -->
+    <Style x:Key="CacheCheckBoxStyle" TargetType="CheckBox">
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Border x:Name="Box" Width="20" Height="20" CornerRadius="6"
+                            Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1.5">
+                        <Path x:Name="CheckMark" Data="M 4.5,10 L 8.5,14 L 15.5,6"
+                              Stroke="#FFFFFF" StrokeThickness="2.2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Width="12" Height="12" Stretch="Uniform" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Box" Property="BorderBrush" Value="#2563EB" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="#2563EB" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="#2563EB" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="CheckMark" Storyboard.TargetProperty="Opacity"
+                                                         To="1" Duration="0:0:0.14" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="CheckMark" Storyboard.TargetProperty="Opacity"
+                                                         To="0" Duration="0:0:0.1" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Primary gradient action button with glow and press scale -->
+    <Style x:Key="CachePrimaryActionButtonStyle" TargetType="Button">
+        <Setter Property="Foreground" Value="#FFFFFF" />
+        <Setter Property="FontSize" Value="13.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+        <Setter Property="RenderTransform">
+            <Setter.Value>
+                <ScaleTransform ScaleX="1" ScaleY="1" />
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="BtnBg" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#2563EB" Offset="0" />
+                                <GradientStop Color="#1D4ED8" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <Border.Effect>
+                            <DropShadowEffect Color="#2563EB" BlurRadius="14" ShadowDepth="3" Opacity="0.28" Direction="270" />
+                        </Border.Effect>
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="BtnBg" Property="Background">
+                                <Setter.Value>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#3B82F6" Offset="0" />
+                                        <GradientStop Color="#2563EB" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Setter.Value>
+                            </Setter>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter Property="RenderTransform">
+                                <Setter.Value>
+                                    <ScaleTransform ScaleX="0.97" ScaleY="0.97" />
+                                </Setter.Value>
+                            </Setter>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="BtnBg" Property="Background" Value="#CBD5E1" />
+                            <Setter TargetName="BtnBg" Property="Effect" Value="{x:Null}" />
+                            <Setter Property="Foreground" Value="#F8FAFC" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Sleek indeterminate top sweep progress bar -->
+    <Style x:Key="CacheBusyProgressBarStyle" TargetType="ProgressBar">
+        <Setter Property="Height" Value="3" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Background" Value="#E2E8F0" />
+        <Setter Property="Foreground" Value="#2563EB" />
+        <Setter Property="IsIndeterminate" Value="True" />
+    </Style>
+
+    <!-- Full-row interactive category card -->
+    <DataTemplate x:Key="CacheCategoryRowTemplate">
+        <ToggleButton IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                      Cursor="Hand" FocusVisualStyle="{x:Null}"
+                      HorizontalContentAlignment="Stretch"
+                      AutomationProperties.Name="{Binding Label}">
+            <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="RowBg" Background="Transparent"
+                            BorderBrush="#F1F5F9" BorderThickness="0,0,0,1"
+                            Padding="18,14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Left selection accent bar -->
+                            <Border x:Name="AccentBar" Grid.Column="0" Width="3" CornerRadius="2"
+                                    Background="#2563EB" Margin="-10,2,11,2" Opacity="0" />
+
+                            <CheckBox Grid.Column="1" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                      Style="{StaticResource CacheCheckBoxStyle}"
+                                      Margin="0,0,14,0" IsHitTestVisible="False" />
+
+                            <!-- Category icon tile -->
+                            <Border Grid.Column="2" Width="36" Height="36" CornerRadius="9"
+                                    Background="{Binding BadgeBackground}" Margin="0,0,14,0"
+                                    VerticalAlignment="Center">
+                                <Path Data="{Binding IconGlyph}" Width="17" Height="17" Stretch="Uniform"
+                                      Stroke="{Binding BadgeForeground}" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+
+                            <!-- Title, tags, description & occupancy bar -->
+                            <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,22,0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Label}" FontSize="14" FontWeight="SemiBold" Foreground="#0F172A" />
+                                    <Border Background="{Binding BadgeBackground}" CornerRadius="6" Padding="7,1.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding StorageKindLabel}" FontSize="11" Foreground="{Binding BadgeForeground}" FontWeight="SemiBold" />
+                                    </Border>
+                                    <Border Background="#FEF3C7" CornerRadius="6" Padding="7,1.5" Margin="6,0,0,0" VerticalAlignment="Center"
+                                            Visibility="{Binding ShowSlowRebuildBadge, Converter={StaticResource CacheBoolToVis}}">
+                                        <TextBlock Text="重建较慢" FontSize="11" Foreground="#B45309" FontWeight="SemiBold" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="{Binding Description}" FontSize="12" Foreground="#64748B"
+                                           TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                                <Border Height="3" Background="#F1F5F9" CornerRadius="2" Margin="0,8,0,0"
+                                        MaxWidth="260" HorizontalAlignment="Left" Width="260"
+                                        Visibility="{Binding HasBytes, Converter={StaticResource CacheBoolToVis}}">
+                                    <ProgressBar Minimum="0" Maximum="1" Value="{Binding ShareRatio, Mode=OneWay}"
+                                                 Height="3" BorderThickness="0" Background="Transparent"
+                                                 Foreground="{Binding BadgeForeground}" />
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Size & counts -->
+                            <StackPanel Grid.Column="4" HorizontalAlignment="Right" VerticalAlignment="Center" MinWidth="104">
+                                <TextBlock Text="{Binding FormattedSize}" FontSize="14.5" FontWeight="Bold"
+                                           Foreground="#0F172A" HorizontalAlignment="Right" />
+                                <TextBlock Text="{Binding MetricDetailText}" FontSize="11.5" Foreground="#64748B"
+                                           HorizontalAlignment="Right" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="RowBg" Property="Background" Value="#F8FAFC" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="RowBg" Property="Background" Value="#F5F9FF" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="AccentBar" Storyboard.TargetProperty="Opacity"
+                                                         To="1" Duration="0:0:0.16" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="AccentBar" Storyboard.TargetProperty="Opacity"
+                                                         To="0" Duration="0:0:0.12" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </ToggleButton.Template>
+        </ToggleButton>
+    </DataTemplate>
+</ResourceDictionary>

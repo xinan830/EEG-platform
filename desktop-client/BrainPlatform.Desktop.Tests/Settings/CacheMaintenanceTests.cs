@@ -201,6 +201,163 @@ public sealed class CacheMaintenanceTests
             new HttpCacheMaintenanceClient(http).ClearAsync(CancellationToken.None));
     }
 
+    [Fact]
+    public async Task InspectAndSelectiveLocalClearOnlyTouchSelectedBucket()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "brain-cache-clean-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "review-cache"));
+            Directory.CreateDirectory(Path.Combine(root, "review-display-cache"));
+            await File.WriteAllBytesAsync(Path.Combine(root, "review-cache", "wave.bin"), new byte[100]);
+            await File.WriteAllBytesAsync(Path.Combine(root, "review-display-cache", "disp.bin"), new byte[50]);
+            var cleaner = new ReviewCacheCleaner(root);
+            var summary = await cleaner.InspectAsync();
+            Assert.Equal(1, summary.Waveform.FileCount);
+            Assert.Equal(100, summary.Waveform.Bytes);
+            Assert.Equal(1, summary.Display.FileCount);
+            Assert.Equal(50, summary.Display.Bytes);
+
+            var cleared = await cleaner.ClearAsync(clearWaveform: true, clearDisplay: false);
+            Assert.Equal(new LocalCacheClearResult(1, 100), cleared);
+            Assert.False(Directory.Exists(Path.Combine(root, "review-cache")));
+            Assert.True(File.Exists(Path.Combine(root, "review-display-cache", "disp.bin")));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task HttpClientInspectsSummaryAndSendsSelectiveCategories()
+    {
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                Assert.Equal("http://localhost:9876/api/maintenance/cache/summary", request.RequestUri!.AbsoluteUri);
+                return Json(HttpStatusCode.OK, """
+                    {"categories":[
+                        {"id":"dynamic_windows","label":"动态窗口","description":"desc","storage_kind":"disk","item_count":2,"file_count":4,"bytes":2048,"default_selected":true,"rebuild_cost":"medium"},
+                        {"id":"mri_registration","label":"MRI配准","description":"desc","storage_kind":"disk","item_count":1,"file_count":1,"bytes":1024,"default_selected":false,"rebuild_cost":"high"}
+                    ],"total_disk_bytes":3072,"total_memory_bytes":512,"total_files":5,"busy":false,"protected_items":["原始录音"]}
+                    """);
+            }
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Contains("\"memory_caches\"", await request.Content!.ReadAsStringAsync());
+            return Json(HttpStatusCode.OK, """
+                {"status":"cleared","deleted_sessions":0,"deleted_windows":0,"deleted_attempts":0,
+                 "deleted_subscriptions":0,"deleted_files":0,"freed_bytes":0,"invalidated_runs":0,
+                 "cleared_categories":["memory_caches"],"cleared_memory_entries":3,"freed_memory_bytes":512}
+                """);
+        })) { BaseAddress = new Uri("http://localhost:9876/") };
+        var client = new HttpCacheMaintenanceClient(http);
+        var summary = await client.GetSummaryAsync(CancellationToken.None);
+        Assert.Equal(2, summary.Categories.Count);
+        Assert.Equal(3072, summary.TotalDiskBytes);
+        Assert.Equal(512, summary.TotalMemoryBytes);
+        var cleared = await client.ClearAsync(["memory_caches"], CancellationToken.None);
+        Assert.Equal(3, cleared.ClearedMemoryEntries);
+        Assert.Equal(512, cleared.FreedMemoryBytes);
+    }
+
+    [Fact]
+    public async Task ServiceLocalOnlySelectionSkipsBackendAndPresetTogglesWork()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "brain-cache-clean-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "review-cache"));
+        try
+        {
+            await File.WriteAllBytesAsync(Path.Combine(root, "review-cache", "wave.bin"), new byte[64]);
+            await using var sessions = new BrainPlatform.Desktop.Modules.Recordings.Access.RecordingSessionManager();
+            var stub = new StubClient();
+            var service = new CacheMaintenanceService(stub, new ReviewCacheCleaner(root), sessions);
+            var vm = new CacheMaintenanceViewModel(service);
+            await vm.RefreshAsync();
+            Assert.Equal("0 B", vm.TotalMemorySizeText);
+            Assert.Equal("64 B", vm.TotalDiskSizeText);
+            vm.SelectAll();
+            Assert.True(vm.AllCategories.All(c => c.IsSelected));
+            vm.SelectRecommended();
+            Assert.False(vm.AllCategories.Single(c => c.Id == "mri_registration").IsSelected);
+            vm.ClearSelection();
+            Assert.False(vm.HasSelection);
+            vm.AllCategories.Single(c => c.Id == "local_review_waveform").IsSelected = true;
+            await vm.ClearSelectedAsync();
+            Assert.Equal(0, stub.ClearCalls);
+            Assert.False(Directory.Exists(Path.Combine(root, "review-cache")));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task InspectAndClearGranularCoversLogsWebViewAndTempFiles()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "brain-cache-clean-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var logsDir = Path.Combine(root, "logs");
+            var wvCache = Path.Combine(root, "WebView2", "EBWebView", "Default", "Cache");
+            var wvGpu = Path.Combine(root, "WebView2", "EBWebView", "Default", "GPUCache");
+            var demoDir = Path.Combine(root, "built-in-demo");
+            Directory.CreateDirectory(logsDir);
+            Directory.CreateDirectory(wvCache);
+            Directory.CreateDirectory(wvGpu);
+            Directory.CreateDirectory(demoDir);
+
+            var activeLog = Path.Combine(logsDir, $"desktop-{DateTimeOffset.Now:yyyyMMdd}.log");
+            var oldLog = Path.Combine(logsDir, "desktop-20200101.log.1");
+            var tmpFile = Path.Combine(root, ".acquisition-settings.json.abc.tmp");
+            var demoFile = Path.Combine(demoDir, "demo.bin");
+            await File.WriteAllBytesAsync(activeLog, new byte[10]);
+            await File.WriteAllBytesAsync(oldLog, new byte[30]);
+            await File.WriteAllBytesAsync(tmpFile, new byte[20]);
+            await File.WriteAllBytesAsync(Path.Combine(wvCache, "entry.bin"), new byte[40]);
+            await File.WriteAllBytesAsync(Path.Combine(wvGpu, "shader.bin"), new byte[50]);
+            await File.WriteAllBytesAsync(demoFile, new byte[60]);
+
+            var cleaner = new ReviewCacheCleaner(root);
+            var summary = await cleaner.InspectAsync();
+            Assert.Equal(1, summary.Logs!.FileCount);
+            Assert.Equal(30, summary.Logs.Bytes);
+            Assert.Equal(1, summary.TempFiles!.FileCount);
+            Assert.Equal(20, summary.TempFiles.Bytes);
+            Assert.Equal(2, summary.WebView!.FileCount);
+            Assert.Equal(90, summary.WebView.Bytes);
+
+            var cleared = await cleaner.ClearGranularAsync(
+                clearWaveform: false, clearDisplay: false, clearWebView: true, clearLogs: true, clearTempFiles: true);
+            Assert.Equal(new LocalCacheClearResult(4, 140), cleared);
+            Assert.True(File.Exists(activeLog));
+            Assert.False(File.Exists(oldLog));
+            Assert.False(File.Exists(tmpFile));
+            Assert.True(File.Exists(demoFile));
+
+            // ViewModel exposes all 11 categories across 4 groups with conservative defaults.
+            await using var sessions = new BrainPlatform.Desktop.Modules.Recordings.Access.RecordingSessionManager();
+            var vm = new CacheMaintenanceViewModel(new CacheMaintenanceService(new StubClient(), cleaner, sessions));
+            Assert.Equal(11, vm.AllCategories.Count);
+            Assert.Equal(4, vm.LocalCategories.Count);
+            Assert.Equal(4, vm.BackendCategories.Count);
+            Assert.Equal(2, vm.LogCategories.Count);
+            Assert.Single(vm.ReuseCategories);
+            vm.SelectRecommended();
+            Assert.False(vm.AllCategories.Single(c => c.Id == "mri_registration").IsSelected);
+            Assert.False(vm.AllCategories.Single(c => c.Id == "local_webview_cache").IsSelected);
+            Assert.False(vm.AllCategories.Single(c => c.Id == "local_desktop_logs").IsSelected);
+            Assert.False(vm.AllCategories.Single(c => c.Id == "backend_logs").IsSelected);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private sealed class StubClient : ICacheMaintenanceClient
+    {
+        public int ClearCalls { get; private set; }
+        public Task<BackendCacheClearResult> ClearAsync(CancellationToken token)
+        {
+            ClearCalls++;
+            return Task.FromResult(new BackendCacheClearResult("cleared", 0, 0, 0, 0, 0, 0, 0));
+        }
+    }
+
     private static HttpResponseMessage Json(HttpStatusCode status, string content) => new(status)
         { Content = new StringContent(content, Encoding.UTF8, "application/json") };
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler

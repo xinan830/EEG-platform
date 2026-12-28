@@ -12,7 +12,7 @@ public sealed record SleepStageProbabilityRow(string Stage, string Label, double
 
 public sealed record SleepStageSummaryCard(string Stage, string Label, string DurationText, string PercentageText, Brush AccentBrush);
 
-public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
+public sealed partial class SleepStagingReviewAnalysisViewModel : ObservableObject
 {
     public const string AutoOptionId = "__auto__";
     public const string NoneOptionId = "none";
@@ -88,6 +88,7 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
     public string MicrostructureStatusText => microstructureStatusText;
     public IReadOnlyList<SleepMicrostructureSummaryDto> MicrostructureSummaries =>
         currentMicrostructure?.Summaries ?? Array.Empty<SleepMicrostructureSummaryDto>();
+    public SleepStagingResponse? Result => currentResponse;
     public string? StagingDigest => currentResponse?.StagingDigest;
     public int MicrostructureRevision => Volatile.Read(ref microstructureRevision);
 
@@ -95,10 +96,12 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
     {
         currentMicrostructure = response;
         microstructureStatusText = $"纺锤波 {response.Events.Count(e => e.Kind == "spindle")} 个 · 慢波 {response.Events.Count(e => e.Kind == "slow_wave")} 个";
+        if (response.Isolated) microstructureStatusText += " · 已隔离拒收段，边界保护 5 秒，忽略不足 30 秒的连续片段";
         RaisePropertyChanged(nameof(Microstructure));
         RaisePropertyChanged(nameof(MicrostructureEvents));
         RaisePropertyChanged(nameof(MicrostructureSummaries));
         RaisePropertyChanged(nameof(MicrostructureStatusText));
+        OnMicrostructureChanged();
     }
     public void SetMicrostructureStatus(string value)
     {
@@ -114,11 +117,12 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
         RaisePropertyChanged(nameof(MicrostructureEvents));
         RaisePropertyChanged(nameof(MicrostructureSummaries));
         RaisePropertyChanged(nameof(MicrostructureStatusText));
+        OnMicrostructureChanged();
     }
 
     public double CursorSeconds => cursorSeconds;
     public SleepStagingEpochDto? CurrentEpoch => currentEpoch;
-    public string StatusText { get => statusText; private set => SetProperty(ref statusText, value); }
+    public string StatusText { get => statusText; internal set => SetProperty(ref statusText, value); }
     public bool IsLoading { get => isLoading; private set => SetProperty(ref isLoading, value); }
     public bool HasResult { get => hasResult; private set => SetProperty(ref hasResult, value); }
     public string ModalityBadgeText { get => modalityBadgeText; private set => SetProperty(ref modalityBadgeText, value); }
@@ -187,6 +191,7 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
     {
         Interlocked.Increment(ref microstructureRevision);
         ArgumentNullException.ThrowIfNull(response);
+        ClearMicrostructure("请按当前分期检测微结构。");
         currentResponse = response;
         IsLoading = false;
         HasResult = true;
@@ -202,15 +207,24 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
             (prov.EogChannel is not null ? $" · EOG {prov.EogChannel}" : string.Empty) +
             (prov.EmgChannel is not null ? $" · EMG {prov.EmgChannel}" : string.Empty) +
             $" · {prov.EpochCount} epochs";
-        ProvenanceSummaryText = $"{ActiveChannelsBriefText}{tailNote}";
         ModelProvenanceDetailText = $"引擎: {prov.EngineName} {prov.EngineVersion} · 模型: {prov.ClassifierModelId}{tailNote} · {prov.PreprocessingNote}";
 
+        if (prov.MedianStd is { } std)
+            ModelProvenanceDetailText += "\n30 秒窗标准差中位数 · " + string.Join(" · ", std.Select(x => $"{x.Key} {x.Value:F2} µV"));
+        if (prov.Calibration is { Length: > 0 } ranges)
+            ModelProvenanceDetailText += "\n导入量程 · " + string.Join(" · ", ranges);
+        ActiveChannelsBriefText += response.Review is { } review
+            ? $" · 统计 #{review.FirstEpoch + 1}–#{review.EndExclusive} · 人工修改 {review.Corrections.Count} 期"
+            : " · 统计全段已评分窗口";
+        ProvenanceSummaryText = ActiveChannelsBriefText + tailNote;
         var tib = Math.Max(0.001, response.Statistics.TibMinutes);
         stageSummaryCards = StageMeta.Select(meta =>
         {
             var dur = response.Statistics.StageDurationsMinutes.TryGetValue(meta.Stage, out var d) ? d : 0d;
             var pct = response.Statistics.StagePercentages.TryGetValue(meta.Stage, out var p) ? p : 0d;
             var denom = meta.Stage == "W" ? "总时长" : "总睡眠";
+            if (meta.Stage != "W" && response.Statistics.TstMinutes == 0)
+                return new SleepStageSummaryCard(meta.Stage, meta.Label, "0 min", "无睡眠", FreezeBrush(meta.Color));
             return new SleepStageSummaryCard(meta.Stage, meta.Label, $"{dur:F1} min", $"{pct:F1}% {denom}", FreezeBrush(meta.Color));
         }).ToArray();
         stageCompositionSegments = StageMeta.Select(meta =>
@@ -226,6 +240,7 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
         RaisePropertyChanged(nameof(StageSummaryCards));
         RaisePropertyChanged(nameof(StageCompositionSegments));
         RaiseStatPropertiesChanged();
+        OnReviewRangeChanged();
         SetCursorSeconds(positionSeconds, timeDisplay);
     }
 
@@ -269,6 +284,13 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
         CurrentEpochTimeText = $"#{matched.EpochIndex + 1} · {axisRange}";
         CurrentEpochBadgeText = $"判期 {matched.Stage} · {matched.Confidence * 100.0:F0}%";
         CurrentEpochHeaderText = $"Epoch #{matched.EpochIndex + 1} ({axisRange}) · 判期 {matched.Stage} · 置信度 {matched.Confidence * 100.0:F0}%";
+        if (matched.OriginalStage is { } original)
+        {
+            CurrentEpochBadgeText = $"人工 {matched.Stage} · AI {original}";
+            CurrentEpochHeaderText = $"{axisRange} · {CurrentEpochBadgeText}";
+        }
+        if (matched.QualityFlags is { Length: > 0 } notes) CurrentEpochTimeText += " · " + string.Join(" ", notes);
+        if (matched.Probabilities.Values.Max() < 0.6) CurrentEpochBadgeText += " · 建议复核";
         var matchedMeta = StageMeta.FirstOrDefault(m => m.Stage == matched.Stage);
         CurrentEpochStageBrush = matchedMeta.Stage is not null ? FreezeBrush(matchedMeta.Color) : DefaultBadgeBrush;
 
@@ -318,6 +340,8 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
         RaisePropertyChanged(nameof(StageCompositionSegments));
         RaiseEpochProbProperties();
         RaiseStatPropertiesChanged();
+        OnMicrostructureChanged();
+        OnReviewRangeChanged();
     }
 
     public string? ResolveRequestedEeg() => string.IsNullOrWhiteSpace(selectedEegChannel) ? null : selectedEegChannel;
@@ -346,7 +370,7 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
     private static string FormatClock(double seconds)
     {
         var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
-        return ts.TotalHours >= 1 ? ts.ToString(@"hh\:mm\:ss") : ts.ToString(@"mm\:ss");
+        return $"{(int)ts.TotalHours:00}:{ts.Minutes:00}:{ts.Seconds:00}";
     }
 
     private static SolidColorBrush FreezeBrush(Color color)
@@ -355,26 +379,4 @@ public sealed class SleepStagingReviewAnalysisViewModel : ObservableObject
         b.Freeze();
         return b;
     }
-
-    private static string FormatModalityMode(string? mode) => mode switch
-    {
-        "eeg_eog_emg" => "完整 PSG (EEG + EOG + 下颌EMG)",
-        "eeg_eog_proxy_emg" => "EEG + EOG代理 + 下颌EMG",
-        "eeg_eog" => "EEG + 专用EOG (无下颌EMG)",
-        "eeg_eog_proxy" => "EEG + EOG代理 (无下颌EMG)",
-        "eeg_emg" => "EEG + 下颌EMG (无EOG)",
-        "eeg_only" => "纯 EEG 模式 (无EOG/EMG)",
-        _ => "未就绪",
-    };
-
-    private static string FormatShortModalityMode(string? mode) => mode switch
-    {
-        "eeg_eog_emg" => "完整 PSG",
-        "eeg_eog_proxy_emg" => "EEG + 眼电代理 + 肌电",
-        "eeg_eog" => "EEG + 专用眼电",
-        "eeg_eog_proxy" => "EEG + 眼电代理",
-        "eeg_emg" => "EEG + 下颌肌电",
-        "eeg_only" => "纯 EEG",
-        _ => "未就绪",
-    };
 }

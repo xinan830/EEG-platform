@@ -49,6 +49,7 @@ public sealed partial class RecordingReviewViewModel
     {
         Interlocked.Increment(ref sleepStagingRevision);
         sleepStagingCancellation?.Cancel();
+        sleepDetection?.Cancel();
     }
 
     internal void UpdateSleepStagingCursor(double positionSeconds)
@@ -60,6 +61,52 @@ public sealed partial class RecordingReviewViewModel
     internal Task SeekFromSleepStagingEpochAsync(double startSeconds) => SeekAsync(startSeconds);
     internal Task SeekFromSleepMicrostructureAsync(double seconds) => SeekAsync(seconds);
 
+    private bool applyingReview;
+
+    internal async Task ApplySleepReviewAsync(string action, SleepReviewDto? saved = null)
+    {
+        var source = SleepStagingAnalysis.Result;
+        if (applyingReview || source?.StagingDigest is not { Length: 64 } digest ||
+            analysisAlgorithmClient is not ISleepStagingClient client) return;
+        var review = saved ?? source.Review ?? new SleepReviewDto(digest, 0, source.Epochs.Count, new());
+        var changes = new Dictionary<int, string>(review.Corrections);
+        if (action != "reset" && saved is null)
+        {
+            if (SleepStagingAnalysis.CurrentEpoch is not { } epoch) return;
+            var index = epoch.EpochIndex;
+            if (action == "start") review = review with { FirstEpoch = index };
+            else if (action == "end") review = review with { EndExclusive = index + 1 };
+            else if (action == "undo" || action == (epoch.OriginalStage ?? epoch.Stage)) changes.Remove(index);
+            else changes[index] = action;
+            if (review.FirstEpoch >= review.EndExclusive)
+            {
+                SleepStagingAnalysis.StatusText = "关灯窗不能晚于开灯窗。";
+                return;
+            }
+        }
+        applyingReview = true;
+        try
+        {
+            var p = source.Provenance;
+            var request = new SleepStagingRequest(p.MontageId, p.EegChannel, p.EogSourceKey ?? "none",
+                p.EmgSourceKey ?? "none", action == "reset" ? null : review with { Corrections = changes });
+            var response = await client.ComputeSleepStagingAsync(source.RecordingId, request, analysisLifetime.Token);
+            if (!ReferenceEquals(source, SleepStagingAnalysis.Result)) return;
+            sleepDetection?.Cancel();
+            SleepStagingAnalysis.ApplyResponse(response, PositionSeconds, TimeDisplay);
+        }
+        catch (Exception ex)
+        {
+            if (ReferenceEquals(source, SleepStagingAnalysis.Result))
+                SleepStagingAnalysis.StatusText = $"复核未应用 · {ex.Message}";
+        }
+        finally { applyingReview = false; }
+    }
+
+    internal void CancelSleepDetection() => sleepDetection?.Cancel();
+
+    private CancellationTokenSource? sleepDetection;
+
     internal async Task DetectSleepMicrostructureAsync()
     {
         var slot = GetOpenSlot(SleepStagingPanelId);
@@ -69,30 +116,39 @@ public sealed partial class RecordingReviewViewModel
             SleepStagingAnalysis.SetMicrostructureStatus("请先完成睡眠分期。");
             return;
         }
+        if (sleepDetection is not null) return;
+        using var pending = CancellationTokenSource.CreateLinkedTokenSource(analysisLifetime.Token);
+        sleepDetection = pending;
+        SleepStagingAnalysis.ClearMicrostructure();
         var revision = SleepStagingAnalysis.MicrostructureRevision;
         try
         {
             SleepStagingAnalysis.SetMicrostructureStatus("正在检测睡眠微结构…");
-            var recorded = await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, analysisLifetime.Token);
+            var recorded = await EnsureRegisteredAnalysisRecordingAsync(slot.Coordinator, pending.Token);
             var montage = ResolveRequiredAnalysisMontage(recorded);
             var request = new SleepStagingRequest(
                 montage?.Id,
                 SleepStagingAnalysis.ResolveRequestedEeg(),
                 SleepStagingAnalysis.ResolveRequestedEog(),
-                SleepStagingAnalysis.ResolveRequestedEmg());
+                SleepStagingAnalysis.ResolveRequestedEmg(), SleepStagingAnalysis.Result?.Review);
             var response = await client.ComputeSleepMicrostructureAsync(
                 recorded.Id, new SleepMicrostructureRequest(
                     request, digest, Preprocessing.BuildPayload(allowArtifactRemoval: false).ArtifactRejection),
-                    analysisLifetime.Token);
-            if (revision != SleepStagingAnalysis.MicrostructureRevision
+                    pending.Token);
+            if (pending.IsCancellationRequested || revision != SleepStagingAnalysis.MicrostructureRevision
                 || !string.Equals(digest, SleepStagingAnalysis.StagingDigest, StringComparison.Ordinal))
                 return;
+            if (response.StagingDigest != digest)
+                throw new InvalidOperationException("微结构对应的分期已过期。");
             SleepStagingAnalysis.ApplyMicrostructure(response);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
+        catch (Exception ex)
         {
-            SleepStagingAnalysis.SetMicrostructureStatus($"睡眠微结构不可用：{ex.Message}");
+            if (revision == SleepStagingAnalysis.MicrostructureRevision)
+                SleepStagingAnalysis.SetMicrostructureStatus($"睡眠微结构不可用：{ex.Message}");
         }
+        finally { sleepDetection = null; }
     }
 
     internal async Task RefreshSleepStagingSlotAsync(

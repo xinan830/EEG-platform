@@ -50,6 +50,14 @@ public partial class SettingsView : UserControl
         }
     }
 
+    private void OnOpenCacheMaintenanceClick(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is IDesktopNavigation navigation)
+        {
+            navigation.ShowCacheMaintenanceView();
+        }
+    }
+
     private void OnOpenThirdPartyNoticesClick(object sender, RoutedEventArgs e)
     {
         var dialog = new ThirdPartyNoticesDialog

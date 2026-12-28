@@ -21,6 +21,12 @@ class RecordingWaveformService:
     def invalidate_recording(self, recording_id: str) -> None:
         self._filter_checkpoints.clear_recording(recording_id)
 
+    def clear_caches(self) -> None:
+        self._filter_checkpoints.clear()
+
+    def cache_stats(self) -> tuple[int, int]:
+        return self._filter_checkpoints.stats()
+
     def load_preview_data(
         self,
         recording: RecordingSummary,

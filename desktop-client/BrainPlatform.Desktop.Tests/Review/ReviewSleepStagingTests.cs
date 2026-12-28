@@ -125,6 +125,24 @@ public sealed class ReviewSleepStagingTests
     }
 
     [Fact]
+    public void ReviewRetainsOriginalStageAndNonzeroSparseDensity()
+    {
+        var source = CreateResponse();
+        var epochs = source.Epochs.ToArray();
+        epochs[2] = epochs[2] with { OriginalStage = "N2", Stage = "R", QualityFlags = ["局部恒值"] };
+        var reviewed = source with { Epochs = epochs, Review = new(new string('a', 64), 1, 9, new() { [2] = "R" }) };
+        var result = JsonSerializer.Deserialize<SleepStagingResponse>(JsonSerializer.Serialize(reviewed))!;
+        Assert.Equal("R", result.Review!.Corrections[2]);
+        var vm = new SleepStagingReviewAnalysisViewModel();
+        vm.ApplyResponse(result, 65);
+        Assert.Contains("人工 R · AI N2", vm.CurrentEpochBadgeText);
+        Assert.Contains("局部恒值", vm.CurrentEpochTimeText);
+        var sparse = new SleepMicrostructureSummaryDto("spindle", "N3", 2, 89, 2d / 89, null, null);
+        Assert.Contains("022", sparse.DensityText);
+        Assert.Equal("无有效时长", (sparse with { DensityPerMinute = null }).DensityText);
+    }
+
+    [Fact]
     public void ViewModelOptionsBackComboBoxSafelyAndSyncCursor()
     {
         var vm = new SleepStagingReviewAnalysisViewModel();
@@ -140,7 +158,7 @@ public sealed class ReviewSleepStagingTests
         Assert.NotNull(vm.CurrentEpoch);
         Assert.Equal(2, vm.CurrentEpoch!.EpochIndex);
         Assert.Equal("N2", vm.CurrentEpoch.Stage);
-        Assert.Equal("#3 · 01:00 – 01:30", vm.CurrentEpochTimeText);
+        Assert.Equal("#3 · 00:01:00 – 00:01:30", vm.CurrentEpochTimeText);
         Assert.Equal(5, vm.StageCompositionSegments.Count);
         Assert.Equal(1.0, vm.StageCompositionSegments.Sum(s => s.Fraction), 3);
 
@@ -184,9 +202,64 @@ public sealed class ReviewSleepStagingTests
                 window.Show();
                 window.UpdateLayout();
                 vm.IsChannelSettingsOpen = true;
+                vm.IsReviewDrawerOpen = true;
                 vm.IsDetailsExpanded = true;
                 vm.SetCursorSeconds(125.0);
                 window.UpdateLayout();
+
+                // Verify microstructure filter chips and overnight 940-epoch hypnogram rendering
+                vm.ApplyMicrostructure(new SleepMicrostructureResponse(
+                    StagingDigest: "d", Channel: "C4", SamplingRateHz: 100, ScoredDurationSeconds: 300,
+                    EngineVersion: "0.7.0",
+                    Isolated: false, Events:
+                    [
+                        new("spindle", "N2", "C4", 10, 10.5, 11, 1.0, 42, 13.0, null, null),
+                        new("slow_wave", "N3", "C4", 20, 20.4, 21, 1.0, 95, 1.2, -55, 220),
+                    ],
+                    Summaries:
+                    [
+                        new("spindle", "N2", 1, 1.0, 1.0, 1.0, 42),
+                        new("slow_wave", "N3", 1, 1.0, 1.0, 1.0, 95),
+                    ]));
+                Assert.Equal(2, vm.FilteredMicrostructureEvents.Count);
+                vm.IsFilterSpindle = true;
+                Assert.Single(vm.FilteredMicrostructureEvents);
+                vm.IsFilterSlowWave = true;
+                Assert.Single(vm.FilteredMicrostructureEvents);
+                Assert.Equal("slow_wave", vm.FilteredMicrostructureEvents[0].Kind);
+                vm.IsFilterAll = true;
+                Assert.Equal(2, vm.FilteredMicrostructureEvents.Count);
+
+                var longEpochs = Enumerable.Range(0, 940).Select(i => new SleepStagingEpochDto(
+                    i, i * 30.0, (i + 1) * 30.0,
+                    i % 120 < 20 ? "R" : (i % 60 < 15 ? "N3" : "N2"),
+                    0.9, new Dictionary<string, double> { ["W"] = 0.02, ["R"] = 0.1, ["N1"] = 0.03, ["N2"] = 0.8, ["N3"] = 0.05 })).ToArray();
+                vm.ApplyResponse(CreateResponse() with { Epochs = longEpochs }, 3600.0);
+                window.UpdateLayout();
+
+                // Verify overview/zoom presets and HH:mm:ss range formatting
+                var chart = panel.HypnogramChart;
+                chart.SetZoomMinutes(30);
+                window.UpdateLayout();
+                Assert.True(chart.IsZoomed);
+                Assert.Equal(30, chart.ActiveZoomMinutes);
+                Assert.Matches(@"^\d{2}:\d{2}:\d{2} – \d{2}:\d{2}:\d{2}$", chart.ViewRangeText);
+                chart.SetZoomMinutes(5);
+                window.UpdateLayout();
+                Assert.Equal(5, chart.ActiveZoomMinutes);
+                Assert.Equal("00:57:30 – 01:02:30", chart.ViewRangeText);
+                vm.ApplyResponse(CreateResponse() with { Epochs = longEpochs.ToArray() }, 3600.0);
+                window.UpdateLayout();
+                Assert.Equal("00:57:30 – 01:02:30", chart.ViewRangeText);
+                vm.SetCursorSeconds(0);
+                chart.SetZoomMinutes(10);
+                Assert.Equal("00:00:00 – 00:10:00", chart.ViewRangeText);
+                vm.SetCursorSeconds(28199);
+                chart.SetZoomMinutes(60);
+                Assert.Equal("06:50:00 – 07:50:00", chart.ViewRangeText);
+                chart.SetOverview();
+                window.UpdateLayout();
+                Assert.False(chart.IsZoomed);
                 window.Close();
             }
             catch (Exception ex)

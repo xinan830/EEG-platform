@@ -24,6 +24,7 @@ public partial class MainWindow : Window, IDesktopNavigation
     private SettingsView? settingsView;
     private ScreenCalibrationView? screenCalibrationView;
     private BrainImagingHubView? brainImagingHubView;
+    private CacheMaintenanceView? cacheMaintenanceView;
     private ChannelListView? channelListView;
     private ChannelDetailView? channelDetailView;
     private MontageListView? montageListView;
@@ -149,6 +150,19 @@ public partial class MainWindow : Window, IDesktopNavigation
         brainImagingHubView.RefreshElectrodeLabels();
         MainContentHost.Content = brainImagingHubView;
         SelectNavigation(NavSettingsBtn);
+    }
+
+    public async void ShowCacheMaintenanceView()
+    {
+        SetImmersiveChrome(false);
+        cacheMaintenanceView ??= new CacheMaintenanceView();
+        cacheMaintenanceView.DataContext = DataContext;
+        MainContentHost.Content = cacheMaintenanceView;
+        SelectNavigation(NavSettingsBtn);
+        if (DataContext is DesktopWorkspaceViewModel workspace)
+        {
+            await workspace.CacheMaintenance.RefreshAsync();
+        }
     }
 
     public async void ShowEventListView(bool refreshDefinitions = true)

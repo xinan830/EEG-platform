@@ -56,7 +56,7 @@ public sealed class DesktopWorkspaceViewModel : ObservableObject, IAsyncDisposab
             cacheMaintenanceClient = new HttpCacheMaintenanceClient(maintenanceTransport);
         }
         var cacheMaintenance = new CacheMaintenanceService(cacheMaintenanceClient, new ReviewCacheCleaner(), RecordingSessions);
-        CacheMaintenance = new CacheMaintenanceViewModel(() => cacheMaintenance.ClearAsync());
+        CacheMaintenance = new CacheMaintenanceViewModel(cacheMaintenance);
         if (researchProjectClient is null)
         {
             maintenanceTransport ??= new HttpClient(new DiagnosticHttpMessageHandler(new HttpClientHandler()))

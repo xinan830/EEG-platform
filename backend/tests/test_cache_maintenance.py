@@ -383,3 +383,163 @@ def test_settings_clear_removes_replay_checkpoints_and_next_seek_is_cold(setup):
     calls.clear()
     store.replay({"fixture": "maintenance"}, 35, seed, advance, **options)
     assert calls == list(range(36))
+
+
+def test_summary_and_selective_clear_preserve_unselected_categories(setup, tmp_path):
+    from app.services.analysis.mri_registration_store import MriRegistrationStore
+
+    client, recording, windows, runs, _, service, _ = setup
+    mri_dir = tmp_path / "mri-registration"
+    mri_dir.mkdir()
+    mri_file = mri_dir / "subject-a.json"
+    mri_file.write_text('{"ok": true}', encoding="utf-8")
+    mri_store = MriRegistrationStore(mri_dir)
+    mem_state = {"entries": 3, "bytes": 4096, "clears": 0}
+
+    def clear_mem():
+        mem_state["clears"] += 1
+        mem_state["entries"] = 0
+        mem_state["bytes"] = 0
+
+    service.clear_preprocessing = clear_mem
+    service._inspect_memory_caches = lambda: (mem_state["entries"], mem_state["bytes"])
+    service._mri_registration_store = mri_store
+
+    completed = runs.base.create(RunCreateRequest(
+        recording_id=recording.id,
+        analysis_type="official_algorithm",
+        config=psd_config(recording),
+    ))
+    ready_window(client, recording)
+
+    summary = client.get("/api/maintenance/cache/summary")
+    assert summary.status_code == 200, summary.text
+    data = summary.json()
+    by_id = {item["id"]: item for item in data["categories"]}
+    assert by_id["dynamic_windows"]["file_count"] == 2
+    assert by_id["memory_caches"]["item_count"] == 3
+    assert by_id["memory_caches"]["bytes"] == 4096
+    assert by_id["mri_registration"]["file_count"] == 1
+    assert by_id["mri_registration"]["default_selected"] is False
+    assert by_id["run_reuse"]["item_count"] == 1
+    assert data["busy"] is False
+    assert data["protected_items"]
+
+    # Memory-only clear leaves dynamic windows, MRI, and run reuse intact.
+    res_mem = client.post(ENDPOINT, json={"categories": ["memory_caches"]})
+    assert res_mem.status_code == 200, res_mem.text
+    body = res_mem.json()
+    assert body["cleared_categories"] == ["memory_caches"]
+    assert body["cleared_memory_entries"] == 3
+    assert body["freed_memory_bytes"] == 4096
+    assert body["deleted_files"] == 0 and body["invalidated_runs"] == 0
+    assert len(list(windows.artifacts_dir.iterdir())) == 2
+    assert mri_file.exists()
+    assert runs.repository.find_completed_cache(completed.cache_key) is not None
+
+    # MRI-only clear removes only *.json under MRI cache directory.
+    res_mri = client.post(ENDPOINT, json={"categories": ["mri_registration"]})
+    assert res_mri.status_code == 200, res_mri.text
+    assert res_mri.json()["deleted_mri_files"] == 1
+    assert not mri_file.exists()
+    assert len(list(windows.artifacts_dir.iterdir())) == 2
+    assert runs.repository.find_completed_cache(completed.cache_key) is not None
+
+    # Run-reuse-only invalidates completed run without deleting dynamic window files.
+    res_reuse = client.post(ENDPOINT, json={"categories": ["run_reuse"]})
+    assert res_reuse.status_code == 200, res_reuse.text
+    assert res_reuse.json()["invalidated_runs"] == 1
+    assert res_reuse.json()["deleted_files"] == 0
+    assert len(list(windows.artifacts_dir.iterdir())) == 2
+    assert runs.repository.find_completed_cache(completed.cache_key) is None
+
+    # Legacy {} clears dynamic_windows + run_reuse + memory_caches but leaves MRI intact.
+    mri_file.write_text('{"keep": true}', encoding="utf-8")
+    res_legacy = client.post(ENDPOINT, json={})
+    assert res_legacy.status_code == 200, res_legacy.text
+    assert res_legacy.json()["deleted_windows"] == 1
+    assert mri_file.exists()
+
+
+def test_invalid_category_rejected_with_422(setup):
+    client, *_ = setup
+    assert client.post(ENDPOINT, json={"categories": ["recordings"]}).status_code == 422
+    assert client.post(ENDPOINT, json={"categories": []}).status_code == 422
+
+
+def test_backend_logs_and_temp_exports_summary_and_selective_clear(setup, tmp_path):
+    import logging
+    import threading
+    from logging.handlers import RotatingFileHandler
+
+    client, _, _, _, _, service, _ = setup
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    active_log = log_dir / "backend-active.log"
+    old_log = log_dir / "backend-old.log.1"
+    active_log.write_text("active", encoding="utf-8")
+    old_log.write_text("old-log-data", encoding="utf-8")
+
+    logger = logging.getLogger("brain_platform")
+    handler = RotatingFileHandler(active_log, maxBytes=1024, backupCount=2, encoding="utf-8")
+    logger.addHandler(handler)
+    try:
+        export_dir = tmp_path / "signal-exports"
+        export_dir.mkdir()
+        stale_dir = export_dir / "signal-stale"
+        stale_dir.mkdir()
+        stale_file = stale_dir / "export.zip"
+        stale_file.write_bytes(b"zip-bytes")
+        export_gate = threading.Lock()
+
+        service._logs_dir = log_dir
+        service._temp_exports_dir = export_dir
+        service._export_gate = export_gate
+
+        summary = client.get("/api/maintenance/cache/summary")
+        assert summary.status_code == 200
+        by_id = {item["id"]: item for item in summary.json()["categories"]}
+        assert by_id["backend_logs"]["file_count"] == 1
+        assert by_id["backend_logs"]["default_selected"] is False
+        assert by_id["temp_exports"]["file_count"] == 1
+        assert by_id["temp_exports"]["default_selected"] is True
+
+        # Active export gate blocks temp_exports clear.
+        assert export_gate.acquire(blocking=False)
+        try:
+            busy = client.post(ENDPOINT, json={"categories": ["temp_exports"]})
+            assert busy.status_code == 409 and busy.json()["code"] == "CACHE_BUSY"
+            assert stale_file.exists()
+        finally:
+            export_gate.release()
+
+        # Clear inactive logs while keeping active RotatingFileHandler log file.
+        res_logs = client.post(ENDPOINT, json={"categories": ["backend_logs"]})
+        assert res_logs.status_code == 200
+        assert res_logs.json()["deleted_log_files"] == 1
+        assert not old_log.exists()
+        assert active_log.exists()
+
+        # Clear temp exports.
+        res_temp = client.post(ENDPOINT, json={"categories": ["temp_exports"]})
+        assert res_temp.status_code == 200
+        assert res_temp.json()["deleted_temp_files"] == 1
+        assert not stale_dir.exists()
+    finally:
+        logger.removeHandler(handler)
+        handler.close()
+
+
+def test_remaining_memory_cache_helpers_inspect_and_clear():
+    from app.services.viewer.filter_checkpoint_cache import FilterCheckpointCache
+    from app.services.recordings.recording_samples import WpfRecordingFactsCache
+
+    fc = FilterCheckpointCache()
+    fc.put(("rec-1",), 100, object())
+    assert fc.stats()[0] == 1
+    fc.clear()
+    assert fc.stats() == (0, 0)
+
+    wc = WpfRecordingFactsCache()
+    assert wc.stats() == (0, 0)
+    wc.clear()

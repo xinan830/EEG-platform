@@ -30,11 +30,18 @@ public sealed record SleepStagingOptionsResponse(
     [property: JsonPropertyName("predicted_modality_mode")] string? PredictedModalityMode,
     [property: JsonPropertyName("warnings")] IReadOnlyList<string> Warnings);
 
+public sealed record SleepReviewDto(
+    [property: JsonPropertyName("original_digest")] string OriginalDigest,
+    [property: JsonPropertyName("first_epoch")] int FirstEpoch,
+    [property: JsonPropertyName("end_exclusive")] int EndExclusive,
+    [property: JsonPropertyName("corrections")] Dictionary<int, string> Corrections);
+
 public sealed record SleepStagingRequest(
     [property: JsonPropertyName("montage_id")] string? MontageId = null,
     [property: JsonPropertyName("eeg_channel")] string? EegChannel = null,
     [property: JsonPropertyName("eog_source_key")] string? EogSourceKey = null,
-    [property: JsonPropertyName("emg_source_key")] string? EmgSourceKey = null);
+    [property: JsonPropertyName("emg_source_key")] string? EmgSourceKey = null,
+    [property: JsonPropertyName("review")] SleepReviewDto? Review = null);
 
 public sealed record SleepStagingEpochDto(
     [property: JsonPropertyName("epoch_index")] int EpochIndex,
@@ -42,7 +49,9 @@ public sealed record SleepStagingEpochDto(
     [property: JsonPropertyName("end_s")] double EndSeconds,
     [property: JsonPropertyName("stage")] string Stage,
     [property: JsonPropertyName("confidence")] double Confidence,
-    [property: JsonPropertyName("probabilities")] IReadOnlyDictionary<string, double> Probabilities);
+    [property: JsonPropertyName("probabilities")] IReadOnlyDictionary<string, double> Probabilities,
+    [property: JsonPropertyName("quality_flags")] string[]? QualityFlags = null,
+    [property: JsonPropertyName("original_stage")] string? OriginalStage = null);
 
 public sealed record SleepStagingStatisticsDto(
     [property: JsonPropertyName("epoch_count")] int EpochCount,
@@ -83,14 +92,17 @@ public sealed record SleepStagingProvenanceDto(
     [property: JsonPropertyName("epoch_count")] int EpochCount,
     [property: JsonPropertyName("trailing_unscored_s")] double TrailingUnscoredSeconds,
     [property: JsonPropertyName("preprocessing_note")] string PreprocessingNote,
-    [property: JsonPropertyName("warnings")] IReadOnlyList<string> Warnings);
+    [property: JsonPropertyName("warnings")] IReadOnlyList<string> Warnings,
+    [property: JsonPropertyName("median_std_uv")] Dictionary<string, double>? MedianStd = null,
+    [property: JsonPropertyName("calibration")] string[]? Calibration = null);
 
 public sealed record SleepStagingResponse(
     [property: JsonPropertyName("recording_id")] string RecordingId,
     [property: JsonPropertyName("epochs")] IReadOnlyList<SleepStagingEpochDto> Epochs,
     [property: JsonPropertyName("statistics")] SleepStagingStatisticsDto Statistics,
     [property: JsonPropertyName("provenance")] SleepStagingProvenanceDto Provenance,
-    [property: JsonPropertyName("staging_digest")] string? StagingDigest = null);
+    [property: JsonPropertyName("staging_digest")] string? StagingDigest = null,
+    [property: JsonPropertyName("review")] SleepReviewDto? Review = null);
 
 public sealed record SleepMicrostructureRequest(
     [property: JsonPropertyName("staging")] SleepStagingRequest Staging,
@@ -123,6 +135,12 @@ public sealed record SleepMicrostructureSummaryDto(
     [property: JsonPropertyName("mean_amplitude_uv")] double? MeanAmplitudeUv)
 {
     public string KindText => Kind == "spindle" ? "纺锤波" : "慢波";
+    public string DensityText => DensityPerMinute switch
+    {
+        null => "无有效时长",
+        > 0 and < 0.001 => "<0.001 个/分钟",
+        double value => $"{value:0.###} 个/分钟"
+    };
 }
 
 public sealed record SleepMicrostructureResponse(
@@ -132,4 +150,5 @@ public sealed record SleepMicrostructureResponse(
     [property: JsonPropertyName("scored_duration_s")] double ScoredDurationSeconds,
     [property: JsonPropertyName("engine_version")] string EngineVersion,
     [property: JsonPropertyName("events")] IReadOnlyList<SleepMicrostructureEventDto> Events,
-    [property: JsonPropertyName("summaries")] IReadOnlyList<SleepMicrostructureSummaryDto> Summaries);
+    [property: JsonPropertyName("summaries")] IReadOnlyList<SleepMicrostructureSummaryDto> Summaries,
+    [property: JsonPropertyName("isolated_rejections")] bool Isolated = false);

@@ -8,13 +8,20 @@ import numpy as np
 LOW_INPUT_STD_UV = 3.0
 
 
-def low_sleep_input_amplitudes(
-    signals_v: np.ndarray, sfreq_hz: float, epoch_count: int, epoch_duration_s: float, *, has_eog: bool
-) -> dict[str, float]:
-    """Return roles whose median within-epoch standard deviation is below the advisory threshold."""
-    roles = ("EEG", "EOG") if has_eog else ("EEG",)
-    samples = signals_v[:, :len(roles)]
-    boundaries = [math.ceil(i * epoch_duration_s * sfreq_hz) for i in range(epoch_count + 1)]
-    epoch_std = [samples[start:end].std(axis=0) for start, end in zip(boundaries, boundaries[1:])]
-    median_uv = np.median(epoch_std, axis=0) * 1e6
-    return {role: float(value) for role, value in zip(roles, median_uv, strict=True) if value < LOW_INPUT_STD_UV}
+def inspect_sleep_inputs(signals_v, rate, count, seconds, names):
+    """Flag sustained plateaus. A flat epoch cannot be classified or silently spliced out."""
+    boundaries = [math.ceil(i * seconds * rate) for i in range(count + 1)]
+    std = []
+    flags = []
+    for index, (start, end) in enumerate(zip(boundaries, boundaries[1:])):
+        block = signals_v[start:end]
+        std.append(block.std(axis=0))
+        notes = []
+        for col, name in enumerate(names):
+            changes = np.flatnonzero(np.diff(block[:, col])) + 1
+            if not changes.size:
+                raise ValueError(f"{name} 第 {index + 1} 个 30 秒窗整段平直。请检查信号或重新选择通道。")
+            if np.diff(np.r_[0, changes, len(block)]).max() >= rate:
+                notes.append(f"{name} 连续恒值 ≥1 秒")
+        flags.append(notes)
+    return dict(zip(names, np.median(std, axis=0) * 1e6, strict=True)), flags

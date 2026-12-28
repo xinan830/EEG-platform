@@ -27,6 +27,8 @@ from .sleep_staging import (
     EngineRunner,
     SleepStagingUnavailableError,
     complete_sleep_epoch_extent,
+    compute_sleep_statistics,
+    resolve_packaged_classifier,
     run_yasa_sleep_staging,
 )
 from .entropy_map import (
@@ -34,7 +36,7 @@ from .entropy_map import (
     build_entropy_topomap, compute_entropy_complexity_map,
 )
 from .fourier import RealFourierTransform, real_fft
-from .sleep_microstructure import STAGES as SLEEP_EVENT_STAGES, build_sleep_event_mask, run_yasa_sleep_events
+from .sleep_microstructure import STAGES as SLEEP_EVENT_STAGES, build_sleep_event_mask, run_yasa_sleep_events, detect_valid_runs
 from .block_filter import preprocess_blocks
 from .gap_filter import filter_clean_segments
 from .pac import PAC_ALGORITHM_VERSION, DEFAULT_PHASE_FREQS_HZ, DEFAULT_AMP_FREQS_HZ, PAC_N_PHASE_BINS, compute_pac_comodulogram
@@ -241,9 +243,10 @@ __all__ = [
     "SleepStagingUnavailableError",
     "complete_sleep_epoch_extent",
     "run_yasa_sleep_staging",
+    "resolve_packaged_classifier",
     "SLEEP_EVENT_STAGES",
     "build_sleep_event_mask",
-    "run_yasa_sleep_events",
+    "run_yasa_sleep_events", "detect_valid_runs", "compute_sleep_statistics",
     "ENTROPY_MAP_ALGORITHM_VERSION",
     "EntropyMetricSummary",
     "build_entropy_topomap",

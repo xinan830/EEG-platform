@@ -10,6 +10,7 @@ public interface IDesktopNavigation
     void ShowMontageDetailView(bool newProfile = false, bool preserveDraft = false);
     void ShowScreenCalibrationView();
     void ShowBrainImagingHubView();
+    void ShowCacheMaintenanceView();
     void ShowEventListView(bool refreshDefinitions = true);
     void ShowEventDefinitionEditorView(
         BrainPlatform.Desktop.Modules.Events.Domain.EventDefinition? definition = null);

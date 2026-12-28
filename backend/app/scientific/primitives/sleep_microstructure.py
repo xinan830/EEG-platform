@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Sequence
 
 import numpy as np
@@ -103,3 +103,35 @@ def run_yasa_sleep_events(
         raise SleepStagingUnavailableError(
             "SLEEP_MICROSTRUCTURE_ENGINE_FAILED", "YASA 睡眠微结构检测失败。",
         ) from exc
+
+
+def detect_valid_runs(signal_v, rate, channel, hypno, rejected):
+    """Split before FIR filtering. Return the exact exposure used for event density."""
+    if not rejected:
+        version, events = run_yasa_sleep_events(signal_v, rate, channel, hypno)
+        return version, events, hypno
+    valid = np.ones(len(signal_v), dtype=bool)
+    for start, end in rejected:
+        valid[max(0, start):min(len(valid), end)] = False
+    bounds = np.flatnonzero(np.diff(np.r_[False, valid, False])).reshape(-1, 2)
+    exposure = np.full_like(hypno, -1)
+    events = []
+    # Conservative guard at artificial boundaries for the slow-wave FIR.
+    guard = math.ceil(5 * rate)
+    for left, right in bounds:
+        if right - left < math.ceil(30 * rate):
+            continue
+        start = left + (guard if left else 0)
+        stop = right - (guard if right < len(valid) else 0)
+        exposure[start:stop] = hypno[start:stop]
+        if not np.any(exposure[start:stop] >= 0):
+            continue
+        version, local = run_yasa_sleep_events(
+            signal_v[left:right], rate, channel, exposure[left:right]
+        )
+        offset = left / rate
+        events.extend(replace(e, start_s=e.start_s + offset, peak_s=e.peak_s + offset,
+                              end_s=e.end_s + offset) for e in local)
+    if not np.any(exposure >= 0):
+        version, _ = run_yasa_sleep_events(signal_v, rate, channel, exposure)
+    return version, events, exposure

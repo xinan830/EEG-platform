@@ -17,7 +17,7 @@ from app.scientific.artifact_segments import detect_artifact_segments
 from app.scientific.primitives import (
     build_sleep_event_mask,
     complete_sleep_epoch_extent,
-    run_yasa_sleep_events,
+    detect_valid_runs,
 )
 from app.scientific.primitives import SleepStagingUnavailableError
 from app.services.recordings.recording_channel_roles import role_fingerprint
@@ -67,7 +67,10 @@ class SleepMicrostructureService:
                     "SLEEP_MICROSTRUCTURE_SOURCE_GAPS", "主 EEG 有不可用区间，无法进行微结构检测。"
                 )
             signal = block.values_v[:, 0]
-            epoch_rows = [(ep.start_s, ep.end_s, ep.stage) for ep in staging.epochs]
+            rows = staging.epochs
+            if staging.review:
+                rows = rows[staging.review.first_epoch:staging.review.end_exclusive]
+            epoch_rows = [(ep.start_s, ep.end_s, ep.stage) for ep in rows]
             rejected: list[tuple[int, int]] = []
             artifact_rejection = request.artifact_rejection
             if artifact_rejection is not None and artifact_rejection.policy == "reject":
@@ -77,13 +80,16 @@ class SleepMicrostructureService:
                 )
                 rejected = [(seg.start_sample, seg.end_sample) for seg in report.segments]
             hypno = build_sleep_event_mask(scored_samples, rate, epoch_rows, rejected)
-        engine_version, events = run_yasa_sleep_events(signal, rate, staging.provenance.eeg_channel, hypno)
+        engine_version, events, hypno = detect_valid_runs(
+            signal, rate, staging.provenance.eeg_channel, hypno, rejected
+        )
         summaries = _summaries(events, hypno, rate)
         return SleepMicrostructureResponse(
             staging_digest=staging.staging_digest,
             channel=staging.provenance.eeg_channel,
             sampling_rate_hz=rate,
             scored_duration_s=scored_samples / rate,
+            isolated_rejections=bool(rejected),
             engine_version=engine_version,
             events=[
                 SleepMicrostructureEvent(
