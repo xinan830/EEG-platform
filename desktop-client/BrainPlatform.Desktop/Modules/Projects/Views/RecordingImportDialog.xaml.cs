@@ -74,6 +74,9 @@ public sealed partial class RecordingImportDialog : Window
             calibrationRows = preview.Channels
                 .Select(channel => new RecordingImportChannelRow(channel, UpdateCalibrationSummary))
                 .ToList();
+            EditChannelsButton.IsEnabled = !File.Exists(filePath + ".labels.json");
+            useImportChannelSettings = EditChannelsButton.IsEnabled && calibrationRows.Any(r => r.IsSignal && r.ScientificLabel != r.Channel);
+            if (!EditChannelsButton.IsEnabled) EditChannelsButton.ToolTip = "此文件使用配套的导出身份快照";
             PreviewChannelsList.ItemsSource = calibrationRows;
             ChannelCountBadgeText.Text = $"{calibrationRows.Count} 通道";
             BatchToggleButton.IsEnabled = calibrationRows.Any(row => row.CanCalibrate);
@@ -81,6 +84,7 @@ public sealed partial class RecordingImportDialog : Window
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or OverflowException)
         {
+            EditChannelsButton.IsEnabled = false;
             PreviewUnavailableText.Text = $"无法预览文件头：{exception.Message}。仍可尝试导入，后端会再次校验文件。";
             PreviewUnavailableBanner.Visibility = Visibility.Visible;
             ChannelTableHeader.Visibility = Visibility.Collapsed;
@@ -265,7 +269,10 @@ public sealed partial class RecordingImportDialog : Window
                 selected.SubjectId is null ? selected.Name : null,
                 selected.SubjectId is null ? selected.Sex : null,
                 selected.AgeAtRecordingYears,
-                rangeOverridesJson);
+                rangeOverridesJson, useImportChannelSettings ? JsonSerializer.Serialize(new {
+                    ImportSignalRows = calibrationRows.Where(r => r.IsSignal).Select(r => new {
+                        RawLabel = r.Channel, DisplayName = r.ScientificLabel, r.ScientificLabel, r.Role, r.ShowInReview })
+                }) : null);
 
             importCompleted = true;
             UploadProgressBar.Value = maxBytes;

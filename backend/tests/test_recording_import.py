@@ -792,3 +792,29 @@ def test_task_cancellation_joins_fsync_before_removing_stage(tmp_path, monkeypat
 
     monkeypatch.setattr(staging.os, "fsync", sync)
     asyncio.run(run())
+
+
+def test_import_review_edits_do_not_change_hidden_signal_input(tmp_path):
+    from types import SimpleNamespace
+    from app.services.recordings.recording_import import EdfBdfImportService
+    from app.services.recordings.imported_analysis_signals import resolve_imported_analysis_channels
+
+    path = tmp_path / "channels.edf"
+    _edf_bytes(path, ("E FP1-Ref", "P EKG"))
+    rows = [{"RawLabel": "E FP1-Ref", "DisplayName": "左额极", "ScientificLabel": "FP1-Ref",
+             "Role": "eeg", "ShowInReview": False},
+            {"RawLabel": "P EKG", "DisplayName": "心电", "ScientificLabel": "EKG",
+             "Role": "ecg", "ShowInReview": True}]
+    def inspect():
+        return EdfBdfImportService._inspect(None, path, json.dumps({"ImportSignalRows": rows}))
+
+    result = inspect()
+    recording = SimpleNamespace(channels=result[2], raw_channel_labels=result[3], channel_types=result[4],
+                                channel_units=result[5], import_channel_configuration_snapshot_json=result[7],
+                                import_channel_column_mapping_json=result[8])
+    assert recording.raw_channel_labels == ["E FP1-Ref", "P EKG"]
+    assert resolve_imported_analysis_channels(recording) == ("FP1-Ref",)
+    assert json.loads(result[7])["ImportReview"][0] == {"DisplayName": "左额极", "ShowInReview": False}
+    rows.reverse()
+    with pytest.raises(ValueError, match="标签与文件不符"):
+        inspect()

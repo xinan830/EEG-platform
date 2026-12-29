@@ -36,7 +36,9 @@ public static class MontageDisplayProjector
                     channel.StreamIndex))
                 .ToArray();
 
-        var resolved = definitions.Select(definition => Resolve(definition, sourceIndexes)).ToArray();
+        var resolved = montage is null
+            ? definitions.Select(definition => new ResolvedDefinition(definition, definition.DisplayOrder, [])).ToArray()
+            : definitions.Select(definition => Resolve(definition, sourceIndexes)).ToArray();
         return window.Segments
             .Select(segment => ProjectSegment(segment, resolved))
             .ToArray();

@@ -168,6 +168,11 @@ public static class RecordingMontageCatalog
         try
         {
             var snapshot = JsonSerializer.Deserialize<ChannelConfigurationProfile>(snapshotJson, JsonOptions);
+            if (snapshot?.ImportReview is { } rows && rows.Count == manifest.Channels.Count)
+                return new EegChannelProjectionResult(EegChannelProjectionStatus.Applied, manifest.Channels
+                    .Where(ch => rows[ch.StreamIndex].ShowInReview)
+                    .Select(ch => new EegChannelDisplayItem(ch.StreamIndex, ch.NativeChannelIndex, ch.Kind,
+                        rows[ch.StreamIndex].DisplayName, ch.StreamIndex)).ToArray());
             return snapshot is null
                 ? EnabledEegChannelProjection.InvalidSnapshot()
                 : EnabledEegChannelProjection.Project(snapshot, manifest.Channels);

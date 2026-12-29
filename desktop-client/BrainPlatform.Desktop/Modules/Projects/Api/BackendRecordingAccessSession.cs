@@ -48,7 +48,7 @@ internal sealed class BackendRecordingAccessSession : IRecordingAccessSession
                 configured?.ExpectedKind ?? (isEeg ? AcquisitionChannelKind.Bipolar : AcquisitionChannelKind.Unknown),
                 "V");
         }).ToArray();
-        if (binding.Profile is not null &&
+        if (binding.Profile is not null && (binding.Profile.ImportReview is null || binding.NativeIndexes.Count > 0) &&
             EnabledEegChannelProjection.Project(binding.Profile, channels).Status != EegChannelProjectionStatus.Applied)
             throw new RecordingReadException("IMPORT_CHANNEL_BINDING_INVALID", "导入记录的通道配置快照与文件通道不匹配，无法安全恢复通道视图。");
         var createdAt = DateTimeOffset.TryParse(recording.CreatedAt, out var created) ? created : DateTimeOffset.UnixEpoch;

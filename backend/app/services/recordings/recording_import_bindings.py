@@ -14,6 +14,8 @@ def _bind_channel_configuration(snapshot_json: str | None, labels: list[str], ch
         raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "通道配置快照超过允许大小。")
     try:
         snapshot = json.loads(snapshot_json)
+        if isinstance(snapshot, dict) and "ImportSignalRows" in snapshot:
+            return _bind_import_rows(snapshot["ImportSignalRows"], labels, channel_types)
         configured = snapshot["Channels"] if isinstance(snapshot, dict) else None
     except (json.JSONDecodeError, KeyError, TypeError):
         raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "通道配置快照格式无效。") from None
@@ -188,3 +190,37 @@ def _normalize_snapshot(hardware: dict, key: str, expected_type: type) -> str | 
     if len(encoded) > 262144:
         raise RecordingImportError("RECORDING_EXPORT_METADATA_INVALID", f"导出身份信息中的 {key} 超过允许大小。")
     return encoded
+
+def _bind_import_rows(rows, labels, channel_types):
+    """Bind scientific identity and independent review settings by source column."""
+    from app.services.recordings.physiological_identity_sources import edf_auxiliary_type
+
+    if not isinstance(rows, list) or len(rows) != len(labels):
+        raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "导入预览与文件通道数不匹配。")
+    channels, mapping, identities, review = [], [], [], []
+    seen_display, seen_scientific = set(), set()
+    for col, (row, raw) in enumerate(zip(rows, labels, strict=True)):
+        if not isinstance(row, dict) or row.get("RawLabel") != raw:
+            raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列标签与文件不符。")
+        display, label = row.get("DisplayName"), row.get("ScientificLabel")
+        for value, seen in ((display, seen_display), (label, seen_scientific)):
+            if not isinstance(value, str) or not value.strip() or value.strip().casefold() in seen:
+                raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列名称为空或重复。")
+            seen.add(value.strip().casefold())
+        visible, role = row.get("ShowInReview"), row.get("Role")
+        if type(visible) is not bool or role not in ("auto", "eeg", "ecg", "emg", "dedicated_eog", "unconfirmed"):
+            raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "无效的身份或显示选项。")
+        if role == "auto":
+            role = edf_auxiliary_type(label, channel_types[col])
+        if role == "dedicated_eog":
+            role = "eog"
+        if role not in ("eeg", "ecg", "emg", "eog"):
+            role = "unconfirmed"
+        identities.append({"SourceColumn": col, "Identity": role})
+        review.append({"DisplayName": display.strip(), "ShowInReview": visible})
+        channel_types[col] = "misc" if role == "unconfirmed" else role
+        if role == "eeg":
+            channels.append({"NativeChannelIndex": col, "ExpectedKind": 2, "ElectrodeLabel": label.strip(),
+                             "DisplayOrder": col, "IsSelectedForDisplay": True})
+            mapping.append({"source_column": col, "native_channel_index": col})
+    return json.dumps({"Channels": channels, "PhysiologicalIdentities": identities, "ImportReview": review}), json.dumps(mapping)

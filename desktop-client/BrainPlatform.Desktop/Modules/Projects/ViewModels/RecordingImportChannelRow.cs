@@ -20,6 +20,14 @@ public sealed class RecordingImportChannelRow : ObservableObject
         Index = channel.Index + 1;
         Channel = channel.Label;
         Label = string.IsNullOrWhiteSpace(channel.Label) ? "（未命名信号）" : channel.Label;
+        IsSignal = !channel.IsAnnotation;
+        ScientificLabel = Channel.Trim();
+        if (channel.Transducer.Trim().Equals("EEG", StringComparison.OrdinalIgnoreCase) &&
+            ScientificLabel.StartsWith("E ", StringComparison.OrdinalIgnoreCase))
+            ScientificLabel = ScientificLabel[2..].Trim();
+        Role = channel.CanCalibrate && channel.Transducer.Trim().Equals("EEG", StringComparison.OrdinalIgnoreCase)
+            ? "eeg" : Channel.Contains("EKG", StringComparison.OrdinalIgnoreCase) || Channel.Contains("ECG", StringComparison.OrdinalIgnoreCase)
+            ? "ecg" : "auto";
         Unit = string.IsNullOrWhiteSpace(channel.Unit) ? "未知" : channel.Unit;
         SourceMin = channel.PhysicalMin;
         SourceMax = channel.PhysicalMax;
@@ -35,6 +43,11 @@ public sealed class RecordingImportChannelRow : ObservableObject
         DetailsToolTip = BuildDetailsToolTip(channel);
         ReevaluateState(notify: false);
     }
+
+    public bool IsSignal { get; }
+    public string ScientificLabel { get; set; }
+    public string Role { get; set; }
+    public bool ShowInReview { get; set; } = true;
 
     public int Index { get; }
     public string Channel { get; }

@@ -151,8 +151,12 @@ class SpikeNet2IedService:
             if hasattr(recording, "extension"):
                 rows = resolve_recording_roles(self._recordings.storage_dir, recording)
                 lookup = {r.name.casefold(): r for r in rows}
-                if recording.extension != ".wpf":
-                    lookup = {session.channel_names[r.source_column].casefold(): r for r in rows}
+                if (recording.extension != ".wpf" and recording.import_channel_configuration_snapshot_json
+                        and recording.import_channel_column_mapping_json):
+                    from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
+
+                    source_names = imported_source_channel_labels(recording)
+                    lookup = {source_names[r.source_column].casefold(): r for r in rows}
                 roles = {n: lookup[n.casefold()].identity.primary_type if n.casefold() in lookup
                          else "unconfirmed" for n in session.channel_names}
                 # RecordingAccessSession converts supported physical voltage units to V.
@@ -163,8 +167,7 @@ class SpikeNet2IedService:
             )
             issues.extend(ch_issues)
             if mapping and hasattr(recording, "extension"):
-                labels = recording.raw_channel_labels or session.channel_names
-                issue = acquisition_reference_issue([labels[i] for i in mapping.source_indices])
+                issue = acquisition_reference_issue([lookup[name.casefold()].name for name in mapping.source_names])
                 if issue:
                     issues.append(issue)
         model_status = inspect_spikenet2_model(self._model_dir, run_self_test=run_model_self_test)

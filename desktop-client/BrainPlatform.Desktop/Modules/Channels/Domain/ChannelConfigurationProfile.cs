@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 
 namespace BrainPlatform.Desktop.Modules.Channels.Domain;
 
+public sealed record ImportReviewChannel(string DisplayName, bool ShowInReview);
+
 public enum ChannelConfigurationSource
 {
     System,
@@ -31,6 +33,8 @@ public sealed record ChannelConfigurationProfile(
     ElectrodeMapPosition? ReferenceMapPosition = null,
     ElectrodeMapPosition? GroundMapPosition = null)
 {
+    public IReadOnlyList<ImportReviewChannel>? ImportReview { get; init; }
+
     [JsonIgnore]
     public string DisplayName => DefaultChannelLabelTemplate.IsSystemProfile(this)
         ? DefaultChannelLabelTemplate.DisplayName : Name;
