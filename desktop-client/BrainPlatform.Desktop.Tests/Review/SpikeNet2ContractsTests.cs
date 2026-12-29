@@ -121,7 +121,59 @@ public sealed class SpikeNet2ContractsTests
         var json = JsonSerializer.Serialize(req);
         Assert.Contains("\"start_s\":5.25", json);
         Assert.Contains("\"end_s\":60", json);
+        Assert.DoesNotContain("bandpass_notch", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("montage", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("ica", json, StringComparison.OrdinalIgnoreCase);
+
+        var filtered = new SpikeNet2CreateRunRequest(StartSeconds: 5.25, EndSeconds: 60.0, BandpassNotch: true);
+        Assert.Contains("\"bandpass_notch\":true", JsonSerializer.Serialize(filtered));
+
+        var candDefault = new SpikeNet2CreateCandidateVersionRequest(0.5, 0.5);
+        Assert.DoesNotContain("split_peaks", JsonSerializer.Serialize(candDefault), StringComparison.OrdinalIgnoreCase);
+        var candSplit = new SpikeNet2CreateCandidateVersionRequest(0.5, 0.5, 36, SplitPeaks: true);
+        Assert.Contains("\"split_peaks\":true", JsonSerializer.Serialize(candSplit));
+    }
+
+    [Fact]
+    public void ExportResponse_RoundTripsNewAndLegacyMetadata()
+    {
+        const string legacyJson = """
+            {
+              "metadata": {
+                "recording_id": "rec-1",
+                "run_id": "run-1",
+                "candidate_version_id": "ver-1",
+                "contract_version": "spikenet2-ied-input-v1",
+                "model_version": "1.0.0",
+                "onnx_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "inference_key": "k1",
+                "quality_mask_version": "spikenet2-quality-v1",
+                "generation_threshold": 0.5,
+                "merge_gap_s": 0.5,
+                "display_min_score": null,
+                "time_unit": "s",
+                "valid_coverage_s": 60.0,
+                "valid_coverage_min": 1.0,
+                "excluded_reasons": {},
+                "include_free_notes": false,
+                "include_paths_or_identity": false
+              },
+              "total_candidates": 0,
+              "filtered_count": 0,
+              "confirmed_count": 0,
+              "excluded_count": 0,
+              "items": []
+            }
+            """;
+        var legacy = JsonSerializer.Deserialize<SpikeNet2ExportResponse>(legacyJson);
+        Assert.NotNull(legacy);
+        Assert.Equal(36, legacy.Metadata.MaxSuppressedChannels);
+        Assert.Null(legacy.Metadata.RulesVersion);
+
+        var updated = legacy with { Metadata = legacy.Metadata with { RulesVersion = "spikenet2-peaks-v1", MaxSuppressedChannels = 20 } };
+        var roundTrip = JsonSerializer.Deserialize<SpikeNet2ExportResponse>(JsonSerializer.Serialize(updated));
+        Assert.NotNull(roundTrip);
+        Assert.Equal("spikenet2-peaks-v1", roundTrip.Metadata.RulesVersion);
+        Assert.Equal(20, roundTrip.Metadata.MaxSuppressedChannels);
     }
 }

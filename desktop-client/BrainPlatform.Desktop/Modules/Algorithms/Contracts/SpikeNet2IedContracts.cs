@@ -42,7 +42,12 @@ public sealed record SpikeNet2CreateRunRequest(
     [property: JsonPropertyName("start_s")] double? StartSeconds = null,
     [property: JsonPropertyName("end_s")] double? EndSeconds = null,
     [property: JsonPropertyName("shared_reference_confirmed"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    bool SharedReferenceConfirmed = false);
+    bool SharedReferenceConfirmed = false,
+    [property: JsonPropertyName("bandpass_notch"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool BandpassNotch = false,
+    [property: JsonPropertyName("split_peaks")] bool SplitPeaks = false,
+    [property: JsonPropertyName("assume_shared_reference"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool AssumeSharedReference = false);
 
 public sealed record SpikeNet2RunResponse(
     [property: JsonPropertyName("run_id")] string RunId,
@@ -89,7 +94,9 @@ public sealed record SpikeNet2WindowScoreDto(
 public sealed record SpikeNet2CreateCandidateVersionRequest(
     [property: JsonPropertyName("generation_threshold")] double GenerationThreshold,
     [property: JsonPropertyName("merge_gap_s")] double MergeGapSeconds,
-    [property: JsonPropertyName("max_suppressed_channels")] int MaxSuppressedChannels = 36);
+    [property: JsonPropertyName("max_suppressed_channels")] int MaxSuppressedChannels = 36,
+    [property: JsonPropertyName("split_peaks"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool SplitPeaks = false);
 
 public sealed record SpikeNet2CandidateVersionDto(
     [property: JsonPropertyName("version_id")] string VersionId,
@@ -158,7 +165,9 @@ public sealed record SpikeNet2ExportMetadataDto(
     [property: JsonPropertyName("valid_coverage_min")] double? ValidCoverageMinutes,
     [property: JsonPropertyName("excluded_reasons")] IReadOnlyDictionary<string, int> ExcludedReasons,
     [property: JsonPropertyName("include_free_notes")] bool IncludeFreeNotes,
-    [property: JsonPropertyName("include_paths_or_identity")] bool IncludePathsOrIdentity);
+    [property: JsonPropertyName("include_paths_or_identity")] bool IncludePathsOrIdentity,
+    [property: JsonPropertyName("rules_version")] string? RulesVersion = null,
+    [property: JsonPropertyName("max_suppressed_channels")] int MaxSuppressedChannels = 36);
 
 public sealed record SpikeNet2ExportResponse(
     [property: JsonPropertyName("metadata")] SpikeNet2ExportMetadataDto Metadata,

@@ -72,9 +72,23 @@ def test_request_dtos_reject_unknown_model_override_parameters():
     with pytest.raises(ValidationError):
         SpikeNet2CreateRunRequest.model_validate({"start_s": 10.0, "end_s": 10.0})
     valid = SpikeNet2CreateRunRequest(start_s=1.25, end_s=12.5)
-    assert valid.model_dump() == {"start_s": 1.25, "end_s": 12.5, "shared_reference_confirmed": False}
+    assert valid.model_dump() == {"start_s": 1.25, "end_s": 12.5, "shared_reference_confirmed": False,
+                                  "assume_shared_reference": False, "split_peaks": False, "bandpass_notch": False}
+    for bad_bool in ("false", 1, 0, "yes", None):
+        with pytest.raises(ValidationError):
+            SpikeNet2CreateRunRequest.model_validate({"bandpass_notch": bad_bool})
+        with pytest.raises(ValidationError):
+            SpikeNet2CreateRunRequest.model_validate({"shared_reference_confirmed": bad_bool})
+        with pytest.raises(ValidationError):
+            SpikeNet2CreateCandidateVersionRequest.model_validate(
+                {"generation_threshold": 0.5, "merge_gap_s": 0.5, "split_peaks": bad_bool}
+            )
     with pytest.raises(ValidationError):
-        SpikeNet2CreateRunRequest(shared_reference_confirmed="yes")
+        SpikeNet2CreateCandidateVersionRequest.model_validate(
+            {"generation_threshold": 0.5, "merge_gap_s": 0.5, "extra_flag": True}
+        )
+    cand_default = SpikeNet2CreateCandidateVersionRequest(generation_threshold=0.5, merge_gap_s=0.5)
+    assert cand_default.split_peaks is False
 
 
 def test_dto_roundtrip_serialization():
@@ -122,6 +136,25 @@ def test_dto_roundtrip_serialization():
         "items": [],
     })
     assert page.version.candidate_density_per_min == 0.5
+
+    from app.models.spikenet2_ied import SpikeNet2ExportMetadataDto
+    # Legacy export metadata without rules_version or max_suppressed_channels stays readable.
+    legacy_meta = SpikeNet2ExportMetadataDto.model_validate({
+        "recording_id": "rec-1",
+        "run_id": "r1",
+        "candidate_version_id": "v1",
+        "contract_version": SPIKENET2_CONTRACT_VERSION,
+        "model_version": "1.0.0",
+        "onnx_sha256": "a" * 64,
+        "inference_key": "k1",
+        "quality_mask_version": "spikenet2-quality-v1",
+        "generation_threshold": 0.5,
+        "merge_gap_s": 0.5,
+        "valid_coverage_s": 60.0,
+    })
+    assert legacy_meta.max_suppressed_channels == 36
+    assert legacy_meta.rules_version == "spikenet2-candidate-v1-uncalibrated"
+    assert SpikeNet2ExportMetadataDto.model_validate_json(legacy_meta.model_dump_json()) == legacy_meta
 
 
 def test_channel_resolution_handles_aliases_exclusions_and_failures():

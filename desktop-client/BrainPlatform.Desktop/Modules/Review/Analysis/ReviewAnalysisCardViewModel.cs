@@ -66,6 +66,7 @@ public sealed partial class ReviewAnalysisCardViewModel : ObservableObject
     public bool IsSleepStaging => AlgorithmId == RecordingReviewViewModel.SleepStagingPanelId;
     public bool IsSpikeNet2Ied => AlgorithmId == RecordingReviewViewModel.SpikeNet2IedPanelId;
     public SpikeNet2ReviewViewModel SpikeNet2Analysis => owner.SpikeNet2Analysis;
+    public RecordingReviewViewModel ReviewTimeline => owner;
     public bool IsMicrostates => AlgorithmId == RecordingReviewViewModel.MicrostatesPanelId;
     public bool IsSpecparam => AlgorithmId == RecordingReviewViewModel.SpecparamPanelId;
     public bool IsEntropy => AlgorithmId == RecordingReviewViewModel.EntropyPanelId;

@@ -16,10 +16,10 @@ public sealed partial class SpikeNet2ReviewViewModel
         client = iedClient;
         recordingId = newRecordingId;
         ResetRunData();
-        NeedsReference = ReferenceConfirmed = false;
         IsEligible = false;
         TotalDurationSeconds = 0;
         scanGrid = null;
+        ResetDraftOptionsForRecordingSwitch();
         UpdateScanRange();
         RunStatusText = "正在检查录音与模型…";
         EligibilityStatusText = "正在检查输入资格…";
@@ -46,6 +46,7 @@ public sealed partial class SpikeNet2ReviewViewModel
             if (!IsCurrentGeneration(gen)) return;
             var latestActive = runs.FirstOrDefault(r => r.Status is "queued" or "running");
             var latestCompleted = runs.FirstOrDefault(r => r.Status == "completed");
+            BandpassNotch = (latestActive ?? latestCompleted) is { } prior ? IsFiltered(prior) : !IsLowSfreqForFilter;
             if (latestActive is not null)
             {
                 ApplyRun(latestActive);
@@ -104,7 +105,8 @@ public sealed partial class SpikeNet2ReviewViewModel
         LastActionMessage = "";
         try
         {
-            var started = await activeClient.StartSpikeNet2RunAsync(recId, new SpikeNet2CreateRunRequest(startS, endS, NeedsReference && ReferenceConfirmed));
+            var started = await activeClient.StartSpikeNet2RunAsync(recId, new SpikeNet2CreateRunRequest(
+                startS, endS, BandpassNotch: BandpassNotch, SplitPeaks: SplitPeaks, AssumeSharedReference: AssumeSharedReference));
             if (!IsCurrentGeneration(gen)) return;
             ApplyRun(started);
             if (started.Status == "completed")
@@ -166,13 +168,13 @@ public sealed partial class SpikeNet2ReviewViewModel
 
     public async Task RebuildCandidatesAsync()
     {
-        if (client is null || string.IsNullOrWhiteSpace(recordingId) || CurrentRun is not { Status: "completed" } run) return;
-        if (!double.TryParse(RebuildThresholdText, NumberStyles.Float, CultureInfo.InvariantCulture, out var thr) || thr is < 0.0 or > 1.0)
+        if (!CanRebuildCandidates || client is null || string.IsNullOrWhiteSpace(recordingId) || CurrentRun is not { } run) return;
+        if (!double.TryParse(RebuildThresholdText, NumberStyles.Float, CultureInfo.InvariantCulture, out var thr) || !double.IsFinite(thr) || thr is < 0.0 or > 1.0)
         {
             ErrorMessage = "生成阈值必须在 0.0 到 1.0 之间。";
             return;
         }
-        if (!double.TryParse(RebuildMergeGapText, NumberStyles.Float, CultureInfo.InvariantCulture, out var gap) || gap is < 0.0 or > 30.0)
+        if (!double.TryParse(RebuildMergeGapText, NumberStyles.Float, CultureInfo.InvariantCulture, out var gap) || !double.IsFinite(gap) || gap is < 0.0 or > 30.0)
         {
             ErrorMessage = "合并间隔必须在 0.0 到 30.0 秒之间。";
             return;
@@ -187,11 +189,12 @@ public sealed partial class SpikeNet2ReviewViewModel
         try
         {
             var ver = await client.CreateSpikeNet2CandidateVersionAsync(
-                recordingId, run.RunId, new SpikeNet2CreateCandidateVersionRequest(thr, gap, maxSup));
+                recordingId, run.RunId, new SpikeNet2CreateCandidateVersionRequest(thr, gap, maxSup, SplitPeaks));
             if (!IsCurrentGeneration(gen)) return;
-            Page = 1;
-            await LoadCandidatesPageAsync(ver.VersionId);
-            LastActionMessage = $"已生成新候选版本（未重跑模型推理，阈值 {thr:F2} / 间隔 {gap:F2} s）。";
+            await LoadCandidatesPageAsync(ver.VersionId, resetFilters: true);
+            if (!IsCurrentGeneration(gen) || CurrentVersion?.VersionId != ver.VersionId) return;
+            ActiveResultTabIndex = 0;
+            LastActionMessage = $"已应用阈值 {thr:0.00####} · 共 {TotalCandidatesCount} 个候选，已清除列表筛选。";
         }
         catch (Exception ex)
         {
@@ -248,10 +251,10 @@ public sealed partial class SpikeNet2ReviewViewModel
 
     public async Task<string?> ExportJsonAsync()
     {
-        if (client is null || string.IsNullOrWhiteSpace(recordingId) || CurrentRun?.Status != "completed" || CurrentVersion is null) return null;
+        if (!CanExport) return null;
         var version = CurrentVersion;
         var payload = await client.ExportSpikeNet2JsonAsync(
-            recordingId, CurrentRun.RunId, CurrentVersion?.VersionId, DisplayMinScore, IncludeFreeNotesInExport);
+            recordingId, CurrentRun.RunId, version.VersionId, DisplayMinScore, IncludeFreeNotesInExport);
         if (version != CurrentVersion) return null;
         LastActionMessage = $"已生成 JSON 导出（{payload.FilteredCount}/{payload.TotalCandidates} 条，脱敏={(!payload.Metadata.IncludePathsOrIdentity)}）。";
         return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
@@ -259,10 +262,10 @@ public sealed partial class SpikeNet2ReviewViewModel
 
     public async Task<string?> ExportCsvAsync()
     {
-        if (client is null || string.IsNullOrWhiteSpace(recordingId) || CurrentRun?.Status != "completed" || CurrentVersion is null) return null;
+        if (!CanExport) return null;
         var version = CurrentVersion;
         var csv = await client.ExportSpikeNet2CsvAsync(
-            recordingId, CurrentRun.RunId, CurrentVersion?.VersionId, DisplayMinScore, IncludeFreeNotesInExport);
+            recordingId, CurrentRun.RunId, version.VersionId, DisplayMinScore, IncludeFreeNotesInExport);
         if (version != CurrentVersion) return null;
         LastActionMessage = $"已生成 CSV 导出（含自由备注={IncludeFreeNotesInExport}）。";
         return csv;
@@ -329,16 +332,24 @@ public sealed partial class SpikeNet2ReviewViewModel
         }
     }
 
-    private async Task LoadCandidatesPageAsync(string? versionId = null, string? preserveEventId = null, CancellationToken ct = default)
+    private async Task LoadCandidatesPageAsync(string? versionId = null, string? preserveEventId = null, CancellationToken ct = default, bool resetFilters = false)
     {
         if (client is null || string.IsNullOrWhiteSpace(recordingId) || CurrentRun is null) return;
         var gen = Volatile.Read(ref generation);
         var request = Interlocked.Increment(ref pageRequest);
         var resp = await client.GetSpikeNet2CandidatesAsync(
             recordingId, CurrentRun.RunId, versionId ?? CurrentVersion?.VersionId,
-            DisplayMinScore, ReviewStatusFilter, Page, PageSize, ct);
+            resetFilters ? 0 : DisplayMinScore, resetFilters ? "all" : ReviewStatusFilter, resetFilters ? 1 : Page, PageSize, ct);
         if (!IsCurrentGeneration(gen) || request != pageRequest || ct.IsCancellationRequested) return;
 
+        if (resetFilters) ResetCandidateFilters();
+        if (CurrentVersion?.VersionId != resp.Version.VersionId)
+        {
+            RebuildThresholdText = resp.Version.GenerationThreshold.ToString("R", CultureInfo.InvariantCulture);
+            RebuildMergeGapText = resp.Version.MergeGapSeconds.ToString("R", CultureInfo.InvariantCulture);
+            SplitPeaks = resp.Version.RulesVersion == "spikenet2-peaks-v1";
+            RebuildMaxSuppressedText = resp.Version.MaxSuppressedChannels.ToString(CultureInfo.InvariantCulture);
+        }
         CurrentVersion = resp.Version;
         TotalCandidatesCount = resp.TotalCandidates;
         FilteredCandidatesCount = resp.FilteredCount;

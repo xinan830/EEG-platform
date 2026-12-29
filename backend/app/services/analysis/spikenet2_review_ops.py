@@ -10,6 +10,7 @@ from app.models.spikenet2_ied import (
     SpikeNet2CandidatePageResponse,
     SpikeNet2CandidateVersionDto,
     SpikeNet2CreateCandidateVersionRequest,
+    SpikeNet2CreateRunRequest,
     SpikeNet2ExportResponse,
     SpikeNet2ReviewPatchRequest,
     SpikeNet2ReviewRevisionDto,
@@ -70,6 +71,25 @@ def build_window_scores_page(
     ]
 
 
+def reuse_scored_run(repo, score_cache, recording_id, inference_key, req: SpikeNet2CreateRunRequest, error_cls):
+    run = repo.find_reusable_run(recording_id, inference_key)
+    if not run or run["status"] in {"queued", "running"}:
+        return run
+    run_id = run["run_id"]
+    if run["status"] != "completed" or not score_cache.has_cache(recording_id, run_id):
+        return None
+    # Older clients omit the rule and must not replace a reviewed candidate version.
+    if "split_peaks" in req.model_fields_set:
+        version = repo.get_candidate_version(recording_id, run_id)
+        if version and (version["rules_version"] == "spikenet2-peaks-v1") != req.split_peaks:
+            rules = SpikeNet2CreateCandidateVersionRequest(
+                generation_threshold=version["generation_threshold"], merge_gap_s=version["merge_gap_s"],
+                max_suppressed_channels=version["max_suppressed_channels"], split_peaks=req.split_peaks,
+            )
+            rebuild_candidate_version(repo, score_cache, recording_id, run_id, rules, error_cls=error_cls)
+    return run
+
+
 def rebuild_candidate_version(
     repo: Any,
     score_cache: Any,
@@ -84,6 +104,7 @@ def rebuild_candidate_version(
         raise error_cls("SPIKENET2_SCORE_CACHE_MISSING", "原始逐窗分数缓存不可用，请重新扫描。", 409)
     events, cov_s, cov_min, rules_ver = build_candidate_events_payload(
         scores, generation_threshold=req.generation_threshold,
+        split_peaks=req.split_peaks,
         merge_gap_s=req.merge_gap_s, max_suppressed_channels=req.max_suppressed_channels,
     )
     ver = repo.create_candidate_version_with_events(

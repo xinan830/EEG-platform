@@ -32,9 +32,7 @@ public sealed partial class RecordingReviewViewModelTests
             await panel.RefreshCurrentStateAsync();
         }
         Assert.Equal(failFirst ? 2 : 1, handler.Registrations);
-        Assert.True(panel.NeedsReference, panel.ErrorMessage);
-        Assert.False(panel.CanStartScan);
-        panel.ReferenceConfirmed = true;
+        Assert.Contains("按共同参考假设处理", panel.EligibilityStatusText);
         Assert.True(panel.CanStartScan);
         Assert.Empty(panel.EligibilityIssues);
         foreach (var (start, end) in new[] { ("21", "12"), ("0", "2"), ("0.01", "1.01"), ("0", "0.5") })
@@ -46,12 +44,16 @@ public sealed partial class RecordingReviewViewModelTests
             await panel.StartScanAsync();
         }
         Assert.Null(handler.Scan);
+        panel.SetFullRangeCommand.Execute(null);
+        Assert.Equal("0", panel.ScanStartSecondsText);
+        Assert.Equal("1.5", panel.ScanEndSecondsText);
+        Assert.True(panel.CanStartScan);
         panel.ScanStartSecondsText = "0.25";
         panel.ScanEndSecondsText = "1.25";
         Assert.True(panel.CanStartScan);
         Assert.False(panel.HasError);
         await panel.StartScanAsync();
-        Assert.Equal(new SpikeNet2CreateRunRequest(0.25, 1.25, true), handler.Scan);
+        Assert.Equal(new SpikeNet2CreateRunRequest(0.25, 1.25, SplitPeaks: true, AssumeSharedReference: true), handler.Scan);
         Assert.True(panel.IsScanning, panel.ErrorMessage);
     }
 

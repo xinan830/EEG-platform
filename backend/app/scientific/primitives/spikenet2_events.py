@@ -75,12 +75,46 @@ def _finalize_group(group: list[SpikeNet2ScoredWindow]) -> SpikeNet2MergedCandid
     )
 
 
+def _split_peak_group(group: list[SpikeNet2ScoredWindow], gap_s: float) -> list[SpikeNet2MergedCandidate]:
+    """Separate local maxima by absolute time. Missing qualifying samples form valleys."""
+    if len(group) == 1:
+        return [_finalize_group(group)]
+    peaks: list[int] = []
+    scores = [float(w.score) for w in group]
+    i = 0
+    while i < len(group):
+        j = i
+        while (j + 1 < len(group) and group[j + 1].window_index == group[j].window_index + 1
+               and scores[j + 1] == scores[i]):
+            j += 1
+        left = i == 0 or group[i].window_index > group[i - 1].window_index + 1 or scores[i] > scores[i - 1]
+        right = j + 1 == len(group) or group[j + 1].window_index > group[j].window_index + 1 or scores[j] > scores[j + 1]
+        if left and right:
+            peaks.append(i)
+        i = j + 1
+
+    # Split at valleys first. A midpoint cut can assign a stronger shoulder to a weaker peak.
+    regions = [(0, peaks[0])]
+    for prev, peak in zip(peaks, peaks[1:]):
+        cut = min(range(prev + 1, peak + 1), key=lambda k: (
+            -1.0 if group[k].window_index > group[k - 1].window_index + 1 else scores[k]))
+        start, last = regions[-1]
+        if group[peak].start_s - group[last].start_s <= gap_s + 1e-9:
+            if scores[peak] > scores[last]:
+                regions[-1] = (start, peak)
+        else:
+            regions.append((cut, peak))
+    starts = [start for start, _ in regions]
+    return [_finalize_group(group[i:j]) for i, j in zip(starts, starts[1:] + [len(group)])]
+
+
 def generate_spikenet2_candidates(
     windows: Sequence[SpikeNet2ScoredWindow],
     *,
     generation_threshold: float,
     merge_gap_s: float,
     max_suppressed_channels: int = 36,
+    split_peaks: bool = False,
 ) -> tuple[tuple[SpikeNet2MergedCandidate, ...], float, float | None, float | None]:
     """Generate merged candidate events and union-coverage density from raw window scores.
 
@@ -103,6 +137,12 @@ def generate_spikenet2_candidates(
 
     qualifying = [w for w in usable if float(w.score or 0.0) >= generation_threshold]
     candidates: list[SpikeNet2MergedCandidate] = []
+    def emit(items: list[SpikeNet2ScoredWindow]) -> None:
+        if split_peaks:
+            candidates.extend(_split_peak_group(items, merge_gap_s))
+        else:
+            candidates.append(_finalize_group(items))
+
     if qualifying:
         group = [qualifying[0]]
         for nxt in qualifying[1:]:
@@ -115,9 +155,9 @@ def generate_spikenet2_candidates(
             if gap_ok and no_invalid_between:
                 group.append(nxt)
             else:
-                candidates.append(_finalize_group(group))
+                emit(group)
                 group = [nxt]
-        candidates.append(_finalize_group(group))
+        emit(group)
 
     valid_coverage_min = valid_coverage_s / 60.0
     density = len(candidates) / valid_coverage_min

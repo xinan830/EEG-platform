@@ -78,9 +78,6 @@
                     </DockPanel>
                 </DockPanel>
 
-                <CheckBox Content="我已核实 19 个原始 EEG 电极使用同一采集参考" Margin="0,8,0,0" FontSize="12" Foreground="#92400E"
-                          Visibility="{Binding NeedsReference, Converter={StaticResource BoolToVis}}"
-                          IsChecked="{Binding ReferenceConfirmed}" />
                 <ItemsControl ItemsSource="{Binding EligibilityIssues}" Margin="0,4,0,0"
                               Visibility="{Binding HasEligibilityIssues, Converter={StaticResource BoolToVis}}">
                     <ItemsControl.ItemTemplate>
@@ -94,7 +91,7 @@
                            Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}" Margin="0,4,0,0" />
             </StackPanel>
 
-            <!-- Row 1: Idle / All-Invalid OR 4 KPI Cards + Smooth Trend Chart Card -->
+            <!-- Row 1: Idle / All-Invalid OR 4 KPI Cards -->
             <StackPanel Grid.Row="1">
                 <Border Style="{StaticResource IedCardBorder}" Padding="20,28" Margin="0,0,0,10"
                         Visibility="{Binding IsIdleNoResult, Converter={StaticResource BoolToVis}}">
@@ -115,198 +112,225 @@
                     </StackPanel>
                 </Border>
 
-                <StackPanel Visibility="{Binding IsWorkbenchVisible, Converter={StaticResource BoolToVis}}">
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" /><ColumnDefinition Width="8" />
-                            <ColumnDefinition Width="*" /><ColumnDefinition Width="8" />
-                            <ColumnDefinition Width="*" /><ColumnDefinition Width="8" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Border Grid.Column="0" Style="{StaticResource IedKpiCardBorder}">
-                            <StackPanel>
-                                <TextBlock Text="候选事件" Style="{StaticResource IedKpiLabel}" />
-                                <TextBlock Text="{Binding TotalCandidatesDisplayText}" Style="{StaticResource IedKpiValue}" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="2" Style="{StaticResource IedKpiCardBorder}">
-                            <StackPanel>
-                                <TextBlock Text="已确认" Style="{StaticResource IedKpiLabel}" />
-                                <TextBlock Text="{Binding ConfirmedDisplayText}" Style="{StaticResource IedKpiValue}" Foreground="#15803D" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="4" Style="{StaticResource IedKpiCardBorder}">
-                            <StackPanel>
-                                <TextBlock Text="最高评分" Style="{StaticResource IedKpiLabel}" />
-                                <TextBlock Text="{Binding MaxWindowScoreDisplayText}" Style="{StaticResource IedKpiValue}" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="6" Style="{StaticResource IedKpiCardBorder}">
-                            <StackPanel>
-                                <TextBlock Text="有效覆盖" Style="{StaticResource IedKpiLabel}" />
-                                <TextBlock Text="{Binding CoveragePercentText}" Style="{StaticResource IedKpiValue}" />
-                            </StackPanel>
-                        </Border>
-                    </Grid>
-
-                    <Border Style="{StaticResource IedCardBorder}" Padding="12,10" Margin="0,0,0,10">
+                <Grid Margin="0,0,0,10" Visibility="{Binding IsWorkbenchVisible, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" /><ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="*" /><ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="*" /><ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Style="{StaticResource IedKpiCardBorder}">
                         <StackPanel>
-                            <DockPanel Margin="0,0,0,6" LastChildFill="False">
-                                <TextBlock DockPanel.Dock="Left" Text="{Binding TrendChartTitleText}" Style="{StaticResource IedSectionTitle}" />
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Border Width="10" Height="10" Background="#EEF2F7" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="2" Margin="0,0,5,0" />
-                                    <TextBlock Text="抑制/无效区间" FontSize="11" Foreground="#64748B" />
-                                </StackPanel>
-                            </DockPanel>
-                            <ctrl:SpikeNet2ScoreChartControl x:Name="ScoreChart" Height="150"
-                                                             Scores="{Binding WindowScores}"
-                                                             Candidates="{Binding Candidates}"
-                                                             Threshold="{Binding GenerationThreshold}"
-                                                             CursorSeconds="{Binding CursorSeconds}"
-                                                             TotalDurationSeconds="{Binding TotalDurationSeconds}" />
+                            <TextBlock Text="候选事件" Style="{StaticResource IedKpiLabel}" />
+                            <TextBlock Text="{Binding TotalCandidatesDisplayText}" Style="{StaticResource IedKpiValue}" />
                         </StackPanel>
                     </Border>
-                </StackPanel>
+                    <Border Grid.Column="2" Style="{StaticResource IedKpiCardBorder}">
+                        <StackPanel>
+                            <TextBlock Text="已确认" Style="{StaticResource IedKpiLabel}" />
+                            <TextBlock Text="{Binding ConfirmedDisplayText}" Style="{StaticResource IedKpiValue}" Foreground="#15803D" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="4" Style="{StaticResource IedKpiCardBorder}">
+                        <StackPanel>
+                            <TextBlock Text="最高评分" Style="{StaticResource IedKpiLabel}" />
+                            <TextBlock Text="{Binding MaxWindowScoreDisplayText}" Style="{StaticResource IedKpiValue}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="6" Style="{StaticResource IedKpiCardBorder}">
+                        <StackPanel>
+                            <TextBlock Text="有效覆盖" Style="{StaticResource IedKpiLabel}" />
+                            <TextBlock Text="{Binding CoveragePercentText}" Style="{StaticResource IedKpiValue}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </StackPanel>
 
-            <!-- Row 2: Rounded Candidate / Window Scores / Input Quality Card -->
-            <Border Grid.Row="2" Style="{StaticResource IedCardBorder}" ClipToBounds="True"
-                    Visibility="{Binding IsWorkbenchVisible, Converter={StaticResource BoolToVis}}">
-                <DockPanel>
-                    <Border DockPanel.Dock="Top" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,8">
-                        <DockPanel LastChildFill="False">
-                            <TextBlock DockPanel.Dock="Left" Text="{Binding ActiveSectionTitleText}" Style="{StaticResource IedSectionTitle}" VerticalAlignment="Center" />
+            <!-- Row 2: Resizable Trend Chart Card + Embedded Unified Timeline + Events/Scores/Quality Card -->
+            <Grid Grid.Row="2" Visibility="{Binding IsWorkbenchVisible, Converter={StaticResource BoolToVis}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="190" MinHeight="125" MaxHeight="420" />
+                    <RowDefinition Height="10" />
+                    <RowDefinition Height="*" MinHeight="135" />
+                </Grid.RowDefinitions>
+
+                <!-- Resizable Trend Chart Card -->
+                <Border Grid.Row="0" Style="{StaticResource IedCardBorder}" Padding="12,10,12,8">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" Margin="0,0,0,6" LastChildFill="False">
+                            <TextBlock DockPanel.Dock="Left" Text="{Binding TrendChartTitleText}" Style="{StaticResource IedSectionTitle}" VerticalAlignment="Center" />
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                <RadioButton GroupName="IedCardViews" Style="{StaticResource IedSegmentRadioButton}" Content="{Binding ShortCandidatesTabLabel}"
-                                             IsChecked="{Binding IsCandidatesTabActive, Mode=OneWay}" Command="{Binding SelectCandidatesTabCommand}" />
-                                <RadioButton GroupName="IedCardViews" Style="{StaticResource IedSegmentRadioButton}" Content="{Binding ShortWindowScoresTabLabel}"
-                                             IsChecked="{Binding IsWindowScoresTabActive, Mode=OneWay}" Command="{Binding SelectWindowScoresTabCommand}" />
-                                <RadioButton GroupName="IedCardViews" Style="{StaticResource IedSegmentRadioButton}" Content="{Binding ShortInputQualityTabLabel}"
-                                             IsChecked="{Binding IsInputQualityTabActive, Mode=OneWay}" Command="{Binding SelectInputQualityTabCommand}" />
+                                <StackPanel x:Name="ZoomStatusPanel" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed" Margin="0,0,10,0">
+                                    <TextBlock x:Name="ZoomRangeText" FontSize="11" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                    <Button Content="复位" Style="{StaticResource IedInlineActionButton}" Click="OnResetZoomClick" Foreground="#2563EB" />
+                                </StackPanel>
+                                <Border Width="10" Height="10" Background="#EEF2F7" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="2" Margin="0,0,5,0" />
+                                <TextBlock Text="抑制/无效区间" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" />
                             </StackPanel>
                         </DockPanel>
-                    </Border>
 
-                    <Grid>
-                        <!-- View 0: Candidate Events -->
-                        <Grid Visibility="{Binding IsCandidatesTabActive, Converter={StaticResource BoolToVis}}">
-                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="16"
-                                        Visibility="{Binding HasNoCandidates, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="当前扫描区间未检出候选放电事件" FontSize="13" FontWeight="SemiBold" Foreground="#334155" HorizontalAlignment="Center" />
-                                <TextBlock Text="{Binding EmptyCandidatesSubtitleText}" FontSize="12" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,4,0,12" />
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                    <Button Content="查看逐窗评分" Style="{StaticResource IedSecondaryButton}" Command="{Binding SwitchToWindowScoresTabCommand}" />
-                                    <Button Content="查看输入质量" Style="{StaticResource IedGhostButton}" Command="{Binding SelectInputQualityTabCommand}" Margin="0" />
+                        <ctrl:SpikeNet2ScoreChartControl x:Name="ScoreChart" Grid.Row="1"
+                                                         Scores="{Binding WindowScores}"
+                                                         Candidates="{Binding Candidates}"
+                                                         Threshold="{Binding GenerationThreshold}"
+                                                         CursorSeconds="{Binding DataContext.ReviewTimeline.PositionSeconds, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay, FallbackValue=0}"
+                                                         TotalDurationSeconds="{Binding TotalDurationSeconds}"
+                                                         TimeDisplay="{Binding DataContext.ReviewTimeline.TimeDisplay, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay, FallbackValue={x:Null}}" />
+                    </Grid>
+                </Border>
+
+                <!-- Horizontal Draggable Resize Grip -->
+                <GridSplitter Grid.Row="1" ResizeDirection="Rows" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                              Style="{StaticResource IedRowSplitterStyle}" ToolTip="上下拖动调整趋势图高度" />
+
+                <!-- Events / Window Scores / Input Quality Card -->
+                <Border Grid.Row="2" Style="{StaticResource IedCardBorder}" ClipToBounds="True">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Top" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,8">
+                            <DockPanel LastChildFill="False">
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ActiveSectionTitleText}" Style="{StaticResource IedSectionTitle}" VerticalAlignment="Center" />
+                                    <Border Background="#EFF6FF" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                            Visibility="{Binding IsCandidatesTabActive, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding AppliedMergeBadgeText}" FontSize="10.5" FontWeight="Medium" Foreground="#2563EB" />
+                                    </Border>
                                 </StackPanel>
-                            </StackPanel>
-                            <DockPanel Visibility="{Binding HasCandidates, Converter={StaticResource BoolToVis}}">
-                                <Border DockPanel.Dock="Bottom" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="10,5"
-                                        Visibility="{Binding ShowPagination, Converter={StaticResource BoolToVis}}">
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                        <Button Content="‹" Style="{StaticResource IedGhostButton}" Command="{Binding PreviousPageCommand}" IsEnabled="{Binding CanGoPreviousPage}" />
-                                        <TextBlock Text="{Binding CompactPageText}" FontSize="12" Foreground="#475569" VerticalAlignment="Center" Margin="6,0" />
-                                        <Button Content="›" Style="{StaticResource IedGhostButton}" Command="{Binding NextPageCommand}" IsEnabled="{Binding CanGoNextPage}" />
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <RadioButton GroupName="IedCardViews" Style="{StaticResource IedSegmentRadioButton}" Content="{Binding ShortCandidatesTabLabel}"
+                                                 IsChecked="{Binding IsCandidatesTabActive, Mode=OneWay}" Command="{Binding SelectCandidatesTabCommand}" />
+                                    <RadioButton GroupName="IedCardViews" Style="{StaticResource IedSegmentRadioButton}" Content="{Binding ShortWindowScoresTabLabel}"
+                                                 IsChecked="{Binding IsWindowScoresTabActive, Mode=OneWay}" Command="{Binding SelectWindowScoresTabCommand}" />
+                                    <RadioButton GroupName="IedCardViews" Style="{StaticResource IedSegmentRadioButton}" Content="{Binding ShortInputQualityTabLabel}"
+                                                 IsChecked="{Binding IsInputQualityTabActive, Mode=OneWay}" Command="{Binding SelectInputQualityTabCommand}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Grid>
+                            <!-- View 0: Candidate Events -->
+                            <Grid Visibility="{Binding IsCandidatesTabActive, Converter={StaticResource BoolToVis}}">
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="16"
+                                            Visibility="{Binding HasNoCandidates, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="当前扫描区间未检出候选放电事件" FontSize="13" FontWeight="SemiBold" Foreground="#334155" HorizontalAlignment="Center" />
+                                    <TextBlock Text="{Binding EmptyCandidatesSubtitleText}" FontSize="12" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,4,0,12" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Button Content="查看逐窗评分" Style="{StaticResource IedSecondaryButton}" Command="{Binding SwitchToWindowScoresTabCommand}" />
+                                        <Button Content="查看输入质量" Style="{StaticResource IedGhostButton}" Command="{Binding SelectInputQualityTabCommand}" Margin="0" />
                                     </StackPanel>
+                                </StackPanel>
+                                <DockPanel Visibility="{Binding HasCandidates, Converter={StaticResource BoolToVis}}">
+                                    <Border DockPanel.Dock="Bottom" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="10,5"
+                                            Visibility="{Binding ShowPagination, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Content="‹" Style="{StaticResource IedGhostButton}" Command="{Binding PreviousPageCommand}" IsEnabled="{Binding CanGoPreviousPage}" />
+                                            <TextBlock Text="{Binding CompactPageText}" FontSize="12" Foreground="#475569" VerticalAlignment="Center" Margin="6,0" />
+                                            <Button Content="›" Style="{StaticResource IedGhostButton}" Command="{Binding NextPageCommand}" IsEnabled="{Binding CanGoNextPage}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <DataGrid ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate, Mode=TwoWay}"
+                                              AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" Style="{StaticResource IedFlatDataGrid}">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="时间" Binding="{Binding RepresentativeTimeSeconds, Converter={StaticResource IedTimeMsConverter}}"
+                                                                Width="1.2*" ElementStyle="{StaticResource IedCenteredCellText}" />
+                                            <DataGridTextColumn Header="评分" Binding="{Binding PeakScore, StringFormat=F2}"
+                                                                Width="0.7*" ElementStyle="{StaticResource IedCenteredCellText}" />
+                                            <DataGridTemplateColumn Header="状态" Width="0.9*">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="{Binding ReviewStatus, Converter={StaticResource IedStatusBgConverter}}"
+                                                                CornerRadius="4" Padding="8,2" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding ReviewStatus, Converter={StaticResource IedStatusTextConverter}}"
+                                                                       Foreground="{Binding ReviewStatus, Converter={StaticResource IedStatusFgConverter}}"
+                                                                       FontSize="11.5" FontWeight="SemiBold" />
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="操作" Width="1.6*">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <Button Content="查看" Style="{StaticResource IedInlineActionButton}" Click="OnViewCandidateClick" />
+                                                            <StackPanel Orientation="Horizontal" Visibility="{Binding ReviewStatus, Converter={StaticResource IedStatusEqVis}, ConverterParameter=pending}">
+                                                                <TextBlock Text="|" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" />
+                                                                <Button Content="确认" Style="{StaticResource IedInlineActionButton}" Foreground="#15803D" Click="OnConfirmCandidateClick" />
+                                                                <TextBlock Text="|" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" />
+                                                                <Button Content="排除" Style="{StaticResource IedInlineActionButton}" Click="OnExcludeCandidateClick" />
+                                                            </StackPanel>
+                                                            <StackPanel Orientation="Horizontal" Visibility="{Binding ReviewStatus, Converter={StaticResource IedStatusEqVis}, ConverterParameter=confirmed}">
+                                                                <TextBlock Text="|" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" />
+                                                                <Button Content="取消" Style="{StaticResource IedInlineActionButton}" Click="OnResetCandidateClick" />
+                                                            </StackPanel>
+                                                            <StackPanel Orientation="Horizontal" Visibility="{Binding ReviewStatus, Converter={StaticResource IedStatusEqVis}, ConverterParameter=excluded}">
+                                                                <TextBlock Text="|" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" />
+                                                                <Button Content="恢复" Style="{StaticResource IedInlineActionButton}" Click="OnResetCandidateClick" />
+                                                            </StackPanel>
+                                                            <Button Content="···" Style="{StaticResource IedInlineActionButton}" Margin="4,0,0,0" Click="OnRowMoreActionsClick" ToolTip="更多操作" />
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </DockPanel>
+                            </Grid>
+
+                            <!-- View 1: Window Scores -->
+                            <DataGrid ItemsSource="{Binding WindowScoreRows}" SelectedItem="{Binding SelectedWindowScoreRow, Mode=TwoWay}"
+                                      AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" Style="{StaticResource IedFlatDataGrid}"
+                                      Visibility="{Binding IsWindowScoresTabActive, Converter={StaticResource BoolToVis}}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="起点" Binding="{Binding StartText}" Width="*" ElementStyle="{StaticResource IedCenteredCellText}" />
+                                    <DataGridTextColumn Header="终点" Binding="{Binding EndText}" Width="*" ElementStyle="{StaticResource IedCenteredCellText}" />
+                                    <DataGridTextColumn Header="模型评分" Binding="{Binding ScoreText}" Width="1.1*" ElementStyle="{StaticResource IedCenteredCellText}" />
+                                    <DataGridTextColumn Header="抑制导联" Binding="{Binding SuppressedText}" Width="*" ElementStyle="{StaticResource IedCenteredCellText}" />
+                                    <DataGridTextColumn Header="状态" Binding="{Binding StatusText}" Width="*" ElementStyle="{StaticResource IedCenteredCellText}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <!-- View 2: Input Quality -->
+                            <DockPanel Visibility="{Binding IsInputQualityTabActive, Converter={StaticResource BoolToVis}}">
+                                <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,5">
+                                    <DockPanel LastChildFill="False">
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding InputQualityScopeText}" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <Button DockPanel.Dock="Right" Content="查看全段汇总" Style="{StaticResource IedInlineActionButton}"
+                                                Visibility="{Binding IsQualityFocusedOnSingleWindow, Converter={StaticResource BoolToVis}}"
+                                                Command="{Binding ClearFocusedWindowQualityCommand}" />
+                                    </DockPanel>
                                 </Border>
-                                <DataGrid ItemsSource="{Binding Candidates}" SelectedItem="{Binding SelectedCandidate, Mode=TwoWay}"
-                                          AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" Style="{StaticResource IedFlatDataGrid}">
+                                <DataGrid ItemsSource="{Binding InputQualityRows}" AutoGenerateColumns="False" IsReadOnly="True"
+                                          SelectionMode="Single" Style="{StaticResource IedFlatDataGrid}">
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Header="时间" Binding="{Binding RepresentativeTimeSeconds, Converter={StaticResource IedTimeMsConverter}}"
-                                                            Width="1.2*" ElementStyle="{StaticResource IedCenteredCellText}" />
-                                        <DataGridTextColumn Header="评分" Binding="{Binding PeakScore, StringFormat=F2}"
-                                                            Width="0.7*" ElementStyle="{StaticResource IedCenteredCellText}" />
+                                        <DataGridTextColumn Header="导联" Binding="{Binding LeadName}" Width="1.1*" ElementStyle="{StaticResource IedCenteredCellText}" />
                                         <DataGridTemplateColumn Header="状态" Width="0.9*">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
-                                                    <Border Background="{Binding ReviewStatus, Converter={StaticResource IedStatusBgConverter}}"
-                                                            CornerRadius="4" Padding="8,2" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding ReviewStatus, Converter={StaticResource IedStatusTextConverter}}"
-                                                                   Foreground="{Binding ReviewStatus, Converter={StaticResource IedStatusFgConverter}}"
-                                                                   FontSize="11.5" FontWeight="SemiBold" />
-                                                    </Border>
-                                                </DataTemplate>
-                                            </DataGridTemplateColumn.CellTemplate>
-                                        </DataGridTemplateColumn>
-                                        <DataGridTemplateColumn Header="操作" Width="1.6*">
-                                            <DataGridTemplateColumn.CellTemplate>
-                                                <DataTemplate>
                                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                        <Button Content="查看" Style="{StaticResource IedInlineActionButton}" Click="OnViewCandidateClick" />
-                                                        <StackPanel Orientation="Horizontal" Visibility="{Binding ReviewStatus, Converter={StaticResource IedStatusEqVis}, ConverterParameter=pending}">
-                                                            <TextBlock Text="|" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" />
-                                                            <Button Content="确认" Style="{StaticResource IedInlineActionButton}" Foreground="#15803D" Click="OnConfirmCandidateClick" />
-                                                            <TextBlock Text="|" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" />
-                                                            <Button Content="排除" Style="{StaticResource IedInlineActionButton}" Click="OnExcludeCandidateClick" />
-                                                        </StackPanel>
-                                                        <StackPanel Orientation="Horizontal" Visibility="{Binding ReviewStatus, Converter={StaticResource IedStatusEqVis}, ConverterParameter=confirmed}">
-                                                            <TextBlock Text="|" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" />
-                                                            <Button Content="取消" Style="{StaticResource IedInlineActionButton}" Click="OnResetCandidateClick" />
-                                                        </StackPanel>
-                                                        <StackPanel Orientation="Horizontal" Visibility="{Binding ReviewStatus, Converter={StaticResource IedStatusEqVis}, ConverterParameter=excluded}">
-                                                            <TextBlock Text="|" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="2,0" />
-                                                            <Button Content="恢复" Style="{StaticResource IedInlineActionButton}" Click="OnResetCandidateClick" />
-                                                        </StackPanel>
-                                                        <Button Content="···" Style="{StaticResource IedInlineActionButton}" Margin="4,0,0,0" Click="OnRowMoreActionsClick" ToolTip="更多操作" />
+                                                        <Ellipse Width="7" Height="7" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                            <Ellipse.Style>
+                                                                <Style TargetType="Ellipse">
+                                                                    <Setter Property="Fill" Value="#10B981" />
+                                                                    <Style.Triggers><DataTrigger Binding="{Binding IsSuppressed}" Value="True"><Setter Property="Fill" Value="#D97706" /></DataTrigger></Style.Triggers>
+                                                                </Style>
+                                                            </Ellipse.Style>
+                                                        </Ellipse>
+                                                        <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="#334155" />
                                                     </StackPanel>
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="原因" Binding="{Binding ReasonText}" Width="2.0*" ElementStyle="{StaticResource IedCenteredCellText}" />
                                     </DataGrid.Columns>
                                 </DataGrid>
                             </DockPanel>
                         </Grid>
-
-                        <!-- View 1: Window Scores -->
-                        <DataGrid ItemsSource="{Binding WindowScoreRows}" SelectedItem="{Binding SelectedWindowScoreRow, Mode=TwoWay}"
-                                  AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" Style="{StaticResource IedFlatDataGrid}"
-                                  Visibility="{Binding IsWindowScoresTabActive, Converter={StaticResource BoolToVis}}">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="起点" Binding="{Binding StartText}" Width="*" ElementStyle="{StaticResource IedCenteredCellText}" />
-                                <DataGridTextColumn Header="终点" Binding="{Binding EndText}" Width="*" ElementStyle="{StaticResource IedCenteredCellText}" />
-                                <DataGridTextColumn Header="模型评分" Binding="{Binding ScoreText}" Width="1.1*" ElementStyle="{StaticResource IedCenteredCellText}" />
-                                <DataGridTextColumn Header="抑制导联" Binding="{Binding SuppressedText}" Width="*" ElementStyle="{StaticResource IedCenteredCellText}" />
-                                <DataGridTextColumn Header="状态" Binding="{Binding StatusText}" Width="*" ElementStyle="{StaticResource IedCenteredCellText}" />
-                            </DataGrid.Columns>
-                        </DataGrid>
-
-                        <!-- View 2: Input Quality -->
-                        <DockPanel Visibility="{Binding IsInputQualityTabActive, Converter={StaticResource BoolToVis}}">
-                            <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,5">
-                                <DockPanel LastChildFill="False">
-                                    <TextBlock DockPanel.Dock="Left" Text="{Binding InputQualityScopeText}" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    <Button DockPanel.Dock="Right" Content="查看全段汇总" Style="{StaticResource IedInlineActionButton}"
-                                            Visibility="{Binding IsQualityFocusedOnSingleWindow, Converter={StaticResource BoolToVis}}"
-                                            Command="{Binding ClearFocusedWindowQualityCommand}" />
-                                </DockPanel>
-                            </Border>
-                            <DataGrid ItemsSource="{Binding InputQualityRows}" AutoGenerateColumns="False" IsReadOnly="True"
-                                      SelectionMode="Single" Style="{StaticResource IedFlatDataGrid}">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="导联" Binding="{Binding LeadName}" Width="1.1*" ElementStyle="{StaticResource IedCenteredCellText}" />
-                                    <DataGridTemplateColumn Header="状态" Width="0.9*">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                    <Ellipse Width="7" Height="7" Margin="0,0,5,0" VerticalAlignment="Center">
-                                                        <Ellipse.Style>
-                                                            <Style TargetType="Ellipse">
-                                                                <Setter Property="Fill" Value="#10B981" />
-                                                                <Style.Triggers><DataTrigger Binding="{Binding IsSuppressed}" Value="True"><Setter Property="Fill" Value="#D97706" /></DataTrigger></Style.Triggers>
-                                                            </Style>
-                                                        </Ellipse.Style>
-                                                    </Ellipse>
-                                                    <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="#334155" />
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
-                                    <DataGridTextColumn Header="原因" Binding="{Binding ReasonText}" Width="2.0*" ElementStyle="{StaticResource IedCenteredCellText}" />
-                                </DataGrid.Columns>
-                            </DataGrid>
-                        </DockPanel>
-                    </Grid>
-                </DockPanel>
-            </Border>
+                    </DockPanel>
+                </Border>
+            </Grid>
 
             <!-- Row 3: Slim Feedback / Sleep Summary Strip -->
             <StackPanel Grid.Row="3" Margin="0,6,0,0">

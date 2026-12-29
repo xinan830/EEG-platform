@@ -39,32 +39,32 @@ internal sealed class ReviewLinkedWindowLayer
         4, new Thickness(6, 2, 6, 2), true);
 
     private static readonly HighlightPalette PendingPalette = new(
-        Freeze(new SolidColorBrush(Color.FromArgb(34, 245, 158, 11))),
-        Freeze(new SolidColorBrush(Color.FromArgb(128, 217, 119, 6))),
-        Freeze(new SolidColorBrush(Color.FromRgb(254, 243, 199))),
+        Freeze(new SolidColorBrush(Color.FromArgb(18, 217, 119, 6))),
+        Freeze(new SolidColorBrush(Color.FromArgb(110, 217, 119, 6))),
+        Freeze(new SolidColorBrush(Color.FromRgb(255, 251, 235))),
         Freeze(new SolidColorBrush(Color.FromRgb(253, 230, 138))),
         Freeze(new SolidColorBrush(Color.FromRgb(180, 83, 9))),
         10, new Thickness(8, 2, 8, 2), false);
 
     private static readonly HighlightPalette ConfirmedPalette = new(
-        Freeze(new SolidColorBrush(Color.FromArgb(34, 16, 185, 129))),
-        Freeze(new SolidColorBrush(Color.FromArgb(128, 21, 128, 61))),
-        Freeze(new SolidColorBrush(Color.FromRgb(220, 252, 231))),
-        Freeze(new SolidColorBrush(Color.FromRgb(134, 239, 172))),
-        Freeze(new SolidColorBrush(Color.FromRgb(21, 128, 61))),
+        Freeze(new SolidColorBrush(Color.FromArgb(20, 225, 29, 72))),
+        Freeze(new SolidColorBrush(Color.FromArgb(115, 225, 29, 72))),
+        Freeze(new SolidColorBrush(Color.FromRgb(255, 241, 242))),
+        Freeze(new SolidColorBrush(Color.FromRgb(254, 205, 211))),
+        Freeze(new SolidColorBrush(Color.FromRgb(190, 18, 60))),
         10, new Thickness(8, 2, 8, 2), false);
 
     private static readonly HighlightPalette ExcludedPalette = new(
-        Freeze(new SolidColorBrush(Color.FromArgb(36, 148, 163, 184))),
-        Freeze(new SolidColorBrush(Color.FromArgb(112, 148, 163, 184))),
-        Freeze(new SolidColorBrush(Color.FromRgb(241, 245, 249))),
+        Freeze(new SolidColorBrush(Color.FromArgb(18, 100, 116, 139))),
+        Freeze(new SolidColorBrush(Color.FromArgb(85, 148, 163, 184))),
+        Freeze(new SolidColorBrush(Color.FromRgb(248, 250, 252))),
         Freeze(new SolidColorBrush(Color.FromRgb(203, 213, 225))),
-        Freeze(new SolidColorBrush(Color.FromRgb(71, 85, 105))),
+        Freeze(new SolidColorBrush(Color.FromRgb(100, 116, 139))),
         10, new Thickness(8, 2, 8, 2), false);
 
     private static readonly HighlightPalette WindowPalette = new(
-        Freeze(new SolidColorBrush(Color.FromArgb(30, 91, 142, 201))),
-        Freeze(new SolidColorBrush(Color.FromArgb(112, 91, 142, 201))),
+        Freeze(new SolidColorBrush(Color.FromArgb(16, 59, 130, 246))),
+        Freeze(new SolidColorBrush(Color.FromArgb(90, 91, 142, 201))),
         Freeze(new SolidColorBrush(Color.FromRgb(239, 246, 255))),
         Freeze(new SolidColorBrush(Color.FromRgb(191, 219, 254))),
         Freeze(new SolidColorBrush(Color.FromRgb(29, 78, 216))),

@@ -45,6 +45,7 @@ def build_spikenet2_export_response(
         recording_id=run["recording_id"],
         run_id=run["run_id"],
         candidate_version_id=version["version_id"],
+        rules_version=version["rules_version"],
         contract_version=run["contract_version"],
         model_version=run.get("model_version") or "unknown",
         onnx_sha256=run.get("onnx_sha256") or "",
@@ -52,9 +53,10 @@ def build_spikenet2_export_response(
         quality_mask_version=run["quality_mask_version"],
         generation_threshold=float(version["generation_threshold"]),
         merge_gap_s=float(version["merge_gap_s"]),
+        max_suppressed_channels=int(version["max_suppressed_channels"]),
         display_min_score=display_min_score,
         time_unit="s",
-        valid_coverage_s=float(run["valid_coverage_s"]),
+        valid_coverage_s=version["valid_coverage_s"],
         valid_coverage_min=version.get("valid_coverage_min"),
         excluded_reasons=dict(run.get("excluded_reasons") or {}),
         include_free_notes=include_free_notes,
@@ -79,6 +81,7 @@ def render_spikenet2_export_csv(export_payload: SpikeNet2ExportResponse) -> str:
     writer.writerow(["# recording_id", meta.recording_id])
     writer.writerow(["# run_id", meta.run_id])
     writer.writerow(["# candidate_version_id", meta.candidate_version_id])
+    writer.writerow(["# rules_version", meta.rules_version])
     writer.writerow(["# contract_version", meta.contract_version])
     writer.writerow(["# model_version", meta.model_version])
     writer.writerow(["# onnx_sha256", meta.onnx_sha256])
@@ -86,6 +89,7 @@ def render_spikenet2_export_csv(export_payload: SpikeNet2ExportResponse) -> str:
     writer.writerow(["# quality_mask_version", meta.quality_mask_version])
     writer.writerow(["# generation_threshold", meta.generation_threshold])
     writer.writerow(["# merge_gap_s", meta.merge_gap_s])
+    writer.writerow(["# max_suppressed_channels", meta.max_suppressed_channels])
     writer.writerow(["# display_min_score", "" if meta.display_min_score is None else meta.display_min_score])
     writer.writerow(["# time_unit", meta.time_unit])
     writer.writerow(["# valid_coverage_s", meta.valid_coverage_s])

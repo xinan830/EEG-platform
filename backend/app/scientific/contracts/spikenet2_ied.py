@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 SPIKENET2_CONTRACT_VERSION = "spikenet2-ied-input-v1"
+SPIKENET2_FILTERED_CONTRACT = SPIKENET2_CONTRACT_VERSION + "-bp0.5-70-notch50-v1"
 SPIKENET2_QUALITY_RULES_VERSION = "spikenet2-quality-v1"
 SPIKENET2_CANDIDATE_RULES_VERSION = "spikenet2-candidate-v1-uncalibrated"
 SPIKENET2_MODEL_SCHEMA_VERSION = "spikenet2-manifest-v1"

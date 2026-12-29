@@ -9,193 +9,8 @@ using Xunit;
 
 namespace BrainPlatform.Desktop.Tests.Review;
 
-public sealed class ReviewSpikeNet2IedTests
+public sealed partial class ReviewSpikeNet2IedTests
 {
-    private sealed class FakeSpikeNet2Client : ISpikeNet2IedClient
-    {
-        public int EligibilityCalls;
-        public int StartRunCalls;
-        public int GetRunCalls;
-        public int ScoreCalls;
-        public int CandidatePageCalls;
-        public int RebuildCalls;
-        public int PatchCalls;
-        public int MarkerCalls;
-        public int ExportJsonCalls;
-        public int ExportCsvCalls;
-        public Task<IReadOnlyList<IedStageSummary>> GetSleepDistributionAsync(
-            string runId, string versionId, IedSleepRequest request, CancellationToken ct)
-        {
-            SleepExtensionCalls++;
-            return Task.FromResult<IReadOnlyList<IedStageSummary>>([]);
-        }
-        public int SleepExtensionCalls;
-        public int SourceExtensionCalls;
-
-        private readonly Dictionary<string, SpikeNet2RunResponse> runs = new();
-        private readonly Dictionary<string, List<SpikeNet2CandidateEventDto>> versionEvents = new();
-        private readonly Dictionary<string, SpikeNet2CandidateVersionDto> versions = new();
-        private readonly HashSet<string> markerKeys = new();
-        private string? latestVersionId;
-
-        public bool DelayNextRun { get; set; }
-
-        public Task<SpikeNet2EligibilityResponse> GetSpikeNet2EligibilityAsync(string recordingId, bool runSelfTest = true, CancellationToken ct = default)
-        {
-            EligibilityCalls++;
-            return Task.FromResult(new SpikeNet2EligibilityResponse(
-                recordingId, true, "spikenet2-ied-input-v1", 128, 128, 32, 250.0, 120.0,
-                ["Fp1", "F3"], ["Fp1-REF", "F3-REF"], new Dictionary<string, string>(), ["ECG"], [],
-                new SpikeNet2ModelAvailabilityDto(true, "SPIKENET2_READY", "ready", "spikenet2-ied-input-v1",
-                    "spikenet2-bdsp-new-weights", "1.0.0", new string('a', 64), new string('b', 64),
-                    new string('c', 64), "1.32.0", true, false, true)));
-        }
-
-        public Task<IReadOnlyList<SpikeNet2RunResponse>> ListSpikeNet2RunsAsync(string recordingId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<SpikeNet2RunResponse>>(runs.Values.Where(r => r.RecordingId == recordingId).ToList());
-
-        public Task<SpikeNet2RunResponse> StartSpikeNet2RunAsync(string recordingId, SpikeNet2CreateRunRequest request, CancellationToken ct = default)
-        {
-            StartRunCalls++;
-            var runId = $"ied_{StartRunCalls}";
-            var status = DelayNextRun ? "running" : "completed";
-            DelayNextRun = false;
-            var run = new SpikeNet2RunResponse(
-                runId, recordingId, status, status == "completed" ? 1.0 : 0.25,
-                request.StartSeconds, request.EndSeconds, 0.0, 120.0, 0, 30000,
-                400, 10, 120.0, new Dictionary<string, int> { ["gap_or_unavailable"] = 10 },
-                "inf-key-1", "spikenet2-ied-input-v1", "1.0.0", new string('a', 64),
-                "spikenet2-quality-v1", null, null, "2026-12-28T00:00:00Z", "2026-12-28T00:00:01Z");
-            runs[runId] = run;
-            var verId = $"ver_{StartRunCalls}";
-            latestVersionId = verId;
-            versions[verId] = new SpikeNet2CandidateVersionDto(
-                verId, runId, "spikenet2-candidate-v1-uncalibrated", 0.5, 0.5, 36,
-                2, 0, 0, 2.0, 1.0, 0.0, "2026-12-28T00:00:01Z");
-            versionEvents[verId] =
-            [
-                new("evt_1", verId, runId, 10.0, 11.25, 10.75, 41, 0.92, 2, "pending", 0, null),
-                new("evt_2", verId, runId, 45.0, 46.0, 45.5, 180, 0.61, 1, "pending", 0, null),
-            ];
-            return Task.FromResult(run);
-        }
-
-        public Task<SpikeNet2RunResponse> GetSpikeNet2RunAsync(string recordingId, string runId, CancellationToken ct = default)
-        {
-            GetRunCalls++;
-            var r = runs[runId];
-            if (r.Status == "running")
-            {
-                r = r with { Status = "completed", Progress = 1.0 };
-                runs[runId] = r;
-            }
-            return Task.FromResult(r);
-        }
-
-        public Task<SpikeNet2RunResponse> CancelSpikeNet2RunAsync(string recordingId, string runId, CancellationToken ct = default)
-        {
-            var r = runs[runId] with { Status = "cancelled" };
-            runs[runId] = r;
-            return Task.FromResult(r);
-        }
-
-        public Task<IReadOnlyList<SpikeNet2WindowScoreDto>> GetSpikeNet2ScoresAsync(
-            string recordingId, string runId, double? startS = null, double? endS = null, int offset = 0, int limit = 2000, CancellationToken ct = default)
-        {
-            ScoreCalls++;
-            return Task.FromResult<IReadOnlyList<SpikeNet2WindowScoreDto>>(
-            [
-                new(0, 0.0, 1.0, 0, 250, 0.12, true, null, 0),
-                new(1, 10.25, 11.25, 2563, 2813, 0.92, true, null, 1),
-                new(2, 20.0, 21.0, 5000, 5250, null, false, "gap_or_unavailable", 0),
-                new(3, 45.0, 46.0, 11250, 11500, 0.61, true, null, 0),
-            ]);
-        }
-
-        public Task<SpikeNet2CandidateVersionDto> CreateSpikeNet2CandidateVersionAsync(
-            string recordingId, string runId, SpikeNet2CreateCandidateVersionRequest request, CancellationToken ct = default)
-        {
-            RebuildCalls++;
-            var verId = $"ver_rebuild_{RebuildCalls}";
-            latestVersionId = verId;
-            var ver = new SpikeNet2CandidateVersionDto(
-                verId, runId, "spikenet2-candidate-v1-uncalibrated", request.GenerationThreshold, request.MergeGapSeconds,
-                request.MaxSuppressedChannels, 1, 0, 0, 2.0, 0.5, 0.0, "2026-12-28T00:05:00Z");
-            versions[verId] = ver;
-            versionEvents[verId] = [new($"evt_r_{RebuildCalls}", verId, runId, 10.0, 11.25, 10.75, 41, 0.92, 2, "pending", 0, null)];
-            return Task.FromResult(ver);
-        }
-
-        public Task<SpikeNet2CandidatePageResponse> GetSpikeNet2CandidatesAsync(
-            string recordingId, string runId, string? versionId = null, double? displayMinScore = null,
-            string? reviewStatus = null, int page = 1, int pageSize = 50, CancellationToken ct = default)
-        {
-            CandidatePageCalls++;
-            var vid = versionId ?? latestVersionId!;
-            var all = versionEvents[vid];
-            var filtered = all.Where(e => (!displayMinScore.HasValue || e.PeakScore >= displayMinScore.Value)
-                && (string.IsNullOrEmpty(reviewStatus) || reviewStatus == "all" || e.ReviewStatus == reviewStatus)).ToList();
-            var conf = all.Count(e => e.ReviewStatus == "confirmed");
-            var excl = all.Count(e => e.ReviewStatus == "excluded");
-            var v = versions[vid] with
-            {
-                ConfirmedCount = conf,
-                ExcludedCount = excl,
-                ConfirmedDensityPerMinute = vDensity(conf, versions[vid].ValidCoverageMinutes),
-            };
-            var paged = filtered.Skip((page - 1) * pageSize).Take(pageSize).ToList();
-            return Task.FromResult(new SpikeNet2CandidatePageResponse(v, displayMinScore, all.Count, filtered.Count, page, pageSize, paged));
-        }
-
-        private static double? vDensity(int count, double? mins) => mins is > 0 ? count / mins.Value : null;
-
-        public Task<SpikeNet2ReviewRevisionDto> PatchSpikeNet2ReviewAsync(string recordingId, string eventId, SpikeNet2ReviewPatchRequest request, CancellationToken ct = default)
-        {
-            PatchCalls++;
-            foreach (var list in versionEvents.Values)
-            {
-                var idx = list.FindIndex(e => e.EventId == eventId);
-                if (idx < 0) continue;
-                var cur = list[idx];
-                var next = cur with { ReviewStatus = request.Status, ReviewRevision = request.ExpectedRevision + 1, Note = request.Note };
-                list[idx] = next;
-                return Task.FromResult(new SpikeNet2ReviewRevisionDto(eventId, next.ReviewRevision, next.ReviewStatus, next.Note, "2026-12-28T00:10:00Z"));
-            }
-            throw new InvalidOperationException("event not found");
-        }
-
-        public Task<SpikeNet2MarkerWriteResultDto> WriteSpikeNet2EventMarkerAsync(string recordingId, string eventId, CancellationToken ct = default)
-        {
-            MarkerCalls++;
-            var key = $"{recordingId}:{eventId}";
-            var dedup = !markerKeys.Add(key);
-            return Task.FromResult(new SpikeNet2MarkerWriteResultDto(dedup, "marker_1", 10.75, "SpikeNet2 IED (confirmed)"));
-        }
-
-        public Task<SpikeNet2ExportResponse> ExportSpikeNet2JsonAsync(
-            string recordingId, string runId, string? versionId = null, double? displayMinScore = null, bool includeFreeNotes = false, CancellationToken ct = default)
-        {
-            ExportJsonCalls++;
-            var vid = versionId ?? latestVersionId!;
-            var all = versionEvents[vid];
-            var items = all.Where(e => !displayMinScore.HasValue || e.PeakScore >= displayMinScore.Value)
-                .Select(e => includeFreeNotes ? e : e with { Note = null }).ToList();
-            var meta = new SpikeNet2ExportMetadataDto(
-                recordingId, runId, vid, "spikenet2-ied-input-v1", "1.0.0", new string('a', 64), "inf-key-1",
-                "spikenet2-quality-v1", 0.5, 0.5, displayMinScore, "s", 120.0, 2.0,
-                new Dictionary<string, int> { ["gap_or_unavailable"] = 10 }, includeFreeNotes, false);
-            return Task.FromResult(new SpikeNet2ExportResponse(meta, all.Count, items.Count,
-                all.Count(e => e.ReviewStatus == "confirmed"), all.Count(e => e.ReviewStatus == "excluded"), items));
-        }
-
-        public Task<string> ExportSpikeNet2CsvAsync(
-            string recordingId, string runId, string? versionId = null, double? displayMinScore = null, bool includeFreeNotes = false, CancellationToken ct = default)
-        {
-            ExportCsvCalls++;
-            return Task.FromResult($"# include_free_notes,{includeFreeNotes.ToString().ToLowerInvariant()}\r\nevent_id,peak_score\r\nevt_1,0.920\r\n");
-        }
-    }
-
     [Fact]
     public async Task IndependentEndToEndFlow_CompletesWithZeroExtensionCalls()
     {
@@ -244,6 +59,7 @@ public sealed class ReviewSpikeNet2IedTests
         Assert.Contains("已去重", vm.LastActionMessage);
 
         // Display threshold filter preserves total_candidates.
+        Assert.Equal(0, vm.DisplayMinScore);
         vm.DisplayMinScore = 0.85;
         await vm.ApplyDisplayFilterAsync();
         Assert.Equal(2, vm.TotalCandidatesCount);
@@ -251,7 +67,15 @@ public sealed class ReviewSpikeNet2IedTests
 
         // Rebuild creates new version without starting new run.
         var runsBefore = client.StartRunCalls;
+        vm.SelectedStatusFilterOption = vm.StatusFilterOptions[2];
+        vm.RebuildThresholdText = "0.10";
+        vm.SelectWindowScoresTabCommand.Execute(null);
         await vm.RebuildCandidatesAsync();
+        Assert.Equal(0.10, vm.GenerationThreshold);
+        Assert.Equal(0, vm.DisplayMinScore);
+        Assert.Equal("all", vm.ReviewStatusFilter);
+        Assert.True(vm.IsCandidatesTabActive);
+        Assert.Equal(0.1085, Assert.Single(vm.Candidates).PeakScore);
         Assert.Equal(runsBefore, client.StartRunCalls);
         Assert.Equal(1, client.RebuildCalls);
 
@@ -405,5 +229,82 @@ public sealed class ReviewSpikeNet2IedTests
         Assert.Contains("阈值 0.50", vm.TrendChartTitleText);
         Assert.Contains("候选放电事件", vm.CandidatesSectionTitleText);
         Assert.StartsWith("SpikeNet2", vm.ModelVersionChipText);
+    }
+
+    [Fact]
+    public void ReviewTimeViewportZoom_ZoomsPansAndResetsCleanly()
+    {
+        var zoom = new ReviewTimeViewportZoom();
+        Assert.False(zoom.IsZoomed);
+        Assert.Equal((0.0, 120.0), zoom.EffectiveRange(0.0, 120.0));
+
+        // Zoom in around midpoint (0.5)
+        Assert.True(zoom.ZoomAt(0.0, 120.0, 0.5, 0.5, 2.0));
+        Assert.True(zoom.IsZoomed);
+        var (s1, e1) = zoom.EffectiveRange(0.0, 120.0);
+        Assert.Equal(60.0, e1 - s1, 6);
+        Assert.Equal(60.0, 0.5 * (s1 + e1), 6);
+
+        // Pan clamps to full bounds
+        Assert.True(zoom.PanFrom(0.0, 120.0, s1, e1, 5.0));
+        Assert.Equal((0.0, 60.0), zoom.EffectiveRange(0.0, 120.0));
+        Assert.True(zoom.PanFrom(0.0, 120.0, 0.0, 60.0, -5.0));
+        Assert.Equal((60.0, 120.0), zoom.EffectiveRange(0.0, 120.0));
+
+        // Zooming out past full range automatically resets
+        Assert.True(zoom.ZoomAt(0.0, 120.0, 0.5, 4.0, 2.0));
+        Assert.False(zoom.IsZoomed);
+        Assert.Equal((0.0, 120.0), zoom.EffectiveRange(0.0, 120.0));
+    }
+
+    [Fact]
+    public void ScoreChartControl_WithViewportOverlayAndResetZoom_MeasuresWithoutThrowing()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var ctrl = new SpikeNet2ScoreChartControl
+                {
+                    Scores =
+                    [
+                        new(0, 0.0, 1.0, 0, 250, 0.15, true, null, 0),
+                        new(1, 1.0, 2.0, 250, 500, 0.72, true, null, 0),
+                    ],
+                    TotalDurationSeconds = 2.0,
+                    CursorSeconds = 0.5,
+                    Threshold = 0.5,
+                };
+                ctrl.Measure(new Size(360, 180));
+                ctrl.Arrange(new Rect(0, 0, 360, 180));
+                ctrl.ResetZoom();
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
+    }
+
+    [Fact]
+    public void SettingsDialog_InstantiatesWithoutMissingResources()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var vm = new SpikeNet2ReviewViewModel();
+                var dialog = new SpikeNet2SettingsDialog(vm);
+                dialog.Close();
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(failure);
     }
 }

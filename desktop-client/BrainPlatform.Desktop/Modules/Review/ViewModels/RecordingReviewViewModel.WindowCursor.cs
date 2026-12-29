@@ -256,6 +256,10 @@ public sealed partial class RecordingReviewViewModel
         if (slot.IsSleepStaging)
         {
             UpdateSleepStagingCursor(PositionSeconds);
+            return;
+        }
+        if (slot.IsSpikeNet2Ied)
+        {
             UpdateSpikeNet2Cursor(PositionSeconds);
             return;
         }

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
+using BrainPlatform.Desktop.Modules.Review.Controls;
 
 namespace BrainPlatform.Desktop.Modules.Review.Views;
 
@@ -120,10 +121,16 @@ public sealed partial class HypnogramChartControl
 
         var pos = e.GetPosition(this);
         var frac = Math.Clamp((pos.X - MarginLeft) / plotW, 0, 1);
-        var anchor = curStart + frac * curSpan;
-        var newStart = Math.Clamp(anchor - frac * newSpan, 0, total - newSpan);
+        var (newStart, newEnd, zoomed) = ReviewTimeViewportZoom.ComputeZoomedRange(
+            0, total, curStart, curEnd, frac, factor, MinSpanSeconds);
+        if (!zoomed)
+        {
+            SetOverview();
+            e.Handled = true;
+            return;
+        }
         viewStartSeconds = newStart;
-        viewEndSeconds = newStart + newSpan;
+        viewEndSeconds = newEnd;
         isZoomed = true;
         activeZoomPresetMinutes = null;
         NotifyViewport();
@@ -166,11 +173,10 @@ public sealed partial class HypnogramChartControl
             {
                 hasDragged = true;
                 var total = TotalDurationSeconds();
-                var span = dragStartViewEnd - dragStartViewStart;
-                var dt = -(dx / plotW) * span;
-                var newStart = Math.Clamp(dragStartViewStart + dt, 0, Math.Max(0, total - span));
+                var (newStart, newEnd) = ReviewTimeViewportZoom.ComputePannedRange(
+                    0, total, dragStartViewStart, dragStartViewEnd, dx / plotW);
                 viewStartSeconds = newStart;
-                viewEndSeconds = newStart + span;
+                viewEndSeconds = newEnd;
                 ClearHover();
                 NotifyViewport();
                 InvalidateVisual();

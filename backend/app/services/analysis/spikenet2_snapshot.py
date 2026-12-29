@@ -11,6 +11,7 @@ from app.scientific.contracts.execution_snapshot import (
 )
 from app.scientific.contracts.spikenet2_ied import (
     SPIKENET2_MODEL_SFREQ_HZ,
+    SPIKENET2_FILTERED_CONTRACT,
     SPIKENET2_MONO_19_CHANNELS,
 )
 from app.services.analysis.execution_snapshot_builder import build_execution_snapshot
@@ -32,9 +33,13 @@ def build_spikenet2_execution_snapshot(run_dict: dict[str, Any]) -> dict[str, An
     excluded_reasons = run_dict.get("excluded_reasons") or {}
     reasons_text = "、".join(f"{k}:{v}" for k, v in excluded_reasons.items()) if isinstance(excluded_reasons, dict) and excluded_reasons else "无"
 
+    steps = ()
+    if run_dict.get("contract_version") == SPIKENET2_FILTERED_CONTRACT:
+        steps = ("原采样率零相位 0.5–70 Hz 四阶 Butterworth 带通 + 50 Hz 陷波 (Q=30)，断点两侧保护 10 秒",)
     sig = extract_signal_processing(
         pipeline_mode_override="fixed_model_preprocessing",
         applied_steps_override=(
+            *steps,
             "128 Hz 有理数重采样",
             "19→37 导双极+CAR 组合",
             "20–2000 µV 极值抑制",
@@ -48,7 +53,11 @@ def build_spikenet2_execution_snapshot(run_dict: dict[str, Any]) -> dict[str, An
     )
 
     onnx_sha = str(run_dict.get("onnx_sha256") or "")
+    is_filtered = run_dict.get("contract_version") == SPIKENET2_FILTERED_CONTRACT
+    filter_label = "已开启 (0.5–70 Hz + 50 Hz 陷波)" if is_filtered else "关闭（原始宽带）"
     params = [
+        SnapshotParamItem("run_id", "扫描运行 ID", str(run_dict.get("run_id") or "—")),
+        SnapshotParamItem("bandpass_notch", "专用滤波", filter_label),
         SnapshotParamItem("model_version", "模型版本", str(run_dict.get("model_version") or "—")),
         SnapshotParamItem("contract_version", "输入契约", str(run_dict.get("contract_version") or "—")),
         SnapshotParamItem("onnx_sha256", "ONNX 校验", f"{onnx_sha[:12]}…" if len(onnx_sha) >= 12 else (onnx_sha or "—")),
@@ -94,7 +103,7 @@ def build_spikenet2_execution_snapshot(run_dict: dict[str, Any]) -> dict[str, An
         algorithm_params=params,
         pipeline_kind="independent_fixed_pipeline",
         dependency_scope=independent_fixed_scope(
-            "SpikeNet2 直接读取原始物理信号并在模型内部固定构建 37×128 输入，不受前端导联、滤波、坏导/坏段或 ICA 设置影响。"
+            "SpikeNet2 独立读取原始物理信号，排除不可用区间及坏段，不使用显示导联、显示滤波或 ICA。"
         ),
         input_unit="µV (内部转换)",
         scope_kind="full_run" if (req_start is None and req_end is None) else "interval",

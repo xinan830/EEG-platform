@@ -12,6 +12,7 @@ public partial class SpikeNet2ReviewAnalysisPanel : UserControl
     {
         InitializeComponent();
         ScoreChart.SeekRequested += OnScoreChartSeekRequested;
+        ScoreChart.ViewportChanged += OnScoreChartViewportChanged;
     }
 
     private SpikeNet2ReviewViewModel? ResolveViewModel() =>
@@ -19,6 +20,16 @@ public partial class SpikeNet2ReviewAnalysisPanel : UserControl
 
     private void OnScoreChartSeekRequested(double seconds) =>
         ResolveViewModel()?.SeekToTimeRequested?.Invoke(seconds);
+
+    private void OnScoreChartViewportChanged(bool isZoomed, string rangeLabel)
+    {
+        ZoomStatusPanel.Visibility = isZoomed ? Visibility.Visible : Visibility.Collapsed;
+        ZoomRangeText.Text = rangeLabel;
+    }
+
+    private void OnResetZoomClick(object sender, RoutedEventArgs e) =>
+        ScoreChart.ResetZoom();
+
 
     private void OnSettingsButtonClick(object sender, RoutedEventArgs e)
     {

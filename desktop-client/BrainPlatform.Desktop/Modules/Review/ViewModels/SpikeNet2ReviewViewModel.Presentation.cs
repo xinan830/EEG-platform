@@ -47,8 +47,9 @@ public sealed partial class SpikeNet2ReviewViewModel
 
     public ICommand SetFullRangeCommand => setFullRangeCommand ??= new RelayCommand(() =>
     {
-        ScanStartSecondsText = string.Empty;
-        ScanEndSecondsText = string.Empty;
+        if (TotalDurationSeconds <= 0) return;
+        ScanStartSecondsText = "0";
+        ScanEndSecondsText = TotalDurationSeconds.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
     });
 
     public ICommand SeekSelectedCommand => seekSelectedCommand ??= new RelayCommand(() =>
@@ -70,12 +71,6 @@ public sealed partial class SpikeNet2ReviewViewModel
     {
         SelectedWindowScoreRow = null;
     });
-
-    public string RebuildMaxSuppressedText
-    {
-        get => rebuildMaxSuppressedText;
-        set => SetProperty(ref rebuildMaxSuppressedText, value);
-    }
 
     public void ViewCandidate(SpikeNet2CandidateEventDto item)
     {
@@ -196,7 +191,9 @@ public sealed partial class SpikeNet2ReviewViewModel
     // Compact status strip
     public bool IsModelReady => scanGrid?.Model.Available == true;
     public string ModelReadyShortText => scanGrid is null ? "检查中" : (IsModelReady ? "模型就绪" : "模型不可用");
-    public string ChannelMappingShortText => scanGrid is { } g ? $"{g.MappedSourceChannels.Count}/19 导" : "—";
+    private bool AssumeSharedReference => scanGrid?.Issues.Any(i => i.Code == "SPIKENET2_CONFIRM_REFERENCE") == true;
+    public string ChannelMappingShortText => scanGrid is { } g
+        ? $"{g.MappedSourceChannels.Count}/19 导" + (AssumeSharedReference ? " · 假设共同参考" : "") : "—";
     public string FixedSfreqShortText => scanGrid is { FixedSfreqHz: > 0 } g ? $"{g.FixedSfreqHz} Hz" : "128 Hz";
     public string DurationShortText => TotalDurationSeconds <= 0
         ? "—"
@@ -214,8 +211,20 @@ public sealed partial class SpikeNet2ReviewViewModel
     public bool IsIdleNoResult => !HasCompletedRun && !IsScanning;
     public bool IsAllWindowsInvalid => HasCompletedRun && ValidWindowCount == 0;
     public bool IsWorkbenchVisible => HasCompletedRun && ValidWindowCount > 0;
-    public string ScanRangeLabel => string.IsNullOrWhiteSpace(ScanStartSecondsText) && string.IsNullOrWhiteSpace(ScanEndSecondsText)
-        ? "扫描全段" : $"扫描 {ReadScanRange().Start ?? 0:0.###} – {ReadScanRange().End ?? TotalDurationSeconds:0.###} s";
+    public string ScanRangeLabel
+    {
+        get
+        {
+            var (start, end, error) = ReadScanRange();
+            if (TotalDurationSeconds <= 0) return "等待录音信息";
+            if (error.Length > 0) return "区间无效";
+            var from = start ?? 0;
+            var to = end ?? TotalDurationSeconds;
+            return from == 0 && to == TotalDurationSeconds
+                ? $"全段 · {to:0.######} 秒"
+                : $"{from:0.######} – {to:0.######} 秒";
+        }
+    }
     public bool IsListFilteredEmpty => HasCandidates && FilteredCandidatesCount == 0;
     public string ResultIntervalText => WindowScores.Count == 0 ? "评分数据不可用"
         : $"评分区间   {WindowScores[0].StartSeconds:0.##} – {WindowScores[^1].EndSeconds:0.##} s";
@@ -232,7 +241,11 @@ public sealed partial class SpikeNet2ReviewViewModel
     public string EmptyCandidatesSubtitleText => $"最高评分 {MaxWindowScoreText}，生成阈值 {GenerationThreshold:F2}";
 
     // Mockup-aligned clean labels
-    public string ModelVersionChipText => scanGrid?.Model.ModelVersion is { Length: > 0 } v ? $"SpikeNet2 v{v}" : "SpikeNet2";
+    private static bool IsFiltered(SpikeNet2RunResponse? run) =>
+        run?.ContractVersion?.EndsWith("-bp0.5-70-notch50-v1", StringComparison.Ordinal) == true;
+    public string ModelVersionChipText =>
+        (scanGrid?.Model.ModelVersion is { Length: > 0 } v ? $"SpikeNet2 v{v}" : "SpikeNet2")
+        + (IsFiltered(CurrentRun) ? " · 0.5–70 Hz + 50 Hz 陷波" : "");
     public string TrendChartTitleText => $"模型评分趋势 (阈值 {GenerationThreshold:F2})";
     public string CandidatesSectionTitleText => $"候选放电事件 (共 {TotalCandidatesCount} 个)";
     public string ActiveSectionTitleText => ActiveResultTabIndex switch
@@ -323,15 +336,14 @@ public sealed partial class SpikeNet2ReviewViewModel
         TotalDurationSeconds = elig.DurationSeconds;
         scanGrid = elig;
         UpdateScanRange();
-        NeedsReference = elig.Issues.Any(i => i.Code == "SPIKENET2_CONFIRM_REFERENCE");
-        IsEligible = elig.IsEligible || (NeedsReference && elig.Issues.Count == 1 && elig.Model.Available);
+        IsEligible = elig.IsEligible || (AssumeSharedReference && elig.Issues.Count == 1 && elig.Model.Available);
         RaiseActionStates();
         ModelBadgeText = elig.Model.Available ? $"模型就绪 ({elig.Model.ModelVersion})" : $"模型不可用 ({elig.Model.Code})";
         EligibilityIssues.Clear();
         foreach (var issue in elig.Issues.Where(i => i.Code != "SPIKENET2_CONFIRM_REFERENCE"))
             EligibilityIssues.Add($"{issue.Code}: {issue.Message}");
         if (!elig.Model.Available) EligibilityIssues.Add($"{elig.Model.Code}: {elig.Model.Message}");
-        var status = !IsEligible ? "请查看下方阻断原因" : NeedsReference ? "原始标签未注明采集参考" : "可扫描";
+        var status = !IsEligible ? "请查看下方阻断原因" : AssumeSharedReference ? "标签未注明参考，按共同参考假设处理" : "可扫描";
         EligibilityStatusText = $"时长 {elig.DurationSeconds:0.######} s · 原始 {elig.SourceSfreqHz:0.##} Hz · 已映射 {elig.MappedSourceChannels.Count} 导 · {status}";
         RaisePresentationStateChanged();
     }
@@ -379,5 +391,6 @@ public sealed partial class SpikeNet2ReviewViewModel
         RaisePropertyChanged(nameof(BottomStatusText));
         RaisePropertyChanged(nameof(CompactPageText));
         RaisePropertyChanged(nameof(ShowPagination));
+        RaiseOptionStateChanged();
     }
 }

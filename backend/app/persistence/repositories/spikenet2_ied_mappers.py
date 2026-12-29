@@ -64,6 +64,7 @@ def row_to_version(row: sqlite3.Row, confirmed_count: int = 0, excluded_count: i
         "candidate_count": cand_count,
         "confirmed_count": confirmed_count,
         "excluded_count": excluded_count,
+        "valid_coverage_s": float(row["valid_coverage_s"]),
         "valid_coverage_min": float(valid_min) if valid_min is not None else None,
         "candidate_density_per_min": cand_density,
         "confirmed_density_per_min": conf_density,

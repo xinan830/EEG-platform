@@ -14,17 +14,15 @@ public partial class SpikeNet2SettingsDialog : Window
     {
         this.viewModel = viewModel;
         InitializeComponent();
+        MaxHeight = Math.Min(MaxHeight, SystemParameters.WorkArea.Height - 24);
         DataContext = viewModel;
     }
 
     private void OnStartScanClick(object sender, RoutedEventArgs e)
     {
-        if (viewModel.StartScanCommand.CanExecute(null))
-        {
-            viewModel.StartScanCommand.Execute(null);
-            DialogResult = true;
-            Close();
-        }
+        if (!viewModel.CanRequestScan || !viewModel.StartScanCommand.CanExecute(null)) return;
+        viewModel.StartScanCommand.Execute(null);
+        DialogResult = true;
     }
 
     private async void OnExportCsvClick(object sender, RoutedEventArgs e) => await ExportAsync(true);
@@ -53,5 +51,4 @@ public partial class SpikeNet2SettingsDialog : Window
         }
     }
 
-    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 }

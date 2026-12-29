@@ -64,6 +64,7 @@ public sealed partial class RecordingReviewViewModel
         ReviewAnalysisCardViewModel slot, CancellationToken externalToken = default)
     {
         if (slot.IsClosed || slot.AlgorithmId != SpikeNet2IedPanelId) return;
+        SpikeNet2Analysis.SetCursorSeconds(PositionSeconds);
         SyncSpikeNet2ViewerContrast();
         if (analysisAlgorithmClient is not ISpikeNet2IedClient client)
         {

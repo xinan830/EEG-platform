@@ -66,6 +66,31 @@ def _group_windows_by_chunk(
     return chunks
 
 
+def collect_bad_marker_intervals(event_markers: Any, recording_id: str) -> list[tuple[float, float]]:
+    """Collect persisted bad-segment marker intervals for a recording."""
+    if event_markers is None:
+        return []
+    intervals: list[tuple[float, float]] = []
+    for marker in event_markers.list_markers(recording_id):
+        label = marker["label"].strip().casefold()
+        duration = float(marker.get("duration_s") or 0)
+        if duration > 0 and (label in {"bad", "坏段"} or label.startswith("bad_")):
+            start = float(marker["time_s"])
+            intervals.append((start, start + duration))
+    return intervals
+
+
+def _validate_batch_scores(raw_scores: Any, expected_count: int) -> np.ndarray:
+    arr = np.asarray(raw_scores, dtype=np.float64).reshape(-1)
+    if arr.shape != (expected_count,):
+        raise RuntimeError(f"模型输出数量异常：期望 {expected_count}，实际 {arr.shape[0]}。")
+    if not np.all(np.isfinite(arr)):
+        raise RuntimeError("模型输出包含非有限值（NaN/Inf），已终止任务。")
+    if expected_count > 0 and (float(arr.min()) < 0.0 or float(arr.max()) > 1.0):
+        raise RuntimeError("模型输出越界（不在 [0, 1] 范围内），已终止任务。")
+    return arr
+
+
 def _mark_interval_false(mask: np.ndarray, origin: int, start_sample: int, end_sample: int) -> None:
     lo = max(0, start_sample - origin)
     hi = min(len(mask), end_sample - origin)
@@ -87,12 +112,13 @@ def execute_spikenet2_scan(
     cancel_event: Event,
     is_epoch_valid: Callable[[], bool],
     on_progress: Callable[[float], None],
+    bandpass_notch: bool = False,
 ) -> tuple[list[SpikeNet2ScoredWindow], dict[str, int], float] | None:
     """Scan all planned windows in aligned chunks; returns ``None`` if cancelled/invalidated."""
     if not windows:
         return [], {}, 0.0
 
-    margin = resample_filter_margin_raw_samples(sfreq_hz)
+    margin = resample_filter_margin_raw_samples(sfreq_hz, bandpass_notch=bandpass_notch)
     chunks = _group_windows_by_chunk(windows, chunk_duration_s)
     scored_windows: list[SpikeNet2ScoredWindow] = []
     excluded_reasons: Counter[str] = Counter()
@@ -133,6 +159,7 @@ def execute_spikenet2_scan(
             seg_uv = volts_to_microvolts_once(seg_volts)
             seg_windows = extract_aligned_128hz_windows_from_clean_run(
                 seg_uv,
+                bandpass_notch=bandpass_notch,
                 run_raw_start=read_lo + r_start,
                 sfreq_hz=sfreq_hz,
                 target_windows=chunk_wins,
@@ -205,8 +232,9 @@ def execute_spikenet2_scan(
             if cancel_event.is_set() or not is_epoch_valid():
                 return None
             batch_arr = np.stack(pending_tensors[offset:offset + step], axis=0).astype(np.float32, copy=False)
-            scores = engine.predict_batch(batch_arr)
-            for (win, supp_cnt, low_mask, high_mask), sc in zip(pending_meta[offset:offset + step], scores):
+            batch_meta = pending_meta[offset:offset + step]
+            scores = _validate_batch_scores(engine.predict_batch(batch_arr), len(batch_meta))
+            for (win, supp_cnt, low_mask, high_mask), sc in zip(batch_meta, scores):
                 chunk_scored[win.window_index] = SpikeNet2ScoredWindow(
                     window_index=win.window_index,
                     start_s=win.start_s,
@@ -239,6 +267,7 @@ def build_candidate_events_payload(
     generation_threshold: float,
     merge_gap_s: float,
     max_suppressed_channels: int,
+    split_peaks: bool = False,
 ) -> tuple[list[dict[str, Any]], float, float | None, str]:
     """Convert raw window scores into repository-ready event dicts + coverage."""
     cands, valid_s, valid_min, _ = generate_spikenet2_candidates(
@@ -246,6 +275,7 @@ def build_candidate_events_payload(
         generation_threshold=generation_threshold,
         merge_gap_s=merge_gap_s,
         max_suppressed_channels=max_suppressed_channels,
+        split_peaks=split_peaks,
     )
     events = [
         {
@@ -258,4 +288,5 @@ def build_candidate_events_payload(
         }
         for c in cands
     ]
-    return events, valid_s, valid_min, SPIKENET2_CANDIDATE_RULES_VERSION
+    rules = "spikenet2-peaks-v1" if split_peaks else SPIKENET2_CANDIDATE_RULES_VERSION
+    return events, valid_s, valid_min, rules

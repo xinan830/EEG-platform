@@ -12,7 +12,7 @@ import math
 from typing import Sequence
 
 import numpy as np
-from scipy.signal import resample_poly
+from scipy.signal import butter, iirnotch, resample_poly, sosfiltfilt, tf2sos
 
 from app.scientific.contracts.spikenet2_ied import (
     SPIKENET2_MODEL_SFREQ_HZ,
@@ -23,6 +23,8 @@ from app.scientific.contracts.spikenet2_ied import (
 MIN_SPIKENET2_SOURCE_SFREQ_HZ = float(SPIKENET2_MODEL_SFREQ_HZ)
 _MAX_RATIO_TERM = 1000
 _KAISER_HALF_TAP_FACTOR = 10
+_FILTER_CONTEXT_S = 20
+_GAP_GUARD_S = 10
 
 
 def resolve_spikenet2_resample_ratio(sfreq_hz: float) -> tuple[int, int]:
@@ -53,9 +55,13 @@ def resample_filter_half_raw_samples(sfreq_hz: float) -> int:
     return int(math.ceil(_KAISER_HALF_TAP_FACTOR * max(up, down) / up))
 
 
-def resample_filter_margin_raw_samples(sfreq_hz: float) -> int:
+def resample_filter_margin_raw_samples(sfreq_hz: float, *, bandpass_notch: bool = False) -> int:
     """Context margin (raw samples) to read on each side of a chunk, aligned to ``down``."""
     up, down = resolve_spikenet2_resample_ratio(sfreq_hz)
+    if bandpass_notch:
+        if sfreq_hz <= 140:
+            raise ValueError("0.5–70 Hz 带通需要原始采样率高于 140 Hz。")
+        return math.ceil(_FILTER_CONTEXT_S * sfreq_hz / down) * down
     if up == 1 and down == 1:
         return 0
     half_raw = resample_filter_half_raw_samples(sfreq_hz)
@@ -72,6 +78,7 @@ def extract_aligned_128hz_windows_from_clean_run(
     target_windows: Sequence[SpikeNet2GridWindow],
     touches_recording_start: bool,
     touches_recording_end: bool,
+    bandpass_notch: bool = False,
 ) -> dict[int, np.ndarray]:
     """Extract globally aligned (19, 128) µV windows from one contiguous clean segment.
 
@@ -85,6 +92,8 @@ def extract_aligned_128hz_windows_from_clean_run(
         return {}
     run_raw_end = run_raw_start + run_len
     up, down = resolve_spikenet2_resample_ratio(sfreq_hz)
+    if bandpass_notch and sfreq_hz <= 140:
+        raise ValueError("0.5–70 Hz 带通需要原始采样率高于 140 Hz。")
 
     if up == 1 and down == 1:
         extracted: dict[int, np.ndarray] = {}
@@ -100,8 +109,9 @@ def extract_aligned_128hz_windows_from_clean_run(
         return {}
     anchor_grid = (anchor_raw // down) * up
     # Align by padding before the clean run, never discard real samples near a gap.
-    segment = np.pad(raw_19_uv, ((0, 0), (run_raw_start - anchor_raw, 0)), mode="edge")
     half_raw = resample_filter_half_raw_samples(sfreq_hz)
+    if bandpass_notch:
+        half_raw += math.ceil(_GAP_GUARD_S * sfreq_hz)
     left_valid_raw = run_raw_start if touches_recording_start else run_raw_start + half_raw
     right_valid_raw = run_raw_end if touches_recording_end else run_raw_end - half_raw
     if right_valid_raw <= left_valid_raw:
@@ -116,6 +126,14 @@ def extract_aligned_128hz_windows_from_clean_run(
     if not eligible:
         return {}
 
+    if bandpass_notch:
+        # Native-rate µV, zero-phase on each clean run before phase padding.
+        # Odd reflection at file ends; never borrow context across gaps.
+        band = butter(4, [0.5, 70.0], btype="bandpass", fs=sfreq_hz, output="sos")
+        notch = tf2sos(*iirnotch(50.0, Q=30.0, fs=sfreq_hz))
+        raw_19_uv = sosfiltfilt(band, raw_19_uv, axis=-1, padtype="odd")
+        raw_19_uv = sosfiltfilt(notch, raw_19_uv, axis=-1, padtype="odd")
+    segment = np.pad(raw_19_uv, ((0, 0), (run_raw_start - anchor_raw, 0)), mode="edge")
     resampled = resample_poly(segment, up, down, axis=-1, padtype="edge")
     resampled_len = int(resampled.shape[1])
     extracted = {}

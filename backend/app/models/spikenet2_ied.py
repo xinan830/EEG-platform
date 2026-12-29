@@ -99,11 +99,14 @@ class SpikeNet2EligibilityResponse(BaseModel):
 
 
 class SpikeNet2CreateRunRequest(BaseModel):
-    """Only absolute time bounds and an explicit acquisition reference attestation."""
+    """Absolute time bounds, acquisition reference and optional fixed input filter."""
 
     model_config = ConfigDict(extra="forbid")
 
     shared_reference_confirmed: bool = Field(default=False, strict=True)
+    assume_shared_reference: bool = Field(default=False, strict=True)
+    split_peaks: bool = Field(default=False, strict=True)
+    bandpass_notch: bool = Field(default=False, strict=True)
     start_s: Optional[float] = Field(default=None, ge=0.0)
     end_s: Optional[float] = Field(default=None, gt=0.0)
 
@@ -162,6 +165,7 @@ class SpikeNet2WindowScoreDto(BaseModel):
 class SpikeNet2CreateCandidateVersionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    split_peaks: bool = Field(default=False, strict=True)
     generation_threshold: float = Field(ge=0.0, le=1.0)
     merge_gap_s: float = Field(ge=0.0, le=30.0)
     max_suppressed_channels: int = Field(default=36, ge=0, le=36)
@@ -228,6 +232,7 @@ class SpikeNet2ExportMetadataDto(BaseModel):
     recording_id: str
     run_id: str
     candidate_version_id: str
+    rules_version: str = SPIKENET2_CANDIDATE_RULES_VERSION
     contract_version: str
     model_version: str
     onnx_sha256: str
@@ -235,6 +240,7 @@ class SpikeNet2ExportMetadataDto(BaseModel):
     quality_mask_version: str
     generation_threshold: float
     merge_gap_s: float
+    max_suppressed_channels: int = Field(default=36, ge=0, le=36)
     display_min_score: Optional[float] = None
     time_unit: str = "s"
     valid_coverage_s: float

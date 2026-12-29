@@ -28,6 +28,7 @@ from app.models.spikenet2_ied import (
 from app.persistence.repositories.spikenet2_ied import SpikeNet2IedRepository
 from app.scientific.contracts.spikenet2_ied import (
     SPIKENET2_CONTRACT_VERSION,
+    SPIKENET2_FILTERED_CONTRACT,
     SPIKENET2_MODEL_SFREQ_HZ,
     SPIKENET2_QUALITY_RULES_VERSION,
     SPIKENET2_TRIAL_STEP_SAMPLES,
@@ -48,6 +49,7 @@ from app.scientific.primitives import (
 )
 from app.services.analysis.spikenet2_review_ops import (
     apply_review_patch,
+    reuse_scored_run,
     build_window_scores_page,
     export_candidate_version_payload,
     query_candidates_page_dto,
@@ -59,6 +61,7 @@ from app.services.analysis.spikenet2_scan_runner import (
     DEFAULT_MAX_SUPPRESSED_CHANNELS,
     DEFAULT_MERGE_GAP_S,
     build_candidate_events_payload,
+    collect_bad_marker_intervals,
     execute_spikenet2_scan,
 )
 from app.services.analysis.spikenet2_score_cache import SpikeNet2ScoreCache
@@ -196,7 +199,7 @@ class SpikeNet2IedService:
         recording, mapping, issues, model_status, sfreq, duration_s, view, annotations = self._inspect_eligibility_internal(
             recording_id, run_model_self_test=(self._engine_factory is None),
         )
-        if req.shared_reference_confirmed:
+        if req.shared_reference_confirmed or req.assume_shared_reference:
             issues = [i for i in issues if i.code != "SPIKENET2_CONFIRM_REFERENCE"]
         if issues or mapping is None:
             first = issues[0] if issues else SpikeNet2EligibilityIssue("SPIKENET2_INELIGIBLE", "录音不满足输入契约。")
@@ -213,17 +216,13 @@ class SpikeNet2IedService:
         if not windows:
             raise SpikeNet2DomainError("SPIKENET2_NO_COMPLETE_WINDOWS", "指定时间范围不足以形成任何完整的 1 秒 128 Hz 模型窗口。", 422)
 
-        rejects = [*annotations, *quality_rejection_intervals]
-        if self._event_markers is not None:
-            for marker in self._event_markers.list_markers(recording_id):
-                label = marker["label"].strip().casefold()
-                duration = float(marker.get("duration_s") or 0)
-                if duration > 0 and (label in {"bad", "坏段"} or label.startswith("bad_")):
-                    start = float(marker["time_s"])
-                    rejects.append((start, start + duration))
+        rejects = [*annotations, *quality_rejection_intervals, *collect_bad_marker_intervals(self._event_markers, recording_id)]
         sorted_rejects = sorted((float(s), float(e)) for s, e in rejects if e > s)
         model_version = model_status.model_version or ("injected-test-engine" if self._engine_factory else None)
         onnx_sha = model_status.onnx_sha256 or ("0" * 64 if self._engine_factory else None)
+        if req.bandpass_notch and sfreq <= 140:
+            raise SpikeNet2DomainError("SPIKENET2_FILTER_SFREQ", "专用滤波要求原始采样率高于 140 Hz。", 422)
+        contract = SPIKENET2_FILTERED_CONTRACT if req.bandpass_notch else SPIKENET2_CONTRACT_VERSION
         inference_key = sha256_json({
             "confirmed_reference": req.shared_reference_confirmed,
             "view": view, "resampling": "poly-edge-v2",
@@ -236,23 +235,20 @@ class SpikeNet2IedService:
             "unit_signature": "float64:V->uV:1e6", "quality_mask_version": quality_mask_version,
             "quality_rejection_intervals": sorted_rejects,
             "actual_start_sample": windows[0].raw_start_sample, "actual_end_sample": windows[-1].raw_end_sample,
-            "contract_version": SPIKENET2_CONTRACT_VERSION, "model_version": model_version,
+            "contract_version": contract, "model_version": model_version,
             "onnx_sha256": onnx_sha, "step_samples": self._step_samples,
         })
 
         with self._lock:
-            existing = self._repo.find_reusable_run(recording_id, inference_key)
+            existing = reuse_scored_run(self._repo, self._score_cache, recording_id, inference_key, req, SpikeNet2DomainError)
             if existing is not None:
-                if existing["status"] in {"queued", "running"} or (
-                    existing["status"] == "completed" and self._score_cache.has_cache(recording_id, existing["run_id"])
-                ):
-                    return SpikeNet2RunResponse.model_validate(existing)
+                return SpikeNet2RunResponse.model_validate({**existing, "execution_snapshot": build_spikenet2_execution_snapshot(existing)})
             run_id = f"ied_{uuid4().hex[:16]}"
             created = self._repo.create_run(
                 run_id=run_id, recording_id=recording_id, requested_start_s=req.start_s,
                 requested_end_s=req.end_s, actual_start_s=windows[0].start_s, actual_end_s=windows[-1].end_s,
                 actual_start_sample=windows[0].raw_start_sample, actual_end_sample=windows[-1].raw_end_sample,
-                inference_key=inference_key, contract_version=SPIKENET2_CONTRACT_VERSION,
+                inference_key=inference_key, contract_version=contract,
                 model_version=model_version, onnx_sha256=onnx_sha, quality_mask_version=quality_mask_version,
             )
             gen = self._generations.get(recording_id, 0)
@@ -262,6 +258,7 @@ class SpikeNet2IedService:
             self._executor.submit(
                 self._run_worker, recording, mapping, windows, sfreq, total_samples,
                 sorted_rejects, run_id, gen, cancel_event, view, model_status.manifest_sha256,
+                req.bandpass_notch, req.split_peaks,
             )
             return SpikeNet2RunResponse.model_validate(created)
 
@@ -273,6 +270,7 @@ class SpikeNet2IedService:
         self, recording: Any, mapping: SpikeNet2ChannelMapping, windows: tuple,
         sfreq: float, total_samples: int, rejects: list[tuple[float, float]],
         run_id: str, gen: int, cancel_event: Event, view: str | None, manifest_sha: str | None,
+        bandpass_notch: bool, split_peaks: bool,
     ) -> None:
         recording_id = recording.id
         try:
@@ -292,6 +290,7 @@ class SpikeNet2IedService:
                     sfreq_hz=sfreq, total_samples=total_samples, quality_rejection_intervals=rejects,
                     engine=engine, chunk_duration_s=self._chunk_duration_s, batch_size=self._batch_size,
                     cancel_event=cancel_event,
+                    bandpass_notch=bandpass_notch,
                     is_epoch_valid=lambda: self._is_epoch_valid(recording_id, gen),
                     on_progress=lambda p: self._repo.update_run_progress(run_id, status="running", progress=p),
                 )
@@ -305,6 +304,7 @@ class SpikeNet2IedService:
                 self._score_cache.write_atomic(recording_id, run_id, scored_windows)
                 events, cov_s, cov_min, rules_ver = build_candidate_events_payload(
                     scored_windows, generation_threshold=DEFAULT_GENERATION_THRESHOLD,
+                    split_peaks=split_peaks,
                     merge_gap_s=DEFAULT_MERGE_GAP_S, max_suppressed_channels=DEFAULT_MAX_SUPPRESSED_CHANNELS,
                 )
                 self._repo.create_candidate_version_with_events(
