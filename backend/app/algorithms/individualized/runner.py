@@ -8,9 +8,7 @@ from app.algorithm_runtime.contracts import (
 from app.algorithm_runtime.on_demand import DynamicWindowResult
 from app.algorithm_runtime.on_demand_planning import plan_policy_window
 from app.algorithm_runtime.parameter_schema import AlgorithmParameter, ParameterSchema
-from app.algorithms.iapf.compute import compute_iapf
-from app.algorithms.iapf.official import model_evidence
-from app.algorithms.iapf.runner import IapfAlgorithm
+from app.algorithms.iapf import IapfAlgorithm, compute_iapf, model_evidence
 from app.algorithms.spectral_snapshot import spectral_execution_snapshot
 from app.scientific.individualized_state import IndividualizedMetricState
 from app.scientific.quality import SpectralQualityGateError
@@ -75,7 +73,7 @@ class IndividualizedAlgorithm:
             if control:
                 control.check_cancelled()
             try:
-                spectrum, roi = IapfAlgorithm._load(inputs.payload, channel=config.channel,
+                spectrum, roi = IapfAlgorithm.load_roi_spectrum(inputs.payload, channel=config.channel,
                     start_s=(candidate - round(30 * sfreq)) / sfreq, window_s=round(30 * sfreq) / sfreq,
                     notch_hz=config.notch_hz)
                 result = compute_iapf(spectrum, channel=config.channel, include_diagnostics=False, roi_info=roi,

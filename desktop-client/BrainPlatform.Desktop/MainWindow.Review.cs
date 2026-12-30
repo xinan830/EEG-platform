@@ -113,7 +113,8 @@ public partial class MainWindow
                     reviewSessionWindow = null;
                     if (IsApplicationShuttingDown) return;
                     ShowProjectDetailView();
-                });
+                },
+                () => IsApplicationShuttingDown);
             reviewSessionWindow = openedWindow;
             openedWindow.Show();
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);

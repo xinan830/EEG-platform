@@ -71,7 +71,7 @@ def build_effective_evidence_v1(
         "effective_clean_duration_s": (
             round(float(effective_clean_duration_s), 6)
             if effective_clean_duration_s is not None
-            else round(max(0.0, float(effective_end_s) - float(effective_start_s)), 6)
+            else None
         ),
         "effective_sample_count": int(effective_sample_count) if effective_sample_count is not None else None,
         "effective_channels": channels_list,

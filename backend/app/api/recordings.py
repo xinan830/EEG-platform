@@ -2,7 +2,6 @@ from dataclasses import fields
 import json
 from typing import Optional
 
-import numpy as np
 from fastapi import APIRouter, File, Form, Query, Request, UploadFile, status
 from pydantic import TypeAdapter, ValidationError
 
@@ -16,6 +15,7 @@ from app.core.api_contract import error_response
 from app.services.recordings.recordings import RecordingService
 from app.services.recordings.recording_import import EdfBdfImportService, RecordingImportError
 from app.services.recordings.recording_access import RecordingAccessError
+from app.services.recordings.recording_samples import finite_values_or_none
 from app.api.recording_uploads import publish_upload, stage_upload
 from app.api.vepiset_import import router as vepiset_router
 from app.services.analysis.spectral_analysis import SpectralAnalysisService
@@ -170,7 +170,7 @@ def get_raw_samples(
                     or (end_sample - start_sample) * channel_count > MAX_RAW_SAMPLE_CELLS):
                 return error_response(request, 422, "SAMPLE_RANGE_INVALID", "样本范围无效或超过单次读取上限。")
             block = session.read_samples(start_sample, end_sample)
-        values = np.where(np.isfinite(block.values_v), block.values_v, None).astype(object).tolist()
+        values = finite_values_or_none(block.values_v)
         return RawSampleRangeResponse(
             recording_id=recording_id, start_sample=start_sample, end_sample=end_sample,
             sampling_rate_hz=block.sampling_rate_hz, channels=list(block.channel_names),

@@ -39,6 +39,8 @@ def _service(values, channels, formulas=None, status="available", arrays=None, a
         ),
     )
     result_service = SimpleNamespace(window_preview=lambda *_args, **_kwargs: preview)
+    run.channel_mapping = {"signal_source": {"signal_mode": "acquisition_montage",
+                                             **queue.recordings.analysis_signal_provenance(None)}}
     return TopomapService(result_service, queue)
 
 
@@ -539,3 +541,43 @@ def test_interpolation_preserves_exact_grid_samples_and_circular_boundary():
 
     assert grid.values[32][32] == 3.0
     assert grid.values[0][0] is None
+
+
+def test_topomap_signal_provenance_prefers_frozen_run_source_over_mutated_recording():
+    from types import SimpleNamespace
+
+    class RecordingStub:
+        def require_recording(self, rid):
+            return SimpleNamespace(id=rid, selected_montage_id="mutated-montage")
+
+        def analysis_signal_provenance(self, rec):
+            return {"signal_mode": "raw", "montage_id": rec.selected_montage_id, "map_positions": {}, "formulas": []}
+
+    run_queue = SimpleNamespace(recordings=RecordingStub())
+    service = TopomapService(None, run_queue)
+
+    frozen_run = SimpleNamespace(
+        recording_id="rec-1",
+        config={},
+        channel_mapping={
+            "signal_source": {
+                "signal_mode": "raw",
+                "montage_id": "frozen-montage",
+                "map_positions": {"Fz": {"status": "available", "x": 0.0, "y": -0.8}},
+                "formulas": [],
+            }
+        },
+    )
+    resolved = service._signal_provenance(frozen_run)
+    assert resolved["montage_id"] == "frozen-montage"
+    assert "legacy_unpinned_montage" not in resolved
+
+    legacy_run = SimpleNamespace(recording_id="rec-1", config={}, channel_mapping={})
+    assert service._signal_provenance(legacy_run) is None
+    legacy_run.scientific_version = legacy_run.implementation_version = "test"
+    legacy_run.config = {"algorithm_id": "rbp"}
+    legacy_run.result_summary = {"structured": {"channel_order": ["Fz", "Cz", "Pz"]}}
+    legacy_service = _service([0.1, 0.2, 0.3], ["Fz", "Cz", "Pz"])
+    legacy_service.run_queue.get = lambda _: legacy_run
+    result = legacy_service.build_rbp_window("legacy", cursor_s=5.0, field_ids=["rbp.relative.delta"])
+    assert result.failure["code"] == "TOPOMAP_SOURCE_UNPINNED"

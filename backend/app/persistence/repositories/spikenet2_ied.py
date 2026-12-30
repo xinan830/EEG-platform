@@ -48,7 +48,7 @@ class SpikeNet2IedRepository:
         requested_end_s: float | None, actual_start_s: float | None, actual_end_s: float | None,
         actual_start_sample: int | None, actual_end_sample: int | None, inference_key: str,
         contract_version: str, model_version: str | None, onnx_sha256: str | None,
-        quality_mask_version: str,
+        quality_mask_version: str, source_sha256: str | None, original_sfreq_hz: float,
     ) -> dict[str, Any]:
         now = utc_now()
         try:
@@ -59,11 +59,12 @@ class SpikeNet2IedRepository:
                         requested_start_s, requested_end_s, actual_start_s, actual_end_s,
                         actual_start_sample, actual_end_sample, inference_key,
                         contract_version, model_version, onnx_sha256, quality_mask_version,
-                        created_at, updated_at
-                    ) VALUES (?, ?, 'queued', 0.0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        source_sha256, original_sfreq_hz, created_at, updated_at
+                    ) VALUES (?, ?, 'queued', 0.0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (run_id, recording_id, requested_start_s, requested_end_s, actual_start_s,
                      actual_end_s, actual_start_sample, actual_end_sample, inference_key,
-                     contract_version, model_version, onnx_sha256, quality_mask_version, now, now),
+                     contract_version, model_version, onnx_sha256, quality_mask_version,
+                     source_sha256, original_sfreq_hz, now, now),
                 )
                 row = conn.execute("SELECT * FROM spikenet2_runs WHERE run_id = ?", (run_id,)).fetchone()
                 conn.commit()

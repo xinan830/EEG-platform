@@ -5,7 +5,6 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from app.core.api_contract import error_response
-from app.core.config import STORAGE_DIR
 from app.models.mri_registration import MappingResult, Registration
 from app.api.research_analysis_request import execute_request_owned_analysis
 from app.scientific.contracts.analysis_execution import ResearchAnalysisCancelled, ResearchAnalysisExecutionControl
@@ -14,23 +13,20 @@ from app.services.analysis.mri_registration_service import (
     MriRegistrationService,
     MriTemplateChangedError,
 )
-from app.services.analysis.mri_registration_store import MriRegistrationStore
 
 router = APIRouter()
 
 
-def _service(request: Request) -> MriRegistrationService:
-    existing = getattr(request.app.state, "mri_registration_service", None)
-    if existing is None:
-        existing = MriRegistrationService(MriRegistrationStore(STORAGE_DIR / "individual-source" / "registration"))
-        request.app.state.mri_registration_service = existing
-    return existing
+def _service(request: Request) -> MriRegistrationService | None:
+    return getattr(request.app.state, "mri_registration_service", None)
 
 
 @router.post("/api/source-localization/register-mri", response_model=MappingResult)
 async def register_mri(payload: Registration, request: Request):
-    control = ResearchAnalysisExecutionControl()
     service = _service(request)
+    if service is None:
+        return error_response(request, 503, "MRI_REGISTRATION_UNAVAILABLE", "MRI 配准服务未初始化。")
+    control = ResearchAnalysisExecutionControl()
     try:
         return await execute_request_owned_analysis(
             request, control, lambda: service.register(payload, control=control),

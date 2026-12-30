@@ -158,9 +158,9 @@ def build_playback_windows(
 
     bounded_start = min(start_s, duration_s)
     bounded_end = min(end_s, duration_s)
-    if bounded_end <= bounded_start:
-        return []
     epsilon = max(1e-9, step_s * 1e-9)
+    if bounded_end - bounded_start < minimum_window_s - epsilon:
+        return []
     windows: list[AnalysisWindow] = []
     # A catch-up request beginning at recording time zero must preserve every
     # available warm-up endpoint.  Returning only the final short range would
@@ -250,9 +250,9 @@ def latest_dynamic_analysis_frame_at_or_before(
     bounded_start = min(start_s, duration_s)
     bounded_end = min(end_s, duration_s)
     reached_end = min(cursor_s, bounded_end)
-    if reached_end <= bounded_start:
-        return None
     epsilon = max(1e-9, step_s * 1e-9)
+    if reached_end - bounded_start < minimum_window_s - epsilon:
+        return None
     candidates: list[AnalysisWindow] = []
 
     if bounded_start <= epsilon and allow_warmup:

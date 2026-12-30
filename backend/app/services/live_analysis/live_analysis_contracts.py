@@ -40,13 +40,23 @@ class LiveAnalysisEnvelope(BaseModel):
     failure: dict[str, JsonValue] | None = None
 
 
-class LiveAnalysisAlgorithm(Protocol):
+class LiveConfiguration(Protocol):
     algorithm_id: str
 
     def configure(
         self, source: LiveRecordingAccessSession, config: dict[str, JsonValue]
     ) -> tuple[BaseModel, LiveWindowPlan]: ...
 
+
+class SerialLiveAlgorithm(LiveConfiguration, Protocol):
+    requires_serial_frames: Literal[True]
+
+    def calculate_from_source(
+        self, source: LiveRecordingAccessSession, block: SampleBlock, config: BaseModel, session_first_sample: int
+    ) -> BaseModel: ...
+
+
+class WindowLiveAlgorithm(LiveConfiguration, Protocol):
     def calculate(
         self,
         session_id: str,
@@ -54,6 +64,9 @@ class LiveAnalysisAlgorithm(Protocol):
         config: BaseModel,
         session_first_sample: int,
     ) -> BaseModel: ...
+
+
+LiveAnalysisAlgorithm = WindowLiveAlgorithm | SerialLiveAlgorithm
 
 
 class LiveAnalysisAlgorithmRegistry:

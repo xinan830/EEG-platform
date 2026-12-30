@@ -127,6 +127,13 @@ public sealed class LocalRawRecordingReader : IAsyncDisposable
             (startSeconds + durationSeconds) * manifest.SamplingRateHz));
         var startCounter = Math.Clamp(requestedStartCounter, firstCounter, lastExclusive);
         var endCounter = Math.Clamp(requestedEndCounter, startCounter, lastExclusive);
+        return await ReadSampleRangeWindowAsync(startCounter, endCounter, startSeconds, durationSeconds, cancellationToken);
+    }
+
+    private async Task<RecordingReviewWindow> ReadSampleRangeWindowAsync(
+        long startCounter, long endCounter, double requestedStartSeconds,
+        double requestedDurationSeconds, CancellationToken cancellationToken)
+    {
         var segments = new List<RecordingReviewSegment>();
         List<double>? contiguousValues = null;
         long contiguousFirstCounter = 0;
@@ -199,12 +206,12 @@ public sealed class LocalRawRecordingReader : IAsyncDisposable
         }
 
         var actualStart = segments.Count == 0
-            ? startSeconds
+            ? requestedStartSeconds
             : ToRelativeSeconds(segments[0].FirstSampleCounter);
         var actualEnd = segments.Count == 0
-            ? Math.Min(startSeconds + durationSeconds, DurationSeconds)
+            ? Math.Min(requestedStartSeconds + requestedDurationSeconds, DurationSeconds)
             : ToRelativeSeconds(segments[^1].LastSampleCounter + 1L);
-        return new RecordingReviewWindow(startSeconds, actualStart, actualEnd, segments);
+        return new RecordingReviewWindow(requestedStartSeconds, actualStart, actualEnd, segments);
     }
 
     internal async Task<RecordingAccessReadResult> ReadSamplesAsync(
@@ -232,7 +239,9 @@ public sealed class LocalRawRecordingReader : IAsyncDisposable
         RecordingReviewWindow window;
         try
         {
-            window = await ReadWindowSecondsAsync(
+            window = await ReadSampleRangeWindowAsync(
+                actualStart,
+                actualEnd,
                 (actualStart - firstCounter) / (double)manifest.SamplingRateHz,
                 (actualEnd - actualStart) / (double)manifest.SamplingRateHz,
                 cancellationToken);

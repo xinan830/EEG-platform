@@ -6,6 +6,7 @@ from typing import Any
 
 from app.models.run import AnalysisRun
 from app.core.execution_snapshot_builder import build_run_execution_snapshot
+from app.core.execution_snapshot_extractors import normalize_reference_label
 from app.core.effective_evidence import build_effective_evidence_v1
 from app.algorithm_runtime.registry import AlgorithmRegistry
 from app.algorithm_runtime.offline_execution import OFFLINE_EXECUTION_CONTRACT_VERSION
@@ -155,8 +156,9 @@ def build_analysis_provenance(
         original_sfreq_hz=float(original_rate or effective_rate or 0.0),
         effective_sfreq_hz=float(effective_rate or 0.0),
         effective_channels=eff_channels,
-        selected_reference=str(evidence.get("analysis_reference", run.reference) or ""),
-        effective_reference=str(evidence.get("analysis_reference", run.reference) or ""),
+        effective_clean_duration_s=evidence.get("effective_clean_duration_s") if mode == "static" else None,
+        selected_reference=normalize_reference_label(evidence.get("analysis_reference", run.reference))[0],
+        effective_reference=normalize_reference_label(evidence.get("analysis_reference", run.reference))[0],
         preprocessing_identity=str(run.cache_key or run.config_sha256 or ""),
         low_hz=float(freq_info["low_hz"]) if "low_hz" in freq_info else None,
         high_hz=float(freq_info["high_hz"]) if "high_hz" in freq_info else None,

@@ -33,7 +33,7 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
 
     def _execute_frame(self, inputs: AlgorithmInputs, config: IapfConfig,
                        start_s: float, end_s: float) -> AlgorithmResult:
-        spectrum, roi_info = self._load(
+        spectrum, roi_info = self.load_roi_spectrum(
             inputs.payload, channel=inputs.channel, start_s=start_s,
             window_s=end_s - start_s, notch_hz=config.notch_hz,
         )
@@ -82,7 +82,7 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
         )
 
     @staticmethod
-    def _load(recording: Any, *, channel: str, start_s: float, window_s: float,
+    def load_roi_spectrum(recording: Any, *, channel: str, start_s: float, window_s: float,
               notch_hz: float | None) -> tuple[Any, dict[str, Any] | None]:
         low_hz, high_hz = ANALYSIS_CONTRACT["bandpass_hz"]
         if hasattr(recording, "load_posterior_roi_spectrum"):
@@ -99,7 +99,7 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
 
     def execute_static(self, inputs: AlgorithmInputs, config: IapfConfig) -> AlgorithmResult:
         duration = config.end_s - config.start_s
-        spectrum, roi_info = self._load(
+        spectrum, roi_info = self.load_roi_spectrum(
             inputs.payload, channel=inputs.channel, start_s=config.start_s,
             window_s=duration, notch_hz=config.notch_hz,
         )
@@ -126,7 +126,7 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
         )
         if (
             supports_strict_batch(inputs.payload, posterior=True)
-            and type(self)._load is IapfAlgorithm._load
+            and type(self).load_roi_spectrum is IapfAlgorithm.load_roi_spectrum
         ):
             sfreq = float(inputs.sfreq_hz)
             total_samples = int(round(inputs.duration_s * sfreq))
@@ -202,7 +202,7 @@ class IapfAlgorithm(ScalarDynamicWindowCapability):
             def execute_frame(frame: Any) -> AlgorithmResult:
                 requested_range = {"start_s": frame.window_start_s, "end_s": frame.window_end_s}
                 try:
-                    spectrum, roi_info = self._load(
+                    spectrum, roi_info = self.load_roi_spectrum(
                         inputs.payload, channel=inputs.channel,
                         start_s=frame.window_start_s, window_s=frame.actual_window_s,
                         notch_hz=config.notch_hz,

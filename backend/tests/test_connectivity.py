@@ -133,6 +133,22 @@ def test_connectivity_service_checks_whole_reference_before_preprocessing(monkey
     assert response.provenance["filter_phase"] == "zero_phase"
 
 
+def test_research_audit_rejects_only_selected_channels_in_complete_epochs():
+    from scripts.validate_research_recording import static_rejection_expected
+
+    baseline = dict(actual_start_s=1, sfreq_hz=250, epoch_count=2, epoch_s=2, channels=["F3", "F4"])
+
+    def reject(start, end, channels):
+        segment = dict(start_sample=start, end_sample=end, channels=channels)
+        return static_rejection_expected(dict(segments=[segment]), baseline)
+
+    assert reject(250, 251, ["f3"])
+    assert reject(1249, 1250, [])
+    assert not reject(249, 250, [])
+    assert not reject(1250, 1300, [])
+    assert not reject(250, 251, ["ECG"])
+
+
 def test_connectivity_service_rejects_preprocessed_artifact_intervals(monkeypatch):
     sfreq = 200.0
     channels = ("F3", "F4")

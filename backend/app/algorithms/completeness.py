@@ -157,6 +157,16 @@ def official_capability_report(repository_root: Path | None = None) -> dict[str,
             for item in paths.values()
         )
         report[manifest.algorithm_id] = {
+            "scientific_version": manifest.scientific_version,
+            "implementation": manifest.implementation_identity,
+            "modes": list(manifest.supported_modes),
+            "roles": list(manifest.required_channel_roles or []),
+            "input": manifest.signal_requirements.model_dump(mode="json"),
+            "input_fields": manifest.definition_persistence.inputs,
+            "window": manifest.dynamic_policy.model_dump(mode="json"),
+            "parameters": module.config_model.model_json_schema(),
+            "scientific_parameters": module.parameter_schema().model_dump(mode="json")["parameters"],
+            "output": manifest.output_contract.model_dump(mode="json"),
             "release_ready": release_ready,
             "paths": statuses,
         }

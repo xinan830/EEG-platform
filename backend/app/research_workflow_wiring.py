@@ -163,5 +163,14 @@ def bind_analysis_caches(app: FastAPI) -> Callable[[], None]:
         spikenet2 = getattr(app.state, "spikenet2_ied_service", None)
         if spikenet2 is not None and callable(getattr(spikenet2, "clear_caches", None)):
             spikenet2.clear_caches()
+        result_svc = getattr(app.state, "result_service", None)
+        run_cache = getattr(result_svc, "_completed_run_cache", None)
+        if isinstance(run_cache, dict):
+            lock = getattr(result_svc, "_run_cache_lock", None)
+            if lock is not None:
+                with lock:
+                    run_cache.clear()
+            else:
+                run_cache.clear()
 
     return clear_all

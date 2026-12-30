@@ -34,6 +34,7 @@ async def analyze_microstates(
             control,
             lambda: request.app.state.microstates_service.analyze(
                 recording_id, payload, execution_context=control,
+                request_id=getattr(request.state, "request_id", None),
             ),
         )
         logger.info(

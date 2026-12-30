@@ -34,6 +34,18 @@ def save(path, payload):
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
 
 
+def static_rejection_expected(inspection, baseline):
+    """Only complete epochs and selected channels contribute to the static matrix."""
+    start = round(baseline["actual_start_s"] * baseline["sfreq_hz"])
+    end = start + baseline["epoch_count"] * round(baseline["epoch_s"] * baseline["sfreq_hz"])
+    selected = {name.casefold() for name in baseline["channels"]}
+    return any(
+        segment["start_sample"] < end and segment["end_sample"] > start
+        and (not segment.get("channels") or selected.intersection(c.casefold() for c in segment["channels"]))
+        for segment in inspection["segments"]
+    )
+
+
 def verify(module, result):
     """Check mathematical/result contracts without treating real EEG as ground truth."""
     import numpy as np
@@ -207,8 +219,9 @@ def execute(source: Path, output: Path):
     save(output / "report.json", report)
     client = TestClient(app, raise_server_exceptions=False)
 
-    def request_case(name, method, route, *, payload=None, params=None, module=None, expected=200,
+    def request_case(name, method, route, *, payload=None, params=None, module=None, expect_rejection=False,
                      unavailable_codes=()):
+        expected = 409 if expect_rejection else 200
         print(f"START {name}", flush=True)
         started = perf_counter()
         row = dict(name=name, request=payload or params, route=route, expected_http=expected)
@@ -219,8 +232,8 @@ def execute(source: Path, output: Path):
             except ValueError:
                 value = dict(text=response.text)
             row.update(elapsed_s=round(perf_counter() - started, 3), http_status=response.status_code,
-                       passed=response.status_code == expected)
-            row["outcome"] = "computed" if module and response.status_code == 200 else "http_success"
+                       passed=response.status_code == expected and not expect_rejection)
+            row["outcome"] = "failed"
             if response.status_code == 409 and value.get("code") in unavailable_codes:
                 outcome = ("model_capacity_unavailable" if value["code"] == "INSUFFICIENT_OBSERVATIONS_FOR_COVARIANCE"
                            else "quality_unavailable")
@@ -228,11 +241,15 @@ def execute(source: Path, output: Path):
             save(output / f"{name}.json", value)
             if row["passed"] and module and response.status_code == 200:
                 row["checks"] = verify(module, value)
+                row["outcome"] = "computed"
+            elif row["passed"] and response.status_code == 200:
+                row["outcome"] = "http_success"
             if not row["passed"]:
                 row["error"] = value
         except Exception:
             value = None
-            row.update(elapsed_s=round(perf_counter() - started, 3), passed=False, exception=traceback.format_exc())
+            row.update(elapsed_s=round(perf_counter() - started, 3), passed=False,
+                       outcome="failed", exception=traceback.format_exc())
         report["scenarios"].append(row)
         save(output / "report.json", report)
         print(f"END {name} passed={row['passed']} http={row.get('http_status')} seconds={row['elapsed_s']}", flush=True)
@@ -242,7 +259,8 @@ def execute(source: Path, output: Path):
         for reference in ("REF", "AVG"):
             montage = next(row for row in recording.montage_catalogue if row["is_acquisition_default"] == (reference == "REF"))
             common = dict(montage_id=montage["id"], low_hz=1.0, high_hz=50.0, notch_hz=50.0)
-            request_case(f"{reference}-artifact-inspection", "GET", "preprocessing/artifact-segments",
+            baselines = {}
+            inspection = request_case(f"{reference}-artifact-inspection", "GET", "preprocessing/artifact-segments",
                          params=dict(common, duration_s=recording.duration_s))
             inspected = request_case(f"{reference}-ica-inspect", "GET", "preprocessing/ica-components", params=common)
             ica_preprocessing = None
@@ -266,10 +284,16 @@ def execute(source: Path, output: Path):
                 base = dict(common, preprocessing=settings)
                 name = f"{reference}-{mode}"
                 for metric in ("wpli", "coherence", "plv"):
-                    request_case(f"{name}-static-{metric}", "POST", "connectivity/window",
+                    reject = bool(mode == "reject" and inspection and baselines.get(metric)
+                                  and static_rejection_expected(inspection, baselines[metric]))
+                    matrix = request_case(f"{name}-static-{metric}", "POST", "connectivity/window",
                                  module="static_connectivity",
+                                 expect_rejection=reject,
+                                 unavailable_codes=("REJECTED_ARTIFACT_INTERVAL",) if reject else (),
                                  payload=dict(base, start_s=0, window_s=recording.duration_s,
                                               metric=metric, band="alpha"))
+                    if mode == "baseline":
+                        baselines[metric] = matrix
                 request_case(f"{name}-microstates", "POST", "microstates/analyze", module="microstates",
                              payload=dict(base, start_s=0, window_s=recording.duration_s,
                                           n_clusters=4, bandpass="2-20"))

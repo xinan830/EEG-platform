@@ -31,7 +31,19 @@ async def invalid_current_result_handler(request: Request, exc: Exception) -> JS
     return error_response(request, 409, "ALGORITHM_RESULT_INVALID", str(exc))
 
 
+def comparison_domain_error_response(request: Request, exc: ComparisonDomainError) -> JSONResponse:
+    """Return structured ApiError JSON for ComparisonDomainError without stringifying dicts."""
+    if isinstance(exc.detail, dict):
+        code = str(exc.detail.get("code") or "COMPARISON_DOMAIN_ERROR")
+        message = str(exc.detail.get("message") or code)
+        details = {k: v for k, v in exc.detail.items() if k not in {"code", "message"}} or None
+        return error_response(request, exc.status_code, code, message, details=details)
+    return error_response(request, exc.status_code, "COMPARISON_DOMAIN_ERROR", str(exc.detail))
+
+
 async def comparison_domain_error_handler(request: Request, exc: ComparisonDomainError) -> JSONResponse:
+    if isinstance(exc.detail, dict):
+        return comparison_domain_error_response(request, exc)
     return await http_exception_handler(
         request,
         StarletteHTTPException(status_code=exc.status_code, detail=exc.detail),

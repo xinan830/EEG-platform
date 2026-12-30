@@ -9,6 +9,9 @@ from app.algorithm_runtime.contracts import (
 )
 from app.algorithms.rbp.official import RBP_BANDS
 
+NO_REUSE = CapabilityEvidenceStatus(implementation="unsupported", validation="not_applicable",
+                                    reason="No exact saved-window projection/reuse has been accepted.")
+
 
 def declared_output_contract(
     manifest: AlgorithmManifest,

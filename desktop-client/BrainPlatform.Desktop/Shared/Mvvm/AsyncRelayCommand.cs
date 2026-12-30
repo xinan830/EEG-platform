@@ -21,6 +21,7 @@ public sealed class AsyncRelayCommand(Func<Task> execute, Action<Exception> repo
             return;
         }
 
+        using var action = Infrastructure.Diagnostics.DiagnosticActionScope.BeginCommand(execute);
         isExecuting = true;
         CanExecuteChanged?.Invoke(this, EventArgs.Empty);
         try

@@ -18,8 +18,12 @@ def test_old_schema_upgrade_preserves_run_and_request_identity(tmp_path, previou
     with closing(sqlite3.connect(queue.repository.database_path)) as connection:
         # This table did not exist in the schema being reconstructed.
         connection.execute("DROP TABLE analysis_montage_snapshots")
+        connection.execute("ALTER TABLE spikenet2_runs DROP COLUMN source_sha256")
+        connection.execute("ALTER TABLE spikenet2_runs DROP COLUMN original_sfreq_hz")
         connection.execute("DROP TABLE run_request_keys")
+        connection.execute("DROP INDEX IF EXISTS idx_sessions_project_trashed")
         connection.execute("ALTER TABLE analysis_runs DROP COLUMN execution_lane")
+        connection.execute("ALTER TABLE sessions DROP COLUMN trashed_at")
         connection.execute("ALTER TABLE sessions DROP COLUMN age_at_recording_years")
         connection.execute("ALTER TABLE subjects DROP COLUMN sex")
         connection.execute("ALTER TABLE subjects DROP COLUMN name")
@@ -71,3 +75,51 @@ def test_retired_faa_result_is_rejected_without_reexecution_or_mutation(tmp_path
     assert queue.get(run.run_id).model_dump() == historical.model_dump()
     assert historical.filters == legacy_filters
     assert [(queue.base.artifacts.root / item.relative_path).read_bytes() for item in artifacts] == saved_arrays
+
+
+def test_backup_copy_migration_and_rollback_preserve_rows_and_integrity(tmp_path):
+    import hashlib
+
+    queue, recording_id = _queue(tmp_path)
+    run = queue.enqueue(_request(recording_id, "backup-drill-req"))
+    final = queue.process_next()
+    db_path = queue.repository.database_path
+    backup_path = tmp_path / "backup.sqlite3"
+    with closing(sqlite3.connect(db_path)) as conn, closing(sqlite3.connect(backup_path)) as backup:
+        conn.execute("ALTER TABLE spikenet2_runs DROP COLUMN source_sha256")
+        conn.execute("ALTER TABLE spikenet2_runs DROP COLUMN original_sfreq_hz")
+        conn.execute("UPDATE schema_metadata SET value = '31' WHERE key = 'schema_version'")
+        conn.commit()
+        conn.backup(backup)
+    backup_sha = hashlib.sha256(backup_path.read_bytes()).hexdigest()
+
+    assert migrate_database(db_path) == CURRENT_SCHEMA_VERSION
+    with closing(sqlite3.connect(db_path)) as conn:
+        fk_issues = conn.execute("PRAGMA foreign_key_check").fetchall()
+        assert fk_issues == []
+        run_count = conn.execute("SELECT COUNT(*) FROM analysis_runs").fetchone()[0]
+        assert run_count == 1
+    assert RunRepository(db_path).get(run.run_id).config_sha256 == final.config_sha256
+    assert hashlib.sha256(backup_path.read_bytes()).hexdigest() == backup_sha
+
+    request = _request(recording_id, "after-upgrade")
+    request.config["time"]["start_s"] = 1
+    added = queue.enqueue(request)
+    assert queue.process_next().run_id == added.run_id
+    # Restore alongside the upgraded database so new work remains recoverable.
+    restored = tmp_path / "restored.sqlite3"
+    with closing(sqlite3.connect(backup_path)) as backup, closing(sqlite3.connect(restored)) as old:
+        backup.backup(old)
+        assert old.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()[0] == "31"
+        assert old.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert old.execute("SELECT COUNT(*) FROM analysis_runs").fetchone()[0] == 1
+        assert old.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'").fetchone()
+    assert hashlib.sha256(backup_path.read_bytes()).hexdigest() == backup_sha
+    assert migrate_database(restored) == CURRENT_SCHEMA_VERSION
+    recovered = RunRepository(restored)
+    assert recovered.get(run.run_id).result_summary == final.result_summary
+    assert recovered.get(run.run_id).scientific_version == final.scientific_version
+    assert recovered.get(run.run_id).config_sha256 == final.config_sha256
+    assert recovered.find_idempotency_key("backup-drill-req").run_id == run.run_id
+    assert queue.repository.get(added.run_id).config_sha256 == added.config_sha256
+    assert queue.repository.list_artifacts(added.run_id)

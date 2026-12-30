@@ -1,8 +1,7 @@
 """Module-owned explicit outputs for the three stateful reference metrics."""
 
 from app.algorithm_runtime.contracts import AlgorithmManifest, CapabilityEvidenceStatus, DynamicAnalysisPolicy, SignalRequirements
-from app.algorithms.capabilities import declared_output_contract, official_result_graph
-from app.algorithms.cortical_hai.manifest import NO_REUSE
+from app.algorithms.capabilities import NO_REUSE, declared_output_contract, official_result_graph
 
 ACCEPTED = CapabilityEvidenceStatus(implementation="implemented", validation="validated",
     evidence=["backend/tests/test_individualized_stateful.py", "backend/tests/test_individualized_integration.py",

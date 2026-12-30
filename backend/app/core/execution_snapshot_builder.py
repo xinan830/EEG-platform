@@ -32,11 +32,15 @@ _RUN_ALGORITHM_LABELS = {
     "psd": "PSD 功率谱",
     "rbp": "RBP 相对频段功率",
     "stft": "STFT 时频分析",
+    "band_ratio": "自定义频段比",
+    "peak_frequency": "峰频分析",
     "faa": "FAA 额叶不对称",
     "iapf": "IAPF 个体化 Alpha 峰频",
     "theta_beta": "Theta/Beta 比值",
     "brainbeat": "BrainBeat 脑节律",
     "brainbeat_individualized": "个体化 BrainBeat",
+    "meditation_feedback": "冥想反馈",
+    "fatigue_index": "疲劳指数",
     "cortical_hai": "1/f · HAI 指数",
 }
 
@@ -80,6 +84,7 @@ def build_execution_snapshot(
     selected_montage_id: str | None = None,
     warnings: Sequence[str] = (),
     extra_checks: Sequence[SnapshotCheckItem] = (),
+    generated_at: str | None = None,
 ) -> dict[str, Any]:
     """Assemble a standardized execution-snapshot-v1 dict from real backend evidence."""
     ev = effective_evidence
@@ -98,7 +103,7 @@ def build_execution_snapshot(
         duration_s = max(0.0, float(eff_end) - float(eff_start))
     elif req_start is not None and req_end is not None:
         duration_s = max(0.0, float(req_end) - float(req_start))
-    clean_s = float(ev["effective_clean_duration_s"]) if ev.get("effective_clean_duration_s") is not None else duration_s
+    clean_s = float(ev["effective_clean_duration_s"]) if ev.get("effective_clean_duration_s") is not None else None
     rejected_s = rejected_artifact_duration_s
     if rejected_s is None and duration_s is not None and clean_s is not None:
         diff = duration_s - clean_s
@@ -173,7 +178,7 @@ def build_execution_snapshot(
             recording_key=anonymize_recording_key(recording_id, source_sha256),
             source_sha256=source_sha256,
             input_digest=str(ev.get("input_digest") or "").strip() or None,
-            generated_at=utc_now_iso(),
+            generated_at=generated_at if generated_at is not None else utc_now_iso(),
         ),
     )
     return snapshot.to_dict()
@@ -252,7 +257,7 @@ def build_run_execution_snapshot(
             ev["effective_start_s"] = float(window_context["window_start_s"])
         if window_context.get("window_end_s") is not None:
             ev["effective_end_s"] = float(window_context["window_end_s"])
-        ev["effective_clean_duration_s"] = None
+        ev["effective_clean_duration_s"] = window_context.get("effective_clean_duration_s")
         if window_context.get("quality_status") and str(window_context["quality_status"]) != "valid":
             reasons = window_context.get("reason_codes") or ()
             extra_checks.append(SnapshotCheckItem(
@@ -262,6 +267,7 @@ def build_run_execution_snapshot(
             ))
 
     unit = "µV²/Hz" if alg_id == "psd" else ("%" if alg_id == "rbp" else str(ev.get("unit") or ""))
+    deterministic_ts = str(getattr(run, "completed_at", None) or getattr(run, "created_at", None) or "")
     return build_execution_snapshot(
         effective_evidence=ev,
         algorithm_label=label,
@@ -273,4 +279,5 @@ def build_run_execution_snapshot(
         scope_kind=scope_kind,
         selected_montage_id=str(config.get("montage_id") or "") or None,
         extra_checks=extra_checks,
+        generated_at=deterministic_ts,
     )

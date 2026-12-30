@@ -53,6 +53,9 @@ public partial class App : System.Windows.Application
                 AppContext.BaseDirectory, @"backend\brain_backend.exe");
             if (System.IO.File.Exists(exePath))
             {
+                try { _backendProcess?.Dispose(); }
+                catch (Exception ex) { DesktopLog.Error("backend_timeout_cleanup_failed", ex); }
+                _backendProcess = null;
                 MessageBox.Show(
                     "科学引擎启动超时（20 秒），请检查 backend\\brain_backend.exe 是否可以运行。",
                     "脑科研平台",
@@ -81,12 +84,12 @@ public partial class App : System.Windows.Application
         deviceAvailabilityMonitor.Start();
         var notifications = new OperationNotificationCenter();
         var eventDefinitionService = new EventDefinitionService(new EventDefinitionStore());
-        var algorithmClient = new HttpAlgorithmClient(new HttpClient
+        var algorithmClient = new HttpAlgorithmClient(new HttpClient(new DiagnosticHttpMessageHandler(new HttpClientHandler()))
         {
             BaseAddress = backendEndpoint,
             Timeout = Timeout.InfiniteTimeSpan,
         });
-        var electrodeLocationClient = new Modules.Channels.Api.HttpElectrodeLocationClient(new HttpClient
+        var electrodeLocationClient = new Modules.Channels.Api.HttpElectrodeLocationClient(new HttpClient(new DiagnosticHttpMessageHandler(new HttpClientHandler()))
         {
             BaseAddress = backendEndpoint,
             Timeout = TimeSpan.FromSeconds(5),

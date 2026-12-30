@@ -59,3 +59,5 @@ backend/app/assets/source_model/*.fif
 /backend/.tmp/
 /下载/
 /storage/models/
+# Local recordings and associated seizure annotations
+/testdata/Siena/

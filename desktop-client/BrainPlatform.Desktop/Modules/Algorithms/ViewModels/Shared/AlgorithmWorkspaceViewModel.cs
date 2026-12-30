@@ -60,7 +60,11 @@ public sealed class AlgorithmWorkspaceViewModel : ObservableObject
 
         public bool CanExecute(object? parameter) => canExecute();
 
-        public void Execute(object? parameter) => execute(parameter);
+        public void Execute(object? parameter)
+        {
+            using var action = Infrastructure.Diagnostics.DiagnosticActionScope.BeginCommand(execute);
+            execute(parameter);
+        }
 
         public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
     }

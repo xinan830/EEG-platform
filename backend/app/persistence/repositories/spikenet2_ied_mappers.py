@@ -38,6 +38,8 @@ def row_to_run(row: sqlite3.Row) -> dict[str, Any]:
         "valid_coverage_s": float(row["valid_coverage_s"]),
         "excluded_reasons": json.loads(row["excluded_reasons_json"] or "{}"),
         "inference_key": row["inference_key"],
+        "source_sha256": row["source_sha256"],
+        "original_sfreq_hz": row["original_sfreq_hz"],
         "contract_version": row["contract_version"],
         "model_version": row["model_version"],
         "onnx_sha256": row["onnx_sha256"],

@@ -14,12 +14,39 @@ import re
 LOGGER_NAME = "brain_platform"
 MAX_LOG_BYTES = 10 * 1024 * 1024
 BACKUP_COUNT = 5
-_WINDOWS_PATH = re.compile(r"(?i)\b[A-Z]:\\[^\r\n]*")
+MAX_LOG_FILES = 30
+_LOG_PATH = re.compile(r"(?i)(?:\b[A-Z]:[\\/]|\\\\|/(?:Users|home)/)(?:[^\s\"<>|]|[ \t](?!\w+=))+")
+_SECRET_PAIR = re.compile(r"(?i)\b(authorization|token|password|secret)[ \t]*[=:][ \t]*(?:[^\s]|[ \t](?!\w+=))+")
+
+
+def redact_log_text(text: str) -> str:
+    """Redact local filesystem paths and secret tokens without truncating trailing fields."""
+    out = _LOG_PATH.sub("<path>", text)
+    return _SECRET_PAIR.sub(r"\1=<redacted>", out)
+
+
+def prune_old_logs(log_dir: Path, pattern: str = "backend-*.log*", max_files: int = MAX_LOG_FILES) -> int:
+    """Keep at most ``max_files`` newest rotated log files."""
+    if max_files <= 0 or not log_dir.exists():
+        return 0
+    files = sorted(
+        (p for p in log_dir.glob(pattern) if p.is_file()),
+        key=lambda p: (p.stat().st_mtime, p.name),
+        reverse=True,
+    )
+    removed = 0
+    for stale in files[max_files:]:
+        try:
+            stale.unlink(missing_ok=True)
+            removed += 1
+        except OSError:
+            pass
+    return removed
 
 
 class _RedactingFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        return _WINDOWS_PATH.sub("<path>", super().format(record))
+        return redact_log_text(super().format(record))
 
 
 def configure_logging(storage_root: Path, *, force: bool = False) -> Path | None:
@@ -50,6 +77,7 @@ def configure_logging(storage_root: Path, *, force: bool = False) -> Path | None
     try:
         log_dir = Path(storage_root) / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
+        prune_old_logs(log_dir)
         log_path = log_dir / f"backend-{datetime.now().strftime('%Y%m%d')}.log"
         file_handler = RotatingFileHandler(
             log_path,

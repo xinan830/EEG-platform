@@ -109,6 +109,9 @@ class LiveFilterService:
     def close(self, session_id: str) -> None:
         self._sessions.pop(session_id, None)
 
+    def close_all(self) -> None:
+        self._sessions.clear()
+
     @property
     def contract(self) -> dict[str, object]:
         return dict(DISPLAY_FILTER_CONTRACT)

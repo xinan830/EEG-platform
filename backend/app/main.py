@@ -358,6 +358,7 @@ app.state.app_lifecycle = build_app_lifecycle(
     app,
     delete_listeners=(
         (app.state.recording_service, app.state.recording_waveform_service.invalidate_recording),
+        (app.state.recording_service, app.state.spikenet2_ied_service.invalidate_recording),
         *((app.state.recording_service, service.invalidate_recording) for service in analysis_cache_services(app)),
     ),
 )

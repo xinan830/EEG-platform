@@ -1,6 +1,6 @@
 # 后端模块边界与职责规范
 
-更新于 2026-12-26。路径相对仓库根目录。本文档与 [工程开发契约](../工程开发契约.md)、[科学后端实现归属](scientific-backend-ownership.md)、[代码规模策略](../code-size-policy.json) 及 [权威清单](../../backend/app/scientific/authority_manifest.json) 保持一致，并由 [test_backend_responsibilities.py](../../backend/tests/test_backend_responsibilities.py) 和 [test_algorithm_runtime_architecture.py](../../backend/tests/test_algorithm_runtime_architecture.py) 自动化强制检查。
+更新于 2026-12-26。路径相对仓库根目录。本文档与 [工程开发契约](../工程开发契约.md)、[科学后端实现归属](scientific-backend-ownership.md)、[代码规模策略](../code-size-policy.json)、[排障与恢复手册](../operations/troubleshooting-and-recovery.md) 及 [权威清单](../../backend/app/scientific/authority_manifest.json) 保持一致，并由 [test_backend_responsibilities.py](../../backend/tests/test_backend_responsibilities.py)、[test_algorithm_runtime_architecture.py](../../backend/tests/test_algorithm_runtime_architecture.py) 与 [check_architecture_governance.py](../../backend/scripts/check_architecture_governance.py) 自动化强制检查。
 
 ## 1. 生产模块职责归属表
 
@@ -50,7 +50,12 @@
 | `live_analysis_coordinator` | `live_analysis_coordinator` | 进程 / 实时会话 | `shutdown(wait=True)` 终止活动会话并关闭线程池 |
 | `live_faa_periods` | `faa_period_service` | 进程 / 实时会话 | `shutdown(wait=True)` 清理采集周期并关闭线程池 |
 | `live_recording_access` | `live_recording_access_service` | 进程 / 实时会话 | `close_all()` 关闭所有实时读取缓冲 |
-| 删除录音监听 | `recording_service` | 进程 | `add_delete_listener()` 去重加锁；`shutdown()` 调用 `remove_delete_listener()` 注销 |
+| `live_filter_service` | `live_filter_service` | 进程 / 实时会话 | `close_all()` 清理全部实时显示滤波状态 |
+| `research_batch_service` | `research_batch_service` | 进程 / 批量任务 | `shutdown(wait=True)` 取消活动批处理工作者 |
+| `spikenet2_ied_service` | `spikenet2_ied_service` | 进程 / 磁盘缓存 | `shutdown(wait=True)` 释放 ONNX 运行时并注销删除监听 |
+| 删除录音监听 | `recording_service` | 进程 | `add_delete_listener()` 去重加锁；`shutdown()` 调用 `remove_delete_listener()` 注销（含波形、SpikeNet2 与全部分析缓存服务） |
+| 项目回收站 (`project_trash`) | `ProjectTrashRepository` | SQLite / 会话 | 软删置 `trashed_at`；恢复清空；彻底删除联动 `_delete_recording` 触发全量删除监听 |
+| vEpiSet MAT 导入 (`vepiset_mat`) | `services/recordings/vepiset_mat.py` | 临时工作副本 | 服务层拥有 `TemporaryDirectory`、512 MiB 流式校验与 `VepisetImportError`；API 层仅做协议适配与 `request_id` 记录 |
 | 派生缓存与 MRI 配准存储 | 各服务及 `MriRegistrationStore` | 录音 / 键 | 通过代次（generation epoch）阻断旧请求迟到回写；同盘临时文件原子替换 |
 | SQLite 连接与事务 | `persistence/repositories/*` | 用例事务 | 仓储唯一拥有 SQL，异常整体回滚，`PersistenceError` 抽象隔离 `sqlite3` |
 
@@ -203,3 +208,25 @@
 | `services/viewer/recording_signal_export.py#L94` · `_export` | 88 | 导出流与临时文件发布共享失败清理 |
 | `services/viewer/recording_waveform.py#L72` · `load_window` | 109 | 显示窗口与因果滤波检查点共同维护 |
 | `services/viewer/waveform_playback.py#L199` · `_run` | 81 | 回放会话循环独占时钟、信号和读取句柄 |
+
+## 全算法接入模板与验收
+
+新增算法时，先在所属入口声明下列事实，避免复制其他算法的默认参数。内置算法的版本、执行模式、角色、输入表示、预处理范围、窗口、参数 JSON Schema、质量与输出字段由 `official_capability_report` 从注册表生成。专项服务以对应请求模型、执行快照及响应模型为准，实时入口以 configure 返回的 LiveWindowPlan 和带 revision 的 LiveAnalysisEnvelope 为准。
+
+| 声明 | 内置 PSD | 专项 SpikeNet2 | 实时个体化 BrainBeat |
+|---|---|---|---|
+| 身份与输入 | psd，按有序通道读取 V | spikenet2_ied，原始未投影物理通道，校验共同参考，19 路 EEG | brainbeat_individualized，Fz/Pz/Oz，按角色规则解析枕区，保留导联修订号 |
+| 区间 | 文件绝对秒转半开样本，动态默认 10 秒，预热至少 4 秒 | 原始采样点映射至 128 Hz，128 点窗，步长由模型契约声明 | 采集会话样本计数，4 秒窗，1 秒步长，串行维护 iAPF 锁定状态 |
+| 信号处理 | 公共离线预处理，默认 1–50 Hz，陷波可配置 | 专用带通陷波按请求，重采样、双极和 CAR、幅度抑制、P95 归一化 | 实时科学预处理，断点重置相关状态 |
+| 参数与失效 | PsdConfig 验证，通道、频段或参考变化重新识别输入 | 模型、输入与滤波进入推理键，候选阈值只改变派生版本 | 配置与导联修订决定会话，禁止晚到帧覆盖新代次 |
+| 结果及消费者 | 频率轴、功率密度、频段比例，图表及导出 | 运行、评分、候选与复核分开，源摘要和采样率随运行冻结 | 会话、代次、窗口、质量及指标，锁定前不得用先验冒充数值 |
+| 证据 | test_builtin_algorithm_registry、test_real_recording_regression | test_spikenet2_backend、test_storage_recovery | test_live_analysis_coordinator、test_individualized_stateful |
+
+所有接入都应声明默认值与显式覆盖优先级，固定参数拒绝覆盖。未知、未执行、数值零必须区分。新运行由 queued 到 running，再到完成、拒收、失败或取消，按入口支持的状态映射。直接请求允许省略排队，缓存复用保留原计算身份。实时会话的启动和停止独立于窗口的 warming_up、ready、partial、unavailable 和 overloaded。每次重试单独记录请求，异步发布前验证代次与所有权。
+
+按以下顺序实施并验收。
+
+1. 登记版本、模式、权威实现、允许依赖、来源和所有消费者。派生视图引用父结果。共用科学原语走公开接口。
+2. 先补缺通道、重复角色、错单位、少一个采样点、非法参数、拒收和取消用例。实现后保留可复现样本及对照结果。
+3. 核对实际设置、单位、质量、缓存输入和输出快照，更新 API、桌面与导出消费者，运行 `backend\.venv\Scripts\python.exe backend/scripts/check_architecture_governance.py --with-desktop`。
+4. 对照 test_algorithm_admission 检查所有生产入口。当前 13 个内置算法均支持静态、动态和按需能力声明，实际开关另查部署配置。实时共 13 个入口，其中 2 个为派生地形图。专项与派生服务单独登记，不能与算法数相加。

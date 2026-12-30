@@ -231,6 +231,7 @@ def test_http_api_lifecycle_review_versioning_export_and_cache(tmp_path):
         r1 = client.post("/api/recordings/rec_a/ied/runs", json={"start_s": 0.0, "end_s": 8.0})
         assert r1.status_code == 202
         run_id = r1.json()["run_id"]
+        assert r1.json()["execution_snapshot"]["time_window"]["valid_coverage_ratio"] is None
         done = _wait_terminal(client, "rec_a", run_id)
         assert done["status"] == "completed" and done["valid_window_count"] > 0
 
@@ -238,6 +239,11 @@ def test_http_api_lifecycle_review_versioning_export_and_cache(tmp_path):
         calls_after_r1 = engine.calls
         r2 = client.post("/api/recordings/rec_a/ied/runs", json={"start_s": 0.0, "end_s": 8.0})
         assert r2.json()["run_id"] == run_id and engine.calls == calls_after_r1
+        for row in (done, r2.json()):
+            snapshot = row["execution_snapshot"]
+            assert snapshot["data_input"]["original_sfreq_hz"] == 250
+            assert snapshot["reproducibility"]["source_sha256"] == rec.source_sha256
+            assert snapshot["reproducibility"]["generated_at"] == row["created_at"]
 
         # Cross-recording ownership rejected (404)
         assert client.get(f"/api/recordings/other/ied/runs/{run_id}").status_code == 404
@@ -324,6 +330,7 @@ def test_model_missing_returns_503_and_crash_recovery_marks_interrupted(tmp_path
     migrate_database(db)
     repo = SpikeNet2IedRepository(db)
     repo.create_run(
+        source_sha256=None, original_sfreq_hz=250.0,
         run_id="ied_stale", recording_id="rec_x", requested_start_s=0.0, requested_end_s=5.0,
         actual_start_s=0.0, actual_end_s=5.0, actual_start_sample=0, actual_end_sample=1250,
         inference_key="k1", contract_version="spikenet2-ied-input-v1",

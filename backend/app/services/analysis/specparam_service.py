@@ -284,7 +284,7 @@ class SpecparamService:
             low_hz=float(result.effective_freq_min_hz), high_hz=float(result.effective_freq_max_hz), unit="uV^2/Hz", quality_status="valid",
             sample_start=start_sample, sample_end=end_sample, effective_clean_duration_s=float(result.effective_duration_s), request_id=request_id)
         r2_vals = [float(ch.r_squared) for ch in result.channels if ch.r_squared is not None]
-        err_vals = [float(ch.error) for ch in result.channels if ch.error is not None]
+        err_vals = [float(ch.mae) for ch in result.channels if ch.mae is not None]
         mean_r2 = f"{sum(r2_vals) / len(r2_vals):.3f}" if r2_vals else "—"
         mean_err = f"{sum(err_vals) / len(err_vals):.3f}" if err_vals else "—"
         execution_snapshot = build_execution_snapshot(
@@ -303,7 +303,7 @@ class SpecparamService:
                 SnapshotParamItem("aperiodic_mode", "非周期模式", str(result.aperiodic_mode)),
                 SnapshotParamItem("max_n_peaks", "最大峰数", str(request.max_n_peaks)),
                 SnapshotParamItem("mean_r2", "平均 R²", mean_r2),
-                SnapshotParamItem("mean_error", "平均拟合误差", mean_err),
+                SnapshotParamItem("mean_error", "平均拟合误差 (MAE)", mean_err),
             ],
             input_unit="µV²/Hz",
             scope_kind="window",

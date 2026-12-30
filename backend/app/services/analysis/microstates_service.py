@@ -115,6 +115,7 @@ class MicrostatesService:
         request: MicrostatesAnalyzeRequest,
         *,
         execution_context: Any = None,
+        request_id: str | None = None,
     ) -> MicrostatesAnalyzeResponse:
         check_cancelled = execution_context.check_cancelled if execution_context is not None else lambda: None
         check_cancelled()
@@ -307,6 +308,7 @@ class MicrostatesService:
             band_id=request.bandpass, low_hz=bp[0], high_hz=bp[1], unit="gev_uV",
             quality_status="valid" if result.used_gfp_peak_count > 0 else "invalid",
             sample_start=start_sample, sample_end=end_sample, effective_clean_duration_s=result.clean_duration_s,
+            request_id=request_id,
         )
         execution_snapshot = build_microstates_execution_snapshot(
             effective_evidence=effective_ev,

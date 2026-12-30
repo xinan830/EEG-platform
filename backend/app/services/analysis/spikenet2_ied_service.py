@@ -252,6 +252,7 @@ class SpikeNet2IedService:
                 actual_start_sample=windows[0].raw_start_sample, actual_end_sample=windows[-1].raw_end_sample,
                 inference_key=inference_key, contract_version=contract,
                 model_version=model_version, onnx_sha256=onnx_sha, quality_mask_version=quality_mask_version,
+                source_sha256=getattr(recording, "source_sha256", None), original_sfreq_hz=sfreq,
             )
             gen = self._generations.get(recording_id, 0)
             cancel_event = Event()
@@ -262,7 +263,8 @@ class SpikeNet2IedService:
                 sorted_rejects, run_id, gen, cancel_event, view, model_status.manifest_sha256,
                 req.bandpass_notch, req.split_peaks,
             )
-            return SpikeNet2RunResponse.model_validate(created)
+            snap = build_spikenet2_execution_snapshot(created)
+            return SpikeNet2RunResponse.model_validate({**created, "execution_snapshot": snap})
 
     def _is_epoch_valid(self, recording_id: str, gen: int) -> bool:
         with self._lock:
@@ -332,10 +334,7 @@ class SpikeNet2IedService:
         return SpikeNet2RunResponse.model_validate({**row, "execution_snapshot": build_spikenet2_execution_snapshot(row)})
 
     def list_runs(self, recording_id: str) -> list[SpikeNet2RunResponse]:
-        return [
-            SpikeNet2RunResponse.model_validate({**r, "execution_snapshot": build_spikenet2_execution_snapshot(r)})
-            for r in self._repo.list_runs(recording_id)
-        ]
+        return [SpikeNet2RunResponse.model_validate({**r, "execution_snapshot": build_spikenet2_execution_snapshot(r)}) for r in self._repo.list_runs(recording_id)]
 
     def cancel_run(self, recording_id: str, run_id: str) -> SpikeNet2RunResponse:
         with self._lock:
@@ -345,10 +344,11 @@ class SpikeNet2IedService:
             row = self._repo.cancel_run(recording_id, run_id)
         if row is None:
             raise SpikeNet2DomainError("SPIKENET2_RUN_NOT_FOUND", "未找到对应的 SpikeNet2 扫描任务。", 404)
-        return SpikeNet2RunResponse.model_validate(row)
+        return SpikeNet2RunResponse.model_validate({**row, "execution_snapshot": build_spikenet2_execution_snapshot(row)})
 
     def get_window_scores(self, recording_id: str, run_id: str, *, start_s: float | None = None, end_s: float | None = None, offset: int = 0, limit: int = 500) -> list[SpikeNet2WindowScoreDto]:
-        self.get_run(recording_id, run_id)
+        if self.get_run(recording_id, run_id).status != "completed":
+            raise SpikeNet2DomainError("SPIKENET2_RUN_NOT_COMPLETED", "仅已完成的扫描可读取窗口评分。", 409)
         return build_window_scores_page(self._score_cache, recording_id, run_id, error_cls=SpikeNet2DomainError, start_s=start_s, end_s=end_s, offset=offset, limit=limit)
 
     def create_candidate_version(self, recording_id: str, run_id: str, req: SpikeNet2CreateCandidateVersionRequest) -> SpikeNet2CandidateVersionDto:

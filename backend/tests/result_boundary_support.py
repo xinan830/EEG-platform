@@ -76,7 +76,10 @@ def compare_value(actual, expected, *, path="$", errors=None):
         extra_keys = set(actual) - set(expected)
         if not (
             (path == "$" and extra_keys == {"analysis_provenance"})
-            or (path == "$.analysis_provenance" and extra_keys == {"effective_evidence", "input_digest"})
+            or (
+                path == "$.analysis_provenance"
+                and extra_keys <= {"effective_evidence", "input_digest", "execution_snapshot"}
+            )
         ):
             assert actual.keys() == expected.keys(), path
         for key in expected:

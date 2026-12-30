@@ -18,7 +18,9 @@ from app.services.analysis.execution_snapshot_builder import build_execution_sna
 from app.services.analysis.execution_snapshot_extractors import extract_signal_processing
 
 
-def build_spikenet2_execution_snapshot(run_dict: dict[str, Any]) -> dict[str, Any]:
+def build_spikenet2_execution_snapshot(
+    run_dict: dict[str, Any],
+) -> dict[str, Any]:
     """Assemble execution-snapshot-v1 for a SpikeNet2 run row."""
     req_start = run_dict.get("requested_start_s")
     req_end = run_dict.get("requested_end_s")
@@ -80,7 +82,7 @@ def build_spikenet2_execution_snapshot(run_dict: dict[str, Any]) -> dict[str, An
     return build_execution_snapshot(
         effective_evidence={
             "recording_id": str(run_dict.get("recording_id") or ""),
-            "source_sha256": None,
+            "source_sha256": run_dict.get("source_sha256"),
             "algorithm_id": "spikenet2_ied",
             "algorithm_version": str(run_dict.get("model_version") or run_dict.get("contract_version") or ""),
             "requested_start_s": req_start,
@@ -88,7 +90,7 @@ def build_spikenet2_execution_snapshot(run_dict: dict[str, Any]) -> dict[str, An
             "effective_start_s": act_start,
             "effective_end_s": act_end,
             "effective_clean_duration_s": valid_cov_s if total_w > 0 else None,
-            "original_sfreq_hz": None,
+            "original_sfreq_hz": run_dict.get("original_sfreq_hz"),
             "effective_sfreq_hz": float(SPIKENET2_MODEL_SFREQ_HZ),
             "effective_channels": list(SPIKENET2_MONO_19_CHANNELS),
             "excluded_channels": [],
@@ -108,5 +110,6 @@ def build_spikenet2_execution_snapshot(run_dict: dict[str, Any]) -> dict[str, An
         input_unit="µV (内部转换)",
         scope_kind="full_run" if (req_start is None and req_end is None) else "interval",
         explicit_coverage_ratio=coverage_ratio,
+        generated_at=str(run_dict.get("created_at") or ""),
         extra_checks=extra_checks,
     )

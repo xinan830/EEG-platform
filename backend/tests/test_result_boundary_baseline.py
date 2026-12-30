@@ -38,6 +38,7 @@ def test_current_run_and_artifact_match_frozen_boundary(tmp_path, case, record_p
             effective = actual["analysis_provenance"]["effective_evidence"]
             assert effective["original_sfreq_hz"] == effective["effective_sfreq_hz"] == provenance["sfreq_hz"]
         assert actual["analysis_provenance"]["config_sha256"] == sha256_json(actual["resolved_config"])
+        assert actual["analysis_provenance"]["execution_snapshot"]["schema_version"] == "execution-snapshot-v1"
         errors = compare_value(actual, expected)
         public_arrays = {name: values for name, values in arrays.items() if not name.startswith("__")}
         assert set(public_arrays) == set(case["array_keys"])

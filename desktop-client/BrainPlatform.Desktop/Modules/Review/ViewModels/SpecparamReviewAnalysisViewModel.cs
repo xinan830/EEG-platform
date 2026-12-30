@@ -305,17 +305,17 @@ public sealed class SpecparamReviewAnalysisViewModel : ObservableObject
 
         if (found is { Success: true })
         {
-            MetricRows.Add(new("非周期指数 (Exponent)", $"{found.Exponent:F3}"));
+            MetricRows.Add(new("非周期指数 (Exponent)", found.Exponent is { } exp ? $"{exp:F3}" : "—"));
             if (found.ExponentCiLow is { } lo && found.ExponentCiHigh is { } hi)
                 MetricRows.Add(new("指数 95% CI", $"{lo:F3} – {hi:F3}"));
-            MetricRows.Add(new("非周期截距 (Offset)", $"{found.Offset:F3}"));
+            MetricRows.Add(new("非周期截距 (Offset)", found.Offset is { } off ? $"{off:F3}" : "—"));
             if (found.Knee is { } knee)
             {
                 MetricRows.Add(new("膝点参数 (Knee k)", $"{knee:F3}"));
                 MetricRows.Add(new("估计拐点频率 (f_knee)", found.KneeFreqHz is { } kf ? $"{kf:F2} Hz" : "不可用 / 超出频段"));
             }
-            MetricRows.Add(new("拟合优度 (R²)", $"{found.RSquared:F4}"));
-            MetricRows.Add(new("平均绝对误差 (MAE)", $"{found.Mae:F4}"));
+            MetricRows.Add(new("拟合优度 (R²)", found.RSquared is { } r2 ? $"{r2:F4}" : "—"));
+            MetricRows.Add(new("平均绝对误差 (MAE)", found.Mae is { } mae ? $"{mae:F4}" : "—"));
             MetricRows.Add(new("四层质量 (信/非/周/模)",
                 $"{FormatQualityState(found.SignalQuality, compact: true).Label} / {FormatQualityState(found.AperiodicQuality, compact: true).Label} / {FormatQualityState(found.PeriodicQuality, compact: true).Label} / {FormatQualityState(found.ModelQuality, compact: true).Label}",
                 "信号：有效时长与坏样本比例。\n非周期：1/f 背景拟合、指数区间与拐点可辨识性。\n周期：候选峰复现率与中心频率稳定性。\n模型：全谱拟合 R²、MAE 及是否达到峰数上限。"));

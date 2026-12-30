@@ -12,7 +12,8 @@ param(
     [string]$SdkSourcePath = "",
     [switch]$IncludeSourceModel,
     [switch]$IncludeBuiltInDemo,
-    [string]$BuiltInRecordingSourcePath = ""
+    [string]$BuiltInRecordingSourcePath = "",
+    [switch]$SkipGovernanceChecks
 )
 
 Set-StrictMode -Version Latest
@@ -86,6 +87,11 @@ if ($IncludeBuiltInDemo) {
 
 & $VenvPython -c "import sys, pyedflib; assert (3, 10) <= sys.version_info[:2] < (3, 13); assert pyedflib.__version__ == '0.1.42'"
 if ($LASTEXITCODE -ne 0) { throw "Backend requires Python 3.10-3.12 and pyEDFlib 0.1.42; run uv sync --project backend --python 3.12 --extra dev" }
+
+if (-not $SkipGovernanceChecks) {
+    & $VenvPython (Join-Path $BackendDir "scripts\check_architecture_governance.py") --with-desktop
+    if ($LASTEXITCODE -ne 0) { throw "Release blocked by architecture governance checks." }
+}
 
 # Check / install PyInstaller into venv
 & $VenvPython -m PyInstaller --version 2>&1 | Out-Null

@@ -15,12 +15,14 @@ from app.core.execution_snapshot_contract import (
     standard_preprocessing_scope,
     stft_scope,
 )
-from app.core.execution_snapshot_extractors import extract_signal_processing
+from app.core.execution_snapshot_extractors import extract_signal_processing, normalize_reference_label
 
 _DYNAMIC_ALGORITHM_LABELS = {
     "psd": "PSD 功率谱",
     "rbp": "RBP 相对频段功率",
     "stft": "STFT 时频分析",
+    "band_ratio": "自定义频段比",
+    "peak_frequency": "峰频分析",
     "faa": "FAA 额叶不对称",
     "iapf": "IAPF 个体化 Alpha 峰频",
     "theta_beta": "Theta/Beta 比值",
@@ -146,12 +148,12 @@ def build_dynamic_window_execution_snapshot(
     provenance = _as_dict(res_map.get("provenance"))
 
     channels = _extract_channels(evidence, provenance, config)
-    reference = str(
+    reference_raw = (
         evidence.get("analysis_reference")
         or provenance.get("analysis_reference")
         or config.get("reference")
-        or ""
     )
+    reference, _ = normalize_reference_label(reference_raw)
     sfreq = _extract_sfreq_hz(evidence, provenance, window)
     low_hz, high_hz, notch_hz, filter_phase = _extract_filter_values(evidence, provenance, config)
 
@@ -207,7 +209,7 @@ def build_dynamic_window_execution_snapshot(
             "requested_end_s": end_s,
             "effective_start_s": start_s,
             "effective_end_s": end_s,
-            "effective_clean_duration_s": max(0.0, end_s - start_s),
+            "effective_clean_duration_s": evidence.get("effective_clean_duration_s"),
             "original_sfreq_hz": sfreq,
             "effective_sfreq_hz": sfreq,
             "effective_channels": channels,
@@ -227,4 +229,10 @@ def build_dynamic_window_execution_snapshot(
         scope_kind="window",
         selected_montage_id=str(config.get("montage_id") or "") or None,
         extra_checks=extra_checks,
+        generated_at=str(
+            getattr(window, "completed_at", None)
+            or getattr(window, "updated_at", None)
+            or getattr(window, "created_at", None)
+            or ""
+        ),
     )

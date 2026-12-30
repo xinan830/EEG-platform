@@ -20,6 +20,7 @@ public partial class EegSessionWindow : Window
     private readonly SessionCloseRequest closeRequest;
     private readonly Func<Task> stopSessionAsync;
     private readonly Action? closed;
+    private readonly Func<bool>? isApplicationShuttingDown;
     private bool closeApproved;
     private bool closeInProgress;
 
@@ -29,7 +30,8 @@ public partial class EegSessionWindow : Window
         UIElement content,
         SessionCloseRequest closeRequest,
         Func<Task> stopSessionAsync,
-        Action? closed = null)
+        Action? closed = null,
+        Func<bool>? isApplicationShuttingDown = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(content);
@@ -40,6 +42,7 @@ public partial class EegSessionWindow : Window
         this.closeRequest = closeRequest;
         this.stopSessionAsync = stopSessionAsync;
         this.closed = closed;
+        this.isApplicationShuttingDown = isApplicationShuttingDown;
         InitializeComponent();
         Owner = owner;
         Title = title;
@@ -174,7 +177,7 @@ public partial class EegSessionWindow : Window
     {
         closed?.Invoke();
 
-        if (ownerWindow is BrainPlatform.Desktop.MainWindow mainWindow && mainWindow.IsApplicationShuttingDown)
+        if (isApplicationShuttingDown?.Invoke() == true)
         {
             return;
         }

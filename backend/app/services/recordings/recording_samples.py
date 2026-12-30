@@ -287,6 +287,12 @@ class EdfSampleReader:
         self.raw.close()
 
 
+def finite_values_or_none(values: Any) -> list[list[float | None]]:
+    """Convert a 2D numeric array to JSON-safe rows, mapping non-finite cells to None."""
+    arr = np.asarray(values)
+    return np.where(np.isfinite(arr), arr, None).astype(object).tolist()
+
+
 def open_edf_bdf_header(path: Path):
     """Open a lazy reader; the caller owns its context."""
     import mne

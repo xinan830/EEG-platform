@@ -364,7 +364,7 @@ public sealed partial class RecordingImportDialog : Window
         {
             if (row.TryBuildOverride(out var minimum, out var maximum, out var error))
             {
-                overrides.Add(row.Channel, [minimum, maximum]);
+                overrides[row.Channel] = [minimum, maximum];
                 continue;
             }
 

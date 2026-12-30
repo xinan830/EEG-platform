@@ -9,7 +9,10 @@ public static class DesktopLog
 {
     private const long MaxBytes = 10L * 1024L * 1024L;
     private const int BackupCount = 5;
+    private const int MaxRetainedLogFiles = 30;
     private static readonly object Gate = new();
+    private static readonly Regex LogPathRegex = new(@"(?i)(?:\b[A-Z]:[\\/]|\\\\|/(?:Users|home)/)(?:[^\s""<>|]|[ \t](?!\w+=))+", RegexOptions.Compiled);
+    private static readonly Regex SecretPairRegex = new(@"(?i)\b(authorization|token|password|secret)[ \t]*[=:][ \t]*(?:[^\s]|[ \t](?!\w+=))+", RegexOptions.Compiled);
 
     public static string LogDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -53,6 +56,7 @@ public static class DesktopLog
                 var path = Path.Combine(directory, $"desktop-{DateTimeOffset.Now:yyyyMMdd}.log");
                 RotateIfNeeded(path);
                 File.AppendAllText(path, line + Environment.NewLine, Encoding.UTF8);
+                PruneOldLogs(directory);
             }
         }
         catch
@@ -78,10 +82,28 @@ public static class DesktopLog
         File.Move(path, $"{path}.1", overwrite: true);
     }
 
+    private static void PruneOldLogs(string directory)
+    {
+        var files = Directory.EnumerateFiles(directory, "desktop-*.log*")
+            .Select(p => new FileInfo(p))
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .ThenByDescending(f => f.Name, StringComparer.Ordinal)
+            .Skip(MaxRetainedLogFiles)
+            .ToList();
+        foreach (var stale in files)
+        {
+            try { stale.Delete(); }
+            catch { /* Best-effort retention cleanup. */ }
+        }
+    }
+
+    internal static string SanitizeForTests(string value) => Sanitize(value);
+
     private static string Sanitize(string value)
     {
-        var withoutPaths = Regex.Replace(value, @"(?i)\b[A-Z]:\\[^\r\n]*", "<path>");
-        return withoutPaths.Replace("\r", "\\r", StringComparison.Ordinal)
+        var cleaned = LogPathRegex.Replace(value, "<path>");
+        cleaned = SecretPairRegex.Replace(cleaned, "$1=<redacted>");
+        return cleaned.Replace("\r", "\\r", StringComparison.Ordinal)
             .Replace("\n", "\\n", StringComparison.Ordinal);
     }
 }

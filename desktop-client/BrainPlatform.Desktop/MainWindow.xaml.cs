@@ -240,7 +240,8 @@ public partial class MainWindow : Window, IDesktopNavigation
                 if (IsApplicationShuttingDown) return;
                 workspace.Projects.RefreshRecordings();
                 ShowProjectDetailView();
-            });
+            },
+            () => IsApplicationShuttingDown);
         acquisitionSessionWindow.Show();
     }
 

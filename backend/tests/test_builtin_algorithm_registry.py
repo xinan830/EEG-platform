@@ -128,6 +128,9 @@ def test_registration_gate_reports_algorithm_layer_and_exact_missing_item() -> N
 def test_capability_report_requires_explicit_combined_evidence() -> None:
     report = official_capability_report(Path(__file__).resolve().parents[2])
     for algorithm_id, item in report.items():
+        assert item["input_fields"] and all(field["unit"] for field in item["input_fields"].values()), algorithm_id
+        assert item["input"]["input_roles"] == item["output"]["channel_role_order"], algorithm_id
+        assert all(p["affects_science"] for p in item["scientific_parameters"]), algorithm_id
         assert item["paths"]["full"]["status"] == "validated", algorithm_id
         assert item["paths"]["on_demand"]["status"] == "validated", algorithm_id
         assert item["paths"]["combined_preview_background_full"]["status"] == "validated", algorithm_id

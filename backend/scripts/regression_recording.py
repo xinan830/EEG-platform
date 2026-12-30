@@ -60,7 +60,11 @@ def source_setup(directory: Path):
 
 
 def scenario_config(identifier, mode, montage):
-    roles = ["F3", "F4"] if identifier == "faa" else ["Fz", "Pz"] if identifier == "brainbeat" else ["Fz"]
+    roles = {"faa": ["F3", "F4"], "brainbeat": ["Fz", "Pz"]}.get(identifier, ["Fz"])
+    role_metric = identifier in {"brainbeat_individualized", "meditation_feedback", "fatigue_index", "cortical_hai"}
+    if role_metric:
+        available = {output["role"] for output in montage["outputs"]}
+        roles = ["Fz", "Pz", "Oz"] if "Oz" in available else ["Fz", "Pz", "O1", "O2"]
     outputs = [next(output for output in montage["outputs"] if output["role"] == role) for role in roles]
     config = dict(algorithm_id=identifier, time=dict(start_s=0, end_s=DURATION_S),
                   channel=outputs[0]["id"], mode=mode,
@@ -70,8 +74,11 @@ def scenario_config(identifier, mode, montage):
                   analysis_montage_fingerprint=montage["fingerprint"],
                   analysis_montage_outputs=[dict(role=role, output=out["id"], unit="V")
                                            for role, out in zip(roles, outputs)])
-    if identifier == "psd":
-        config["channels"] = [outputs[0]["id"]]
+    if role_metric:
+        config.update(dynamic_window_s=30 if identifier == "cortical_hai" else 4,
+                      refresh_step_s=5 if identifier == "cortical_hai" else 1)
+    if identifier == "psd" or role_metric:
+        config["channels"] = [output["id"] for output in outputs]
         config.pop("channel")
     if identifier in {"psd", "stft", "faa"}:
         config.update(low_hz=1, high_hz=50, notch_hz=50)
@@ -124,15 +131,19 @@ def snapshot_run(service, run, config, aliases):
         )
     replacements = aliases | {run.run_id: "run", run.definition_id: "definition",
                                run.cache_key: "scientific-cache", run.config_sha256: "config-digest"}
+    provenance = build_analysis_provenance(run, algorithm_registry=build_builtin_registry())
+    snapshot = provenance.get("execution_snapshot")
+    if isinstance(snapshot, dict) and isinstance(snapshot.get("reproducibility"), dict):
+        snapshot["reproducibility"]["generated_at"] = "run-timestamp"
     value = dict(status=run.status.value, config=run.config, result=result,
                  actual_range=run.actual_range, requested_range=run.requested_range,
                  channels=run.channel_mapping, reference=run.reference, filters=run.filters,
                  window=run.window, quality_rules=run.quality_rules,
-                 provenance=build_analysis_provenance(run, algorithm_registry=build_builtin_registry()))
+                 provenance=provenance)
     return normalize(value, replacements), arrays
 
 
-def replay(directory: Path, temporary: Path, progress=print):
+def replay(directory: Path, temporary: Path, progress=print, *, algorithms=ALGORITHMS):
     """Read originals, execute 36 current Runs in disposable DB/artifact storage."""
     from scripts.regression_reference import validate_scenario
 
@@ -152,7 +163,7 @@ def replay(directory: Path, temporary: Path, progress=print):
                 values = session.read_samples(0, session.sample_count).values_v
                 checks.numeric(f"{kind}.source_v", values, sources[kind], rtol=0, atol=1e-18)
             aliases = {recording.id: "recording", montage["id"]: f"montage-{kind}"}
-            for identifier in ALGORITHMS:
+            for identifier in algorithms:
                 for mode in ("static", "dynamic"):
                     key = f"{kind}/{identifier}/{mode}"
                     progress(key)
@@ -162,7 +173,8 @@ def replay(directory: Path, temporary: Path, progress=print):
                     snapshot, values = snapshot_run(service, run, config, aliases)
                     snapshots[key] = snapshot
                     arrays.update({f"{key}/{name}": value for name, value in values.items()})
-                    validate_scenario(key, snapshot, values, sources[kind], labels, fs, checks, cache)
+                    if identifier in ALGORITHMS:
+                        validate_scenario(key, snapshot, values, sources[kind], labels, fs, checks, cache)
     finally:
         recordings.invalidate_recording(recording.id)
         after = source_checksums(directory)

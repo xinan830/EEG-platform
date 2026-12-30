@@ -2,14 +2,52 @@
 
 from datetime import datetime
 from math import ceil, gcd
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import pyedflib
 from scipy.io import loadmat, whosmat
+from scipy.io.matlab import MatReadError
 
 # Row order and sampling rate from vepiset/vepiset_dataset, mat2npy.py.
 CHANNELS = "Fp1 Fp2 F3 F4 C3 C4 P3 P4 O1 O2 F7 F8 T3 T4 T5 T6 Fz Cz Pz PG1 PG2 A1 A2 EKG1 EKG2 EMG1 EMG2 EMG3 EMG4".split()
 RATE = 500
+MAX_UPLOAD_BYTES = 512 * 1024 * 1024
+
+
+class VepisetImportError(ValueError):
+    """Structured domain error for invalid vEpiSet MAT payloads."""
+
+
+class VepisetTempExport:
+    """Owns a temporary converted BDF+ working copy and its cleanup hook."""
+
+    def __init__(self, directory: TemporaryDirectory[str], output_path: Path) -> None:
+        self._directory = directory
+        self.output_path = output_path
+
+    def cleanup(self) -> None:
+        self._directory.cleanup()
+
+
+def create_temp_export() -> tuple[VepisetTempExport, Path]:
+    directory = TemporaryDirectory()
+    root = Path(directory.name)
+    return VepisetTempExport(directory, root / "signal.bdf"), root / "input.mat"
+
+
+def append_mat_chunk(stream, chunk: bytes) -> None:
+    if stream.tell() + len(chunk) > MAX_UPLOAD_BYTES:
+        raise VepisetImportError("MAT 文件超过 512 MiB。")
+    stream.write(chunk)
+
+
+def convert_vepiset_safe(source: Path, destination: Path, unit: str) -> None:
+    try:
+        convert_vepiset(source, destination, unit)
+    except (MatReadError, ValueError, TypeError, IndexError, OSError, NotImplementedError) as exc:
+        raise VepisetImportError(str(exc)) from exc
 
 
 def convert_vepiset(source, destination, unit):

@@ -55,6 +55,18 @@ class RecordingService:
         with self._analysis_provenance_lock:
             self._analysis_provenance_cache.clear()
         self._wpf_recording_facts.clear()
+        access = getattr(self, "_access", None) or getattr(self, "access", None)
+        identities = getattr(access, "_file_identities", None)
+        clear_ids = getattr(identities, "clear", None)
+        if callable(clear_ids):
+            clear_ids()
+        elif isinstance(getattr(identities, "_entries", None), dict):
+            identities._entries.clear()
+        snapshots = getattr(self, "_analysis_montage_snapshots", None) or getattr(self, "analysis_montage_snapshots", None)
+        for attr in ("_resolved_views", "_catalogues"):
+            mapping = getattr(snapshots, attr, None)
+            if isinstance(mapping, dict):
+                mapping.clear()
 
     def runtime_cache_stats(self) -> tuple[int, int]:
         with self._analysis_provenance_lock:

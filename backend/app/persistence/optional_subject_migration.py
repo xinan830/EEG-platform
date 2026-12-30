@@ -26,7 +26,10 @@ def migration_025_optional_subjects(connection: sqlite3.Connection) -> None:
         FOREIGN KEY(subject_id) REFERENCES subjects_new(subject_id),
         FOREIGN KEY(condition_id) REFERENCES conditions(condition_id),
         FOREIGN KEY(recording_id) REFERENCES recordings(id))""")
-    connection.execute("INSERT INTO sessions_new SELECT * FROM sessions")
+    connection.execute(
+        "INSERT INTO sessions_new (session_id, project_id, subject_id, recording_id, condition_id, label, created_at) "
+        "SELECT session_id, project_id, subject_id, recording_id, condition_id, label, created_at FROM sessions"
+    )
     connection.execute("DROP TABLE sessions")
     connection.execute("DROP TABLE subjects")
     connection.execute("ALTER TABLE subjects_new RENAME TO subjects")

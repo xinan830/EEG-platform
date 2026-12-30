@@ -201,6 +201,9 @@ class TopomapService:
                 "failure": spatial_input.unavailable, "provenance": {"power_type": spatial_input.power_type}})
         provenance_started = perf_counter()
         signal_provenance = signal_provenance if signal_provenance is not None else self._signal_provenance(run)
+        if signal_provenance is None:
+            return TopomapResponse(**base, fields=[], failure={
+                "code": "TOPOMAP_SOURCE_UNPINNED", "message": "缺少计算时的导联来源，无法还原地形图。请重新计算。"})
         self._log_stage(
             request_id=request_id, window_id=run_id, stage="signal_provenance",
             total_ms=(perf_counter() - provenance_started) * 1000,
@@ -282,13 +285,16 @@ class TopomapService:
             provenance={**provenance, "metric_unit": unit, "interpolation": grid.method,
                 "head_radius": self.HEAD_RADIUS, "minimum_points": self.MINIMUM_POINTS})
 
-    def _signal_provenance(self, run: Any) -> dict[str, object]:
-        recording = self.run_queue.recordings.require_recording(run.recording_id)
-        montage_id = (run.config or {}).get("analysis_montage_id")
-        if montage_id:
-            recording = self.run_queue.recordings.select_analysis_montage(recording, str(montage_id))
-        provenance = self.run_queue.recordings.analysis_signal_provenance(recording)
-        return provenance
+    def _signal_provenance(self, run: Any) -> dict[str, object] | None:
+        channel_mapping = run.channel_mapping if isinstance(getattr(run, "channel_mapping", None), dict) else {}
+        frozen_source = channel_mapping.get("signal_source")
+        if isinstance(frozen_source, dict) and frozen_source.get("signal_mode") in {"raw", "acquisition_montage"}:
+            return {
+                **frozen_source,
+                "map_positions": frozen_source.get("map_positions", {}),
+                "formulas": frozen_source.get("formulas", []),
+            }
+        return None
 
     def _build_points(
         self,

@@ -52,6 +52,7 @@ class ConnectivityService:
         recording_id: str,
         request: ConnectivityWindowRequest,
         *, execution_context: Any = None,
+        request_id: str | None = None,
     ) -> ConnectivityWindowResponse:
         check = execution_context.check_cancelled if execution_context is not None else lambda: None
         check()
@@ -160,6 +161,7 @@ class ConnectivityService:
             sample_start=start_sample,
             sample_end=coverage_end,
             effective_clean_duration_s=result.clean_epoch_count * result.epoch_s,
+            request_id=request_id,
         )
         execution_snapshot = build_execution_snapshot(
             effective_evidence=effective_ev,

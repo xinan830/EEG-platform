@@ -82,7 +82,7 @@ class Recording:
 @pytest.fixture
 def recording(tmp_path, monkeypatch):
     from app.algorithms.individualized import runner
-    monkeypatch.setattr(runner.IapfAlgorithm, "_load", lambda *args, **kwargs: (None, None))
+    monkeypatch.setattr(runner.IapfAlgorithm, "load_roi_spectrum", lambda *args, **kwargs: (None, None))
     monkeypatch.setattr(runner, "compute_iapf", lambda *args, **kwargs:
                         SimpleNamespace(value=10., quality="clean", failure=None))
     return Recording(tmp_path)

@@ -270,7 +270,7 @@ def build_source_localization_response(
         scope_kind="window",
         explicit_coverage_ratio=float(evidence.effective_sample_ratio),
         selected_montage_id=request.montage_id,
-        warnings=evidence.warnings,
+        warnings=warnings,
     )
     provenance = SourceLocalizationProvenanceDto(
         algorithm_version=SOURCE_LOCALIZATION_ALGORITHM_VERSION,

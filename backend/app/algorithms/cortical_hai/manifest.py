@@ -4,7 +4,7 @@ from app.algorithm_runtime.contracts import (
     AlgorithmManifest, CapabilityEvidenceStatus, DynamicAnalysisPolicy,
     DynamicStrategyCapabilities, SignalRequirements,
 )
-from app.algorithms.capabilities import declared_output_contract, official_result_graph
+from app.algorithms.capabilities import NO_REUSE, declared_output_contract, official_result_graph
 from .compute import ARRAY_UNITS
 
 
@@ -19,8 +19,6 @@ FIELDS = [
 ACCEPTED = CapabilityEvidenceStatus(implementation="implemented", validation="validated",
     evidence=["backend/tests/test_cortical_hai.py", "backend/tests/test_individualized_integration.py",
               "docs/algorithms/eeg-process-phase2-verification-20261202.md"])
-NO_REUSE = CapabilityEvidenceStatus(implementation="unsupported", validation="not_applicable",
-                                    reason="No exact saved-window projection/reuse has been accepted.")
 MANIFEST = AlgorithmManifest(
     algorithm_id="cortical_hai", display_name_zh="皮质与快慢波", abbreviation="1/f · HAI",
     purpose_zh="Fz/Pz/Oz 的 1/f 参数与原始谱快慢波比，以及后枕共同干净时间谱拟合。",

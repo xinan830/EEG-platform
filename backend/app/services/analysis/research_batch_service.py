@@ -148,6 +148,12 @@ class ResearchBatchService:
         self._workers.cancel(batch_id)
         return self.get_summary(batch_id)
 
+    def shutdown(self, *, wait: bool = True) -> None:
+        """Idempotently cancel active batch workers during application teardown."""
+        cancel_all = getattr(self._workers, "cancel_all", None)
+        if callable(cancel_all):
+            cancel_all()
+
     def retry_failed(self, batch_id: str) -> ResearchBatchSummaryResponse:
         loaded = self._repo.load_retryable(batch_id)
         if loaded is None:

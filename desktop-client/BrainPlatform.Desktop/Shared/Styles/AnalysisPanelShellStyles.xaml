@@ -54,22 +54,22 @@
                                                     <TextBlock Text="分析信息" FontSize="10.5" FontWeight="Medium" Foreground="#334155" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
-                                            <Button x:Name="PART_LinkButton" Style="{StaticResource AnalysisHeaderIconButtonStyle}"
+                                            <Button x:Name="PART_LinkButton" Style="{DynamicResource AnalysisHeaderIconButtonStyle}"
                                                     Command="{TemplateBinding LinkCommand}" ToolTip="将当前面板参数联动到其他分析面板"
                                                     AutomationProperties.Name="参数联动" Margin="0,0,2,0">
                                                 <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE71B;" FontSize="10.5" />
                                             </Button>
-                                            <Button x:Name="PART_MaximizeButton" Style="{StaticResource AnalysisHeaderIconButtonStyle}"
+                                            <Button x:Name="PART_MaximizeButton" Style="{DynamicResource AnalysisHeaderIconButtonStyle}"
                                                     Command="{TemplateBinding MaximizeCommand}"
                                                     ToolTip="{TemplateBinding MaximizeToolTip}" AutomationProperties.Name="放大或还原"
                                                     Visibility="Collapsed" Margin="0,0,2,0">
                                                 <TextBlock x:Name="PART_MaximizeGlyph" FontFamily="Segoe MDL2 Assets" Text="&#xE740;" FontSize="10.5" />
                                             </Button>
-                                            <Button x:Name="PART_DockButton" Style="{StaticResource AnalysisHeaderIconButtonStyle}"
+                                            <Button x:Name="PART_DockButton" Style="{DynamicResource AnalysisHeaderIconButtonStyle}"
                                                     ToolTip="{TemplateBinding DockToolTip}" AutomationProperties.Name="停靠 / 分离" Margin="0,0,2,0">
                                                 <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8A7;" FontSize="11" />
                                             </Button>
-                                            <Button Style="{StaticResource AnalysisHeaderCloseButtonStyle}" Command="{TemplateBinding CloseCommand}"
+                                            <Button Style="{DynamicResource AnalysisHeaderCloseButtonStyle}" Command="{TemplateBinding CloseCommand}"
                                                     ToolTip="关闭分析面板" AutomationProperties.Name="关闭分析面板" />
                                         </StackPanel>
                                     </Grid>
@@ -96,7 +96,7 @@
                                               Margin="{DynamicResource AnalysisSectionSpacing}" />
                             <Grid x:Name="PART_StatusRow" Grid.Row="2" Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="PART_StatusText" Text="{TemplateBinding StatusText}" Style="{StaticResource AnalysisStatusTextStyle}"
+                                <TextBlock x:Name="PART_StatusText" Text="{TemplateBinding StatusText}" Style="{DynamicResource AnalysisStatusTextStyle}"
                                            Margin="0,0,10,0" />
                                 <Button x:Name="PART_ApplyButton" Grid.Column="1" Content="应用并分析"
                                         Command="{TemplateBinding ApplyCommand}" Style="{DynamicResource ModernDialogPrimaryButtonStyle}"
@@ -123,7 +123,7 @@
                                         Visibility="Collapsed">
                                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
                                         <ProgressBar x:Name="PART_LoadingBar"
-                                                     Style="{StaticResource AnalysisLoadingBarStyle}"
+                                                     Style="{DynamicResource AnalysisLoadingBarStyle}"
                                                      HorizontalAlignment="Center" />
                                         <TextBlock x:Name="PART_LoadingText"
                                                    Text="{TemplateBinding LoadingText}"

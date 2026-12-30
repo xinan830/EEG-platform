@@ -5,6 +5,11 @@ from __future__ import annotations
 import sqlite3
 
 
+def migration_032_spikenet2_source(connection: sqlite3.Connection) -> None:
+    connection.execute("ALTER TABLE spikenet2_runs ADD COLUMN source_sha256 TEXT")
+    connection.execute("ALTER TABLE spikenet2_runs ADD COLUMN original_sfreq_hz REAL CHECK(original_sfreq_hz > 0)")
+
+
 def migration_030_spikenet2_ied_review(connection: sqlite3.Connection) -> None:
     """Create isolated SpikeNet2 run, candidate-version, event, and review-revision tables."""
     connection.execute(

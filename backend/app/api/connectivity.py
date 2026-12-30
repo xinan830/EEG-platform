@@ -35,6 +35,7 @@ async def compute_connectivity_window(
             request, control,
             lambda: request.app.state.connectivity_service.compute_window(
                 recording_id, payload, execution_context=control,
+                request_id=getattr(request.state, "request_id", None),
             ),
         )
         logger.info(

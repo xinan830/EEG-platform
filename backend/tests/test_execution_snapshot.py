@@ -226,6 +226,7 @@ def test_dynamic_window_response_attaches_execution_snapshot_for_rbp_and_stft() 
         )
         assert snap["schema_version"] == EXECUTION_SNAPSHOT_SCHEMA_VERSION
         assert snap["algorithm_id"] == alg_id
+        assert snap["time_window"]["valid_coverage_ratio"] is None
         assert snap["dependency_scope"]["depends_on_artifact_removal"] is expect_removal_dep
         assert snap["data_input"]["effective_reference"] == "AVG"
         assert snap["data_input"]["effective_sfreq_hz"] == 250.0

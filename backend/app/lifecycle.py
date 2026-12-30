@@ -140,6 +140,24 @@ def build_app_lifecycle(
             stop=application.state.waveform_playback_service.close_all,
         ),
         LifecycleStep(
+            name="live_filter_service",
+            owner="live_filter_service",
+            scope="process",
+            stop=lambda: (
+                getattr(application.state, "live_filter_service", None) is not None
+                and application.state.live_filter_service.close_all()
+            ),
+        ),
+        LifecycleStep(
+            name="research_batch_service",
+            owner="research_batch_service",
+            scope="process",
+            stop=lambda: (
+                getattr(application.state, "research_batch_service", None) is not None
+                and application.state.research_batch_service.shutdown(wait=True)
+            ),
+        ),
+        LifecycleStep(
             name="spikenet2_ied_service",
             owner="spikenet2_ied_service",
             scope="process",

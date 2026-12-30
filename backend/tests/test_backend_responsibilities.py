@@ -174,7 +174,7 @@ def _find_api_boundary_violations(root=ROOT):
         rel = path.relative_to(root)
         text = path.read_text("utf-8-sig")
         for edge in imports(text, rel.parent.parts, root=root, filename=str(rel)):
-            if edge.target.startswith(("sqlite3", "app.scientific.primitives.automatic_mri")) or edge.target == "app.persistence.connect_database":
+            if edge.target.startswith(("sqlite3", "scipy", "app.scientific.primitives.automatic_mri")) or edge.target == "app.persistence.connect_database":
                 errors.append(f"{rel}:{edge.line} -> {edge.target}")
         tree = ast.parse(text, filename=str(rel))
         errors.extend(_sql_calls(tree, rel))
@@ -182,7 +182,7 @@ def _find_api_boundary_violations(root=ROOT):
             if isinstance(node, ast.Call):
                 func = node.func
                 name = func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else "")
-                if name in {"Lock", "RLock"}:
+                if name in {"Lock", "RLock", "TemporaryDirectory"}:
                     errors.append(f"{rel}:{node.lineno} calls {name}()")
     return errors
 
@@ -215,6 +215,8 @@ def test_service_boundary_guard_rejects_illegal_imports(tmp_path, source):
 
 @pytest.mark.parametrize("source", [
     "import sqlite3\n",
+    "from scipy.io.matlab import MatReadError\n",
+    "from tempfile import TemporaryDirectory\nx = TemporaryDirectory()\n",
     "from threading import Lock\nx = Lock()\n",
     "from app.scientific.primitives.automatic_mri import fit_display\n",
     "cursor.executemany(query, rows)",
