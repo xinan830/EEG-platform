@@ -208,7 +208,10 @@ class TopomapService:
             request_id=request_id, window_id=run_id, stage="signal_provenance",
             total_ms=(perf_counter() - provenance_started) * 1000,
         )
+        positions = signal_provenance.get("map_positions") or {}
         sites = topomap_sites(signal_provenance.get("formulas") or [])
+        if signal_provenance.get("signal_mode") == "raw" and not positions:
+            sites = {}
         fields = []
         for band_id, values in spatial_input.values_by_band.items():
             if failure := (spatial_input.failures_by_field or {}).get(band_id):
@@ -230,7 +233,7 @@ class TopomapService:
                 **(spatial_input.provenance_by_field or {}).get(band_id, {}),
             }
             band = self._build_band(band_id, spatial_input.units_by_band.get(band_id, "ratio"), values,
-                spatial_input.channel_order, sites, signal_provenance.get("map_positions") or {},
+                spatial_input.channel_order, sites, positions,
                 field_provenance, (spatial_input.metadata_by_field or {}).get(band_id, {}),
                 spatial_input.quality_by_channel or {})
             grid_cells = band.grid.width * band.grid.height if band.grid is not None else 0
@@ -274,11 +277,19 @@ class TopomapService:
         included = [item.channel for item in points if item.status == "included"]
         excluded = [item.channel for item in points if item.status == "excluded"]
         if len(usable) < self.MINIMUM_POINTS:
-            return TopomapField(field_id=band_id, label=label, unit=unit, **field_metadata, points=points, status="unavailable",
-                included_channels=included, excluded_channels=excluded, failure={
+            if sites == {}:
+                failure = {
+                    "code": "TOPOMAP_COMMON_REFERENCE_REQUIRED",
+                    "message": "当前导联没有可验证的共同空间参考。请选择原始共同参考、平均参考或可用的双耳参考导联。",
+                }
+            else:
+                failure = {
                     "code": "TOPOMAP_INSUFFICIENT_POINTS",
                     "message": f"当前频段只有 {len(usable)} 个空间有效导联，至少需要 {self.MINIMUM_POINTS} 个。",
-                }, provenance={**provenance, "minimum_points": self.MINIMUM_POINTS})
+                }
+            return TopomapField(field_id=band_id, label=label, unit=unit, **field_metadata, points=points, status="unavailable",
+                included_channels=included, excluded_channels=excluded, failure=failure,
+                provenance={**provenance, "minimum_points": self.MINIMUM_POINTS})
         grid = self._interpolate(usable)
         return TopomapField(field_id=band_id, label=label, unit=unit, **field_metadata, points=points, grid=grid, status="ready",
             included_channels=included, excluded_channels=excluded,

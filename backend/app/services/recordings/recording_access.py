@@ -354,6 +354,9 @@ class RecordingAccessService:
             geometry = recording_electrode_geometry(recording, storage_dir=self._storage_dir)
             signal_view_sha256 = None
             active_montage_id = None if raw_unprojected else (montage_id or recording.selected_montage_id)
+            from app.services.recordings.recording_channel_roles import identity_signature
+            check_roles = bool(active_montage_id and active_montage_id.startswith("input-"))
+            roles_signature = identity_signature(self._storage_dir, recording) if check_roles else None
             if raw_unprojected and recording.import_channel_configuration_snapshot_json and recording.import_channel_column_mapping_json:
                 from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
                 channel_names = imported_source_channel_labels(recording)
@@ -401,6 +404,8 @@ class RecordingAccessService:
 
             def validate_source():
                 _ensure_file_signature(path, signature)
+                if check_roles and identity_signature(self._storage_dir, recording) != roles_signature:
+                    raise RecordingAccessError("ANALYSIS_MONTAGE_STALE", "通道身份已变化，请重新选择导联。")
                 if revision is not None and self._selection_revision(recording.id) != revision:
                     raise RecordingAccessError("ANALYSIS_MONTAGE_STALE", "参考确认已变化，请重新选择导联。")
 

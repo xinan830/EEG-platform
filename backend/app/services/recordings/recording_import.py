@@ -183,7 +183,7 @@ class EdfBdfImportService:
             )
         else:
             snapshot, column_mapping = _bind_channel_configuration(
-                channel_configuration_snapshot_json, channels, channel_types
+                channel_configuration_snapshot_json, channels, channel_types, channel_units, source_sha256
             )
         if conversion_provenance_json:
             from app.services.recordings.recording_import_bindings import merge_conversion_provenance

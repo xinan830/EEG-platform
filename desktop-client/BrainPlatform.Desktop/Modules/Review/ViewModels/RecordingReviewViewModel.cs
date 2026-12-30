@@ -115,6 +115,7 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
                 item => item.CreateCoordinator(algorithmClient), StringComparer.Ordinal);
         analysisRecordingDirectory = recordingDirectory;
         analysisRecording = registeredAnalysisRecording;
+        InitializeImportedInput();
         this.signalExportClient = signalExportClient ?? algorithmClient as BrainPlatform.Desktop.Modules.Review.Export.IRecordingSignalExportClient;
         InitializeEventCommands();
         OpenRbpAnalysisCommand = new AsyncRelayCommand(() => OpenAnalysisAsync("rbp"), ReportCommandError);
@@ -155,7 +156,7 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
 
     internal WorkspaceMontageSelection<MontageProfile> WorkspaceMontageSelection => montageSelection;
 
-    public bool HasCompatibleViewingMontages => CompatibleViewingMontages.Count > 0;
+    public bool HasCompatibleViewingMontages => !HasImportedInputs && CompatibleViewingMontages.Count > 0;
 
     public string MontageSelectionHint => HasCompatibleViewingMontages
         ? "默认使用采集时导联快照；仅可切换同一通道配置且映射兼容的导联，不修改原始记录。"

@@ -336,15 +336,6 @@ public partial class RecordingReviewView : UserControl
         catch (Exception ex) { vm.ReportMontageSelectionError(ex); }
     }
 
-    private async void OnCommonReferenceClick(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel is not { } vm || sender is not CheckBox box) return;
-        box.IsEnabled = false;
-        try { await vm.ChangeReferenceAsync(box.IsChecked == true); }
-        catch (Exception ex) { vm.ReportMontageSelectionError(ex); }
-        finally { box.GetBindingExpression(CheckBox.IsCheckedProperty)?.UpdateTarget(); box.IsEnabled = true; }
-    }
-
     private async void OnMontageSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (ViewModel is not { } viewModel || sender is not ComboBox { SelectedItem: MontageProfile profile } ||

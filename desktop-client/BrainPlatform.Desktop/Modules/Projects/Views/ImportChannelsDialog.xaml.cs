@@ -7,33 +7,60 @@ namespace BrainPlatform.Desktop.Modules.Projects.Views;
 
 public partial class ImportChannelsDialog : Window
 {
-    public IReadOnlyDictionary<string, string> Roles { get; } = new Dictionary<string, string>
-    {
-        ["auto"] = "自动识别", ["eeg"] = "脑电 EEG", ["ecg"] = "心电 ECG",
-        ["dedicated_eog"] = "眼电 EOG", ["emg"] = "肌电 EMG", ["unconfirmed"] = "待确认"
-    };
-
     private readonly RecordingImportChannelRow[] signals;
 
-    public ImportChannelsDialog(RecordingImportChannelRow[] signals)
+    public bool DeclareSharedReference => SharedReference.IsChecked == true;
+
+    public ImportChannelsDialog(RecordingImportChannelRow[] signals, bool declareSharedReference = false)
     {
         InitializeComponent();
         this.signals = signals;
+        SharedReference.IsChecked = declareSharedReference;
+        SharedReference.Checked += OnReferencePreviewChanged;
+        SharedReference.Unchecked += OnReferencePreviewChanged;
+        OnReferencePreviewChanged(this, new RoutedEventArgs());
         Rows.ItemsSource = signals;
         foreach (var row in signals)
-            row.PropertyChanged += (_, _) => UpdateSummary();
+            row.PropertyChanged += OnRowChanged;
         UpdateSummary();
         MaxWidth = SystemParameters.WorkArea.Width;
         MaxHeight = SystemParameters.WorkArea.Height;
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        foreach (var row in signals)
+        {
+            row.PropertyChanged -= OnRowChanged;
+            row.SetSharedReferencePreview(false);
+        }
+        base.OnClosed(e);
+    }
+
+    private void OnRowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(RecordingImportChannelRow.Role)
+            or nameof(RecordingImportChannelRow.ScientificLabel) or nameof(RecordingImportChannelRow.ShowInReview))
+            UpdateSummary();
+    }
+
+    private void OnReferencePreviewChanged(object sender, RoutedEventArgs e)
+    {
+        ReferenceStatus.Text = DeclareSharedReference
+            ? "已声明共同参考 · 具体参考点仍需查看采集记录"
+            : "共同参考待确认 · 参考不清楚时留空";
+        foreach (var row in signals)
+            row.SetSharedReferencePreview(DeclareSharedReference);
+    }
+
     private void UpdateSummary()
     {
-        var eegCount = signals.Count(row => row.Role is "eeg" or "auto" && !string.IsNullOrWhiteSpace(row.ScientificLabel) && row.ScientificLabel != "未指定");
-        var auxCount = signals.Count(row => row.Role is "ecg" or "emg" or "dedicated_eog");
+        var eegCount = signals.Count(row => row.Role == "eeg" && row.TryValidateElectrode(out _));
+        var auxCount = signals.Count(row => row.Role is "ecg" or "emg" or "dedicated_eog" or "auxiliary");
+        var pendingCount = signals.Length - eegCount - auxCount;
         var hiddenCount = signals.Count(row => !row.ShowInReview);
         Status.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
-        Status.Text = $"共 {signals.Length} 列 · EEG/候选 {eegCount} · 辅助 {auxCount} · 默认隐藏 {hiddenCount}（隐藏不影响科学资格）";
+        Status.Text = $"共 {signals.Length} 列 · EEG {eegCount} · 辅助 {auxCount} · 待确认 {pendingCount} · 隐藏 {hiddenCount}";
     }
 
     private void DragHeader(object sender, MouseButtonEventArgs e)
@@ -54,8 +81,7 @@ public partial class ImportChannelsDialog : Window
                 return;
             }
             var label = (row.ScientificLabel ?? string.Empty).Trim();
-            if (row.Role is "ecg" or "emg" or "dedicated_eog" or "unconfirmed" && (string.IsNullOrWhiteSpace(label) || label == "未指定"))
-                continue;
+            if (string.IsNullOrWhiteSpace(label) || label == "未指定") label = row.Channel;
             if (eegLabels.Add(label)) continue;
             Status.Foreground = Brushes.Firebrick;
             Status.Text = $"请检查 {row.Label} 的电极名称，重复：{label}。";

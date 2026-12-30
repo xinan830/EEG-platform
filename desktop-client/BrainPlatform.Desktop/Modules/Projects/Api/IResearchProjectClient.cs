@@ -1,9 +1,20 @@
+using System.Text.Json.Serialization;
+
 namespace BrainPlatform.Desktop.Modules.Projects.Api;
 
 public sealed record FileAnnotation(string Label, long Start, long Duration);
+public sealed record ImportChannelHeader(string Label, string Unit);
+public sealed record ImportChannelSuggestion(string Label, string Role, string? Electrode,
+    [property: JsonPropertyName("raw_montage_label")] string RawMontageLabel,
+    [property: JsonPropertyName("is_bipolar")] bool IsBipolar,
+    [property: JsonPropertyName("show_in_review")] bool ShowInReview,
+    [property: JsonPropertyName("shared_reference_montage_label")] string? SharedReferenceMontageLabel = null);
 
 public interface IResearchProjectClient
 {
+    Task<IReadOnlyList<ImportChannelSuggestion>> InspectImportChannelsAsync(
+        IReadOnlyList<ImportChannelHeader> channels, CancellationToken cancellationToken)
+        => throw new NotSupportedException("当前项目服务无法识别导入通道。");
     Task<IReadOnlyList<FileAnnotation>> ReadFileAnnotationsAsync(string id, CancellationToken token)
         => throw new NotSupportedException("当前项目服务无法读取文件标注。");
     Task ConvertVepiSetAsync(string source, string destination, string unit, CancellationToken token)

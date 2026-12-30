@@ -11,7 +11,8 @@ public sealed partial class AlgorithmListViewModel
     {
         ClearAlgorithmMontageSelection();
         var profiles = MontageProfiles.Where(profile => profile.Available).ToArray();
-        var acquisition = profiles.FirstOrDefault(profile => profile.IsAcquisitionDefault);
+        var acquisition = profiles.FirstOrDefault(profile => profile.IsAcquisitionDefault ||
+            profile.SnapshotSource == "import_reference_declaration");
         montageSelection = new WorkspaceMontageSelection<HistoricalMontageDescriptor>(
             recordingId, acquisition, profiles);
         montageSelection.SelectionChanged += OnAlgorithmMontageSelectionChanged;

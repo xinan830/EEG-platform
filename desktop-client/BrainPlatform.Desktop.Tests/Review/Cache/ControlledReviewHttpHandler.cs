@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Net;
+using System.Text.Json;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Channels;
@@ -11,6 +13,7 @@ internal sealed class ControlledReviewHttpHandler : HttpMessageHandler
     private readonly Channel<PendingResponse> pending = Channel.CreateUnbounded<PendingResponse>();
     public bool HoldNextWarmup { get; set; }
     public bool HoldNextBatch { get; set; }
+    public ConcurrentQueue<int[]> CreatedSessionInputs { get; } = new();
     public async Task<PendingResponse> NextAsync() =>
         await pending.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -34,7 +37,13 @@ internal sealed class ControlledReviewHttpHandler : HttpMessageHandler
         }
         if (warmup) return Checkpoint();
         if (batch) return new(HttpStatusCode.OK) { Content = new ByteArrayContent(payload!) };
-        if (path.EndsWith("/sessions")) return new(HttpStatusCode.Created);
+        if (path.EndsWith("/sessions"))
+        {
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            CreatedSessionInputs.Enqueue(body.RootElement.GetProperty("eeg_channel_indexes")
+                .EnumerateArray().Select(index => index.GetInt32()).ToArray());
+            return new(HttpStatusCode.Created);
+        }
         throw new InvalidOperationException($"Unexpected fixture HTTP path: {path}");
     }
 

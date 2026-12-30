@@ -16,7 +16,8 @@ from scipy.io.matlab import MatReadError
 CHANNELS = "Fp1 Fp2 F3 F4 C3 C4 P3 P4 O1 O2 F7 F8 T3 T4 T5 T6 Fz Cz Pz PG1 PG2 A1 A2 EKG1 EKG2 EMG1 EMG2 EMG3 EMG4".split()
 RATE = 500
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
-CONVERTER_VERSION = "vepiset-bdf-v2"
+CONVERTER_VERSION = "vepiset-bdf-v3"
+MAX_EVENTS = 100_000
 VALID_UNITS = {"V": 1e6, "mV": 1e3, "uV": 1.0}
 
 
@@ -69,6 +70,55 @@ def convert_vepiset_safe(
         raise VepisetImportError(str(exc)) from exc
 
 
+def _unwrap_event_scalar(value):
+    while isinstance(value, np.ndarray):
+        if value.size != 1:
+            raise ValueError("事件表单元格包含多元素数组，无法解析为标量。")
+        value = value.item()
+    return value
+
+
+def _load_and_validate_events(source_path: Path, fields: dict, duration_s: float) -> list[tuple[float, float, str]]:
+    if "events" not in fields:
+        return []
+    event_shape, event_kind = fields["events"]
+    if event_shape in {(0,), (0, 0), (0, 3), (1, 0)}:
+        return []
+    rows_and_columns = (1, 3) if event_shape == (3,) else event_shape[:2]
+    if (
+        event_kind not in {"char", "cell"}
+        or len(event_shape) > (3 if event_kind == "char" else 2)
+        or len(rows_and_columns) != 2
+        or rows_and_columns[1] != 3
+        or not 0 < rows_and_columns[0] <= MAX_EVENTS
+    ):
+        raise ValueError(
+            f"vEpiSet 事件表应包含起始秒、持续秒和名称三列（events: shape={event_shape}, kind={event_kind}）。"
+        )
+    raw_events = loadmat(source_path, variable_names=["events"])["events"]
+    if raw_events.shape == (3,):
+        raw_events = raw_events.reshape(1, 3)
+    char_cube = event_kind == "char" and raw_events.ndim == 3
+    if raw_events.shape[:2] != rows_and_columns or (raw_events.ndim != 2 and not char_cube):
+        raise ValueError("vEpiSet 事件表读取结果与文件头不一致。")
+    events: list[tuple[float, float, str]] = []
+    for row_number, row in enumerate(raw_events, start=1):
+        raw_start, raw_duration, raw_label = (
+            ("".join(value) if char_cube else _unwrap_event_scalar(value)) for value in row
+        )
+        try:
+            start, duration = float(raw_start), float(raw_duration)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"vEpiSet 事件表第 {row_number} 行的起始时间和持续时间必须是秒数。") from exc
+        label = raw_label.strip() if isinstance(raw_label, str) else ""
+        if not (0 <= start < duration_s and 0 <= duration <= duration_s - start):
+            raise ValueError(f"vEpiSet 事件表第 {row_number} 行时间超出录音范围。")
+        if not label or len(label.encode("utf-8")) > 40 or any(ord(char) < 32 for char in label):
+            raise ValueError(f"vEpiSet 事件表第 {row_number} 行名称缺失或无法完整保存。")
+        events.append((start, duration, label))
+    return events
+
+
 def convert_vepiset(
     source,
     destination,
@@ -92,22 +142,15 @@ def convert_vepiset(
     if (len(shape) != 2 or shape[0] != len(CHANNELS) or not 0 < shape[1] <= RATE * 3600
             or kind not in ("double", "single")):
         raise ValueError("需要 vEpiSet 连续记录，eeg_data 应为 29 行、500 Hz，最长 1 小时。")
-    event_shape, event_kind = fields.get("events", ((), None))
-    if len(event_shape) != 2 or event_shape[1] != 3 or event_kind != "char" or event_shape[0] > 100000:
-        raise ValueError("缺少 vEpiSet 三列事件表，或事件表格式不符。")
+    duration_s = shape[1] / RATE
     if check_cancelled is not None:
         check_cancelled()
-    mat = loadmat(source_path, variable_names=["eeg_data", "events"])
-    data = mat["eeg_data"]
+    events = _load_and_validate_events(source_path, fields, duration_s)
+    if check_cancelled is not None:
+        check_cancelled()
+    data = loadmat(source_path, variable_names=["eeg_data"])["eeg_data"]
     if np.iscomplexobj(data) or not np.isfinite(data).all():
         raise ValueError("脑电采样包含无效数值。")
-    events = []
-    for start, duration, label in mat["events"]:
-        start, duration, label = float(start), float(duration), label.strip()
-        if not (0 <= start < shape[1] / RATE and 0 <= duration <= shape[1] / RATE - start
-                and label and len(label.encode("utf-8")) <= 40):
-            raise ValueError("事件时间越界或事件文本无法完整保存。")
-        events.append((start, duration, label))
     samples_per_record = gcd(shape[1], RATE)
     annotation_channels = max(1, ceil(len(events) / (shape[1] // samples_per_record)))
     if annotation_channels > 64:
@@ -146,6 +189,7 @@ def convert_vepiset(
         "sampling_rate_hz": RATE,
         "sample_count": int(shape[1]),
         "channel_count": len(CHANNELS),
+        "source_has_event_table": "events" in fields,
         "event_count": len(events),
         "max_quantization_step_uv": round(max_step_uv, 8),
     }

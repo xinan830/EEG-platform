@@ -17,6 +17,7 @@ from app.services.recordings.recording_import import EdfBdfImportService, Record
 from app.services.recordings.recording_access import RecordingAccessError
 from app.services.recordings.recording_samples import finite_values_or_none
 from app.api.recording_uploads import publish_upload, stage_upload
+from app.api.recording_import_channels import router as import_channels_router
 from app.api.vepiset_import import router as vepiset_router
 from app.services.analysis.spectral_analysis import SpectralAnalysisService
 from app.services.viewer.montage import build_montage, describe_montages, montage_formulas
@@ -25,6 +26,7 @@ from app.services.viewer.recording_waveform import RecordingWaveformService
 
 router = APIRouter(prefix="/api/recordings", tags=["recordings"])
 router.include_router(vepiset_router)
+router.include_router(import_channels_router)
 MAX_RAW_SAMPLE_CELLS = 500_000
 
 
@@ -45,7 +47,8 @@ def _custom_montage(value: str | None) -> list[dict[str, object]] | None:
 def _serialize(recording: RecordingSummary) -> dict:
     data = {field.name: getattr(recording, field.name) for field in fields(RecordingSummary)}
     data["channels"] = list(recording.channels)
-    if any(m.get("id", "").startswith("input-") for m in recording.montage_catalogue):
+    if any(m.get("id", "").startswith("input-") and m.get("reference_basis") != "import_user_declaration"
+           for m in recording.montage_catalogue):
         from app.services.recordings.imported_analysis_signals import imported_montage_catalogue
         data["montage_catalogue"] = list(imported_montage_catalogue(recording))
     else:

@@ -78,10 +78,13 @@ def common_spatial_sites(
         if not isinstance(name, str) or not isinstance(positive, str) or not positive.strip():
             return {}
         key, site = name.strip().casefold(), positive.strip().casefold()
-        if key not in (site, site + suffix) or site in seen or key in sites:
-            return {}
         labels = row.get("negative_labels", ())
         if not isinstance(labels, (tuple, list)) or any(not isinstance(s, str) or not s.strip() for s in labels):
+            return {}
+        names = (site, site + suffix)
+        if kind == "specifiedpair":
+            names = (*names, f"{site}-({','.join(s.strip().casefold() for s in labels)})")
+        if key not in names or site in seen or key in sites:
             return {}
         pool = frozenset(s.strip().casefold() for s in labels)
         if len(pool) != len(labels) or (kind == "mean" and not omitted_pool and len(pool) < 2):

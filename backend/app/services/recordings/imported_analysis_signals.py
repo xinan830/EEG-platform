@@ -89,10 +89,19 @@ def resolve_imported_analysis_channels(summary: RecordingSummary) -> tuple[str, 
             if kind.casefold() == "eeg" and label.strip().casefold() in enabled
         )
     if channel_metadata_aligned:
+        from app.services.recordings.physiological_identity_sources import edf_import_channel_role
+
+        raw_labels = tuple(summary.raw_channel_labels or summary.channels)
+        units = tuple(getattr(summary, "channel_units", ()))
+        if len(raw_labels) == len(units) == len(summary.channels):
+            return tuple(
+                label for label, raw, kind, unit in zip(summary.channels, raw_labels, summary.channel_types, units, strict=True)
+                if edf_import_channel_role(raw, kind, unit) == "eeg"
+            )
         return tuple(
             label for label, kind in zip(summary.channels, summary.channel_types)
             if kind.casefold() == "eeg"
-        ) or summary.channels
+        )
     return summary.channels
 
 
@@ -114,6 +123,8 @@ def _common_input_option(recording):
     snapshot = json.loads(recording.import_channel_configuration_snapshot_json or "{}")
     if snapshot and "ConversionProvenance" in snapshot and len(snapshot) == 1:
         snapshot = {}
+    roles = resolve_recording_roles(None, recording)
+    eeg_role_cols = [i for i, role in enumerate(roles) if role.identity.is_eeg_primary]
     if snapshot and "ImportReview" in snapshot and recording.import_channel_column_mapping_json:
         labels = imported_source_channel_labels(recording)
         columns = [i for i, kind in enumerate(raw_types) if kind.casefold() == "eeg"]
@@ -135,13 +146,11 @@ def _common_input_option(recording):
             return None
     else:
         labels = tuple(recording.channels)
-        columns = [i for i, kind in enumerate(raw_types) if kind.casefold() == "eeg"]
+        columns = eeg_role_cols
         if len(set(s.casefold() for s in labels)) != len(labels):
             return None
         native_by_col = {i: i for i in columns}
 
-    roles = resolve_recording_roles(None, recording)
-    eeg_role_cols = [i for i, role in enumerate(roles) if role.identity.is_eeg_primary]
     if eeg_role_cols != columns:
         return None
     parsed = [

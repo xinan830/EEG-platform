@@ -6,13 +6,19 @@
 
 ### Requirement: Preserve source columns independently of presentation
 
-系统 SHALL 按来源和列唯一标识原始信号，保留标签、单位、采样率、校准、事件、时间基准和可用区间。界面 SHALL 区分只读原文、可编辑电极、只读原始导联、生理身份和显示选择。
+系统 SHALL 按来源和列唯一标识原始信号，保留标签、单位、采样率、校准、事件、时间基准和可用区间。界面 SHALL 区分原始通道标签、可编辑的通道映射、只读导联预览、生理身份和显示选择。原始通道标签旁的说明图标提示该列保留文件中每条信号自带的标签。
 
 #### Scenario: Rename and hide
 
 - **WHEN** 用户将 EEG Fp1 规范为 Fp1，隐藏该行并重新打开
 - **THEN** 原文始终可见，波形隐藏，合格科学输入的源列、数值和顺序保持不变
 - **AND** 仅修改显示设置不改变科学指纹，电极身份实际改变则更新相关修订
+
+#### Scenario: Preview an electrode correction
+
+- **WHEN** 用户编辑导入表中的 EEG 电极映射或切换共同参考声明
+- **THEN** 导联预览立即按当前映射刷新，保留源文件标签、单端或双极结构及已有参考提示
+- **AND** 有效的双极编辑按正端到负端显示，共同参考预览不替代导入校验，修改不改变源列、波形样本或采样信息
 
 #### Scenario: Multiple source formats
 
@@ -38,6 +44,12 @@
 
 - **WHEN** 文件中的 Fp1-F7 被改名为 Fp1
 - **THEN** 仍保留原始正负端和差分属性，不得提供独立 Fp1 或 F7 电位
+
+#### Scenario: Import declaration is bound to the recording
+
+- **WHEN** 导入明确声明共同参考且后端通过单端结构、唯一电极及参考标签冲突校验
+- **THEN** 参考依据记录为导入用户声明，绑定原始录音摘要与 EEG 源列集合
+- **AND** 关闭窗口不会撤销录音声明，原有无依据录音继续保留未知参考状态
 
 #### Scenario: Mixed references
 

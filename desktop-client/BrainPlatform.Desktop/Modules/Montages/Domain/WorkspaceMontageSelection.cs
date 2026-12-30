@@ -35,7 +35,8 @@ public sealed class WorkspaceMontageSelection<TMontage> where TMontage : class
 
     public bool Select(TMontage? montage) => SelectInput(montage, null);
 
-    internal bool SelectInput(TMontage? montage, string? confirmedRawId, TMontage? projection = null)
+    internal bool SelectInput(TMontage? montage, string? confirmedRawId, TMontage? projection = null,
+        IReadOnlyDictionary<int, string>? rawWaveformCaptions = null)
     {
         if (projection != null && (projection is not MontageProfile profile || confirmedRawId == null ||
             profile.Id != confirmedRawId || !confirmedRawId.StartsWith("input-", StringComparison.Ordinal)))
@@ -52,7 +53,7 @@ public sealed class WorkspaceMontageSelection<TMontage> where TMontage : class
             previous = current;
             if (ReferenceEquals(previous.SelectedMontage, montage) && previous.ConfirmedRawId == confirmedRawId) return false;
             selected = new WorkspaceMontageSelectionSnapshot<TMontage>(RecordingId, montage, previous.Revision + 1)
-                { ConfirmedRawId = confirmedRawId, Projection = projection };
+                { ConfirmedRawId = confirmedRawId, Projection = projection, RawWaveformCaptions = rawWaveformCaptions };
             Volatile.Write(ref current, selected);
         }
         SelectionChanged?.Invoke(this, new(previous, selected));
@@ -68,7 +69,8 @@ public sealed class WorkspaceMontageSelection<TMontage> where TMontage : class
             previous = current;
             var confirmed = clearConfirmedRawReference ? null : previous.ConfirmedRawId;
             selected = new WorkspaceMontageSelectionSnapshot<TMontage>(RecordingId, previous.SelectedMontage, previous.Revision + 1)
-                { ConfirmedRawId = confirmed, Projection = confirmed == null ? null : previous.Projection };
+                { ConfirmedRawId = confirmed, Projection = confirmed == null ? null : previous.Projection,
+                  RawWaveformCaptions = confirmed == null ? null : previous.RawWaveformCaptions };
             Volatile.Write(ref current, selected);
         }
         SelectionChanged?.Invoke(this, new(previous, selected));
@@ -86,6 +88,7 @@ public sealed record WorkspaceMontageSelectionSnapshot<TMontage>(
 {
     public string? ConfirmedRawId { get; init; }
     internal TMontage? Projection { get; init; }
+    internal IReadOnlyDictionary<int, string>? RawWaveformCaptions { get; init; }
 }
 
 public sealed class WorkspaceMontageSelectionChangedEventArgs<TMontage>(

@@ -12,6 +12,11 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    public async Task<IReadOnlyList<ImportChannelSuggestion>> InspectImportChannelsAsync(
+        IReadOnlyList<ImportChannelHeader> channels, CancellationToken cancellationToken) =>
+        await SendAsync<List<ImportChannelSuggestion>>(HttpMethod.Post, "api/recordings/import/channels",
+            new { channels }, cancellationToken);
+
     public async Task<IReadOnlyList<FileAnnotation>> ReadFileAnnotationsAsync(string id, CancellationToken token) =>
         await SendAsync<List<FileAnnotation>>(HttpMethod.Get, $"api/recordings/{Escape(id)}/file-annotations", null, token);
 
@@ -172,20 +177,6 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
         SendAsync<BackendRawSampleRange>(HttpMethod.Get,
             $"api/recordings/{Escape(recordingId)}/raw-samples?start_sample={startSample}&end_sample={endSample}", null,
             cancellationToken);
-
-    internal async Task<RecordingInputState> ChangeReferenceAsync(string id, string? sha, string? revoke)
-    {
-        var path = $"api/recordings/{Escape(id)}";
-        var endpoint = $"{path}/shared-reference/confirm";
-        if (revoke != null)
-            return await SendAsync<RecordingInputState>(HttpMethod.Delete,
-                $"{endpoint}?confirmation_id={Escape(revoke)}", null, CancellationToken.None);
-        var state = await SendAsync<RecordingInputState>(HttpMethod.Get, $"{path}/input-state", null, CancellationToken.None);
-        return await SendAsync<RecordingInputState>(HttpMethod.Post, endpoint, new {
-            expected_source_sha256 = sha, expected_role_fingerprint = state.RoleFingerprint,
-            expected_selection_revision = state.Revision
-        }, CancellationToken.None);
-    }
 
     private async Task<T> SendAsync<T>(HttpMethod method, string path, object? payload, CancellationToken cancellationToken)
     {

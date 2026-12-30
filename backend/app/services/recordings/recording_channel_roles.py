@@ -378,7 +378,7 @@ def validate_imported_raw_analysis_channels(recording: RecordingSummary, request
     """Reject disabled or non-EEG channels when running raw-mode analysis on an imported recording."""
     if getattr(recording, "selected_montage_id", None) is not None:
         return
-    if not getattr(recording, "import_channel_configuration_snapshot_json", None):
+    if str(getattr(recording, "extension", "")).lower() not in {".edf", ".bdf"}:
         return
     identities = source_identity_lookup(None, recording)
     promoted = {name.casefold() for name, kind in zip(recording.channels, recording.channel_types, strict=True)

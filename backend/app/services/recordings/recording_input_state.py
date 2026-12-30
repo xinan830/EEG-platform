@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
 from app.scientific.contracts.signal_input_identity import (
@@ -106,6 +107,12 @@ def _evaluate_columns_and_reference(
         hw_ref = first_cat.get("hardware_reference") or hw_ref
         hw_gnd = first_cat.get("hardware_ground") or hw_gnd
 
+    declaration = snapshot.get("ImportReferenceDeclaration")
+    declared_at_import = (
+        not has_trusted and isinstance(declaration, dict) and bool(recording.source_sha256)
+        and declaration.get("source_sha256") == recording.source_sha256
+        and declaration.get("eeg_columns") == eeg_indices
+    )
     evidence = evaluate_reference_evidence(
         parsed_columns,
         eeg_column_indices=eeg_indices,
@@ -113,8 +120,10 @@ def _evaluate_columns_and_reference(
         hardware_ground=hw_gnd,
         has_trusted_snapshot=has_trusted,
         snapshot_source=snapshot_source,
-        user_declared_shared=user_declared_shared,
+        user_declared_shared=declared_at_import or user_declared_shared,
     )
+    if declared_at_import and evidence.status == "user_declared":
+        evidence = replace(evidence, evidence_source="import_user_declaration", can_confirm_shared_reference=False)
 
     columns_dto: list[dict[str, Any]] = []
     for i in range(len(raw_labels)):
@@ -161,6 +170,7 @@ def assemble_input_state(recordings, recording, *, preview=False):
             recordings, recording, user_declared_shared=(active is not None)
         )
     )
+    durable = evidence.evidence_source == "import_user_declaration"
 
     if str(recording.stored_name).startswith("wpf-montage:"):
         directory = recording.stored_name.removeprefix("wpf-montage:")
@@ -188,12 +198,17 @@ def assemble_input_state(recordings, recording, *, preview=False):
 
         def scoped(entry):
             identity = (recording.id, recording.source_sha256, roles_fp, entry["fingerprint"],
-                        active.confirmation_id if active else None, rev)
+                        "import_user_declaration" if durable else active.confirmation_id if active else None,
+                        None if durable else rev)
             digest = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
             return {**entry, "id": "input-" + digest, "source_profile_id": "input-" + digest,
-                    "fingerprint": digest, "selection_revision": rev}
+                    "fingerprint": digest, "selection_revision": None if durable else rev,
+                    "reference_basis": evidence.evidence_source}
 
-        if active:
+        if durable:
+            catalogue = tuple(scoped({**item, "label": "原始导联", "is_acquisition_default": False,
+                                      "snapshot_source": "import_reference_declaration"}) for item in catalogue)
+        elif active:
             catalogue = tuple(scoped(item) for item in catalogue)
         derived_options = tuple(scoped(item) for item in derived_options)
     return {
@@ -233,6 +248,7 @@ def resolve_input_view(recordings, recording, montage_id):
         provenance = {"signal_mode": "acquisition_montage", "analysis_reference": entry["derivation_kind"],
                       "projection_version": entry["revision"]}
     return AcquisitionSignalView(signals, {**provenance, **entry, "montage_id": montage_id,
+        "montage_revision": entry["revision"],
         "montage_label": entry["label"], "snapshot_sha256": entry["fingerprint"]})
 
 

@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using BrainPlatform.Desktop.Modules.Projects.Api;
 using BrainPlatform.Desktop.Modules.Projects.Domain;
 using BrainPlatform.Desktop.Modules.Projects.Storage;
@@ -14,6 +15,65 @@ namespace BrainPlatform.Desktop.Tests.Projects;
 
 public sealed class RecordingImportDialogUiTests
 {
+    [Fact]
+    public void MontagePreviewFollowsEditingAndPreservesSourceReference()
+    {
+        WpfTestApplication.Run(() =>
+        {
+            var t4 = Row("T4", "eeg", "T4", "T4", false, "T4-REF");
+            var earReference = Row("Fp1-M1", "eeg", "Fp1", "Fp1-M1", false, null);
+            var bipolar = Row("Fp1-F7", "eeg", "Fp1 / F7", "Fp1-F7", true, null);
+            var ecg = Row("EKG1", "ecg", null, "原始信号", false, null);
+            var unknown = Row("PG1", "unconfirmed", null, "原始信号", false, null);
+            var dialog = new ImportChannelsDialog([t4, earReference, bipolar, ecg, unknown]);
+            try
+            {
+                Assert.False(dialog.DeclareSharedReference);
+                dialog.Show();
+                dialog.UpdateLayout();
+                var grid = Assert.IsType<DataGrid>(dialog.FindName("Rows"));
+                Assert.Equal("原始通道标签（只读）", grid.Columns[0].Header);
+                var originalLabelHeader = Assert.IsType<StackPanel>(grid.Columns[0].HeaderTemplate.LoadContent());
+                Assert.Contains("文件里这条信号叫什么？", Assert.IsType<string>(originalLabelHeader.ToolTip));
+                Assert.Equal("通道映射（可编辑）", grid.Columns[1].Header);
+                var electrodeCell = grid.Columns[1].GetCellContent(t4);
+                var editor = Assert.IsType<TextBox>(VisualTreeHelper.GetChild(electrodeCell, 0));
+                var previewCell = Assert.IsType<TextBlock>(grid.Columns[2].GetCellContent(t4));
+                Assert.Equal("T4", previewCell.Text);
+                editor.Text = "F4";
+                Assert.Equal("F4", previewCell.Text);
+                Assert.Equal("T4", t4.Label);
+                Assert.Equal("T4", t4.Channel);
+
+                earReference.ScientificLabel = "F3";
+                bipolar.ScientificLabel = " C3 / P3 ";
+                var checkbox = Assert.IsType<CheckBox>(dialog.FindName("SharedReference"));
+                checkbox.IsChecked = true;
+                Assert.Equal("F4-REF", previewCell.Text);
+                Assert.Equal("F3-M1", earReference.PreviewMontageLabel);
+                Assert.Equal("C3-P3", bipolar.PreviewMontageLabel);
+                bipolar.ScientificLabel = "C3";
+                Assert.Equal("待确认", bipolar.PreviewMontageLabel);
+                Assert.Equal("原始信号", ecg.PreviewMontageLabel);
+                Assert.Equal("原始信号", unknown.PreviewMontageLabel);
+                Assert.False(ecg.ShowInReview);
+                Assert.False(unknown.ShowInReview);
+                checkbox.IsChecked = false;
+                Assert.Equal("F4", previewCell.Text);
+            }
+            finally { dialog.Close(); }
+        });
+
+        static RecordingImportChannelRow Row(
+            string label, string role, string? electrode, string montage, bool bipolar, string? sharedReference)
+        {
+            var row = new RecordingImportChannelRow(
+                new EdfBdfImportChannel(0, label, "", "uV", -100, 100, "-32768", "32767", "", 250, 250));
+            row.ApplySuggestion(new ImportChannelSuggestion(label, role, electrode, montage, bipolar, role == "eeg", sharedReference));
+            return row;
+        }
+    }
+
     [Fact]
     public void ChannelRowTracksOneBasedIndexValidationModificationAndReset()
     {

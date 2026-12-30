@@ -18,7 +18,9 @@ from app.scientific.contracts.signal_input_identity import (
     canonical_site_name,
     is_ground_label,
 )
-from app.services.recordings.acquisition_analysis_signals import AcquisitionSignal, AcquisitionSignalView
+from app.services.recordings.acquisition_analysis_signals import (
+    AcquisitionSignal, AcquisitionSignalView, _materialize_template_positions,
+)
 
 LONGITUDINAL_BIPOLAR_PAIRS: tuple[tuple[str, str], ...] = (
     ("Fp1", "F7"), ("F7", "T3"), ("T3", "T5"), ("T5", "O1"),
@@ -140,6 +142,8 @@ def _build_view_entry(
         }
         for s in signals
     ]
+    map_positions = {s.positive: {"enabled": True} for s in signals if s.kind in {"mean", "specifiedpair"}}
+    _materialize_template_positions(map_positions)
     return {
         "id": montage_id,
         "revision": "derived-montage-v1",
@@ -155,7 +159,7 @@ def _build_view_entry(
         "average_reference_labels": list(average_labels),
         "hardware_reference": reference_evidence.reference_point,
         "hardware_ground": None,
-        "map_positions": {},
+        "map_positions": map_positions,
         "snapshot_source": snapshot_source,
         "source_profile_id": montage_id,
     }

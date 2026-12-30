@@ -17,9 +17,10 @@ def _preview(raw=("EEG F3", "ECG", "EEG F4")):
     rows = [dict(RawLabel=label, DisplayName=name, ScientificLabel=name,
                  Role=kind, ShowInReview=i != 2)
             for i, (label, name, kind) in enumerate(zip(raw, names, kinds))]
-    snapshot, mapping = _bind_import_rows(rows, raw, kinds)
+    units = ("uV",) * len(raw)
+    snapshot, mapping = _bind_import_rows(rows, raw, kinds, units)
     return RecordingSummary("sample", "sample.edf", "stored.edf", ".edf", "",
-        channels=names, raw_channel_labels=raw, channel_types=tuple(kinds), channel_units=("uV",) * 3,
+        channels=names, raw_channel_labels=raw, channel_types=tuple(kinds), channel_units=units,
         source_sha256="a" * 64, import_channel_configuration_snapshot_json=snapshot,
         import_channel_column_mapping_json=mapping)
 

@@ -818,3 +818,76 @@ def test_import_review_edits_do_not_change_hidden_signal_input(tmp_path):
     rows.reverse()
     with pytest.raises(ValueError, match="标签与文件不符"):
         inspect()
+
+
+def test_import_channel_preview_agrees_with_saved_analysis_input(tmp_path):
+    from app.services.recordings.imported_analysis_signals import resolve_imported_analysis_channels
+    from app.services.recordings.recording_channel_roles import validate_imported_raw_analysis_channels
+
+    path = tmp_path / "mixed.edf"
+    labels = ["EEG Fc2", "EKG EKG", "SPO2", "HR", "1"]
+    units = ["uV", "uV", "%", "bpm", "uV"]
+    with pyedflib.EdfWriter(str(path), len(labels), pyedflib.FILETYPE_EDFPLUS) as writer:
+        writer.setSignalHeaders([
+            dict(label=label, dimension=unit, sample_frequency=20, physical_min=-100, physical_max=100,
+                 digital_min=-32768, digital_max=32767, transducer="", prefilter="")
+            for label, unit in zip(labels, units, strict=True)
+        ])
+        writer.writeSamples([np.linspace(index, index + 20, 40) for index in range(len(labels))])
+
+    client, recordings, _ = _client(tmp_path)
+    response = client.post("/api/recordings/import/channels", json={
+        "channels": [dict(label=label, unit=unit) for label, unit in zip(labels, units, strict=True)],
+    })
+    assert response.status_code == 200, response.json()
+    suggestions = response.json()
+    assert [row["role"] for row in suggestions] == ["eeg", "ecg", "auxiliary", "auxiliary", "unconfirmed"]
+    assert [row["show_in_review"] for row in suggestions] == [True, False, False, False, False]
+    assert suggestions[0]["electrode"].casefold() == "fc2"
+    assert suggestions[0]["raw_montage_label"] == suggestions[0]["electrode"]
+    assert suggestions[0]["shared_reference_montage_label"] == f"{suggestions[0]['electrode']}-REF"
+    assert all(row["shared_reference_montage_label"] is None for row in suggestions[1:])
+    assert suggestions[2]["electrode"] is None
+    assert suggestions[4]["raw_montage_label"] == "原始信号"
+
+    rows = [
+        dict(RawLabel=row["label"], ScientificLabel=row["electrode"] or "未指定",
+             DisplayName=row["electrode"] or "未指定", Role="unconfirmed" if row["role"] == "auxiliary" else row["role"],
+             ShowInReview=row["show_in_review"])
+        for row in suggestions
+    ]
+    files = {"file": (path.name, path.read_bytes())}
+    data = {"channel_configuration_snapshot_json": json.dumps({"ImportSignalRows": rows})}
+    imported = client.post("/api/recordings/import", files=files, data=data)
+    assert imported.status_code == 201, imported.json()
+    recording = recordings.require_recording(imported.json()["id"])
+    assert list(recording.raw_channel_labels) == labels
+    assert resolve_imported_analysis_channels(recording) == (suggestions[0]["electrode"],)
+    assert recording.channel_types == ("eeg", "ecg", "misc", "misc", "misc")
+
+    direct = client.post("/api/recordings/import", files=files)
+    assert direct.status_code == 201, direct.json()
+    direct_recording = recordings.require_recording(direct.json()["id"])
+    assert resolve_imported_analysis_channels(direct_recording) == ("EEG Fc2",)
+    for candidate in (recording, direct_recording):
+        validate_imported_raw_analysis_channels(candidate, candidate.analysis_channels)
+        for label in ("SPO2", "HR", "1"):
+            with pytest.raises(ValueError, match="RECORDING_CHANNEL_UNAVAILABLE"):
+                validate_imported_raw_analysis_channels(candidate, [label])
+
+    rows[0]["Role"] = "unconfirmed"
+    data["channel_configuration_snapshot_json"] = json.dumps({"ImportSignalRows": rows})
+    unconfirmed = client.post("/api/recordings/import", files=files, data=data)
+    assert unconfirmed.status_code == 201, unconfirmed.json()
+    assert unconfirmed.json()["analysis_channels"] == []
+    original_raw, pending_raw = [
+        client.get(f"/api/recordings/{entry['id']}/raw-samples?start_sample=0&end_sample=40").json()["values_v"]
+        for entry in (imported.json(), unconfirmed.json())
+    ]
+    np.testing.assert_array_equal(original_raw, pending_raw)
+
+    rows[2]["Role"] = "eeg"
+    data["channel_configuration_snapshot_json"] = json.dumps({"ImportSignalRows": rows})
+    rejected = client.post("/api/recordings/import", files=files, data=data)
+    assert rejected.status_code == 422
+    assert rejected.json()["code"] == "CHANNEL_IDENTITY_INVALID"

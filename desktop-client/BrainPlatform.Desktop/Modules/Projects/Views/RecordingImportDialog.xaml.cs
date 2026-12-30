@@ -75,9 +75,9 @@ public sealed partial class RecordingImportDialog : Window
             calibrationRows = preview.Channels
                 .Select(channel => new RecordingImportChannelRow(channel, UpdateCalibrationSummary))
                 .ToList();
-            EditChannelsButton.IsEnabled = !File.Exists(filePath + ".labels.json");
-            useImportChannelSettings = EditChannelsButton.IsEnabled && calibrationRows.Any(r => r.IsSignal && r.ScientificLabel != r.Channel);
-            if (!EditChannelsButton.IsEnabled) EditChannelsButton.ToolTip = "此文件使用配套的导出身份快照";
+            EditChannelsButton.IsEnabled = false;
+            if (SidecarBadgeBorder.Visibility == Visibility.Visible)
+                EditChannelsButton.ToolTip = "此文件使用配套导出快照，导入时校验并读取已保存的通道和导联。";
             PreviewChannelsList.ItemsSource = calibrationRows;
             ChannelCountBadgeText.Text = $"{calibrationRows.Count} 通道";
             BatchToggleButton.IsEnabled = calibrationRows.Any(row => row.CanCalibrate);
@@ -114,8 +114,8 @@ public sealed partial class RecordingImportDialog : Window
             DialogFrame.Height = Math.Min(640, Math.Max(520, workHeight - 48));
 
         ImportButton.IsEnabled = false;
-        await SubjectPicker.InitializeAsync(workspace, new());
-        ImportButton.IsEnabled = true;
+        await Task.WhenAll(SubjectPicker.InitializeAsync(workspace, new()), LoadChannelSettingsAsync());
+        if (IsVisible) ImportButton.IsEnabled = true;
     }
 
     private void OnCloseOrCancelClick(object sender, RoutedEventArgs e)
@@ -271,8 +271,9 @@ public sealed partial class RecordingImportDialog : Window
                 selected.SubjectId is null ? selected.Sex : null,
                 selected.AgeAtRecordingYears,
                 rangeOverridesJson, useImportChannelSettings ? JsonSerializer.Serialize(new {
+                    DeclareSharedReference = declareSharedReference,
                     ImportSignalRows = calibrationRows.Where(r => r.IsSignal).Select(r => new {
-                        RawLabel = r.Channel, DisplayName = r.ScientificLabel, r.ScientificLabel, r.Role, r.ShowInReview })
+                        RawLabel = r.Channel, DisplayName = r.ScientificLabel, r.ScientificLabel, Role = r.ImportRole, r.ShowInReview })
                 }) : null);
 
             importCompleted = true;

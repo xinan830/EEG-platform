@@ -89,6 +89,14 @@ public sealed record RecordingReviewFilterChunkResult(
 /// <summary>Transient Python-owned display filtering. It never writes the raw recording.</summary>
 public sealed class HttpRecordingReviewFilter(HttpClient httpClient) : IRecordingReviewFilter
 {
+    internal static bool IsDisplayFilterInput(LocalRawRecordingManifest manifest, AcquisitionChannel channel) =>
+        manifest.PayloadFormat == "edf-bdf"
+            ? channel.Unit == "V"
+            : channel.Kind is AcquisitionChannelKind.Reference or AcquisitionChannelKind.Bipolar;
+
+    private static int[] DisplayFilterIndexes(LocalRawRecordingManifest manifest) => manifest.Channels
+        .Where(channel => IsDisplayFilterInput(manifest, channel)).Select(channel => channel.StreamIndex).ToArray();
+
     public async Task<ReviewFilterContract> GetContractAsync(CancellationToken cancellationToken)
     {
         using var response = await httpClient.GetAsync("api/live-filters/contract", cancellationToken);
@@ -115,14 +123,12 @@ public sealed class HttpRecordingReviewFilter(HttpClient httpClient) : IRecordin
         CancellationToken cancellationToken)
     {
         settings.Validate(manifest.SamplingRateHz);
-        var eegIndexes = manifest.Channels
-            .Where(channel => channel.Kind is AcquisitionChannelKind.Reference or AcquisitionChannelKind.Bipolar)
-            .Select(channel => channel.StreamIndex)
-            .ToArray();
+        var displayIndexes = DisplayFilterIndexes(manifest);
+        if (displayIndexes.Length == 0) return null;
         var sessionId = $"review-{manifest.SessionId:N}-{Guid.NewGuid():N}";
         using var response = await httpClient.PostAsJsonAsync(
             "api/live-filters/sessions",
-            new FilterSessionRequest(sessionId, manifest.SamplingRateHz, manifest.Channels.Count, eegIndexes,
+            new FilterSessionRequest(sessionId, manifest.SamplingRateHz, manifest.Channels.Count, displayIndexes,
                 settings.HighPassHz, settings.LowPassHz, settings.NotchHz),
             cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -144,10 +150,8 @@ public sealed class HttpRecordingReviewFilter(HttpClient httpClient) : IRecordin
         CancellationToken cancellationToken)
     {
         settings.Validate(manifest.SamplingRateHz);
-        var eegIndexes = manifest.Channels
-            .Where(channel => channel.Kind is AcquisitionChannelKind.Reference or AcquisitionChannelKind.Bipolar)
-            .Select(channel => channel.StreamIndex)
-            .ToArray();
+        var displayIndexes = DisplayFilterIndexes(manifest);
+        if (displayIndexes.Length == 0) return source;
         var filteredSegments = new List<RecordingReviewSegment>(source.Segments.Count);
         foreach (var segment in source.Segments)
         {
@@ -161,7 +165,7 @@ public sealed class HttpRecordingReviewFilter(HttpClient httpClient) : IRecordin
                         sessionId,
                         manifest.SamplingRateHz,
                         segment.ChannelCount,
-                        eegIndexes,
+                        displayIndexes,
                         settings.HighPassHz,
                         settings.LowPassHz,
                         settings.NotchHz),
@@ -217,10 +221,8 @@ public sealed class HttpRecordingReviewFilter(HttpClient httpClient) : IRecordin
         }
 
         var segment = source.Segments[0];
-        var eegIndexes = manifest.Channels
-            .Where(channel => channel.Kind is AcquisitionChannelKind.Reference or AcquisitionChannelKind.Bipolar)
-            .Select(channel => channel.StreamIndex)
-            .ToArray();
+        var displayIndexes = DisplayFilterIndexes(manifest);
+        if (displayIndexes.Length == 0) return new RecordingReviewFilterChunkResult(source, null);
         var sessionId = $"review-{manifest.SessionId:N}-{Guid.NewGuid():N}";
         try
         {
@@ -230,7 +232,7 @@ public sealed class HttpRecordingReviewFilter(HttpClient httpClient) : IRecordin
                     sessionId,
                     manifest.SamplingRateHz,
                     segment.ChannelCount,
-                    eegIndexes,
+                    displayIndexes,
                     settings.HighPassHz,
                     settings.LowPassHz,
                     settings.NotchHz),

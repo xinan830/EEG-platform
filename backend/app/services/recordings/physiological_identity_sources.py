@@ -23,7 +23,7 @@ _EOG_RE = re.compile(r"^(?:EOG|LEOG|REOG|HEOG|VEOG|LOC|ROC)(?:[\s_-].*|\d.*|$)",
 _ECG_RE = re.compile(r"^(?:ECG|EKG)(?:[\s_-].*|\d.*|$)", re.IGNORECASE)
 _EMG_RE = re.compile(r"^(?:EMG|CHIN|SUBMENTAL|LEG|TIB)(?:[\s_-].*|\d.*|$)", re.IGNORECASE)
 _NON_EEG_AUX_RE = re.compile(
-    r"^(?:AUX|TRIG|TRIGGER|STATUS|GND|GROUND|REF|A1|A2|M1|M2|SPO2|HR|PULSE|RESP|SNORE|FLOW|PLETH)(?:[\s_-].*|\d.*|$)",
+    r"^(?:AUX|TRIG|TRIGGER|STATUS|GND|GROUND|REF|SPO2|HR|PULSE|RESP|SNORE|FLOW|PLETH)(?:[\s_-].*|\d.*|$)",
     re.IGNORECASE,
 )
 
@@ -47,8 +47,7 @@ def imported_eeg_kind(raw: str, label: str) -> int:
     return 1
 
 
-def edf_auxiliary_type(label: str, native_type: str) -> str:
-    """Classify EDF/BDF physiological type from native header and standard label rules."""
+def _edf_label_role(label: str, native_type: str) -> str:
     cleaned = str(label).strip()
     prefix, _, name = cleaned.partition(" ")
     if native_type == "eeg" and prefix.upper() in {"EOG", "ECG", "EMG"} and name.strip():
@@ -62,13 +61,27 @@ def edf_auxiliary_type(label: str, native_type: str) -> str:
     if _EMG_RE.match(cleaned) or _EMG_RE.match(canonical_channel_key(cleaned)):
         return "emg"
     if _NON_EEG_AUX_RE.match(cleaned) or _NON_EEG_AUX_RE.match(canonical_channel_key(cleaned)):
-        return "unconfirmed"
+        return "auxiliary"
     parsed = parse_signal_label(cleaned, native_type=native_type, unit="uV")
     if parsed.physiological_type in {"eog", "dedicated_eog", "ecg", "emg"}:
         return parsed.physiological_type
     if native_type == "eeg" and parsed.structure in {"unipolar", "bipolar"} and parsed.physiological_type == "eeg":
         return "eeg"
-    return "unconfirmed"
+    return "auxiliary" if parsed.structure == "auxiliary" else "unconfirmed"
+
+
+def edf_auxiliary_type(label: str, native_type: str) -> str:
+    """Classify the physiological type of an EDF/BDF label."""
+    role = _edf_label_role(label, native_type)
+    return "unconfirmed" if role == "auxiliary" else role
+
+
+def edf_import_channel_role(label: str, native_type: str, unit: str) -> str:
+    """Resolve the default import role without treating the reader's EEG placeholder as evidence."""
+    role = _edf_label_role(label, native_type)
+    if role != "auxiliary" and unit not in VOLTAGE_UNITS:
+        return "unconfirmed" if unit.strip().casefold() in {"", "unknown", "n/a"} else "auxiliary"
+    return role
 
 
 def validated_import_identities_v2(
@@ -137,7 +150,7 @@ def resolve_edf_roles(
             base_identities.append((UNCONFIRMED_IDENTITY, "unconfirmed"))
         else:
             native_kind = str(kind).strip().casefold()
-            folded = edf_auxiliary_type(label, native_kind)
+            folded = edf_import_channel_role(label, native_kind, unit)
             if folded in {"eeg", "eog", "dedicated_eog", "ecg", "emg"}:
                 ident = parse_physiological_identity(folded, channel_name=label, allow_legacy_eog=True)
                 if folded == "emg" and ("chin" in label.casefold() or "submental" in label.casefold()):

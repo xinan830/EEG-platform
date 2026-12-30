@@ -1,43 +1,44 @@
+using System.Net.Http;
 using System.Text.Json;
 using BrainPlatform.Desktop.Modules.Acquisition.Contracts;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using BrainPlatform.Desktop.Modules.Channels.Domain;
 using BrainPlatform.Desktop.Modules.Projects.Api;
+using BrainPlatform.Desktop.Modules.Review.Filtering;
 using BrainPlatform.Desktop.Modules.Review.Montages;
+using BrainPlatform.Desktop.Tests.Review;
 
 namespace BrainPlatform.Desktop.Tests.Projects;
 
 public sealed class BackendRecordingAccessSessionTests
 {
-    private sealed class ReferenceHandler : System.Net.Http.HttpMessageHandler
-    {
-        public List<string> Calls { get; } = [];
-
-        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
-            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Calls.Add($"{request.Method} {request.RequestUri!.PathAndQuery}");
-            const string json = """{"selection_revision":1,"confirmation":{"confirmation_id":"receipt"},"montage_catalogue":[],"derived_options":[]}""";
-            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
-                { Content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json") });
-        }
-    }
-
     [Fact]
-    public async Task ImportedSessionRevokesOnlyItsOwnConfirmationOnClose()
+    public async Task ImportedDisplayFilterIncludesUnconfirmedVoltageButSkipsNonVoltageChannels()
     {
-        var handler = new ReferenceHandler();
-        using var http = new System.Net.Http.HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var client = new HttpResearchProjectClient(http);
-        var session = new BackendRecordingAccessSession(client, Recording(), Project());
-        await session.ChangeReferenceAsync(true);
-        await session.DisposeAsync();
-        await session.DisposeAsync();
-        Assert.Equal(3, handler.Calls.Count);
-        Assert.EndsWith("/input-state", handler.Calls[0]);
-        Assert.StartsWith("POST ", handler.Calls[1]);
-        Assert.StartsWith("DELETE ", handler.Calls[2]);
-        Assert.EndsWith("/shared-reference/confirm?confirmation_id=receipt", handler.Calls[2]);
+        var recording = Recording() with
+        {
+            SamplingRateHz = 200, DurationSeconds = 1,
+            Channels = ["F3", "Cz", "SpO2"], ChannelTypes = ["eeg", "misc", "misc"],
+            ChannelUnits = ["uV", "µV", "%"],
+        };
+        var source = new FakeClient((id, start, end, _) => Task.FromResult(new BackendRawSampleRange(
+            id, start, end, 200, recording.Channels, ["V", "V", "V"], [[5e-5, 5e-5, 97d]], [])));
+        await using var access = new BackendRecordingAccessSession(source, recording, Project());
+        var read = await access.ReadSamplesAsync(new(0, 1), null, CancellationToken.None);
+        Assert.Equal(AcquisitionChannelKind.Unknown, read.Channels[1].Kind);
+        Assert.Equal(["V", "V", "%"], read.Channels.Select(channel => channel.Unit));
+        Assert.Equal([5e-5, 5e-5, 97d], read.Window.Segments[0].SampleMajorValues);
+
+        using var handler = new ControlledReviewHttpHandler();
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://fixture/") };
+        var filter = new HttpRecordingReviewFilter(http);
+        var settings = new RecordingReviewFilterSettings(1, 30, 50);
+        await using var checkpoint = await filter.OpenCheckpointSessionAsync(access.Manifest, settings, CancellationToken.None);
+        Assert.NotNull(checkpoint);
+        await filter.ApplyAsync(read.Window, access.Manifest, settings, CancellationToken.None);
+        await filter.ApplyChunkWithCheckpointAsync(null, read.Window, access.Manifest, settings, CancellationToken.None);
+        Assert.Equal(3, handler.CreatedSessionInputs.Count);
+        Assert.All(handler.CreatedSessionInputs, indexes => Assert.Equal([0, 1], indexes));
     }
 
     [Fact]

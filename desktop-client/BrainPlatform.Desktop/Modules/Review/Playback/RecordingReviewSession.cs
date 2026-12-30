@@ -439,7 +439,8 @@ public sealed class RecordingReviewSession : IAsyncDisposable
     {
         var cacheEndSeconds = Math.Min(DurationSeconds, cacheStartSeconds + CacheDurationSeconds);
         var settings = filterSettings;
-        var montage = temporaryProfile ?? AnalysisProjection;
+        var selection = montageSelection.Capture();
+        var montage = temporaryProfile ?? selection.Projection ?? selection.SelectedMontage;
         var sourceResult = await sourceLoader.LoadAsync(cacheStartSeconds, cacheEndSeconds, settings, token, progress);
         var displayWindow = sourceResult.Window;
 
@@ -452,14 +453,14 @@ public sealed class RecordingReviewSession : IAsyncDisposable
         return new FrameBuildResult(new RecordingReviewFrame(reader.Manifest.SessionId, 0,
             reader.Manifest.SamplingRateHz, projected.FirstOrDefault()?.FirstSampleCounter ?? 0,
             displayWindow.ActualStartSeconds, displayWindow.ActualEndSeconds,
-            montage?.Name ?? "原始设备通道", projected, outputNames,
+            montage?.Name ?? (selection.RawWaveformCaptions != null ? "原始导联 · 共同参考" : "原始设备通道"), projected, outputNames,
             reader.Metadata.Revision,
             MontageOutputAppearance.ResolveColors(montage, outputNames),
             ReviewDisplaySourceIdentity.AddTemporaryProfile(sourceResult.FilterUnavailable || sourceResult.FilterContract is null
                 ? ReviewDisplaySourceIdentity.CreateRaw(reader.Manifest, montage)
                 : ReviewDisplaySourceIdentity.CreateFiltered(reader.Manifest, montage,
                     settings, sourceResult.FilterContract), temporaryProfile), temporaryProfile is not null,
-            montage?.DerivedChannels.OrderBy(channel => channel.DisplayOrder).Select(channel => channel.WaveformLabel).ToArray()),
+            MontageDisplayProjector.WaveformLabels(reader.Manifest, montage, selection.RawWaveformCaptions)),
             sourceResult.FilterUnavailable, sourceResult.Source);
     }
 
@@ -572,6 +573,7 @@ public sealed class RecordingReviewSession : IAsyncDisposable
     private void OnMontageSelectionChanged(object? sender, WorkspaceMontageSelectionChangedEventArgs<MontageProfile> e)
     {
         SupersedePendingLoad();
+        if (!ReferenceEquals(e.Previous.RawWaveformCaptions, e.Current.RawWaveformCaptions)) cache.ClearFrames();
         StatusText = "导联配置已更改，保留当前波形直到新帧就绪。";
         Changed?.Invoke(this, EventArgs.Empty);
     }

@@ -76,7 +76,7 @@ def normalize_reference_label(raw_ref: Any) -> tuple[str, str | None]:
         for item in formula_list
     }
     snapshot_source = str(montage_obj.get("snapshot_source") or parsed.get("snapshot_source") or "").strip().lower()
-    if snapshot_source == "import_user_confirmation" or (montage_id and montage_id.startswith("confirm-common-")):
+    if snapshot_source in {"import_user_confirmation", "import_reference_declaration"} or (montage_id and montage_id.startswith("confirm-common-")):
         return "原始导联（用户确认共同参考）", montage_id
     if "originalhardwarereference" in neg_kinds:
         return "原始硬件参考 (REF)", montage_id

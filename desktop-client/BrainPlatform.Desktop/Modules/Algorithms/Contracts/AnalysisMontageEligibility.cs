@@ -55,7 +55,8 @@ internal static class AnalysisMontageEligibility
                 && Matches($"{site}-{reference.Trim()}"),
             "originalhardwarereference" => Matches(site) || Matches($"{site}-REF"),
             "mean" => Matches(site) || Matches($"{site}-AVG"),
-            "specifiedpair" => Matches($"{site}-PAIR"),
+            "specifiedpair" => Matches($"{site}-PAIR") || formula.NegativeLabels is [string left, string right]
+                && Matches($"{site}-({left.Trim()},{right.Trim()})"),
             _ => false
         };
     }

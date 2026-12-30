@@ -6,6 +6,11 @@ namespace BrainPlatform.Desktop.Modules.Projects.ViewModels;
 
 public sealed partial class ProjectWorkspaceViewModel
 {
+    public Task<IReadOnlyList<ImportChannelSuggestion>> InspectImportChannelsAsync(
+        IReadOnlyList<ImportChannelHeader> channels, CancellationToken cancellationToken) =>
+        (backendClient ?? throw new InvalidOperationException("项目导入服务尚未连接后端。"))
+            .InspectImportChannelsAsync(channels, cancellationToken);
+
     public Task ConvertVepiSetAsync(string source, string destination, string unit, CancellationToken token) =>
         (backendClient ?? throw new InvalidOperationException("项目导入服务尚未连接后端。"))
             .ConvertVepiSetAsync(source, destination, unit, token);

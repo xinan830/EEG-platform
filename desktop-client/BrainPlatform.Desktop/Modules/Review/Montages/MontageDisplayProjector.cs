@@ -15,6 +15,16 @@ public sealed record ProjectedMontageSegment(
 /// </summary>
 public static class MontageDisplayProjector
 {
+    internal static IReadOnlyList<string>? WaveformLabels(LocalRawRecordingManifest manifest, MontageProfile? montage,
+        IReadOnlyDictionary<int, string>? rawCaptions)
+    {
+        if (montage != null)
+            return montage.DerivedChannels.OrderBy(channel => channel.DisplayOrder).Select(channel => channel.WaveformLabel).ToArray();
+        return rawCaptions == null ? null : RecordingMontageCatalog.ProjectRawSignalChannels(manifest).Channels
+            .Where(channel => !string.IsNullOrWhiteSpace(channel.Label))
+            .Select(channel => rawCaptions.GetValueOrDefault(channel.StreamIndex, channel.Label)).ToArray();
+    }
+
     public static IReadOnlyList<ProjectedMontageSegment> Project(
         RecordingReviewWindow window,
         LocalRawRecordingManifest manifest,

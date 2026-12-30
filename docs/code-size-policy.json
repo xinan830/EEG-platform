@@ -118,8 +118,8 @@
     },
     "backend/app/api/recordings.py": {
       "decision": "keep",
-      "max_lines": 403,
-      "reason": "录音详情序列化隔离会话内导联标识。输入选择与验证已独立到 recording_input_selection 和录音服务。"
+      "max_lines": 406,
+      "reason": "录音详情序列化隔离会话内导联标识。输入选择、导入通道预览与验证由独立路由和录音服务负责。"
     },
     "desktop-client/BrainPlatform.Desktop/Modules/Review/Views/RecordingReviewView.xaml.cs": {
       "decision": "keep",
@@ -389,8 +389,8 @@
     },
     "backend/app/services/recordings/recording_access.py": {
       "decision": "keep",
-      "max_lines": 465,
-      "reason": "Session checks source identity and confirmation revision before and after each read. Selection and projection rules stay in recording_input_state. Extract format adapters before another read mode."
+      "max_lines": 468,
+      "reason": "Session checks file identity, channel identity and confirmation revision across reads. Selection and projection rules stay in recording_input_state. Extract format adapters before another read mode."
     },
     "backend/app/services/preprocessing/offline_scientific_preprocessing.py": {
       "decision": "keep",

@@ -1,25 +1,50 @@
+using System.Collections.Frozen;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
-using BrainPlatform.Desktop.Modules.Projects.Api;
 
 namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
 
 public sealed partial class RecordingReviewViewModel
 {
     private MontageProfile? temporaryWaveformMontage;
-    private string? CommonInputId => montageSelection.AvailableMontages.Count == 0
-        ? analysisRecording?.MontageCatalogue?.SingleOrDefault(m => m.Available &&
-            m.SnapshotSource == "import_user_confirmation" && !m.IsAcquisitionDefault)?.Id
-        : null;
-    public bool CanConfirmRawReference => UsesOriginalInput && CommonInputId != null;
     public bool UsesOriginalInput => reviewReader.Manifest.PayloadFormat == "edf-bdf" &&
         montageSelection.AvailableMontages.Count == 0 && catalog.AcquisitionMontageStatus == AcquisitionMontageStatus.MissingSnapshot;
-    public string RawInputLabel => CommonReferenceConfirmed ? "原始导联 · 共同参考" : "原始导联";
-    public string RawReferenceHint => CanConfirmRawReference
-        ? "原始导联未注明共同参考。仅在采集记录证实各 EEG 通道共用同一参考后，勾选「确认共同参考」。"
-        : "无法验证共同参考，请检查原始双极通道、标准电极标签和采集参考信息。";
+    public string RawInputLabel => "原始导联";
+    public string RawReferenceHint => "当前录音缺少可用的共同参考依据。若有采集记录，可在导入通道设置中确认。";
 
     public IReadOnlyList<HistoricalMontageDescriptor> ImportedInputs =>
         analysisRecording?.MontageCatalogue?.Where(m => m.Available && m.Id.StartsWith("input-", StringComparison.Ordinal)).ToArray() ?? [];
+    public bool HasImportedInputs => UsesOriginalInput && ImportedInputs.Count != 0;
+
+    private void InitializeImportedInput()
+    {
+        if (HasImportedInputs && montageSelection.Capture().ConfirmedRawId is null &&
+            ImportedInputs.FirstOrDefault(m => m.SnapshotSource == "import_reference_declaration") is { } original)
+            SelectImportedInput(original);
+        RaisePropertyChanged(nameof(ImportedInputs));
+        RaisePropertyChanged(nameof(HasImportedInputs));
+        RaisePropertyChanged(nameof(HasCompatibleViewingMontages));
+        RaisePropertyChanged(nameof(ImportedSelection));
+    }
+
+    private bool SelectImportedInput(HistoricalMontageDescriptor input)
+    {
+        IReadOnlyDictionary<int, string>? captions = null;
+        if (input.SnapshotSource == "import_reference_declaration")
+        {
+            var electrodes = input.Outputs
+                .Where(output => output.Available && output.Formula is { NegativeLabels.Count: 0 } formula &&
+                    string.Equals(formula.NegativeKind, "originalhardwarereference", StringComparison.OrdinalIgnoreCase))
+                .Select(output => output.Formula!.Positive)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            captions = reviewReader.Manifest.Channels
+                .Where(channel => channel.Label != null && electrodes.Contains(channel.Label))
+                .ToFrozenDictionary(channel => channel.StreamIndex, channel => channel.Label!.Contains('-')
+                    ? channel.Label!
+                    : MontageDisplay.CreateName(channel.Label!, MontageNegativeKind.OriginalHardwareReference, null));
+        }
+        return montageSelection.SelectInput(null, input.Id, ProjectionFor(input), captions);
+    }
+
     private MontageProfile? ProjectionFor(HistoricalMontageDescriptor input)
     {
         if (input.SnapshotSource != "import_derived") return null;
@@ -40,30 +65,16 @@ public sealed partial class RecordingReviewViewModel
         get => ImportedInputs.FirstOrDefault(m => m.Id == montageSelection.Capture().ConfirmedRawId);
         set
         {
-            if (!CommonReferenceConfirmed || value == null || analysisRecording is not { } registered ||
-                !ImportedInputs.Any(m => ReferenceEquals(m, value))) return;
+            if (!HasImportedInputs || value == null || analysisRecording is not { } registered ||
+                ImportedInputs.FirstOrDefault(m => m.Id == value.Id) is not { } input) return;
             var previous = montageSelection.Capture();
-            if (!montageSelection.SelectInput(null, value.Id, ProjectionFor(value))) return;
+            if (!SelectImportedInput(input)) return;
             UpdateAlgorithmMontageInputs(registered, previous, montageSelection.Capture());
             InvalidateSlots(OpenAnalysisSlots.Where(slot => !slot.IsSpikeNet2Ied).ToArray());
             RaisePropertyChanged(nameof(ImportedSelection));
             RaisePropertyChanged(nameof(CurrentAnalysisMontageDisplayText));
             RefreshAllOpenPanelInspections();
         }
-    }
-
-    internal async Task ChangeReferenceAsync(bool enable)
-    {
-        if (reviewReader is not BackendRecordingAccessSession reader || analysisRecording is not { } registered)
-            throw new InvalidOperationException("当前记录不支持参考确认。");
-        var state = await reader.ChangeReferenceAsync(enable);
-        if (isDisposing) return;
-        if (!enable) CommonReferenceConfirmed = false;
-        analysisRecording = registered with { MontageCatalogue = [.. state.Catalogue, .. state.Derived.Where(m => m.Available)] };
-        RaisePropertyChanged(nameof(ImportedInputs));
-        if (enable) CommonReferenceConfirmed = true;
-        RaisePropertyChanged(nameof(ImportedSelection));
-        await session.RefreshMontageSelectionAsync(playback.PositionSeconds);
     }
 
     internal async Task ChooseImportedInputAsync(HistoricalMontageDescriptor selected)
@@ -74,36 +85,6 @@ public sealed partial class RecordingReviewViewModel
         RaisePropertyChanged(nameof(CurrentViewingMontage));
     }
 
-    public bool CommonReferenceConfirmed
-    {
-        get => montageSelection.Capture().ConfirmedRawId != null;
-        set
-        {
-            if (!value)
-            {
-                if (montageSelection.Capture().ConfirmedRawId is null) return;
-                var prev = montageSelection.Capture();
-                if (!montageSelection.SelectInput(null, null)) return;
-                RaisePropertyChanged(nameof(CommonReferenceConfirmed));
-                RaisePropertyChanged(nameof(RawInputLabel));
-                RaisePropertyChanged(nameof(CurrentAnalysisMontageDisplayText));
-                if (analysisRecording is { } reg)
-                    UpdateAlgorithmMontageInputs(reg, prev, montageSelection.Capture());
-                InvalidateSlots(OpenAnalysisSlots.Where(slot => !slot.IsSpikeNet2Ied).ToArray());
-                RefreshAllOpenPanelInspections();
-                return;
-            }
-            if (!UsesOriginalInput || analysisRecording is not { } registered || CommonInputId is not { } id) return;
-            var previous = montageSelection.Capture();
-            if (!montageSelection.SelectInput(null, id)) return;
-            RaisePropertyChanged(nameof(CommonReferenceConfirmed));
-            RaisePropertyChanged(nameof(RawInputLabel));
-            RaisePropertyChanged(nameof(CurrentAnalysisMontageDisplayText));
-            UpdateAlgorithmMontageInputs(registered, previous, montageSelection.Capture());
-            InvalidateSlots(OpenAnalysisSlots.Where(slot => !slot.IsSpikeNet2Ied).ToArray());
-            RefreshAllOpenPanelInspections();
-        }
-    }
     public MontageProfile? TemporaryWaveformMontage => temporaryWaveformMontage;
     public bool IsTemporaryWaveformMontageActive => temporaryWaveformMontage is not null;
     public string TemporaryWaveformMontageBadgeText => temporaryWaveformMontage is { } temp ? $"仅显示：{temp.DisplayName}" : string.Empty;

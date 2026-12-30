@@ -83,7 +83,7 @@ public partial class ProjectDetailView : UserControl
         var picker = new OpenFileDialog
         {
             Title = "选择脑电记录",
-            Filter = "脑电记录 (*.edf;*.bdf;*.mat)|*.edf;*.bdf;*.mat",
+            Filter = "脑电记录 (*.edf;*.bdf;*.mat)|*.edf;*.bdf;*.mat|EDF / BDF 录音|*.edf;*.bdf|vEpiSet 连续脑电 (*.mat)|*.mat",
             CheckFileExists = true,
             Multiselect = false,
         };

@@ -1,29 +1,89 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
+using BrainPlatform.Desktop.Modules.Review.Views;
+using BrainPlatform.Desktop.Tests.Shared;
 
 namespace BrainPlatform.Desktop.Tests.Review;
 
 public sealed partial class RecordingReviewViewModelTests
 {
     [Fact]
-    public async Task ImportedReferenceRequiresExplicitSelectionAndCanBeRevoked()
+    public void ImportedMontageSelectorRendersLabelsAtABoundedWidth()
     {
-        var manifest = Manifest(Configuration()) with { PayloadFormat = "edf-bdf" };
+        WpfTestApplication.Run(() =>
+        {
+            var original = new HistoricalMontageDescriptor("input-" + new string('a', 64), "1", "hash",
+                "原始导联", false, true, null, []);
+            var average = original with { Id = "input-avg", Label = "平均参考 (AVG)" };
+            var view = new RecordingReviewView();
+            var selector = Assert.IsType<ComboBox>(view.FindName("ImportedMontageSelector"));
+            selector.DataContext = new
+            {
+                ImportedInputs = new[] { original, average }, ImportedSelection = original, HasImportedInputs = true,
+            };
+
+            static string SelectedText(DependencyObject element)
+            {
+                if (element is TextBlock text) return text.Text;
+                return string.Concat(Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(element))
+                    .Select(index => SelectedText(VisualTreeHelper.GetChild(element, index))));
+            }
+
+            foreach (var montage in new[] { original, average })
+            {
+                selector.SelectedItem = montage;
+                view.Measure(new Size(1280, 720));
+                view.Arrange(new Rect(0, 0, 1280, 720));
+                view.UpdateLayout();
+                Assert.Equal(montage.Label, SelectedText(selector));
+                Assert.InRange(selector.ActualWidth, 1, 228);
+            }
+        });
+    }
+
+    [Fact]
+    public async Task ImportedReferenceIsRestoredWithTheOriginalMontageSelected()
+    {
+        var originalManifest = Manifest(Configuration());
+        var manifest = originalManifest with
+        {
+            PayloadFormat = "edf-bdf",
+            Channels = [originalManifest.Channels[0], new AcquisitionChannel(1, 1, "F4", AcquisitionChannelKind.Reference, "V")],
+        };
         var catalog = new RecordingMontageCatalogResult(null, AcquisitionMontageStatus.MissingSnapshot,
             new RawSignalViewDefinition(["F3", "F4"]), [], []);
-        var descriptor = new HistoricalMontageDescriptor("confirm-common-test", "1", "hash", "共同参考",
-            false, true, null, [], SnapshotSource: "import_user_confirmation");
+        var descriptor = new HistoricalMontageDescriptor("input-test", "1", "hash", "原始导联",
+            false, true, null,
+            new[] { "F3", "F4" }.Select(label => new HistoricalMontageOutput(label, label, label, "V", true, null,
+                new HistoricalMontageFormula(label, "originalhardwarereference", []))).ToArray(),
+            SnapshotSource: "import_reference_declaration");
+        var average = new HistoricalMontageDescriptor("input-avg", "1", "avg-hash", "平均参考",
+            false, true, null,
+            [new HistoricalMontageOutput("F3-AVG", "F3-AVG", "F3", "V", true, null,
+                new HistoricalMontageFormula("F3", "mean", ["F3", "F4"]))], SnapshotSource: "import_derived");
         var recording = new RegisteredRecording(manifest.SessionId.ToString("N"), "sample.edf", ".edf",
-            "", 500, 10, ["F3", "F4"], null, [descriptor]);
+            "", 500, 10, ["F3", "F4"], null, [descriptor, average]);
         await using var vm = new RecordingReviewViewModel(new FakeReader(manifest), catalog,
             registeredAnalysisRecording: recording);
-        Assert.True(vm.CanConfirmRawReference);
-        Assert.False(vm.CommonReferenceConfirmed);
-        vm.CommonReferenceConfirmed = true;
+        Assert.True(vm.HasImportedInputs);
+        Assert.Same(descriptor, vm.ImportedSelection);
         Assert.Equal(descriptor.Id, vm.WorkspaceMontageSelection.Capture().ConfirmedRawId);
         Assert.Null(vm.CurrentViewingMontage);
-        vm.CommonReferenceConfirmed = false;
-        Assert.Null(vm.WorkspaceMontageSelection.Capture().ConfirmedRawId);
-        Assert.Equal(2, vm.WorkspaceMontageSelection.Revision);
+        await vm.InitializeAsync();
+        Assert.Equal(["F3", "F4"], vm.CurrentFrame!.OutputChannelNames);
+        Assert.Equal(["F3-REF", "F4-REF"], vm.CurrentFrame.WaveformLabels);
+        Assert.Equal(1e-6, vm.CurrentFrame.Segments[0].Channels[0].Values[0]);
+        await using var other = new RecordingReviewViewModel(new FakeReader(manifest), catalog,
+            registeredAnalysisRecording: recording);
+        await vm.ChooseImportedInputAsync(average);
+        Assert.Same(average, vm.ImportedSelection);
+        Assert.Equal(average.Id, vm.WorkspaceMontageSelection.Capture().Projection!.Id);
+        Assert.Equal(["F3-AVG"], vm.CurrentFrame!.WaveformLabels);
+        await vm.ChooseImportedInputAsync(descriptor);
+        Assert.Equal(["F3-REF", "F4-REF"], vm.CurrentFrame!.WaveformLabels);
+        Assert.Same(descriptor, other.ImportedSelection);
     }
 
     [Fact]

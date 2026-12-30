@@ -1,4 +1,5 @@
 using System.Globalization;
+using BrainPlatform.Desktop.Modules.Projects.Api;
 using BrainPlatform.Desktop.Modules.Projects.Storage;
 
 namespace BrainPlatform.Desktop.Modules.Projects.ViewModels;
@@ -6,10 +7,21 @@ namespace BrainPlatform.Desktop.Modules.Projects.ViewModels;
 /// <summary>Reactive row view-model for a signal channel in the EDF/BDF import preview table.</summary>
 public sealed class RecordingImportChannelRow : ObservableObject
 {
+    private static readonly IReadOnlyDictionary<string, string> ElectrodeRoles = new Dictionary<string, string>
+    {
+        ["eeg"] = "脑电 EEG", ["ecg"] = "心电 ECG", ["dedicated_eog"] = "眼电 EOG",
+        ["emg"] = "肌电 EMG", ["unconfirmed"] = "待确认"
+    };
+    private static readonly IReadOnlyDictionary<string, string> AuxiliaryRole =
+        new Dictionary<string, string> { ["auxiliary"] = "辅助信号" };
     private readonly Action? onStateChanged;
-    private string scientificLabel = string.Empty;
-    private string role = "auto";
-    private bool showInReview = true;
+    private string scientificLabel = "未指定";
+    private string role = "unconfirmed";
+    private bool showInReview;
+    private bool previewSharedReference;
+    private bool isOriginalUnipolar;
+    private bool canPreviewGenericReference;
+    private string originalReferenceSuffix = string.Empty;
     private string physicalMin;
     private string physicalMax;
     private bool isFlagged;
@@ -24,23 +36,7 @@ public sealed class RecordingImportChannelRow : ObservableObject
         Channel = channel.Label;
         Label = string.IsNullOrWhiteSpace(channel.Label) ? "（未命名信号）" : channel.Label;
         IsSignal = !channel.IsAnnotation;
-        role = channel.CanCalibrate && channel.Transducer.Trim().Equals("EEG", StringComparison.OrdinalIgnoreCase)
-            ? "eeg" : Channel.Contains("EKG", StringComparison.OrdinalIgnoreCase) || Channel.Contains("ECG", StringComparison.OrdinalIgnoreCase)
-            ? "ecg" : channel.Transducer.Trim().Equals("EMG", StringComparison.OrdinalIgnoreCase) ? "emg" : "auto";
-        if (role is "ecg" or "emg" or "dedicated_eog")
-        {
-            scientificLabel = "未指定";
-            showInReview = false;
-        }
-        else
-        {
-            scientificLabel = Channel.Trim();
-            if (channel.Transducer.Trim().Equals("EEG", StringComparison.OrdinalIgnoreCase) &&
-                scientificLabel.StartsWith("E ", StringComparison.OrdinalIgnoreCase))
-                scientificLabel = scientificLabel[2..].Trim();
-            else if (scientificLabel.StartsWith("EEG ", StringComparison.OrdinalIgnoreCase))
-                scientificLabel = scientificLabel[4..].Trim();
-        }
+        SourceUnit = channel.Unit;
         Unit = string.IsNullOrWhiteSpace(channel.Unit) ? "未知" : channel.Unit;
         SourceMin = channel.PhysicalMin;
         SourceMax = channel.PhysicalMax;
@@ -58,6 +54,27 @@ public sealed class RecordingImportChannelRow : ObservableObject
     }
 
     public bool IsSignal { get; }
+    public string SourceUnit { get; }
+    public bool CanEditRole { get; private set; }
+    public IReadOnlyDictionary<string, string> RoleOptions => role == "auxiliary" ? AuxiliaryRole : ElectrodeRoles;
+    public string ImportRole => role == "auxiliary" ? "unconfirmed" : role;
+
+    public void ApplySuggestion(ImportChannelSuggestion suggestion)
+    {
+        IsOriginalBipolar = suggestion.IsBipolar;
+        isOriginalUnipolar = !IsOriginalBipolar && suggestion.Electrode is not null;
+        canPreviewGenericReference = suggestion.SharedReferenceMontageLabel is not null;
+        // The backend formats a single-ended suggestion as the electrode followed by its source reference hint.
+        originalReferenceSuffix = isOriginalUnipolar && suggestion.Electrode is { } electrode &&
+            suggestion.RawMontageLabel.StartsWith(electrode, StringComparison.Ordinal)
+            ? suggestion.RawMontageLabel[electrode.Length..]
+            : string.Empty;
+        CanEditRole = suggestion.Role != "auxiliary" && CanCalibrate;
+        ScientificLabel = suggestion.Electrode ?? "未指定";
+        Role = suggestion.Role == "eog" ? "dedicated_eog" : suggestion.Role;
+        ShowInReview = suggestion.ShowInReview;
+        RaisePropertyChanged(nameof(PreviewMontageLabel));
+    }
 
     public string ScientificLabel
     {
@@ -65,7 +82,7 @@ public sealed class RecordingImportChannelRow : ObservableObject
         set
         {
             if (!SetProperty(ref scientificLabel, value)) return;
-            RaisePropertyChanged(nameof(RawMontageLabel));
+            RaisePropertyChanged(nameof(PreviewMontageLabel));
             onStateChanged?.Invoke();
         }
     }
@@ -76,7 +93,7 @@ public sealed class RecordingImportChannelRow : ObservableObject
         set
         {
             if (!SetProperty(ref role, value)) return;
-            RaisePropertyChanged(nameof(RawMontageLabel));
+            RaisePropertyChanged(nameof(PreviewMontageLabel));
             onStateChanged?.Invoke();
         }
     }
@@ -91,15 +108,31 @@ public sealed class RecordingImportChannelRow : ObservableObject
         }
     }
 
-    public bool IsOriginalBipolar => TrySplitBipolar(StripModalityPrefix(Channel), out _, out _);
+    public bool IsOriginalBipolar { get; private set; }
+    public string PreviewMontageLabel
+    {
+        get
+        {
+            if (Role != "eeg") return "原始信号";
+            if (!TryValidateElectrode(out _)) return "待确认";
 
-    public string RawMontageLabel => ComputeRawMontageLabel();
+            var electrode = ScientificLabel.Trim();
+            if (!isOriginalUnipolar && TrySplitBipolar(electrode, out var positive, out var negative))
+                return $"{positive}-{negative}";
+
+            return previewSharedReference && (canPreviewGenericReference || !isOriginalUnipolar)
+                ? $"{electrode}-REF"
+                : electrode + originalReferenceSuffix;
+        }
+    }
+
+    public void SetSharedReferencePreview(bool declared) =>
+        SetProperty(ref previewSharedReference, declared, nameof(PreviewMontageLabel));
 
     public bool TryValidateElectrode(out string? error)
     {
         var edited = (scientificLabel ?? string.Empty).Trim();
-        var isAux = role is "ecg" or "emg" or "dedicated_eog" or "unconfirmed";
-        if (isAux && (string.IsNullOrWhiteSpace(edited) || edited == "未指定"))
+        if (role != "eeg" && (string.IsNullOrWhiteSpace(edited) || edited == "未指定"))
         {
             error = null;
             return true;
@@ -114,9 +147,9 @@ public sealed class RecordingImportChannelRow : ObservableObject
             error = $"{Label} 不能将 GND 作为电极或参考。";
             return false;
         }
-        if (IsOriginalBipolar && !TrySplitBipolar(edited, out var pos, out var neg))
+        if (role == "eeg" && IsOriginalBipolar && !TrySplitBipolar(edited, out _, out _))
         {
-            error = $"{Label} 为原始双极通道，请以「正端 / 负端」形式填写（或保留 {StripModalityPrefix(Channel)}），不能改为单端电极。";
+            error = $"{Label} 为原始双极通道，请以「正端 / 负端」形式填写。";
             return false;
         }
         if (TrySplitBipolar(edited, out var p, out var n) && (string.Equals(p, n, StringComparison.OrdinalIgnoreCase) || IsGroundToken(p) || IsGroundToken(n)))
@@ -126,34 +159,6 @@ public sealed class RecordingImportChannelRow : ObservableObject
         }
         error = null;
         return true;
-    }
-
-    private string ComputeRawMontageLabel()
-    {
-        if (role is "ecg" or "emg" or "dedicated_eog") return "原始信号";
-        var cleaned = StripModalityPrefix(Channel);
-        if (TrySplitBipolar(cleaned, out var bp, out var bn)) return $"{bp}-{bn} · 双极";
-        var dash = cleaned.IndexOf('-');
-        if (dash > 0 && dash < cleaned.Length - 1)
-        {
-            var left = cleaned[..dash].Trim();
-            var right = cleaned[(dash + 1)..].Trim();
-            var rightUpper = right.ToUpperInvariant();
-            if (rightUpper == "LE") return $"{left}-LE · 参考待核实";
-            if (rightUpper is "GND" or "GROUND") return $"{left} · GND 不能作参考";
-            if (rightUpper is "REF" or "AVG" or "CAR" or "A1" or "A2" or "M1" or "M2") return $"{left} · 标签提示 {right}";
-        }
-        if (role == "unconfirmed") return "原始信号";
-        var display = string.IsNullOrWhiteSpace(scientificLabel) || scientificLabel == "未指定" ? cleaned : scientificLabel.Trim();
-        return string.IsNullOrWhiteSpace(display) ? "原始信号" : $"{display} · 参考未知";
-    }
-
-    private static string StripModalityPrefix(string label)
-    {
-        var text = (label ?? string.Empty).Trim();
-        if (text.StartsWith("EEG ", StringComparison.OrdinalIgnoreCase)) return text[4..].Trim();
-        if (text.StartsWith("E ", StringComparison.OrdinalIgnoreCase)) return text[2..].Trim();
-        return text;
     }
 
     private static bool IsGroundToken(string token)

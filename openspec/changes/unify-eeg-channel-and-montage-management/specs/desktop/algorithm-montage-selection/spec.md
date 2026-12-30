@@ -45,11 +45,12 @@
 - **THEN** 回溯和独立详情默认显示原始导联及实际参考状态，允许符合条件的原始通道分析
 - **AND** 无可切换配置时禁用配置选择并显示原因，禁止构造虚假的采集快照
 
-#### Scenario: Confirm or revoke a shared reference
+#### Scenario: Declare a shared reference during import
 
-- **WHEN** 用户在无冲突且可确认的录音上明确确认共同参考
-- **THEN** 当前工作区更新选择修订并重新核对资格，保留参考点未知的事实
-- **AND** 撤销、关闭或更换来源后，旧确认和在途结果均不能在新状态生效
+- **WHEN** 用户在导入时依据采集记录明确声明各 EEG 源列共用参考
+- **THEN** 后端校验源列与参考冲突，将声明与录音摘要及 EEG 列集合一并保存，具体参考点仍可为未知
+- **AND** 重新打开录音即加载经验证的导联目录，回溯仅管理当前导联选择
+- **AND** 更换身份或当前导联后，过期选择及在途结果不得覆盖当前结果
 
 #### Scenario: Display overlay does not change analysis
 

@@ -18,6 +18,7 @@
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+            <DataTemplate x:Key="ImportedMontageLabelTemplate"><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" /></DataTemplate>
             <DataTemplate x:Key="RbpPanelTemplate"><analysis:RbpReviewAnalysisPanel /></DataTemplate>
             <DataTemplate x:Key="CorticalHaiPanelTemplate"><analysis:CorticalHaiReviewPanel /></DataTemplate>
             <DataTemplate x:Key="IndividualizedPanelTemplate"><analysis:IndividualizedReviewPanel /></DataTemplate>
@@ -222,7 +223,6 @@
                                 </ComboBox>
                             </controls:EegParameterField>
 
-                            <!-- 查看导联 -->
                             <controls:EegParameterField Header="导联配置" MinWidth="170">
                                 <Grid>
                                 <ComboBox x:Name="MontageSelector"
@@ -252,20 +252,20 @@
                                                     <Setter Property="Text" Value="无兼容导联"/>
                                                     <Setter Property="ToolTip" Value="{Binding MontageSelectionHint}"/>
                                                 </DataTrigger>
+                                                <DataTrigger Binding="{Binding HasImportedInputs}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </TextBlock.Style>
                                 </TextBlock>
+                                <ComboBox x:Name="ImportedMontageSelector" MaxWidth="228" Style="{StaticResource EegParameterComboBoxStyle}" ItemTemplate="{StaticResource ImportedMontageLabelTemplate}"
+                                          ToolTip="波形和分析共用当前导联" SelectionChanged="OnImportedInputChanged"
+                                          Visibility="{Binding HasImportedInputs, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                          ItemsSource="{Binding ImportedInputs}" SelectedItem="{Binding ImportedSelection, Mode=OneWay}"/>
                                 </Grid>
                             </controls:EegParameterField>
-                            <CheckBox Content="确认共同参考" Margin="2,0,10,6" VerticalAlignment="Bottom"
-                                      IsChecked="{Binding CommonReferenceConfirmed, Mode=OneWay}" Click="OnCommonReferenceClick"
-                                      Visibility="{Binding CanConfirmRawReference, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                      ToolTip="仅在采集记录证实所有 EEG 通道共用同一参考后勾选。仅本次打开有效，不改变采样值。"/>
-                            <ComboBox Width="162" Margin="0,0,6,0" DisplayMemberPath="Label" ToolTip="波形和分析共用当前导联" SelectionChanged="OnImportedInputChanged"
-                                      Visibility="{Binding CommonReferenceConfirmed, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                      ItemsSource="{Binding ImportedInputs}" SelectedItem="{Binding ImportedSelection, Mode=OneWay}"/>
-                            <Button Content="在线导联" Click="OnOnlineMontageClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom" ToolTip="打开完整导联设置；保存后切换整套临时波形配置，不参与算法" />
+                            <Button Content="临时波形导联" Click="OnOnlineMontageClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom" ToolTip="选择或编辑仅用于波形显示的配置" />
                             <Border Margin="0,0,6,2" Padding="7,3" CornerRadius="4" Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" VerticalAlignment="Bottom" Visibility="{Binding IsTemporaryWaveformMontageActive, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{Binding TemporaryWaveformMontageBadgeText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#92400E" VerticalAlignment="Center" />

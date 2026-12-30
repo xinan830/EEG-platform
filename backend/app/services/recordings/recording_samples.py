@@ -12,7 +12,7 @@ from typing import Any, Callable, Protocol
 
 import numpy as np
 
-from app.services.recordings.physiological_identity_sources import edf_auxiliary_type
+from app.services.recordings.physiological_identity_sources import edf_import_channel_role
 from app.services.recordings.wpf_recording import (
     WpfRecordingError,
     WpfRecordingFacts,
@@ -313,11 +313,9 @@ def edf_bdf_metadata(raw: Any, *, resolve_type_prefixes: bool) -> tuple[float, f
     types = list(raw.get_channel_types())
     # MNE's infer_types would also strip prefixes, changing stored source labels.
     if resolve_type_prefixes:
-        # The import column type is needed for later snapshot binding. Unknown
-        # voltage labels stay eligible for binding, never for automatic EEG analysis.
         types = [
-            inferred if (inferred := edf_auxiliary_type(label, kind)) != "unconfirmed" else kind
-            for label, kind in zip(names, types, strict=True)
+            inferred if (inferred := edf_import_channel_role(label, kind, unit)) not in {"auxiliary", "unconfirmed"} else "misc"
+            for label, kind, unit in zip(names, types, units, strict=True)
         ]
     return (
         float(raw.info["sfreq"]),

@@ -186,7 +186,7 @@ public sealed partial class RecordingReviewViewModel
                 DynamicConnectivityAnalysis.SelectedWindowSeconds, DynamicConnectivityAnalysis.SelectedStepSeconds);
         string? CheckMontage(RegisteredRecording recording)
         {
-            if (UsesOriginalInput && !CommonReferenceConfirmed && AnalysisMontageEligibility.MinimumSites(panel) > 0)
+            if (UsesOriginalInput && ImportedSelection is null && AnalysisMontageEligibility.MinimumSites(panel) > 0)
                 return RawReferenceHint;
             try { return AnalysisMontageEligibility.BlockReason(panel, ResolveRequiredAnalysisMontage(recording)); }
             catch (ReviewInputMappingException ex) { return ex.Message; }

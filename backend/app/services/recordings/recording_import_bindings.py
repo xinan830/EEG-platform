@@ -7,7 +7,8 @@ import json
 from app.services.recordings.recording_import_errors import RecordingImportError
 
 
-def _bind_channel_configuration(snapshot_json: str | None, labels: list[str], channel_types: list[str]):
+def _bind_channel_configuration(snapshot_json: str | None, labels: list[str], channel_types: list[str],
+                                channel_units: list[str] | None = None, source_sha256: str | None = None):
     if snapshot_json is None:
         return None, None
     if len(snapshot_json) > 65536:
@@ -15,7 +16,10 @@ def _bind_channel_configuration(snapshot_json: str | None, labels: list[str], ch
     try:
         snapshot = json.loads(snapshot_json)
         if isinstance(snapshot, dict) and "ImportSignalRows" in snapshot:
-            return _bind_import_rows(snapshot["ImportSignalRows"], labels, channel_types)
+            return _bind_import_rows(snapshot["ImportSignalRows"], labels, channel_types, channel_units,
+                                     snapshot.get("DeclareSharedReference", False), source_sha256)
+        if isinstance(snapshot, dict) and "ImportReferenceDeclaration" in snapshot:
+            raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "请通过导入通道设置提交共同参考声明。")
         configured = snapshot["Channels"] if isinstance(snapshot, dict) else None
     except (json.JSONDecodeError, KeyError, TypeError):
         raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "通道配置快照格式无效。") from None
@@ -211,14 +215,16 @@ def merge_conversion_provenance(snapshot_json: str | None, conversion_provenance
     return json.dumps(base, ensure_ascii=False, separators=(",", ":"))
 
 
-def _bind_import_rows(rows, labels, channel_types):
+def _bind_import_rows(rows, labels, channel_types, channel_units, declare_shared=False, source_sha256=None):
     """Bind scientific identity, orthogonal structure, and independent review settings by source column."""
-    from app.scientific.contracts.signal_input_identity import parse_signal_label
-    from app.services.recordings.physiological_identity_sources import edf_auxiliary_type, imported_eeg_kind
+    from app.scientific.contracts.signal_input_identity import evaluate_reference_evidence, parse_signal_label
+    from app.services.recordings.physiological_identity_sources import edf_import_channel_role, imported_eeg_kind
 
     if not isinstance(rows, list) or len(rows) != len(labels):
         raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "导入预览与文件通道数不匹配。")
-    channels, mapping, identities, review, structures = [], [], [], [], []
+    if type(declare_shared) is not bool or (declare_shared and not source_sha256):
+        raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "共同参考声明缺少有效的录音来源。")
+    channels, mapping, identities, review, structures, parsed_columns = [], [], [], [], [], []
     seen_display, seen_scientific = set(), set()
     for col, (row, raw) in enumerate(zip(rows, labels, strict=True)):
         if not isinstance(row, dict) or row.get("RawLabel") != raw:
@@ -227,9 +233,12 @@ def _bind_import_rows(rows, labels, channel_types):
         if type(visible) is not bool or role not in ("auto", "eeg", "ecg", "emg", "dedicated_eog", "unconfirmed"):
             raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "无效的身份或显示选项。")
         raw_display, raw_label = row.get("DisplayName"), row.get("ScientificLabel")
+        unit = channel_units[col]
+        detected = edf_import_channel_role(raw, channel_types[col], unit)
         if role == "auto":
-            probe = str(raw_label).strip() if isinstance(raw_label, str) and raw_label.strip() else raw
-            role = edf_auxiliary_type(probe, channel_types[col])
+            role = detected
+        elif detected == "auxiliary" and role != "unconfirmed":
+            raise RecordingImportError("CHANNEL_IDENTITY_INVALID", f"第 {col + 1} 列是辅助信号，不能设为电极信号。")
         if role == "dedicated_eog":
             role = "eog"
         if role not in ("eeg", "ecg", "emg", "eog"):
@@ -237,7 +246,7 @@ def _bind_import_rows(rows, labels, channel_types):
         label = str(raw_label).strip() if isinstance(raw_label, str) else ""
         display = str(raw_display).strip() if isinstance(raw_display, str) else ""
         if role == "eeg":
-            if not label or not display:
+            if label in {"", "未指定"} or display in {"", "未指定"}:
                 raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列名称为空或重复。")
             if display.casefold() in seen_display or label.casefold() in seen_scientific:
                 raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列名称为空或重复。")
@@ -252,7 +261,8 @@ def _bind_import_rows(rows, labels, channel_types):
                 raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列名称为空或重复。")
             seen_display.add(display.casefold())
             seen_scientific.add(label.casefold())
-        parsed = parse_signal_label(raw, edited_electrode=label, native_type=role, unit="uV")
+        parsed = parse_signal_label(raw, edited_electrode=label, native_type=role, unit=unit)
+        parsed_columns.append(parsed)
         identities.append({"SourceColumn": col, "Identity": role})
         review.append({"DisplayName": display, "ShowInReview": visible})
         structures.append({
@@ -270,9 +280,25 @@ def _bind_import_rows(rows, labels, channel_types):
                              "ElectrodeLabel": label,
                              "DisplayOrder": col, "IsSelectedForDisplay": True})
             mapping.append({"source_column": col, "native_channel_index": col})
-    return json.dumps({
+    snapshot = {
         "Channels": channels,
         "PhysiologicalIdentities": identities,
         "ImportReview": review,
         "SignalStructures": structures,
-    }), json.dumps(mapping)
+    }
+    if declare_shared:
+        columns = [row["NativeChannelIndex"] for row in channels]
+        evidence = evaluate_reference_evidence(parsed_columns, eeg_column_indices=columns)
+        sites = [parsed_columns[col].positive_electrode for col in columns]
+        if (not evidence.can_confirm_shared_reference or any(site is None for site in sites)
+                or len(set(sites)) != len(sites)):
+            raise RecordingImportError(
+                "IMPORT_SHARED_REFERENCE_INVALID",
+                "无法保存共同参考声明。请检查 EEG 是否为同参考的独立单端电极，且不存在重复电极或参考冲突。",
+                details={"reason": evidence.unavailable_reason, "conflicts": list(evidence.conflicts)},
+            )
+        snapshot["ImportReferenceDeclaration"] = {
+            "source_sha256": source_sha256,
+            "eeg_columns": columns,
+        }
+    return json.dumps(snapshot), json.dumps(mapping)

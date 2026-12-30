@@ -17,10 +17,7 @@ public sealed partial class RecordingReviewViewModel
                 throw new InvalidOperationException("当前回溯记录缺少可用于算法分析的来源身份。");
             analysisRecording = await coordinator.RegisterAsync(analysisRecordingDirectory, token,
                 montageSelection.AvailableMontages.ToArray());
-            RaisePropertyChanged(nameof(CanConfirmRawReference));
-            RaisePropertyChanged(nameof(RawInputLabel));
-            RaisePropertyChanged(nameof(RawReferenceHint));
-            RaisePropertyChanged(nameof(CommonReferenceConfirmed));
+            InitializeImportedInput();
             return analysisRecording;
         }
         finally { recordingRegistrationGate.Release(); }

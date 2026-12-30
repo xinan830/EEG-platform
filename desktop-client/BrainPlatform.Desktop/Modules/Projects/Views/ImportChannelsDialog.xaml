@@ -31,7 +31,10 @@
             <Border DockPanel.Dock="Top" Padding="22,16" MouseLeftButtonDown="DragHeader" Background="Transparent">
                 <StackPanel>
                     <TextBlock Text="导入通道设置" FontSize="19" FontWeight="SemiBold" Foreground="#0F172A"/>
-                    <TextBlock Text="原始文件标签只读可复制；仅编辑电极名称，隐藏波形不影响 EEG 科学分析资格。" Margin="0,5,0,0" Foreground="#64748B" TextWrapping="Wrap"/>
+                    <TextBlock Text="原始通道标签可复制。隐藏波形不影响 EEG 科学分析资格。" Margin="0,5,0,0" Foreground="#64748B" TextWrapping="Wrap"/>
+                    <CheckBox x:Name="SharedReference" Content="采集记录证实这些 EEG 通道使用同一参考"
+                              Margin="0,12,0,0" Style="{StaticResource ModernCheckBoxStyle}"/>
+                    <TextBlock x:Name="ReferenceStatus" Margin="20,4,0,0" Foreground="#64748B"/>
                 </StackPanel>
             </Border>
             <Border DockPanel.Dock="Bottom" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="22,12">
@@ -48,24 +51,38 @@
                       GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E8EEF4" BorderBrush="#E2E8F0" BorderThickness="1"
                       Background="White" RowBackground="White" AlternatingRowBackground="#F9FBFD" RowHeight="40" ColumnHeaderHeight="34">
                 <DataGrid.Columns>
-                    <DataGridTemplateColumn Header="原始文件标签（只读）" Width="*">
+                    <DataGridTemplateColumn Header="原始通道标签（只读）" Width="*">
+                        <DataGridTemplateColumn.HeaderTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" Background="Transparent"
+                                            ToolTip="文件里这条信号叫什么？这里保留文件中记录的原始名称。"
+                                            AutomationProperties.HelpText="文件里这条信号叫什么？这里保留文件中记录的原始名称。">
+                                    <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+                                    <Border Width="15" Height="15" Margin="5,0,0,0" CornerRadius="8"
+                                            BorderBrush="#64748B" BorderThickness="1" VerticalAlignment="Center">
+                                        <TextBlock Text="!" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.HeaderTemplate>
                         <DataGridTemplateColumn.CellTemplate><DataTemplate>
-                            <TextBox AutomationProperties.Name="原始文件标签" Text="{Binding Label, Mode=OneWay}"
+                            <TextBox AutomationProperties.Name="原始通道标签" Text="{Binding Label, Mode=OneWay}"
                                      IsReadOnly="True" IsTabStop="False" BorderThickness="0" Background="Transparent"
                                      Foreground="#334155" VerticalContentAlignment="Center"/>
                         </DataTemplate></DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTemplateColumn Header="电极（可编辑）" Width="*">
+                    <DataGridTemplateColumn Header="通道映射（可编辑）" Width="*">
                         <DataGridTemplateColumn.CellTemplate><DataTemplate>
-                            <TextBox AutomationProperties.Name="电极" Text="{Binding ScientificLabel, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox AutomationProperties.Name="通道映射" Text="{Binding ScientificLabel, UpdateSourceTrigger=PropertyChanged}"
                                      ToolTip="单端填写电极名（如 Fp1）；双极填写「正端 / 负端」（如 Fp1 / F7）；辅助通道可保留「未指定」。"/>
                         </DataTemplate></DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="原始导联（只读）" Binding="{Binding RawMontageLabel, Mode=OneWay}" Foreground="#64748B" Width="1.2*" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="导联预览" Binding="{Binding PreviewMontageLabel, Mode=OneWay}" Foreground="#64748B" Width="1.2*" IsReadOnly="True"/>
                     <DataGridTemplateColumn Header="生理身份" Width="130">
                         <DataGridTemplateColumn.CellTemplate><DataTemplate>
                             <ComboBox AutomationProperties.Name="生理身份" Style="{StaticResource AppRoundedFilterComboBoxStyle}"
-                                ItemsSource="{Binding Roles, RelativeSource={RelativeSource AncestorType=Window}}" DisplayMemberPath="Value"
+                                      IsEnabled="{Binding CanEditRole}"
+                                      ItemsSource="{Binding RoleOptions}" DisplayMemberPath="Value"
                                 SelectedValuePath="Key" SelectedValue="{Binding Role, UpdateSourceTrigger=PropertyChanged}"/>
                         </DataTemplate></DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>

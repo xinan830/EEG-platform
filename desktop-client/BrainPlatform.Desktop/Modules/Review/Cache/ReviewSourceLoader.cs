@@ -55,7 +55,8 @@ internal sealed class ReviewSourceLoader : IAsyncDisposable
         Action<ReviewPreparationState>? progress = null)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
-        if (filter is null)
+        if (filter is null || filter is HttpRecordingReviewFilter && !reader.Manifest.Channels.Any(channel =>
+            HttpRecordingReviewFilter.IsDisplayFilterInput(reader.Manifest, channel)))
         {
             return new ReviewSourceLoadResult(await ReadRawAsync(startSeconds, endSeconds, token), false,
                 ReviewPerformanceSource.Disk);
@@ -65,6 +66,8 @@ internal sealed class ReviewSourceLoader : IAsyncDisposable
         try
         {
             contract = filterContract ??= await filter.GetContractAsync(token);
+            if (filter is HttpRecordingReviewFilter && reader.Manifest.PayloadFormat == "edf-bdf")
+                contract = contract with { Fingerprint = $"{contract.Fingerprint}:imported-voltage-display-v1" };
         }
         catch (HttpRequestException)
         {

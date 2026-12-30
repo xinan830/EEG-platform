@@ -1,24 +1,58 @@
+using System.IO;
 using System.Windows;
-using System.Windows.Controls;
+using BrainPlatform.Desktop.Modules.Projects.Api;
 
 namespace BrainPlatform.Desktop.Modules.Projects.Views;
 
 public sealed partial class RecordingImportDialog
 {
     private bool useImportChannelSettings;
+    private bool declareSharedReference;
 
     private void ShowMatSource()
     {
         FormatBadgeText.Text = "MAT → BDF+";
         HeaderStartTimeText.Text = "MAT 提供相对时间，未记录采集日期。";
-        useImportChannelSettings = true;
+    }
+
+    private async Task LoadChannelSettingsAsync()
+    {
+        var signals = calibrationRows.Where(row => row.IsSignal).ToArray();
+        if (signals.Length == 0 || File.Exists(filePath + ".labels.json")) return;
+
+        using var cancellation = new CancellationTokenSource();
+        void CancelOnClose(object? sender, EventArgs args) => cancellation.Cancel();
+        Closed += CancelOnClose;
+        try
+        {
+            var headers = signals.Select(row => new ImportChannelHeader(row.Channel, row.SourceUnit)).ToArray();
+            var suggestions = await workspace.InspectImportChannelsAsync(headers, cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (!suggestions.Select(row => row.Label).SequenceEqual(headers.Select(row => row.Label), StringComparer.Ordinal))
+                throw new InvalidDataException("通道识别结果与文件列顺序不符。");
+
+            for (var i = 0; i < signals.Length; i++)
+                signals[i].ApplySuggestion(suggestions[i]);
+            useImportChannelSettings = signals.Any(row =>
+                !row.ShowInReview || (row.Role == "eeg" && row.ScientificLabel != row.Channel));
+            EditChannelsButton.IsEnabled = true;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception exception) when (!cancellation.IsCancellationRequested)
+        {
+            SetStatus($"通道识别预览失败：{exception.Message}。导入时将由后端读取文件头。", ErrorTextBrush, ErrorBgBrush, ErrorBorderBrush);
+        }
+        finally
+        {
+            Closed -= CancelOnClose;
+        }
     }
 
     private void OnEditChannels(object sender, RoutedEventArgs e)
     {
         var signals = calibrationRows.Where(row => row.IsSignal).ToArray();
         var original = signals.Select(r => (r.ScientificLabel, r.Role, r.ShowInReview)).ToArray();
-        var dialog = new ImportChannelsDialog(signals) { Owner = this };
+        var dialog = new ImportChannelsDialog(signals, declareSharedReference) { Owner = this };
         if (dialog.ShowDialog() != true)
         {
             for (var i = 0; i < signals.Length; i++)
@@ -29,6 +63,7 @@ public sealed partial class RecordingImportDialog
             }
             return;
         }
+        declareSharedReference = dialog.DeclareSharedReference;
         useImportChannelSettings = true;
     }
 }

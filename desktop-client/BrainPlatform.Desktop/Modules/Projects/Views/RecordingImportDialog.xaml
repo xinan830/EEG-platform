@@ -154,7 +154,7 @@
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="仅电压通道可校准" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,12,0" />
                                     <Button Content="事件列表" Click="OnShowFileEvents" Margin="0,0,8,0" Style="{StaticResource ImportToolbarPillButtonStyle}" />
-                                    <Button x:Name="EditChannelsButton" Content="通道设置" Click="OnEditChannels" Margin="0,0,8,0" Style="{StaticResource ImportToolbarPillButtonStyle}" />
+                                    <Button x:Name="EditChannelsButton" Content="通道与参考" Click="OnEditChannels" Margin="0,0,8,0" Style="{StaticResource ImportToolbarPillButtonStyle}" />
                                     <Button x:Name="BatchToggleButton" Content="批量设置" Click="OnToggleBatchRangeClick"
                                             Style="{StaticResource ImportToolbarPillButtonStyle}" />
                                     <Button x:Name="ResetAllButton" Content="恢复默认" Click="OnResetAllRangesClick"

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import threading
@@ -6,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
-from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
 from app.core.api_contract import error_response
 from app.services.recordings.vepiset_mat import (
@@ -30,19 +31,37 @@ async def prepare_mat(request: Request, unit: Literal["V", "mV", "uV"]):
         if cancelled.is_set():
             raise VepisetImportError("MAT 转换已取消。")
 
+    async def _watch_disconnect() -> None:
+        while not cancelled.is_set():
+            if await request.is_disconnected():
+                cancelled.set()
+                return
+            await asyncio.sleep(0.1)
+
+    watcher = None
     try:
+        # Never call request.is_disconnected() inside request.stream(): Starlette's
+        # is_disconnected() invokes receive() and silently discards queued body chunks.
         with source.open("wb") as stream:
             async for chunk in request.stream():
-                if await request.is_disconnected():
-                    cancelled.set()
-                    export.cleanup()
-                    return error_response(request, 499, "VEPISET_MAT_CANCELLED", "客户端已断开，MAT 转换已取消。")
                 append_mat_chunk(stream, chunk)
         if await request.is_disconnected():
             cancelled.set()
             export.cleanup()
             return error_response(request, 499, "VEPISET_MAT_CANCELLED", "客户端已断开，MAT 转换已取消。")
-        provenance = await run_in_threadpool(convert_vepiset_safe, source, export.output_path, unit, _check_cancelled)
+        watcher = asyncio.create_task(_watch_disconnect())
+        worker = asyncio.create_task(
+            asyncio.to_thread(convert_vepiset_safe, source, export.output_path, unit, _check_cancelled)
+        )
+        try:
+            provenance = await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            cancelled.set()
+            try:
+                await worker
+            except Exception:
+                pass
+            raise
         logger.info("vepiset_mat_converted request_id=%s unit=%s", request_id, unit)
         headers = {"X-Conversion-Provenance": json.dumps(provenance, ensure_ascii=True, separators=(",", ":"))}
         return FileResponse(
@@ -51,6 +70,11 @@ async def prepare_mat(request: Request, unit: Literal["V", "mV", "uV"]):
             headers=headers,
             background=BackgroundTask(export.cleanup),
         )
+    except ClientDisconnect:
+        cancelled.set()
+        export.cleanup()
+        logger.info("vepiset_mat_disconnected request_id=%s unit=%s", request_id, unit)
+        return error_response(request, 499, "VEPISET_MAT_CANCELLED", "客户端已断开，MAT 转换已取消。")
     except VepisetImportError as exc:
         export.cleanup()
         logger.warning("vepiset_mat_rejected request_id=%s unit=%s error=%s", request_id, unit, exc)
@@ -59,3 +83,6 @@ async def prepare_mat(request: Request, unit: Literal["V", "mV", "uV"]):
         cancelled.set()
         export.cleanup()
         raise
+    finally:
+        if watcher is not None:
+            watcher.cancel()

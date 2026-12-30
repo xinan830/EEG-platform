@@ -13,7 +13,7 @@ def topomap_sites(rows: list[dict]) -> dict[str, str] | None:
     """Resolve against all recorded outputs, before selecting fields or dropping bad points."""
     if not rows:
         return None  # Raw or legacy positions are keyed by the original channel.
-    return common_spatial_sites(rows, legacy_mean=True)
+    return common_spatial_sites(rows, legacy_mean=True, allow_pair=True)
 
 
 class DynamicTopomapContextError(ValueError):
