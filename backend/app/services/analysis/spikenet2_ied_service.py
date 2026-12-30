@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from app.services.recordings.physiological_channel_identity import VOLTAGE_UNITS
 from app.services.recordings.recording_channel_roles import resolve_recording_roles
+from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
 from app.core.provenance import sha256_json
 from app.models.spikenet2_ied import (
     SpikeNet2CandidatePageResponse,
@@ -153,8 +154,6 @@ class SpikeNet2IedService:
                 lookup = {r.name.casefold(): r for r in rows}
                 if (recording.extension != ".wpf" and recording.import_channel_configuration_snapshot_json
                         and recording.import_channel_column_mapping_json):
-                    from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
-
                     source_names = imported_source_channel_labels(recording)
                     lookup = {source_names[r.source_column].casefold(): r for r in rows}
                 roles = {n: lookup[n.casefold()].identity.primary_type if n.casefold() in lookup

@@ -17,12 +17,14 @@ from app.services.recordings.recordings import RecordingService
 from app.services.recordings.recording_import import EdfBdfImportService, RecordingImportError
 from app.services.recordings.recording_access import RecordingAccessError
 from app.api.recording_uploads import publish_upload, stage_upload
+from app.api.vepiset_import import router as vepiset_router
 from app.services.analysis.spectral_analysis import SpectralAnalysisService
 from app.services.viewer.montage import build_montage, describe_montages, montage_formulas
 from app.services.viewer.recording_waveform import RecordingWaveformService
 
 
 router = APIRouter(prefix="/api/recordings", tags=["recordings"])
+router.include_router(vepiset_router)
 MAX_RAW_SAMPLE_CELLS = 500_000
 
 
@@ -131,6 +133,26 @@ def get_recording(recording_id: str, request: Request) -> dict:
         return _serialize(_service(request).require_recording(recording_id))
     except KeyError:
         return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")
+
+
+@router.get("/{recording_id}/file-annotations")
+def get_file_annotations(recording_id: str, request: Request):
+    service = _service(request)
+    try:
+        recording = service.require_recording(recording_id)
+        with service.open_access_session(recording, scientific_channels=False) as session:
+            rate = session.sampling_rate_hz
+            annotations = []
+            for event in session.events:
+                onset = event["elapsed_s"]
+                start = round(onset * rate)
+                end = round((onset + event.get("duration_s", 0)) * rate)
+                annotations.append({"label": event["label"], "start": start, "duration": end - start})
+            return annotations
+    except KeyError:
+        return error_response(request, 404, "RECORDING_NOT_FOUND", "录制文件不存在")
+    except RecordingAccessError as exc:
+        return error_response(request, 409, exc.code, str(exc))
 
 
 @router.get("/{recording_id}/raw-samples", response_model=RawSampleRangeResponse)

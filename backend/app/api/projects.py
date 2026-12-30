@@ -13,11 +13,13 @@ from app.models.research_project import (
 )
 from app.services.recordings.recording_import import EdfBdfImportService, RecordingImportError
 from app.api.recording_uploads import publish_upload, stage_upload
+from app.api.project_trash import router as project_trash_router
 from app.services.workspace.projects import ProjectConflictError, ProjectService
 from app.services.workspace.research_subjects import SubjectBindingError
 
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
+router.include_router(project_trash_router)
 
 
 def _service(request: Request) -> ProjectService:

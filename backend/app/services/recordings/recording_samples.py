@@ -251,8 +251,8 @@ class EdfSampleReader:
         events, rejected = [], []
         durations = getattr(raw.annotations, "duration", ())
         for i, (onset, label) in enumerate(zip(raw.annotations.onset, raw.annotations.description)):
-            events.append({"elapsed_s": float(onset), "label": str(label)})
             duration = float(durations[i]) if i < len(durations) else 0
+            events.append({"elapsed_s": float(onset), "label": str(label), "duration_s": duration})
             if duration > 0 and str(label).strip().casefold().startswith(("bad", "坏段")):
                 start = float(onset - getattr(raw, "first_time", 0))
                 rejected.append((start, start + duration))

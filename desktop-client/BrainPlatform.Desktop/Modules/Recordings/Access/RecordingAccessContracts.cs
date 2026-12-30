@@ -83,6 +83,8 @@ public sealed record RecordingAccessReadResult(
 public interface IRecordingAccessSession : IAsyncDisposable
 {
     ValueTask IAsyncDisposable.DisposeAsync() => ValueTask.CompletedTask;
+    Task<IReadOnlyList<RecordingEvent>> ReadFileEventsAsync(CancellationToken token) =>
+        Task.FromResult<IReadOnlyList<RecordingEvent>>([]);
 
     LocalRawRecordingManifest Manifest { get; }
     IReadOnlyList<RecordingLifecycleBoundary> LifecycleBoundaries => [];

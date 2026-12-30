@@ -114,9 +114,15 @@ class Session(BaseModel):
     subject_name: str = ""
     subject_sex: SubjectSex | None = None
     age_at_recording_years: RecordingAge | None = None
+    trashed_at: str | None = None
 
 
 class ProjectRecordingDeletionResponse(BaseModel):
     session_id: str
     recording_id: str
     recording_deleted: bool
+
+
+class ProjectTrashEmptyResponse(BaseModel):
+    deleted_sessions: int
+    deleted_recordings: int

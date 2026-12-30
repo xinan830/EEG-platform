@@ -1,0 +1,226 @@
+<Window x:Class="BrainPlatform.Desktop.Modules.Projects.Views.ImportEventsPreviewDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="文件事件标注"
+        Width="620" Height="500" MinWidth="480" MinHeight="360"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResize" WindowStyle="None"
+        ShowInTaskbar="False" Background="#FFFFFF"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="52" ResizeBorderThickness="5" CornerRadius="12"
+                            GlassFrameThickness="1" UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="RecordingImportDialogStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="EventPreviewCenteredText" TargetType="TextBlock">
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="TextAlignment" Value="Center" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+            <Style x:Key="EventPreviewDataGridStyle" TargetType="DataGrid">
+                <Setter Property="Background" Value="#FFFFFF" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="GridLinesVisibility" Value="Horizontal" />
+                <Setter Property="HorizontalGridLinesBrush" Value="#F1F5F9" />
+                <Setter Property="HeadersVisibility" Value="Column" />
+                <Setter Property="RowHeaderWidth" Value="0" />
+                <Setter Property="RowHeight" Value="36" />
+                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="Foreground" Value="#1E293B" />
+                <Setter Property="CanUserAddRows" Value="False" />
+                <Setter Property="CanUserDeleteRows" Value="False" />
+                <Setter Property="CanUserResizeRows" Value="False" />
+                <Setter Property="CanUserReorderColumns" Value="False" />
+                <Setter Property="IsReadOnly" Value="True" />
+                <Setter Property="SelectionMode" Value="Single" />
+                <Setter Property="SelectionUnit" Value="FullRow" />
+                <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+                <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+                <Setter Property="ColumnHeaderStyle">
+                    <Setter.Value>
+                        <Style TargetType="DataGridColumnHeader">
+                            <Setter Property="Background" Value="#F8FAFC" />
+                            <Setter Property="Foreground" Value="#64748B" />
+                            <Setter Property="FontSize" Value="12" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                            <Setter Property="Height" Value="36" />
+                            <Setter Property="Padding" Value="10,0" />
+                            <Setter Property="HorizontalContentAlignment" Value="Center" />
+                            <Setter Property="VerticalContentAlignment" Value="Center" />
+                            <Setter Property="BorderBrush" Value="#E2E8F0" />
+                            <Setter Property="BorderThickness" Value="0,0,0,1" />
+                        </Style>
+                    </Setter.Value>
+                </Setter>
+                <Setter Property="RowStyle">
+                    <Setter.Value>
+                        <Style TargetType="DataGridRow">
+                            <Setter Property="Background" Value="#FFFFFF" />
+                            <Setter Property="BorderThickness" Value="0" />
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#F8FAFC" />
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter Property="Background" Value="#EFF6FF" />
+                                    <Setter Property="Foreground" Value="#0F172A" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Setter.Value>
+                </Setter>
+                <Setter Property="CellStyle">
+                    <Setter.Value>
+                        <Style TargetType="DataGridCell">
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                            <Setter Property="BorderThickness" Value="0" />
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="Foreground" Value="#1E293B" />
+                            <Setter Property="Padding" Value="8,0" />
+                            <Setter Property="HorizontalContentAlignment" Value="Center" />
+                            <Setter Property="VerticalContentAlignment" Value="Center" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="DataGridCell">
+                                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Setter Property="Foreground" Value="#0F172A" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Border BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Background="#FFFFFF">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="52" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Custom Title Bar -->
+            <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1"
+                    CornerRadius="12,12,0,0" Padding="20,0,12,0">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource ModernCloseCrossButtonStyle}"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                            IsCancel="True" ToolTip="关闭" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="文件事件标注" FontSize="15" FontWeight="SemiBold"
+                                   Foreground="#0F172A" VerticalAlignment="Center" />
+                        <Border Background="#EFF6FF" CornerRadius="4" Padding="7,2" Margin="9,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="TotalBadgeText" FontSize="11.5" FontWeight="Medium" Foreground="#2563EB" />
+                        </Border>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Search & Summary Bar -->
+            <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="18,10">
+                <DockPanel LastChildFill="False">
+                    <Grid DockPanel.Dock="Left" Width="230">
+                        <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Height="30">
+                            <Grid>
+                                <Path Data="M 10,10 L 14,14 M 6.5,1 A 5.5,5.5 0 1 1 6.49,1 Z"
+                                      Width="12" Height="12" Stretch="Uniform"
+                                      Stroke="#94A3B8" StrokeThickness="1.5"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,0,0"
+                                      IsHitTestVisible="False" />
+                                <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0"
+                                         Padding="27,0,8,0" FontSize="12" Foreground="#0F172A"
+                                         VerticalContentAlignment="Center"
+                                         TextChanged="OnSearchTextChanged" />
+                                <TextBlock x:Name="SearchPlaceholder" Text="搜索原标注名称…"
+                                           FontSize="12" Foreground="#94A3B8" Margin="28,0,8,0"
+                                           VerticalAlignment="Center" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                    <TextBlock x:Name="SummaryText" DockPanel.Dock="Right" FontSize="12"
+                               Foreground="#64748B" VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
+
+            <!-- Table Card -->
+            <Border Grid.Row="2" Margin="18,14,18,14" Background="#FFFFFF" BorderBrush="#E2E8F0"
+                    BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                <Grid>
+                    <DataGrid x:Name="EventsGrid" AutoGenerateColumns="False"
+                              Style="{StaticResource EventPreviewDataGridStyle}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="52">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource EventPreviewCenteredText}">
+                                        <Setter Property="Foreground" Value="#94A3B8" />
+                                        <Setter Property="FontSize" Value="11.5" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="开始时间" Binding="{Binding StartClockText}" Width="116"
+                                                ElementStyle="{StaticResource EventPreviewCenteredText}" />
+                            <DataGridTextColumn Header="开始 (秒)" Binding="{Binding StartSecondsText}" Width="94"
+                                                ElementStyle="{StaticResource EventPreviewCenteredText}" />
+                            <DataGridTextColumn Header="持续 (秒)" Binding="{Binding DurationText}" Width="88">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource EventPreviewCenteredText}">
+                                        <Setter Property="Foreground" Value="#64748B" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTemplateColumn Header="原标注" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#F1F5F9" CornerRadius="4" Padding="8,2"
+                                                HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="200">
+                                            <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="Medium"
+                                                       Foreground="#1E293B" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding Label}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <StackPanel x:Name="EmptyStatePanel" Visibility="Collapsed"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
+                        <TextBlock x:Name="EmptyStateTitle" Text="文件中没有事件标注"
+                                   FontSize="13.5" FontWeight="SemiBold" Foreground="#334155" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="EmptyStateHint" Text="该记录可直接导入，不影响波形阅图与分析。"
+                                   FontSize="12" Foreground="#64748B" Margin="0,5,0,0" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Footer -->
+            <Border Grid.Row="3" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0"
+                    CornerRadius="0,0,12,12" Padding="20,11">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="关闭" IsCancel="True"
+                            Height="32" MinWidth="76" Padding="14,0"
+                            Style="{StaticResource ModernDialogSecondaryButtonStyle}" />
+                    <TextBlock Text="只读预览 · 导入后自动保留原始事件标注"
+                               FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

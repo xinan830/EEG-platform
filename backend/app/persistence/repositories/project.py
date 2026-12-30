@@ -116,7 +116,7 @@ class ProjectRepository:
             rows = connection.execute(
                 """SELECT s.*, u.local_code AS subject_code, COALESCE(u.name, '') AS subject_name, u.sex AS subject_sex
                    FROM sessions s LEFT JOIN subjects u ON u.subject_id = s.subject_id
-                   WHERE s.project_id = ? ORDER BY s.created_at""",
+                   WHERE s.project_id = ? AND s.trashed_at IS NULL ORDER BY s.created_at""",
                 (project_id,),
             ).fetchall()
         return [dict(row) for row in rows]
@@ -124,7 +124,7 @@ class ProjectRepository:
     def project_recording_ids(self, project_id: str) -> set[str]:
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT DISTINCT recording_id FROM sessions WHERE project_id = ?", (project_id,),
+                "SELECT DISTINCT recording_id FROM sessions WHERE project_id = ? AND trashed_at IS NULL", (project_id,),
             ).fetchall()
         return {str(row["recording_id"]) for row in rows}
 
@@ -132,14 +132,14 @@ class ProjectRepository:
                        updater) -> dict[str, Any] | None:
         with self._connect() as connection:
             current = connection.execute(
-                "SELECT subject_id FROM sessions WHERE session_id = ? AND project_id = ?",
+                "SELECT subject_id FROM sessions WHERE session_id = ? AND project_id = ? AND trashed_at IS NULL",
                 (session_id, project_id),
             ).fetchone()
             if current is None:
                 return None
             updater(connection, current["subject_id"])
             result = connection.execute(
-                "UPDATE sessions SET label = ? WHERE session_id = ? AND project_id = ?",
+                "UPDATE sessions SET label = ? WHERE session_id = ? AND project_id = ? AND trashed_at IS NULL",
                 (normalized_label, session_id, project_id),
             )
             if result.rowcount != 1:

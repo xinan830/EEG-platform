@@ -33,7 +33,7 @@ public sealed partial class RecordingImportDialog : Window
     private bool importCompleted;
     private List<RecordingImportChannelRow> calibrationRows = [];
 
-    public RecordingImportDialog(ProjectWorkspaceViewModel workspace, string filePath)
+    public RecordingImportDialog(ProjectWorkspaceViewModel workspace, string filePath, bool fromMat = false)
     {
         InitializeComponent();
         this.workspace = workspace;
@@ -49,6 +49,7 @@ public sealed partial class RecordingImportDialog : Window
             SidecarBadgeBorder.Visibility = Visibility.Visible;
 
         LoadHeaderPreview();
+        if (fromMat) ShowMatSource();
         Loaded += OnDialogLoaded;
     }
 

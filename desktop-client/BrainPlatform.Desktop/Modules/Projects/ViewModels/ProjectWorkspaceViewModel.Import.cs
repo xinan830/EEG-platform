@@ -6,6 +6,10 @@ namespace BrainPlatform.Desktop.Modules.Projects.ViewModels;
 
 public sealed partial class ProjectWorkspaceViewModel
 {
+    public Task ConvertVepiSetAsync(string source, string destination, string unit, CancellationToken token) =>
+        (backendClient ?? throw new InvalidOperationException("项目导入服务尚未连接后端。"))
+            .ConvertVepiSetAsync(source, destination, unit, token);
+
     public async Task RefreshImportedRecordingsAsync(CancellationToken cancellationToken = default)
     {
         if (backendClient is null || SelectedProject is not { } project) return;

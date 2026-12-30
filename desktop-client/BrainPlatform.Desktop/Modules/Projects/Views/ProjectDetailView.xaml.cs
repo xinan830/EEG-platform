@@ -76,23 +76,45 @@ public partial class ProjectDetailView : UserControl
         (Window.GetWindow(this) as IDesktopNavigation)?.ShowAcquisitionPreparationView();
     }
 
-    private void OnImportRecordingClick(object sender, RoutedEventArgs e)
+    private async void OnImportRecordingClick(object sender, RoutedEventArgs e)
     {
         var project = Workspace.Projects.SelectedProject;
         if (project is null) return;
         var picker = new OpenFileDialog
         {
-            Title = "选择 EDF 或 BDF 文件",
-            Filter = "EEG 文件 (*.edf;*.bdf)|*.edf;*.bdf",
+            Title = "选择脑电记录",
+            Filter = "脑电记录 (*.edf;*.bdf;*.mat)|*.edf;*.bdf;*.mat",
             CheckFileExists = true,
             Multiselect = false,
         };
         if (picker.ShowDialog(Window.GetWindow(this)) != true) return;
-        var dialog = new RecordingImportDialog(Workspace.Projects, picker.FileName)
+        var path = picker.FileName;
+        string? workingCopy = null;
+        try
         {
-            Owner = Window.GetWindow(this),
-        };
-        dialog.ShowDialog();
+            if (Path.GetExtension(path).Equals(".mat", StringComparison.OrdinalIgnoreCase))
+            {
+                var units = new MatUnitDialog { Owner = Window.GetWindow(this) };
+                if (units.ShowDialog() != true) return;
+                var folder = Directory.CreateTempSubdirectory("vepiset-");
+                workingCopy = Path.Combine(folder.FullName, Path.GetFileNameWithoutExtension(path) + "." + units.Unit + ".bdf");
+                IsEnabled = false;
+                try { await Workspace.Projects.ConvertVepiSetAsync(path, workingCopy, units.Unit, CancellationToken.None); }
+                finally { IsEnabled = true; }
+                path = workingCopy;
+            }
+            new RecordingImportDialog(Workspace.Projects, path, workingCopy is not null)
+                { Owner = Window.GetWindow(this) }.ShowDialog();
+        }
+        catch (Exception exception) { Workspace.Notifications.PublishError($"无法导入录音：{exception.Message}"); }
+        finally
+        {
+            if (workingCopy is not null)
+            {
+                File.Delete(workingCopy);
+                Directory.Delete(Path.GetDirectoryName(workingCopy)!);
+            }
+        }
     }
 
     private void OnOpenProjectDirectoryClick(object sender, RoutedEventArgs e)
@@ -116,6 +138,15 @@ public partial class ProjectDetailView : UserControl
 
     private void OnRecordingPageRequested(object sender, PageRequestedEventArgs e) =>
         Workspace.Projects.GoToRecordingPage(e.Page);
+
+    private void OnOpenProjectTrashClick(object sender, RoutedEventArgs e)
+    {
+        if (Workspace.Projects.SelectedProject is null) return;
+        new ProjectTrashDialog(Workspace.Projects, Workspace.Notifications)
+        {
+            Owner = Window.GetWindow(this),
+        }.ShowDialog();
+    }
 
     private async void OnOpenSelectedReviewClick(object sender, RoutedEventArgs e)
     {

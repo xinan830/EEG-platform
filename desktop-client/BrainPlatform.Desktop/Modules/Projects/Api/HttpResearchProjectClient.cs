@@ -12,6 +12,22 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    public async Task<IReadOnlyList<FileAnnotation>> ReadFileAnnotationsAsync(string id, CancellationToken token) =>
+        await SendAsync<List<FileAnnotation>>(HttpMethod.Get, $"api/recordings/{Escape(id)}/file-annotations", null, token);
+
+    public async Task ConvertVepiSetAsync(string source, string destination, string unit, CancellationToken token)
+    {
+        await using var input = File.OpenRead(source);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"api/recordings/vepiset/convert?unit={Escape(unit)}")
+        {
+            Content = new StreamContent(input)
+        };
+        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        if (!response.IsSuccessStatusCode) throw await CreateExceptionAsync(response, token);
+        await using var output = File.Create(destination);
+        await response.Content.CopyToAsync(output, token);
+    }
+
     public Task<BackendResearchProject> EnsureProjectAsync(string projectId, string name, string description, CancellationToken cancellationToken) =>
         SendAsync<BackendResearchProject>(HttpMethod.Put, $"api/projects/desktop/{Escape(projectId)}",
             new EnsureDesktopProjectRequest(name, description), cancellationToken);
@@ -43,10 +59,37 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
     public Task<BackendResearchSession> CreateSessionAsync(string projectId, CreateResearchSessionRequest request, CancellationToken cancellationToken) =>
         SendAsync<BackendResearchSession>(HttpMethod.Post, $"api/projects/{Escape(projectId)}/sessions", request, cancellationToken);
 
+    public bool SupportsProjectTrash => true;
+
     public Task<BackendProjectRecordingDeletion> DeleteImportedRecordingAsync(string projectId, string sessionId,
         CancellationToken cancellationToken) =>
         SendAsync<BackendProjectRecordingDeletion>(HttpMethod.Delete,
             $"api/projects/{Escape(projectId)}/sessions/{Escape(sessionId)}", null, cancellationToken);
+
+    public Task<BackendResearchSession> TrashSessionAsync(string projectId, string sessionId,
+        CancellationToken cancellationToken) =>
+        SendAsync<BackendResearchSession>(HttpMethod.Post,
+            $"api/projects/{Escape(projectId)}/sessions/{Escape(sessionId)}/trash", null, cancellationToken);
+
+    public async Task<IReadOnlyList<BackendResearchSession>> ListTrashedSessionsAsync(string projectId,
+        CancellationToken cancellationToken) =>
+        await SendAsync<List<BackendResearchSession>>(HttpMethod.Get,
+            $"api/projects/{Escape(projectId)}/trash/sessions", null, cancellationToken).ConfigureAwait(false);
+
+    public Task<BackendResearchSession> RestoreTrashedSessionAsync(string projectId, string sessionId,
+        CancellationToken cancellationToken) =>
+        SendAsync<BackendResearchSession>(HttpMethod.Post,
+            $"api/projects/{Escape(projectId)}/trash/sessions/{Escape(sessionId)}/restore", null, cancellationToken);
+
+    public Task<BackendProjectRecordingDeletion> PurgeTrashedSessionAsync(string projectId, string sessionId,
+        CancellationToken cancellationToken) =>
+        SendAsync<BackendProjectRecordingDeletion>(HttpMethod.Delete,
+            $"api/projects/{Escape(projectId)}/trash/sessions/{Escape(sessionId)}", null, cancellationToken);
+
+    public Task<BackendProjectTrashEmptyResponse> EmptyProjectTrashAsync(string projectId,
+        CancellationToken cancellationToken) =>
+        SendAsync<BackendProjectTrashEmptyResponse>(HttpMethod.Post,
+            $"api/projects/{Escape(projectId)}/trash/empty", null, cancellationToken);
 
     public Task<BackendResearchSession> RenameSessionAsync(string projectId, string sessionId, string name,
         CancellationToken cancellationToken) =>

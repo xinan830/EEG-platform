@@ -7,6 +7,13 @@ public sealed partial class RecordingImportDialog
 {
     private bool useImportChannelSettings;
 
+    private void ShowMatSource()
+    {
+        FormatBadgeText.Text = "MAT → BDF+";
+        HeaderStartTimeText.Text = "MAT 提供相对时间，未记录采集日期。";
+        useImportChannelSettings = true;
+    }
+
     private void OnEditChannels(object sender, RoutedEventArgs e)
     {
         var signals = calibrationRows.Where(row => row.IsSignal).ToArray();

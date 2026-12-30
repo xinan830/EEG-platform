@@ -14,6 +14,7 @@ from app.persistence import migrate_database
 from app.persistence.clock import utc_now
 from app.persistence.database import PersistenceIntegrityError
 from app.persistence.repositories.project import ProjectRepository
+from app.persistence.repositories.project_trash import ProjectTrashRepository
 from app.services.workspace.research_subjects import edit_session_subject, resolve_subject, validate_recording_age
 
 
@@ -26,6 +27,7 @@ class ProjectService:
         self.database_path = Path(database_path)
         migrate_database(self.database_path)
         self._repo = ProjectRepository(self.database_path)
+        self._trash_repo = ProjectTrashRepository(self.database_path)
 
     def create(self, request: ProjectCreateRequest) -> Project:
         now = utc_now()
@@ -182,6 +184,42 @@ class ProjectService:
         if extension.casefold() not in {".edf", ".bdf"}:
             raise ValueError("only imported EDF/BDF recordings can be deleted here")
         return recording_id
+
+    def list_trashed_sessions(self, project_id: str) -> list[Session]:
+        self._require_project(project_id)
+        return [Session(**row) for row in self._trash_repo.list_trashed_sessions(project_id)]
+
+    def trash_imported_recording(self, project_id: str, session_id: str) -> Session:
+        self._require_project(project_id)
+        row, ext = self._trash_repo.trash_session(project_id, session_id, utc_now())
+        if ext is None:
+            raise KeyError("recording session not found")
+        if ext.casefold() not in {".edf", ".bdf"}:
+            raise ValueError("only imported EDF/BDF recordings can be moved to trash here")
+        if row is None:
+            raise KeyError("recording session not found")
+        return Session(**row)
+
+    def restore_trashed_recording(self, project_id: str, session_id: str) -> Session:
+        self._require_project(project_id)
+        row = self._trash_repo.restore_session(project_id, session_id, utc_now())
+        if row is None:
+            raise KeyError("trashed recording session not found")
+        return Session(**row)
+
+    def purge_trashed_recording(self, project_id: str, session_id: str) -> str:
+        self._require_project(project_id)
+        result = self._trash_repo.purge_trashed_session(project_id, session_id, utc_now())
+        if result is None:
+            raise KeyError("trashed recording session not found")
+        recording_id, ext = result
+        if ext.casefold() not in {".edf", ".bdf"}:
+            raise ValueError("only imported EDF/BDF recordings can be purged here")
+        return recording_id
+
+    def empty_project_trash(self, project_id: str) -> list[str]:
+        self._require_project(project_id)
+        return self._trash_repo.empty_trashed_sessions(project_id, utc_now())
 
     def _require_project(self, project_id: str) -> None:
         if self.get(project_id) is None:

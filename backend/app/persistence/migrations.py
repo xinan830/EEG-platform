@@ -10,6 +10,7 @@ from pathlib import Path
 from .database import connect_database
 from .cache_maintenance_migration import migration_027_analysis_cache_invalidations
 from .spikenet2_migration import migration_030_spikenet2_ied_review
+from .project_trash_migration import migration_031_project_session_trash
 from .optional_subject_migration import migration_025_optional_subjects, migration_026_subject_demographics
 from .analysis_montage_migration import migration_022_analysis_montage_snapshots
 from .recording_channel_binding_migration import (
@@ -387,6 +388,7 @@ MIGRATIONS: tuple[Migration, ...] = (
         connection, "recordings", "import_physical_range_overrides_json TEXT")),
     Migration(29, "recording-lookup-indexes", _migration_029_recording_indexes),
     Migration(30, "spikenet2-ied-review", migration_030_spikenet2_ied_review),
+    Migration(31, "project-session-trash", migration_031_project_session_trash),
 )
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1].version
 

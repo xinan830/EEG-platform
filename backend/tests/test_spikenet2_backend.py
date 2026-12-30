@@ -101,7 +101,7 @@ def _wait_terminal(client: TestClient, rec_id: str, run_id: str, timeout_s: floa
 
 def test_migration_029_to_030_is_additive_and_preserves_legacy_rows(tmp_path):
     db = tmp_path / "legacy.sqlite3"
-    migrate_database(db, MIGRATIONS[:-1])
+    migrate_database(db, [m for m in MIGRATIONS if m.version <= 29])
     assert get_schema_version(db) == 29
     with sqlite3.connect(db) as conn:
         conn.execute(
@@ -109,7 +109,7 @@ def test_migration_029_to_030_is_additive_and_preserves_legacy_rows(tmp_path):
             ("ev1", "rec1", 12.5, "manual", 0.0, "2026-01-01T00:00:00Z"),
         )
         conn.commit()
-    assert migrate_database(db) == CURRENT_SCHEMA_VERSION == 30
+    assert migrate_database(db) == CURRENT_SCHEMA_VERSION >= 30
     with sqlite3.connect(db) as conn:
         row = conn.execute("SELECT id, label FROM event_markers WHERE id='ev1'").fetchone()
         assert row == ("ev1", "manual")

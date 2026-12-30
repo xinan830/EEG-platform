@@ -67,6 +67,18 @@ internal sealed class BackendRecordingAccessSession : IRecordingAccessSession
     public long FirstSampleCounter => 0;
     public long LastSampleCounter => sampleCount - 1L;
 
+    public async Task<IReadOnlyList<RecordingEvent>> ReadFileEventsAsync(CancellationToken token)
+    {
+        var id = Manifest.SessionId.ToString("N");
+        var annotations = await client.ReadFileAnnotationsAsync(id, token);
+        return annotations.Select((a, index) => new RecordingEvent(
+            $"{id}:annotation:{index}", id, $"file:{a.Label}",
+            new EventDefinitionSnapshot(a.Label, $"原 · {a.Label}", "#D97706", 1,
+                a.Duration > 0 ? EventKind.Interval : EventKind.Point),
+            EventSource.ImportedAnnotation, "文件标注", a.Label, a.Start, a.Duration,
+            DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)).ToArray();
+    }
+
     public async Task<RecordingAccessReadResult> ReadSamplesAsync(RecordingSampleRange range,
         IReadOnlyList<int>? channelIndexes, CancellationToken cancellationToken)
     {

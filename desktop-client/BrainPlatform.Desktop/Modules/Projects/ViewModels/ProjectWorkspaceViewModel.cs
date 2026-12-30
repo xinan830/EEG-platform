@@ -298,9 +298,11 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
         SelectedRecording = null;
         if (SelectedProject is null)
         {
+            ReloadLocalTrashCount();
             ApplyRecordingPage();
             return;
         }
+        ReloadLocalTrashCount();
 
         foreach (var recording in recordingCatalog.Read(SelectedProject.RecordingsDirectory))
         {
@@ -347,32 +349,7 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
         notifications.PublishSuccess($"已将记录重命名为“{displayName}”。");
     }
 
-    public async Task DeleteRecordingAsync(ProjectRecordingRow recording)
-    {
-        if (recording.SourceKind == "backend")
-        {
-            var backendProject = SelectedProject ?? throw new InvalidOperationException("请先选择项目。");
-            var client = backendClient ?? throw new InvalidOperationException("项目服务尚未连接后端。");
-            var result = await client.DeleteImportedRecordingAsync(backendProject.Id, recording.SessionId, CancellationToken.None);
-            if (SelectedRecording == recording) SelectedRecording = null;
-            Recordings.Remove(recording);
-            CompletedRecordings.Remove(recording);
-            ApplyRecordingPage();
-            notifications.PublishSuccess(result.RecordingDeleted
-                ? $"已删除导入记录“{recording.Name}”及其原始文件。"
-                : $"已从项目移除导入记录“{recording.Name}”；原始文件仍有其他引用或无法安全删除，因此已保留。");
-            return;
-        }
-
-        EnsureRecordingBelongsToSelectedProject(recording);
-        var project = SelectedProject!;
-        var trashRoot = Path.Combine(project.DirectoryPath, ".trash", "recordings");
-        Directory.CreateDirectory(trashRoot);
-        var destination = Path.Combine(trashRoot, $"{recording.SessionId}-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}");
-        await Task.Run(() => Directory.Move(recording.RecordingDirectory, destination));
-        await RefreshAsync();
-        notifications.PublishSuccess($"已将数据记录“{recording.Name}”移至项目回收目录。原始文件尚可手动恢复。");
-    }
+    public Task DeleteRecordingAsync(ProjectRecordingRow recording) => MoveRecordingToTrashAsync(recording);
 
     public void PreviousRecordingPage()
     {

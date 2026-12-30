@@ -63,12 +63,17 @@ public sealed record BackendResearchSession(
     [property: JsonPropertyName("subject_code")] string? SubjectCode = null,
     [property: JsonPropertyName("subject_name")] string SubjectName = "",
     [property: JsonPropertyName("subject_sex")] string? SubjectSex = null,
-    [property: JsonPropertyName("age_at_recording_years")] int? AgeAtRecordingYears = null);
+    [property: JsonPropertyName("age_at_recording_years")] int? AgeAtRecordingYears = null,
+    [property: JsonPropertyName("trashed_at")] string? TrashedAt = null);
 
 public sealed record BackendProjectRecordingDeletion(
     [property: JsonPropertyName("session_id")] string SessionId,
     [property: JsonPropertyName("recording_id")] string RecordingId,
     [property: JsonPropertyName("recording_deleted")] bool RecordingDeleted);
+
+public sealed record BackendProjectTrashEmptyResponse(
+    [property: JsonPropertyName("deleted_sessions")] int DeletedSessions,
+    [property: JsonPropertyName("deleted_recordings")] int DeletedRecordings);
 
 public sealed record BackendImportedRecording(
     [property: JsonPropertyName("project_id")] string ProjectId,

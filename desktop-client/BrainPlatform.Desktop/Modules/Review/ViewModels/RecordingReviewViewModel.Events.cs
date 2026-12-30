@@ -102,9 +102,10 @@ public sealed partial class RecordingReviewViewModel
 
     public async Task LoadEventsAsync()
     {
-        if (eventStore is null) return;
         var selectedId = SelectedRecordingEvent?.Id;
-        var events = await eventStore.LoadAsync(CancellationToken.None);
+        var events = eventStore is null
+            ? await reviewReader.ReadFileEventsAsync(CancellationToken.None)
+            : await eventStore.LoadAsync(CancellationToken.None);
         SelectedRecordingEvent = null;
         RecordingEvents.Clear();
         RecordingEventOptions.Clear();

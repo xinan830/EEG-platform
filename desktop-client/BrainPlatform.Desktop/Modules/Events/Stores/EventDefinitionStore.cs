@@ -8,19 +8,44 @@ public sealed class EventDefinitionStore
     private const int CurrentSchemaVersion = 1;
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private readonly string path;
+    private readonly bool seedSystemPresets;
     private readonly SemaphoreSlim gate = new(1, 1);
+    private bool seeded;
 
-    public EventDefinitionStore(string? path = null)
+    public EventDefinitionStore(string? path = null, bool? seedSystemPresets = null)
     {
         this.path = path ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "BrainPlatform", "event-definitions.json");
+        this.seedSystemPresets = seedSystemPresets ?? (path is null);
     }
 
     public async Task<IReadOnlyList<EventDefinition>> LoadAsync(CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken);
-        try { return await ReadAsync(cancellationToken); }
+        try
+        {
+            var definitions = await ReadAsync(cancellationToken);
+            if (!seedSystemPresets || seeded)
+                return definitions;
+
+            var merged = definitions.ToList();
+            var changed = false;
+            foreach (var preset in SystemEventDefinitionCatalog.CreateDefaults())
+            {
+                if (merged.Any(item =>
+                        string.Equals(item.Id, preset.Id, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(item.Code, preset.Code, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                EventValidation.ValidateDefinition(preset);
+                merged.Add(preset);
+                changed = true;
+            }
+            if (changed)
+                await WriteAsync(merged, cancellationToken);
+            seeded = true;
+            return merged;
+        }
         finally { gate.Release(); }
     }
 

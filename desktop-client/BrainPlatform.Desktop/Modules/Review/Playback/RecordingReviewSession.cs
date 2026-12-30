@@ -15,7 +15,7 @@ public sealed record RecordingReviewFrame(
     string SourceRevision,
     IReadOnlyList<string>? OutputChannelColors = null,
     string? DisplaySourceIdentity = null,
-    bool HasTemporaryMontage = false);
+    bool HasTemporaryMontage = false, IReadOnlyList<string>? WaveformLabels = null);
 
 /// <summary>
 /// Owns bounded review-window loading. A frame is a cache block; the viewport
@@ -454,7 +454,8 @@ public sealed class RecordingReviewSession : IAsyncDisposable
             ReviewDisplaySourceIdentity.AddTemporaryProfile(sourceResult.FilterUnavailable || sourceResult.FilterContract is null
                 ? ReviewDisplaySourceIdentity.CreateRaw(reader.Manifest, montage)
                 : ReviewDisplaySourceIdentity.CreateFiltered(reader.Manifest, montage,
-                    settings, sourceResult.FilterContract), temporaryProfile), temporaryProfile is not null),
+                    settings, sourceResult.FilterContract), temporaryProfile), temporaryProfile is not null,
+            montage?.DerivedChannels.OrderBy(channel => channel.DisplayOrder).Select(channel => channel.WaveformLabel).ToArray()),
             sourceResult.FilterUnavailable, sourceResult.Source);
     }
 

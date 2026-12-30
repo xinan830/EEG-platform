@@ -270,6 +270,36 @@ public sealed class EventServicesTests
         Assert.Contains("completed", await File.ReadAllTextAsync(Path.Combine(writer.RecordingDirectory, "audit.jsonl"), CancellationToken.None));
     }
 
+    [Fact]
+    public async Task System_event_presets_seed_once_and_never_overwrite_user_changes()
+    {
+        using var temp = new TemporaryDirectory();
+        var path = Path.Combine(temp.Path, "definitions.json");
+
+        // Existing user event with the same Code must win and not be duplicated.
+        var userEyesClosed = Definition("EYES_CLOSED", "我的闭眼", "#111111", null);
+        await new EventDefinitionStore(path, seedSystemPresets: false).SaveAsync(userEyesClosed, CancellationToken.None);
+
+        var seededStore = new EventDefinitionStore(path, seedSystemPresets: true);
+        var loaded = await seededStore.LoadAsync(CancellationToken.None);
+        Assert.Equal(8, loaded.Count);
+        Assert.Single(loaded, d => string.Equals(d.Code, "EYES_CLOSED", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("我的闭眼", loaded.Single(d => d.Code == "EYES_CLOSED").Name);
+        Assert.Equal(7, loaded.Count(d => d.IsSystem));
+
+        // Disable and recolor a system preset, then reload on a fresh store instance.
+        var service = new EventDefinitionService(seededStore);
+        var hv = loaded.Single(d => d.Code == "HV");
+        await service.SaveAsync(hv with { Name = "HV诱发", Color = "#000000", IsEnabled = false, Version = 2 }, CancellationToken.None);
+
+        var reloaded = await new EventDefinitionStore(path, seedSystemPresets: true).LoadAsync(CancellationToken.None);
+        Assert.Equal(8, reloaded.Count);
+        var reloadedHv = reloaded.Single(d => d.Code == "HV");
+        Assert.Equal("HV诱发", reloadedHv.Name);
+        Assert.Equal("#000000", reloadedHv.Color);
+        Assert.False(reloadedHv.IsEnabled);
+    }
+
     private static EventDefinition Definition(string code, string name, string color, string? shortcut) => new(
         Guid.NewGuid().ToString("N"), code, name, string.Empty, color, true, shortcut,
         ShortcutScope.Acquisition, EventDefinitionSource.User, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);

@@ -27,14 +27,24 @@ public sealed record OperationConfirmationRequest(string TitleText, string Messa
         "确认移除");
 
     public static OperationConfirmationRequest DeleteRecording(string recordingName) => new(
-        "确认删除数据",
-        $"确定要删除数据记录“{recordingName}”吗？数据会移到当前项目的 .trash 回收目录，可手动恢复。",
-        "确认删除");
+        "确认移入回收站",
+        $"确定将数据记录“{recordingName}”移入当前项目的回收站吗？可随时查看、恢复或清空。",
+        "移入回收站");
 
     public static OperationConfirmationRequest DeleteImportedRecording(string recordingName) => new(
-        "确认删除导入记录",
-        $"确定从当前项目删除“{recordingName}”吗？如果原始文件仍被其他项目或分析引用，系统会保留文件。",
-        "确认删除");
+        "确认移入回收站",
+        $"确定将导入记录“{recordingName}”移入当前项目的回收站吗？原始文件会保留，可随时恢复。",
+        "移入回收站");
+
+    public static OperationConfirmationRequest PermanentlyDeleteTrashedRecording(string recordingName) => new(
+        "确认彻底删除",
+        $"确定彻底删除回收站中的“{recordingName}”吗？此操作不可恢复。若导入文件仍被其他项目或分析引用，系统会保留原始文件。",
+        "彻底删除");
+
+    public static OperationConfirmationRequest EmptyProjectTrash(string projectName, int count) => new(
+        "确认清空回收站",
+        $"确定清空项目“{projectName}”回收站中的全部 {count} 条记录吗？此操作不可恢复。",
+        "清空回收站");
 
     public static OperationConfirmationRequest DeleteChannelConfiguration(string name) => new(
         "确认删除通道配置",

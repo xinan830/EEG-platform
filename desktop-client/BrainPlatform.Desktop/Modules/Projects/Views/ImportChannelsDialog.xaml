@@ -43,7 +43,7 @@
                     <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#64748B"/>
                 </DockPanel>
             </Border>
-            <DataGrid x:Name="Rows" Margin="18,0,18,14" AutoGenerateColumns="False" HeadersVisibility="Column"
+            <DataGrid x:Name="Rows" Margin="18,0,18,14" AutoGenerateColumns="False" HeadersVisibility="Column" IsReadOnly="True"
                       CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" CanUserReorderColumns="False"
                       GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E8EEF4" BorderBrush="#E2E8F0" BorderThickness="1"
                       Background="White" RowBackground="White" AlternatingRowBackground="#F9FBFD" RowHeight="40" ColumnHeaderHeight="34">
@@ -63,7 +63,8 @@
                     </DataGridTemplateColumn>
                     <DataGridTemplateColumn Header="阅图显示" Width="88">
                         <DataGridTemplateColumn.CellTemplate><DataTemplate>
-                            <CheckBox AutomationProperties.Name="阅图显示" HorizontalAlignment="Center" Style="{StaticResource ModernCheckBoxStyle}" IsChecked="{Binding ShowInReview}"/>
+                            <CheckBox AutomationProperties.Name="阅图显示" HorizontalAlignment="Center" Style="{StaticResource ModernCheckBoxStyle}"
+                                      IsChecked="{Binding ShowInReview, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                         </DataTemplate></DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
                 </DataGrid.Columns>

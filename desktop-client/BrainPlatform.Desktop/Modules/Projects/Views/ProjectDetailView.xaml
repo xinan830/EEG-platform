@@ -78,7 +78,7 @@
                 <!-- 右侧操作按钮组: 编辑、删除、采集与导入 -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Style="{StaticResource OutlineActionButtonStyle}" Click="OnImportRecordingClick" Margin="0,0,10,0">
-                        <TextBlock Text="导入 EDF/BDF" VerticalAlignment="Center" />
+                        <TextBlock Text="导入脑电记录" VerticalAlignment="Center" />
                     </Button>
                     <Button Style="{StaticResource OutlineActionButtonStyle}" Click="OnEditProjectClick" Margin="0,0,10,0">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -223,15 +223,28 @@
 
                         <TextBlock Text="数据记录" FontSize="15" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" />
 
-                        <!-- 右侧按钮 (回溯数据) -->
-                        <Button Grid.Column="1" Style="{StaticResource OutlineActionButtonStyle}" Click="OnOpenSelectedReviewClick"
-                                IsEnabled="{Binding Projects.CanReviewSelectedRecording}" Height="32" Padding="12,0"
-                                VerticalAlignment="Center" ToolTip="回溯当前选中的数据记录">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Path Data="M 1,4 A 8,8 0 0 1 15,4 L 17,2 M 17,2 V 6 H 13" Width="12" Height="12" Stretch="Uniform" Stroke="{StaticResource BlueBrandPrimaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,0,6,0" VerticalAlignment="Center" />
-                                <TextBlock Text="回溯数据" FontSize="12.5" Foreground="{StaticResource BlueBrandPrimaryBrush}" FontWeight="Medium" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
+                        <!-- 右侧按钮 (回收站 + 回溯数据) -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource OutlineActionButtonStyle}" Click="OnOpenProjectTrashClick"
+                                    Height="32" Padding="12,0" Margin="0,0,8,0"
+                                    VerticalAlignment="Center" ToolTip="查看、恢复或清空当前项目的回收站">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Data="M 2,5 H 16 M 6,5 V 3 A 1,1 0 0 1 7,2 H 11 A 1,1 0 0 1 12,3 V 5 M 14,5 V 15 A 2,2 0 0 1 12,17 H 6 A 2,2 0 0 1 4,15 V 5 M 7,9 V 13 M 11,9 V 13"
+                                          Width="12" Height="12" Stretch="Uniform" Stroke="#475569" StrokeThickness="1.5"
+                                          StrokeLineJoin="Round" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Projects.TrashButtonLabel}" FontSize="12.5" Foreground="#334155"
+                                               FontWeight="Medium" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource OutlineActionButtonStyle}" Click="OnOpenSelectedReviewClick"
+                                    IsEnabled="{Binding Projects.CanReviewSelectedRecording}" Height="32" Padding="12,0"
+                                    VerticalAlignment="Center" ToolTip="回溯当前选中的数据记录">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Data="M 1,4 A 8,8 0 0 1 15,4 L 17,2 M 17,2 V 6 H 13" Width="12" Height="12" Stretch="Uniform" Stroke="{StaticResource BlueBrandPrimaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="回溯数据" FontSize="12.5" Foreground="{StaticResource BlueBrandPrimaryBrush}" FontWeight="Medium" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
                     </Grid>
 
                     <!-- 表格容器 -->

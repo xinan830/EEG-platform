@@ -27,7 +27,7 @@ public sealed class RecordingImportChannelRow : ObservableObject
             ScientificLabel = ScientificLabel[2..].Trim();
         Role = channel.CanCalibrate && channel.Transducer.Trim().Equals("EEG", StringComparison.OrdinalIgnoreCase)
             ? "eeg" : Channel.Contains("EKG", StringComparison.OrdinalIgnoreCase) || Channel.Contains("ECG", StringComparison.OrdinalIgnoreCase)
-            ? "ecg" : "auto";
+            ? "ecg" : channel.Transducer.Trim().Equals("EMG", StringComparison.OrdinalIgnoreCase) ? "emg" : "auto";
         Unit = string.IsNullOrWhiteSpace(channel.Unit) ? "未知" : channel.Unit;
         SourceMin = channel.PhysicalMin;
         SourceMax = channel.PhysicalMax;

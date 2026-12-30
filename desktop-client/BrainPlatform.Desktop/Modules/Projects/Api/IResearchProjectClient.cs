@@ -1,7 +1,13 @@
 namespace BrainPlatform.Desktop.Modules.Projects.Api;
 
+public sealed record FileAnnotation(string Label, long Start, long Duration);
+
 public interface IResearchProjectClient
 {
+    Task<IReadOnlyList<FileAnnotation>> ReadFileAnnotationsAsync(string id, CancellationToken token)
+        => throw new NotSupportedException("当前项目服务无法读取文件标注。");
+    Task ConvertVepiSetAsync(string source, string destination, string unit, CancellationToken token)
+        => throw new NotSupportedException("当前项目服务不支持 MAT 导入。");
     Task<BackendResearchProject> EnsureProjectAsync(string projectId, string name, string description, CancellationToken cancellationToken);
     Task<IReadOnlyList<BackendResearchSubject>> ListSubjectsAsync(string projectId, CancellationToken cancellationToken);
     Task<BackendResearchSubject> CreateSubjectAsync(string projectId, string localCode, CancellationToken cancellationToken);
@@ -13,7 +19,18 @@ public interface IResearchProjectClient
     Task<BackendResearchSession> CreateSessionAsync(string projectId, CreateResearchSessionRequest request, CancellationToken cancellationToken);
     Task<BackendResearchSession> RenameSessionAsync(string projectId, string sessionId, string name, CancellationToken cancellationToken);
     Task<BackendResearchSession> EditSessionAsync(string projectId, string sessionId, EditResearchSessionRequest request, CancellationToken cancellationToken);
+    bool SupportsProjectTrash => false;
     Task<BackendProjectRecordingDeletion> DeleteImportedRecordingAsync(string projectId, string sessionId, CancellationToken cancellationToken);
+    Task<BackendResearchSession> TrashSessionAsync(string projectId, string sessionId, CancellationToken cancellationToken)
+        => throw new NotSupportedException("当前项目服务不支持回收站。");
+    Task<IReadOnlyList<BackendResearchSession>> ListTrashedSessionsAsync(string projectId, CancellationToken cancellationToken)
+        => throw new NotSupportedException("当前项目服务不支持回收站。");
+    Task<BackendResearchSession> RestoreTrashedSessionAsync(string projectId, string sessionId, CancellationToken cancellationToken)
+        => throw new NotSupportedException("当前项目服务不支持回收站。");
+    Task<BackendProjectRecordingDeletion> PurgeTrashedSessionAsync(string projectId, string sessionId, CancellationToken cancellationToken)
+        => throw new NotSupportedException("当前项目服务不支持回收站。");
+    Task<BackendProjectTrashEmptyResponse> EmptyProjectTrashAsync(string projectId, CancellationToken cancellationToken)
+        => throw new NotSupportedException("当前项目服务不支持回收站。");
     Task<BackendImportedRecording> ImportRecordingAsync(string projectId, string filePath, string? subjectId,
         string? newSubjectLocalCode, string? channelConfigurationSnapshotJson, IProgress<long>? progress,
         CancellationToken cancellationToken, string? newSubjectName = null, string? newSubjectSex = null,

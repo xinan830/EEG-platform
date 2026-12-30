@@ -293,7 +293,7 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
         }
 
         var names = frame.OutputChannelNames.ToArray();
-        EnsureTraceSeries(names, frame.OutputChannelColors);
+        EnsureTraceSeries(names, frame.OutputChannelColors, frame.WaveformLabels ?? names);
         UpdateVisibleRange(viewModel);
         xAxis.InvalidateElement();
         yAxis.VisibleRange = new DoubleRange(0, Math.Max(1, names.Length));
@@ -456,9 +456,11 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
             WaveformPlotLayout.GetPlotArea(surface), screenScale, IsPointLineModeEnabled);
     }
 
-    private void EnsureTraceSeries(IReadOnlyList<string> names, IReadOnlyList<string>? colors)
+    private IReadOnlyList<string> displayedLabels = [];
+
+    private void EnsureTraceSeries(IReadOnlyList<string> names, IReadOnlyList<string>? colors, IReadOnlyList<string> captions)
     {
-        if (activeLabels.SequenceEqual(names))
+        if (activeLabels.SequenceEqual(names) && displayedLabels.SequenceEqual(captions))
         {
             for (var index = 0; index < names.Count; index++)
             {
@@ -470,6 +472,9 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
         }
 
         activeLabels = names.ToArray();
+        displayedLabels = captions;
+        rootLayout.ColumnDefinitions[0].MinWidth = WaveformPlotLayout.LabelColumnWidth;
+        rootLayout.ColumnDefinitions[0].Width = GridLength.Auto;
         surface.RenderableSeries.Clear();
         traceSeries.Clear();
         labels.Children.Clear();
@@ -488,7 +493,7 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
             surface.RenderableSeries.Add(lineSeries);
             traceSeries.Add(new TraceSeries(data, lineSeries));
             labels.RowDefinitions.Add(new RowDefinition());
-            var label = CreateChannelLabelCell(names[index], traceColor);
+            var label = CreateChannelLabelCell(captions[index], traceColor);
             Grid.SetRow(label, index);
             labels.Children.Add(label);
         }
