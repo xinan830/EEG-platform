@@ -25,6 +25,10 @@ class LiveAccessSessionCreate(BaseModel):
     channel_names: list[str] = Field(min_length=1)
     channel_units: list[str] = Field(min_length=1)
     capacity_samples: int = Field(default=30_000, gt=0, le=2_000_000)
+    native_channel_indices: list[int] | None = None
+    stream_indices: list[int] | None = None
+    hardware_reference: str | None = None
+    hardware_ground: str | None = None
 
 
 class LiveAlgorithmStartRequest(BaseModel):
@@ -73,6 +77,10 @@ def create_session(payload: LiveAccessSessionCreate, request: Request) -> dict:
             "sampling_rate_hz": session.sampling_rate_hz,
             "channel_names": list(session.channel_names),
             "channel_units": list(session.channel_units),
+            "native_channel_indices": list(session.native_channel_indices) if session.native_channel_indices is not None else None,
+            "stream_indices": list(session.stream_indices) if session.stream_indices is not None else None,
+            "hardware_reference": session.hardware_reference,
+            "hardware_ground": session.hardware_ground,
             "range": session.range_snapshot().__dict__,
         }
     except LiveRecordingAccessError as exc:

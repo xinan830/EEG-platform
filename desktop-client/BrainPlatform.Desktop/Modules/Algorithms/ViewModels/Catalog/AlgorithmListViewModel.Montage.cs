@@ -5,6 +5,8 @@ namespace BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Catalog;
 
 public sealed partial class AlgorithmListViewModel
 {
+    public bool HasSwitchableMontageProfiles => MontageProfiles.Count > 0;
+
     private void InitializeAlgorithmMontageSelection(string recordingId)
     {
         ClearAlgorithmMontageSelection();
@@ -16,6 +18,7 @@ public sealed partial class AlgorithmListViewModel
         ApplyAlgorithmMontageSelection(null, montageSelection.Capture());
         RaisePropertyChanged(nameof(MontageSelection));
         RaisePropertyChanged(nameof(SelectedMontageProfile));
+        RaisePropertyChanged(nameof(HasSwitchableMontageProfiles));
         RaisePropertyChanged(nameof(AnalysisMontageText));
         RaisePropertyChanged(nameof(AnalysisMontageDetailsText));
     }
@@ -64,8 +67,21 @@ public sealed partial class AlgorithmListViewModel
         if (currentProfile is null)
         {
             RegisteredChannels.Clear();
-            SelectedChannel = string.Empty;
-            SelectedF4Channel = string.Empty;
+            if (RegisteredRecording is { } rec && montageSelection?.AvailableMontages.Count == 0)
+            {
+                var rawChannels = (rec.AnalysisChannels is { Count: > 0 } ? rec.AnalysisChannels : rec.Channels)
+                    .Where(ch => !string.IsNullOrWhiteSpace(ch))
+                    .Distinct(StringComparer.OrdinalIgnoreCase);
+                foreach (var ch in rawChannels)
+                    RegisteredChannels.Add(ch);
+                SelectedChannel = RegisteredChannels.FirstOrDefault() ?? string.Empty;
+                SelectedF4Channel = RegisteredChannels.Count > 1 ? RegisteredChannels[1] : string.Empty;
+            }
+            else
+            {
+                SelectedChannel = string.Empty;
+                SelectedF4Channel = string.Empty;
+            }
             RaisePropertyChanged(nameof(RegisteredChannels));
             RaisePropertyChanged(nameof(HasRegisteredChannels));
             return;

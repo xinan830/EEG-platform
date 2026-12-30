@@ -114,16 +114,21 @@ class AnalysisMontageSnapshots:
     @measure_performance("montage_catalogue")
     def catalogue(self, recording_id: str, directory: str | Path) -> tuple[dict, ...]:
         """Read captured and saved choices once per complete, verified identity."""
+        entries, _, _ = self.catalogue_with_status(recording_id, directory)
+        return entries
+
+    def catalogue_with_status(self, recording_id: str, directory: str | Path) -> tuple[tuple[dict, ...], str, str | None]:
+        """Return (entries, status, reason) so damaged snapshots are never mistaken for missing."""
         rows = self._repo.list_for_recording(recording_id)
         trace = current_performance_trace()
         if trace is not None:
             trace.increment("montage_snapshot_rows", len(rows))
         try:
             manifest_digest = hashlib.sha256((Path(directory) / "manifest.json").read_bytes()).hexdigest()
-        except OSError:
+        except OSError as exc:
             if rows:
                 raise
-            return ()
+            return (), "damaged", f"manifest_unreadable:{exc}"
         cache_key = (recording_id, str(Path(directory).resolve()), manifest_digest,
                      tuple(tuple(row) for row in rows))
         with self._cache_lock:
@@ -132,15 +137,15 @@ class AnalysisMontageSnapshots:
                 self._catalogues.move_to_end(cache_key)
                 if trace is not None:
                     trace.increment("montage_catalogue_cache_hits")
-                return deepcopy(cached)
+                return deepcopy(cached), "available", None
         if trace is not None:
             trace.increment("montage_catalogue_builds")
+        damaged_reason: str | None = None
         try:
             entries = list(historical_montage_catalogue(directory))
-        except Exception:
-            # A damaged source still needs to reach analysis admission so it can
-            # publish a structured unavailable result instead of failing catalog lookup.
+        except Exception as exc:
             entries = []
+            damaged_reason = str(exc)
         seen = {_catalogue_projection_key(entry) for entry in entries}
         seen_ids = {str(entry.get("id")) for entry in entries}
         for row in rows:
@@ -164,9 +169,11 @@ class AnalysisMontageSnapshots:
         if hashlib.sha256((Path(directory) / "manifest.json").read_bytes()).hexdigest() != manifest_digest:
             raise WpfRecordingError("ANALYSIS_MONTAGE_INTEGRITY_FAILED", "读取导联目录期间记录清单发生变化")
         result = tuple(entries)
+        if damaged_reason is not None and not result:
+            return (), "damaged", damaged_reason
         with self._cache_lock:
             self._catalogues[cache_key] = deepcopy(result)
             self._catalogues.move_to_end(cache_key)
             while len(self._catalogues) > self._catalogue_limit:
                 self._catalogues.popitem(last=False)
-        return result
+        return result, ("damaged" if damaged_reason else "available"), damaged_reason

@@ -54,9 +54,12 @@ public sealed partial class AlgorithmListViewModel
         {
             throw new InvalidOperationException("请先注册一条已完成的 WPF 记录。");
         }
-        var montageSelection = CaptureMontageSelection();
-        var selectedMontage = montageSelection.SelectedMontage
-            ?? throw new InvalidOperationException("请选择一个可用的分析导联配置。");
+        var capturedMontage = CaptureMontageSelection();
+        var selectedMontage = capturedMontage.SelectedMontage;
+        if (selectedMontage is null && (this.montageSelection?.AvailableMontages.Count ?? 0) > 0)
+            throw new InvalidOperationException("请选择一个可用的分析导联配置。");
+        if (selectedMontage is null && AnalysisMontageEligibility.MinimumSites(algorithm.Id) > 0)
+            throw new InvalidOperationException("该算法需要已验证的共同参考导联快照，当前普通导入文件未确认共同参考。");
         var durationSeconds = RegisteredRecording.DurationSeconds ?? throw new InvalidOperationException("注册记录没有可用的时长。");
         var requestedRange = AlgorithmRunConfiguration.ParseStaticRangeOrThrow(StartSecondsText, EndSecondsText, durationSeconds);
         var runInputs = new AlgorithmRunInputs(requestedRange, SelectedChannel, SelectedF4Channel,

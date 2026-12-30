@@ -216,9 +216,14 @@ def resolve_ordered_template_channels(
         formula = formula_by_fold.get(fold)
         sensor_label = str(formula.get("positive") or prep_name) if formula is not None else prep_name
         canonical = canonicalize_template_sensor_name(sensor_label)
-        if canonical is None or canonical in seen_canonical:
+        if canonical is None:
             excluded.append(req_name)
             continue
+        if canonical in seen_canonical:
+            raise SourceLocalizationUnavailableError(
+                "SOURCE_LOCALIZATION_DUPLICATE_ELECTRODE",
+                f"模板源定位存在重复标准电极映射：{canonical}（{req_name}），禁止静默忽略或择一。",
+            )
         seen_canonical.add(canonical)
         kept_indices.append(prep_idx)
         kept_names.append(prep_name)

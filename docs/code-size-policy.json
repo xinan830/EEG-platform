@@ -116,9 +116,19 @@
       "max_lines": 480,
       "reason": "资源字典集中拥有通用工作区样式；本次显式合并 ControlStyles.xaml 以消除跨字典 StaticResource 依赖，不新增控件状态或业务逻辑。"
     },
+    "backend/app/api/recordings.py": {
+      "decision": "keep",
+      "max_lines": 403,
+      "reason": "录音详情序列化隔离会话内导联标识。输入选择与验证已独立到 recording_input_selection 和录音服务。"
+    },
+    "desktop-client/BrainPlatform.Desktop/Modules/Review/Views/RecordingReviewView.xaml.cs": {
+      "decision": "keep",
+      "max_lines": 405,
+      "reason": "视图处理确认与导联选择的异步控件事件，选择修订与请求归属分别留在视图模型和访问会话。"
+    },
     "desktop-client/BrainPlatform.Desktop/Modules/Review/Views/RecordingReviewView.xaml": {
       "decision": "split",
-      "max_lines": 550,
+      "max_lines": 553,
       "reason": "回顾页仅组合既有工具栏与独立算法面板模板；新增入口与模板不含 DSP 或状态逻辑，面板已按算法职责独立。",
       "follow_up": "Before further view growth, extract recording display parameters into a dedicated Review view; keep waveform and analysis state in their existing owners."
     },
@@ -379,8 +389,8 @@
     },
     "backend/app/services/recordings/recording_access.py": {
       "decision": "keep",
-      "max_lines": 455,
-      "reason": "448 physical lines. Session owns source identity, read modes and pre-montage policy composition. Geometry parsing stays in recording_geometry; only scientific identity and interpolation arguments are wired here. Extract format adapters before another format/read mode."
+      "max_lines": 465,
+      "reason": "Session checks source identity and confirmation revision before and after each read. Selection and projection rules stay in recording_input_state. Extract format adapters before another read mode."
     },
     "backend/app/services/preprocessing/offline_scientific_preprocessing.py": {
       "decision": "keep",

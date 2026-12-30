@@ -191,37 +191,88 @@ def _normalize_snapshot(hardware: dict, key: str, expected_type: type) -> str | 
         raise RecordingImportError("RECORDING_EXPORT_METADATA_INVALID", f"导出身份信息中的 {key} 超过允许大小。")
     return encoded
 
+def merge_conversion_provenance(snapshot_json: str | None, conversion_provenance_json: str | None) -> str | None:
+    """Attach validated MAT/external conversion provenance additively without a DB migration."""
+    if not conversion_provenance_json:
+        return snapshot_json
+    try:
+        conv = json.loads(conversion_provenance_json)
+        if not isinstance(conv, dict) or not conv.get("converter_version") or not conv.get("source_sha256"):
+            raise ValueError("missing converter_version or source_sha256")
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise RecordingImportError("CONVERSION_PROVENANCE_INVALID", "转换溯源元数据格式无效。") from exc
+    if snapshot_json:
+        base = json.loads(snapshot_json)
+        if not isinstance(base, dict):
+            raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "通道配置快照格式无效。")
+    else:
+        base = {}
+    base["ConversionProvenance"] = conv
+    return json.dumps(base, ensure_ascii=False, separators=(",", ":"))
+
+
 def _bind_import_rows(rows, labels, channel_types):
-    """Bind scientific identity and independent review settings by source column."""
+    """Bind scientific identity, orthogonal structure, and independent review settings by source column."""
+    from app.scientific.contracts.signal_input_identity import parse_signal_label
     from app.services.recordings.physiological_identity_sources import edf_auxiliary_type, imported_eeg_kind
 
     if not isinstance(rows, list) or len(rows) != len(labels):
         raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "导入预览与文件通道数不匹配。")
-    channels, mapping, identities, review = [], [], [], []
+    channels, mapping, identities, review, structures = [], [], [], [], []
     seen_display, seen_scientific = set(), set()
     for col, (row, raw) in enumerate(zip(rows, labels, strict=True)):
         if not isinstance(row, dict) or row.get("RawLabel") != raw:
             raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列标签与文件不符。")
-        display, label = row.get("DisplayName"), row.get("ScientificLabel")
-        for value, seen in ((display, seen_display), (label, seen_scientific)):
-            if not isinstance(value, str) or not value.strip() or value.strip().casefold() in seen:
-                raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列名称为空或重复。")
-            seen.add(value.strip().casefold())
         visible, role = row.get("ShowInReview"), row.get("Role")
         if type(visible) is not bool or role not in ("auto", "eeg", "ecg", "emg", "dedicated_eog", "unconfirmed"):
             raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "无效的身份或显示选项。")
+        raw_display, raw_label = row.get("DisplayName"), row.get("ScientificLabel")
         if role == "auto":
-            role = edf_auxiliary_type(label, channel_types[col])
+            probe = str(raw_label).strip() if isinstance(raw_label, str) and raw_label.strip() else raw
+            role = edf_auxiliary_type(probe, channel_types[col])
         if role == "dedicated_eog":
             role = "eog"
         if role not in ("eeg", "ecg", "emg", "eog"):
             role = "unconfirmed"
+        label = str(raw_label).strip() if isinstance(raw_label, str) else ""
+        display = str(raw_display).strip() if isinstance(raw_display, str) else ""
+        if role == "eeg":
+            if not label or not display:
+                raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列名称为空或重复。")
+            if display.casefold() in seen_display or label.casefold() in seen_scientific:
+                raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列名称为空或重复。")
+            seen_display.add(display.casefold())
+            seen_scientific.add(label.casefold())
+        else:
+            if not label or label == "未指定":
+                label = raw
+            if not display or display == "未指定":
+                display = label
+            if display.casefold() in seen_display or label.casefold() in seen_scientific:
+                raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列名称为空或重复。")
+            seen_display.add(display.casefold())
+            seen_scientific.add(label.casefold())
+        parsed = parse_signal_label(raw, edited_electrode=label, native_type=role, unit="uV")
         identities.append({"SourceColumn": col, "Identity": role})
-        review.append({"DisplayName": display.strip(), "ShowInReview": visible})
+        review.append({"DisplayName": display, "ShowInReview": visible})
+        structures.append({
+            "source_column": col,
+            "raw_label": raw,
+            "structure": parsed.structure,
+            "positive_electrode": parsed.positive_electrode,
+            "negative_electrode": parsed.negative_electrode,
+            "reference_token_raw": parsed.reference_token_raw,
+            "reference_hint": parsed.reference_hint,
+        })
         channel_types[col] = "misc" if role == "unconfirmed" else role
         if role == "eeg":
             channels.append({"NativeChannelIndex": col, "ExpectedKind": imported_eeg_kind(raw, label),
-                             "ElectrodeLabel": label.strip(),
+                             "ElectrodeLabel": label,
                              "DisplayOrder": col, "IsSelectedForDisplay": True})
             mapping.append({"source_column": col, "native_channel_index": col})
-    return json.dumps({"Channels": channels, "PhysiologicalIdentities": identities, "ImportReview": review}), json.dumps(mapping)
+    return json.dumps({
+        "Channels": channels,
+        "PhysiologicalIdentities": identities,
+        "ImportReview": review,
+        "SignalStructures": structures,
+    }), json.dumps(mapping)

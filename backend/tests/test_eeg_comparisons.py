@@ -270,6 +270,12 @@ def test_multi_window_frozen_band_and_batch_retry(tmp_path, monkeypatch):
     retried = service.retry_failed(first.batch_id)
     assert retried.status_counts["succeeded"] == 1, retried.items
     ref = json.loads(retried.sidecar_json)["asset_back_references"]["row_1"]
+    from app.core.provenance import implementation_version
+    assert ref["implementation_version"] == implementation_version()
+    with monkeypatch.context() as changed:
+        changed.setenv("BRAIN_PLATFORM_BUILD_VERSION", "future-reader")
+        saved = json.loads(service.get_summary(first.batch_id).sidecar_json)
+        assert saved["asset_back_references"]["row_1"]["implementation_version"] == ref["implementation_version"]
     assert (ref["start_s"], ref["end_s"], ref["input_digest"]) == (1, 11, first.items[0].input_digest)
 
     for summary in (first, retried):
@@ -282,6 +288,9 @@ def test_multi_window_frozen_band_and_batch_retry(tmp_path, monkeypatch):
     svg = re.search(r"<svg.*?</svg>", retried.report_html, re.S).group()
     figure = info["figure_back_references"]["figure_1"]
     assert figure["row_ids"] == ["row_1"]
+    row, = csv.DictReader(io.StringIO(retried.long_csv))
+    assert float(row["value"]) == ref["value"]
+    assert row["output_sha256"] == ref["output_sha256"] == retried.items[0].output_sha256
     assert hashlib.sha256(svg.encode()).hexdigest() == figure["svg_sha256"]
     assert info["wide_column_dictionary"]["psd__alpha__all_channels"] == "uV^2/Hz"
     assert service.get_summary(first.batch_id).export_sha256 == retried.export_sha256

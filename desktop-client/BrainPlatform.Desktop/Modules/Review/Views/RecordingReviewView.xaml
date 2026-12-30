@@ -259,11 +259,19 @@
                                 </Grid>
                             </controls:EegParameterField>
                             <CheckBox Content="确认共同参考" Margin="2,0,10,6" VerticalAlignment="Bottom"
-                                      IsChecked="{Binding CommonReferenceConfirmed, Mode=TwoWay}"
+                                      IsChecked="{Binding CommonReferenceConfirmed, Mode=OneWay}" Click="OnCommonReferenceClick"
                                       Visibility="{Binding CanConfirmRawReference, Converter={StaticResource BooleanToVisibilityConverter}}"
                                       ToolTip="仅在采集记录证实所有 EEG 通道共用同一参考后勾选。仅本次打开有效，不改变采样值。"/>
-                            <Button Content="在线导联" Click="OnOnlineMontageClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0"
-                                    VerticalAlignment="Bottom" ToolTip="打开完整导联设置；保存后切换整套临时波形配置，不参与算法" />
+                            <ComboBox Width="162" Margin="0,0,6,0" DisplayMemberPath="Label" ToolTip="波形和分析共用当前导联" SelectionChanged="OnImportedInputChanged"
+                                      Visibility="{Binding CommonReferenceConfirmed, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                      ItemsSource="{Binding ImportedInputs}" SelectedItem="{Binding ImportedSelection, Mode=OneWay}"/>
+                            <Button Content="在线导联" Click="OnOnlineMontageClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom" ToolTip="打开完整导联设置；保存后切换整套临时波形配置，不参与算法" />
+                            <Border Margin="0,0,6,2" Padding="7,3" CornerRadius="4" Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" VerticalAlignment="Bottom" Visibility="{Binding IsTemporaryWaveformMontageActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding TemporaryWaveformMontageBadgeText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#92400E" VerticalAlignment="Center" />
+                                    <Button Content="恢复分析导联" Click="OnClearTemporaryMontageClick" Margin="6,0,0,0" Padding="6,1" FontSize="11" Background="White" Foreground="#92400E" BorderBrush="#F59E0B" BorderThickness="1" Cursor="Hand" ToolTip="退出临时显示导联，恢复当前工作区分析导联" />
+                                </StackPanel>
+                            </Border>
                             <Button Content="算法联动" Click="OnOpenAnalysisLinkClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0"
                                     VerticalAlignment="Bottom"
                                     Visibility="{Binding IsCrossPanelLinkingEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
@@ -408,9 +416,13 @@
                                     <TextBlock Text=" 通道" Foreground="#64748B" FontSize="13" />
                                 </StackPanel>
 
-                                <!-- 当前导联 -->
-                                <TextBlock Grid.Row="8" Grid.Column="0" Text="当前导联" Foreground="#64748B" FontSize="13" VerticalAlignment="Center" />
-                                <TextBlock Grid.Row="8" Grid.Column="2" Text="{Binding CurrentViewingMontage.DisplayName, TargetNullValue=原始导联}" Foreground="#0F172A" FontWeight="Medium" FontSize="13.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <!-- 分析导联 / 临时显示 -->
+                                <TextBlock Grid.Row="8" Grid.Column="0" Text="分析导联" Foreground="#64748B" FontSize="13" VerticalAlignment="Center" />
+                                <StackPanel Grid.Row="8" Grid.Column="2" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding CurrentAnalysisMontageDisplayText}" Foreground="#0F172A" FontWeight="Medium" FontSize="13.5" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding TemporaryWaveformMontageBadgeText}" Foreground="#92400E" FontSize="12" Margin="0,2,0,0"
+                                               Visibility="{Binding IsTemporaryWaveformMontageActive, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                </StackPanel>
 
                                 <!-- 采集时间 -->
                                 <TextBlock Grid.Row="10" Grid.Column="0" Text="采集时间" Foreground="#64748B" FontSize="13" VerticalAlignment="Center" />

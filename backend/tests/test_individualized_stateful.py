@@ -9,6 +9,7 @@ import pytest
 from app.algorithm_runtime.contracts import AlgorithmInputs
 from app.algorithm_runtime.executor import AlgorithmRuntime
 from app.algorithms.fatigue_index.runner import FatigueIndexAlgorithm
+from app.algorithms.cortical_hai.runner import CorticalHaiAlgorithm
 from app.algorithms.meditation_feedback.runner import MeditationFeedbackAlgorithm
 from app.algorithms.brainbeat.individualized_runner import IndividualizedBrainbeatAlgorithm
 from app.algorithms.individualized.config import IndividualizedConfig
@@ -54,6 +55,7 @@ def test_ema_warmup_missing_and_finite_state():
 
 class Recording:
     id = "stateful-fixture"
+    reference = "hardware"
     channel_names = NAMES
     sfreq_hz = 200.
     duration_s = 100.
@@ -67,16 +69,17 @@ class Recording:
                                      for frequency in (6., 10., 10.)])
 
     def individualized_source_identity(self):
-        return {"recording_id": self.id, "source_sha256": "frozen-synthetic-v1", "reference": "hardware"}
+        return {"recording_id": self.id, "source_sha256": "frozen-synthetic-v1", "reference": self.reference}
 
     def replay_individualized(self, *args, **kwargs):
         return self.store.replay(*args, **kwargs)
 
     def load_electrode_signals(self, *, roles, channels, start_s, window_s, notch_hz):
-        plan = resolve_electrode_roles(NAMES, roles)
+        names = self.channel_names
+        plan = resolve_electrode_roles(names, roles)
         start, count = int(np.floor(start_s * 200)), round(window_s * 200)
-        return ElectrodeSignalWindow(self.data[start:start + count], NAMES, plan, 200., start, start + count,
-            pipeline_evidence(plan, NAMES, notch_hz=notch_hz, scope="whole_recording_before_window_slice"))
+        return ElectrodeSignalWindow(self.data[start:start + count], names, plan, 200., start, start + count,
+            pipeline_evidence(plan, names, notch_hz=notch_hz, scope="whole_recording_before_window_slice"))
 
 
 @pytest.fixture
@@ -86,6 +89,54 @@ def recording(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "compute_iapf", lambda *args, **kwargs:
                         SimpleNamespace(value=10., quality="clean", failure=None))
     return Recording(tmp_path)
+
+
+@pytest.mark.parametrize("reference", ["REF", "AVG"])
+@pytest.mark.parametrize("mode", ["static", "dynamic"])
+@pytest.mark.parametrize("module_type", [
+    FatigueIndexAlgorithm, MeditationFeedbackAlgorithm, IndividualizedBrainbeatAlgorithm, CorticalHaiAlgorithm,
+])
+def test_primary_outputs_against_tone_powers(recording, module_type, mode, reference):
+    # Bin-centred tones have integrated power A²/2. CAR changes the amplitudes before squaring.
+    amplitudes = 1e-6 * np.array([[7., 3., 2.], [2., 9., 4.], [3., 5., 8.]])
+    if reference == "AVG":
+        amplitudes -= amplitudes.mean(axis=0)
+    times = np.arange(len(recording.data)) / recording.sfreq_hz
+    recording.data = np.sin(2 * np.pi * times[:, None] * [6., 10., 20.]) @ amplitudes.T
+    powers = amplitudes**2 / 2
+    recording.channel_names = tuple(f"{role}-{reference}" for role in NAMES)
+    recording.reference = reference
+    total = powers.sum(axis=1)
+    module = module_type()
+    hai = module_type is CorticalHaiAlgorithm
+    config = module.config_model(mode=mode, channels=list(recording.channel_names), start_s=0., end_s=45.,
+                                 window_s=30. if hai else 4., step_s=5. if hai else 1.)
+    inputs = module.resolve_inputs(recording, config)
+    result = module.execute_dynamic(inputs, config) if mode == "dynamic" else module.execute_static(inputs, config)
+    if hai:
+        # Each 4 s Hann tone occupies three 0.25 Hz bins. All remaining bins
+        # contribute the contract's 1e-20 V²/Hz floor, including trapezoid edges.
+        beta = powers[:, 2] + (12 - .75) * 1e-20
+        slow = powers[:, 0] + (7 - .75) * 1e-20
+        expected = {"hai": np.log10(beta / slow)}
+    elif module_type is FatigueIndexAlgorithm:
+        expected = {role: (row[0] + 1e-20) / (row[2] + 1e-20) for role, row in zip(NAMES, powers)}
+    elif module_type is IndividualizedBrainbeatAlgorithm:
+        theta = powers[0, 0] / (total[0] + 1e-20)
+        alpha = powers[1, 1] / (total[1] + 1e-20)
+        expected = {"brainbeat": (theta + 1e-20) / (alpha + 1e-20)}
+    else:
+        alpha = powers[1:, 1].sum() / total[1:].sum()
+        expected = {"relaxation": 100 / (1 + np.exp(-((alpha - .15) / .055)))}
+    for key, reference_value in expected.items():
+        observed = result.arrays[key]
+        if mode == "dynamic":
+            if not hai:
+                first_ready = 36 if module_type is MeditationFeedbackAlgorithm else 38
+                assert np.isnan(observed[:first_ready]).all()
+                observed = observed[first_ready:]
+            reference_value = np.broadcast_to(reference_value, observed.shape)
+        np.testing.assert_allclose(observed, reference_value, rtol=1e-8, atol=1e-12)
 
 
 @pytest.mark.parametrize("module_type", [FatigueIndexAlgorithm, MeditationFeedbackAlgorithm, IndividualizedBrainbeatAlgorithm])

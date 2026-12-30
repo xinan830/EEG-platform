@@ -9,6 +9,37 @@ namespace BrainPlatform.Desktop.Tests.Projects;
 
 public sealed class BackendRecordingAccessSessionTests
 {
+    private sealed class ReferenceHandler : System.Net.Http.HttpMessageHandler
+    {
+        public List<string> Calls { get; } = [];
+
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls.Add($"{request.Method} {request.RequestUri!.PathAndQuery}");
+            const string json = """{"selection_revision":1,"confirmation":{"confirmation_id":"receipt"},"montage_catalogue":[],"derived_options":[]}""";
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json") });
+        }
+    }
+
+    [Fact]
+    public async Task ImportedSessionRevokesOnlyItsOwnConfirmationOnClose()
+    {
+        var handler = new ReferenceHandler();
+        using var http = new System.Net.Http.HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        var client = new HttpResearchProjectClient(http);
+        var session = new BackendRecordingAccessSession(client, Recording(), Project());
+        await session.ChangeReferenceAsync(true);
+        await session.DisposeAsync();
+        await session.DisposeAsync();
+        Assert.Equal(3, handler.Calls.Count);
+        Assert.EndsWith("/input-state", handler.Calls[0]);
+        Assert.StartsWith("POST ", handler.Calls[1]);
+        Assert.StartsWith("DELETE ", handler.Calls[2]);
+        Assert.EndsWith("/shared-reference/confirm?confirmation_id=receipt", handler.Calls[2]);
+    }
+
     [Fact]
     public async Task ReadsVSampleWindowsInSourceChannelOrderAndPreservesGaps()
     {

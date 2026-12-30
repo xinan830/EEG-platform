@@ -67,7 +67,11 @@ public sealed class RecordingReviewSession : IAsyncDisposable
     public event EventHandler? Changed;
     public Guid ReviewSessionId { get; } = Guid.NewGuid();
     public MontageProfile? AcquisitionMontage => montageSelection.AcquisitionMontage;
-    public MontageProfile? SelectedViewingMontage => temporaryMontageProfile ?? montageSelection.SelectedMontage;
+    private MontageProfile? AnalysisProjection
+    {
+        get { var s = montageSelection.Capture(); return s.Projection ?? s.SelectedMontage; }
+    }
+    public MontageProfile? SelectedViewingMontage => temporaryMontageProfile ?? AnalysisProjection;
     public double PositionSeconds { get; private set; }
     public double ViewportStartSeconds { get; private set; }
     public double DurationSeconds => reader.DurationSeconds;
@@ -435,7 +439,7 @@ public sealed class RecordingReviewSession : IAsyncDisposable
     {
         var cacheEndSeconds = Math.Min(DurationSeconds, cacheStartSeconds + CacheDurationSeconds);
         var settings = filterSettings;
-        var montage = temporaryProfile ?? montageSelection.SelectedMontage;
+        var montage = temporaryProfile ?? AnalysisProjection;
         var sourceResult = await sourceLoader.LoadAsync(cacheStartSeconds, cacheEndSeconds, settings, token, progress);
         var displayWindow = sourceResult.Window;
 

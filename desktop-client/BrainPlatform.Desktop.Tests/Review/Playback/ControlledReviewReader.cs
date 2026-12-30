@@ -3,10 +3,13 @@ using System.Threading.Channels;
 namespace BrainPlatform.Desktop.Tests.Review;
 
 /// <summary>Separates navigation timing from completion, deliberately ignoring cancellation.</summary>
-internal sealed class ControlledReviewReader : IRecordingAccessSession, IDisposable
+internal sealed class ControlledReviewReader(bool completeImmediately = false) : IRecordingAccessSession, IDisposable
 {
     private readonly Channel<PendingRead> pending = Channel.CreateUnbounded<PendingRead>();
     private readonly List<PendingRead> reads = [];
+    private int totalReads;
+    public int TotalReads => Volatile.Read(ref totalReads);
+    public System.Collections.Concurrent.ConcurrentQueue<(double[] Samples, double[] Expected)> ImmediateBuffers { get; } = new();
 
     public LocalRawRecordingManifest Manifest { get; } = new(
         Guid.NewGuid(), "sample_major_float64_v1_with_receive_utc_ticks_and_per_channel_units",
@@ -24,6 +27,7 @@ internal sealed class ControlledReviewReader : IRecordingAccessSession, IDisposa
 
     public Task<RecordingReviewWindow> ReadWindowAsync(double start, double duration, CancellationToken token)
     {
+        Interlocked.Increment(ref totalReads);
         var samples = (int)Math.Ceiling(duration * Manifest.SamplingRateHz);
         var values = new double[samples * 2];
         var first = FirstSampleCounter + (long)Math.Round(start * Manifest.SamplingRateHz);
@@ -34,7 +38,8 @@ internal sealed class ControlledReviewReader : IRecordingAccessSession, IDisposa
         }
         var window = new RecordingReviewWindow(start, start, start + duration,
             [new RecordingReviewSegment(first, samples, 2, values)]);
-        if (start == 0) return Task.FromResult(window);
+        if (completeImmediately) ImmediateBuffers.Enqueue((values, values.ToArray()));
+        if (start == 0 || completeImmediately) return Task.FromResult(window);
         var read = new PendingRead(window, token);
         lock (reads) reads.Add(read);
         pending.Writer.TryWrite(read);

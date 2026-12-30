@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Iterable, Sequence
 
+from app.scientific.contracts.signal_input_identity import parse_signal_label
 from app.scientific.electrodes.common_reference import common_channel_sites
 from app.scientific.primitives import NON_CORTICAL_CHANNEL_KEYS, canonical_channel_key
 from app.services.recordings.recording_channel_roles import resolve_recording_roles, role_fingerprint
@@ -38,8 +39,12 @@ def select_cortical_channels(
         key = name.casefold()
         cortical = key in scientific and canonical_channel_key(shared.get(key, name)) not in NON_CORTICAL_CHANNEL_KEYS
         formula = indexed.get(key)
-        single = not has_formulas or key in shared or (
-            key not in duplicates and formula is not None and is_single_electrode_formula(name, formula)
+        single = (
+            (parse_signal_label(name).structure != "bipolar")
+            if not has_formulas
+            else key in shared or (
+                key not in duplicates and formula is not None and is_single_electrode_formula(name, formula)
+            )
         )
         if not cortical or (require_single and not single):
             if key not in seen:
@@ -59,7 +64,7 @@ def spatial_cache_inputs(provenance: dict, channel_names: Sequence[str], scienti
         "order": list(channel_names),
         "scientific": sorted(scientific),
         **{key: provenance.get(key) for key in (
-            "snapshot_sha256", "montage_name", "analysis_reference",
+            "snapshot_sha256", "analysis_reference",
             "formulas", "map_positions", "electrode_geometry",
         )},
     }

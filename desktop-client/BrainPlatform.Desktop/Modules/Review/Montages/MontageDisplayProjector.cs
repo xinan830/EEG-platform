@@ -22,7 +22,6 @@ public static class MontageDisplayProjector
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(manifest);
-        var sourceIndexes = BuildSourceIndexes(manifest);
         var definitions = montage?.DerivedChannels
             .OrderBy(channel => channel.DisplayOrder)
             .ToArray()
@@ -38,7 +37,7 @@ public static class MontageDisplayProjector
 
         var resolved = montage is null
             ? definitions.Select(definition => new ResolvedDefinition(definition, definition.DisplayOrder, [])).ToArray()
-            : definitions.Select(definition => Resolve(definition, sourceIndexes)).ToArray();
+            : definitions.Select(definition => Resolve(definition, BuildSourceIndexes(manifest))).ToArray();
         return window.Segments
             .Select(segment => ProjectSegment(segment, resolved))
             .ToArray();

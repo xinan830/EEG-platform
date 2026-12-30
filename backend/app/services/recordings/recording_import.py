@@ -69,9 +69,11 @@ class EdfBdfImportService:
         channel_configuration_snapshot_json: str | None = None,
         export_channel_identity_json: str | None = None,
         physical_range_overrides_json: str | None = None,
+        conversion_provenance_json: str | None = None,
     ) -> RecordingSummary:
         metadata = self._inspect(staged.path, channel_configuration_snapshot_json,
-                                 export_channel_identity_json, staged.sha256, physical_range_overrides_json)
+                                 export_channel_identity_json, staged.sha256, physical_range_overrides_json,
+                                 conversion_provenance_json)
         check_cancelled()
         recording_id, stored_name, created_at = uuid4().hex, f"{uuid4().hex}{staged.extension}", _utc_now()
         recording = self._imported_summary(recording_id, stored_name, staged, created_at, metadata)
@@ -100,10 +102,12 @@ class EdfBdfImportService:
         channel_configuration_snapshot_json: str | None = None,
         export_channel_identity_json: str | None = None,
         physical_range_overrides_json: str | None = None,
+        conversion_provenance_json: str | None = None,
         check_cancelled: Callable[[], None] = lambda: None,
     ) -> ImportedProjectRecording:
         metadata = self._inspect(staged.path, channel_configuration_snapshot_json,
-                                 export_channel_identity_json, staged.sha256, physical_range_overrides_json)
+                                 export_channel_identity_json, staged.sha256, physical_range_overrides_json,
+                                 conversion_provenance_json)
         check_cancelled()
         recording_id, stored_name, created_at, session_id = uuid4().hex, f"{uuid4().hex}{staged.extension}", _utc_now(), uuid4().hex
         recording = self._imported_summary(recording_id, stored_name, staged, created_at, metadata)
@@ -136,7 +140,8 @@ class EdfBdfImportService:
 
     def _inspect(self, path: Path, channel_configuration_snapshot_json: str | None = None,
                  export_channel_identity_json: str | None = None, source_sha256: str | None = None,
-                 physical_range_overrides_json: str | None = None):
+                 physical_range_overrides_json: str | None = None,
+                 conversion_provenance_json: str | None = None):
         from app.services.recordings.recording_calibration import CalibrationValidationError, inspect_edf_bdf_ranges
         try:
             with open_edf_bdf_header(path) as raw:
@@ -180,8 +185,11 @@ class EdfBdfImportService:
             snapshot, column_mapping = _bind_channel_configuration(
                 channel_configuration_snapshot_json, channels, channel_types
             )
+        if conversion_provenance_json:
+            from app.services.recordings.recording_import_bindings import merge_conversion_provenance
+            snapshot = merge_conversion_provenance(snapshot, conversion_provenance_json)
         display_channels = list(raw_channels)
-        if snapshot is not None:
+        if snapshot is not None and json.loads(snapshot).get("Channels") is not None:
             from app.services.recordings.recording_channel_roles import validated_import_identities
             try:
                 validated_import_identities(json.loads(snapshot), raw_channels, channel_units)

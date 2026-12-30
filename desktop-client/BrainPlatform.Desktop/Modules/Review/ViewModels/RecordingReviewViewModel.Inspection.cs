@@ -12,7 +12,9 @@ public sealed partial class RecordingReviewViewModel
             ? ResolveAnalysisMontage(analysisRecording, selection)
             : null;
         var montageId = resolvedMontage?.Id ?? selectedMontage?.Id ?? string.Empty;
-        var refLabel = selectedMontage?.DisplayName ?? resolvedMontage?.Label ?? AcquisitionMontage?.DisplayName ?? "原始采集导联";
+        var refLabel = CurrentAnalysisMontageDisplayText;
+        if (IsTemporaryWaveformMontageActive)
+            refLabel = $"{refLabel}（波形临时显示，不影响分析）";
         var montageNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var profile in montageSelection.AvailableMontages)
         {

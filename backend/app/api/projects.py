@@ -156,6 +156,7 @@ async def import_project_recording(
     channel_configuration_snapshot_json: str | None = Form(None),
     export_channel_identity_json: str | None = Form(None),
     physical_range_overrides_json: str | None = Form(None),
+    conversion_provenance_json: str | None = Form(None),
 ):
     staged = None
     try:
@@ -168,6 +169,7 @@ async def import_project_recording(
             channel_configuration_snapshot_json=channel_configuration_snapshot_json,
             export_channel_identity_json=export_channel_identity_json,
             physical_range_overrides_json=physical_range_overrides_json,
+            conversion_provenance_json=conversion_provenance_json,
             check_cancelled=check,
         ))
     except RecordingImportError as exc:

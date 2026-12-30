@@ -131,7 +131,13 @@ class RecordingWaveformService:
                 filter_chunk_samples,
                 int(round(sfreq * DISPLAY_FILTER_CONTRACT["read_ahead_seconds"])),
             )
-            checkpoint_key = (recording.id, sfreq, low, high, notch_hz, bool(baseline_stabilization), tuple(read_names))
+            checkpoint_key = (
+                recording.id,
+                getattr(recording, "selected_montage_id", None),
+                getattr(access_session.identity, "signal_view_sha256", None),
+                getattr(recording, "channel_identities", ()),
+                sfreq, low, high, notch_hz, bool(baseline_stabilization), tuple(read_names),
+            )
             checkpoint_start, checkpoint_state = self._filter_checkpoints.nearest(checkpoint_key, start_sample)
             display_filter = DisplaySignalFilter(
                 sfreq=sfreq,

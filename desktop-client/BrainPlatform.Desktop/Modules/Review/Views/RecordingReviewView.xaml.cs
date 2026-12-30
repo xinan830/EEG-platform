@@ -328,6 +328,23 @@ public partial class RecordingReviewView : UserControl
         }
     }
 
+    private async void OnImportedInputChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ViewModel is not { } vm || sender is not ComboBox { SelectedItem:
+            BrainPlatform.Desktop.Modules.Algorithms.Contracts.HistoricalMontageDescriptor item }) return;
+        try { await vm.ChooseImportedInputAsync(item); }
+        catch (Exception ex) { vm.ReportMontageSelectionError(ex); }
+    }
+
+    private async void OnCommonReferenceClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } vm || sender is not CheckBox box) return;
+        box.IsEnabled = false;
+        try { await vm.ChangeReferenceAsync(box.IsChecked == true); }
+        catch (Exception ex) { vm.ReportMontageSelectionError(ex); }
+        finally { box.GetBindingExpression(CheckBox.IsCheckedProperty)?.UpdateTarget(); box.IsEnabled = true; }
+    }
+
     private async void OnMontageSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (ViewModel is not { } viewModel || sender is not ComboBox { SelectedItem: MontageProfile profile } ||
@@ -344,6 +361,13 @@ public partial class RecordingReviewView : UserControl
             viewModel.TemporaryWaveformMontage, Window.GetWindow(this));
         if (dialog.ShowDialog() != true || dialog.SavedProfile is not { } profile) return;
         try { await viewModel.SetTemporaryWaveformMontageAsync(profile); }
+        catch (Exception exception) { viewModel.ReportMontageSelectionError(exception); }
+    }
+
+    private async void OnClearTemporaryMontageClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } viewModel) return;
+        try { await viewModel.ClearTemporaryWaveformMontageAsync(); }
         catch (Exception exception) { viewModel.ReportMontageSelectionError(exception); }
     }
 

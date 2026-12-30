@@ -35,8 +35,11 @@ public sealed class WorkspaceMontageSelection<TMontage> where TMontage : class
 
     public bool Select(TMontage? montage) => SelectInput(montage, null);
 
-    internal bool SelectInput(TMontage? montage, string? confirmedRawId)
+    internal bool SelectInput(TMontage? montage, string? confirmedRawId, TMontage? projection = null)
     {
+        if (projection != null && (projection is not MontageProfile profile || confirmedRawId == null ||
+            profile.Id != confirmedRawId || !confirmedRawId.StartsWith("input-", StringComparison.Ordinal)))
+            throw new InvalidOperationException("导联投影与分析选择不一致。");
         if (confirmedRawId != null && (montage != null || AcquisitionMontage != null || availableMontages.Count != 0))
             throw new InvalidOperationException("已有导联快照，不能覆盖其参考。");
         if (montage is not null && !ContainsReference(montage))
@@ -49,11 +52,27 @@ public sealed class WorkspaceMontageSelection<TMontage> where TMontage : class
             previous = current;
             if (ReferenceEquals(previous.SelectedMontage, montage) && previous.ConfirmedRawId == confirmedRawId) return false;
             selected = new WorkspaceMontageSelectionSnapshot<TMontage>(RecordingId, montage, previous.Revision + 1)
-                { ConfirmedRawId = confirmedRawId };
+                { ConfirmedRawId = confirmedRawId, Projection = projection };
             Volatile.Write(ref current, selected);
         }
         SelectionChanged?.Invoke(this, new(previous, selected));
         return true;
+    }
+
+    public WorkspaceMontageSelectionSnapshot<TMontage> NotifyIdentityChanged(bool clearConfirmedRawReference = true)
+    {
+        WorkspaceMontageSelectionSnapshot<TMontage> previous;
+        WorkspaceMontageSelectionSnapshot<TMontage> selected;
+        lock (gate)
+        {
+            previous = current;
+            var confirmed = clearConfirmedRawReference ? null : previous.ConfirmedRawId;
+            selected = new WorkspaceMontageSelectionSnapshot<TMontage>(RecordingId, previous.SelectedMontage, previous.Revision + 1)
+                { ConfirmedRawId = confirmed, Projection = confirmed == null ? null : previous.Projection };
+            Volatile.Write(ref current, selected);
+        }
+        SelectionChanged?.Invoke(this, new(previous, selected));
+        return selected;
     }
 
     private bool ContainsReference(TMontage montage) =>
@@ -66,6 +85,7 @@ public sealed record WorkspaceMontageSelectionSnapshot<TMontage>(
     long Revision)
 {
     public string? ConfirmedRawId { get; init; }
+    internal TMontage? Projection { get; init; }
 }
 
 public sealed class WorkspaceMontageSelectionChangedEventArgs<TMontage>(

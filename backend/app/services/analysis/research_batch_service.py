@@ -14,6 +14,7 @@ from uuid import uuid4
 import numpy as np
 
 from app.core.config import DATABASE_PATH, STORAGE_DIR
+from app.core.provenance import implementation_version
 from app.models.research_batch import (
     RESEARCH_RECIPE_VERSION,
     ResearchBatchCreateRequest,
@@ -194,6 +195,8 @@ class ResearchBatchService:
                 check()
                 rows = self._run_metric(recipe, running, entry, win_s, win_e, check)
                 check()
+            for row in rows:
+                row["implementation_version"] = implementation_version()
             raw = json.dumps(rows, ensure_ascii=False, sort_keys=True, allow_nan=False).encode()
             sha = hashlib.sha256(raw).hexdigest()
             staging_path.write_bytes(raw)

@@ -1,3 +1,4 @@
+import csv
 import io
 import json
 import sqlite3
@@ -25,8 +26,19 @@ def test_result_export_has_manifest_summary_and_verified_npz_without_filename(tm
         manifest = json.loads(archive.read("manifest.json"))
         assert manifest["run_id"] == run.run_id
         assert manifest["scope"] == "research_output_not_clinical_conclusion"
-        assert "source.edf" not in archive.read("result.json").decode()
-        assert any(name.startswith("artifacts/") and name.endswith(".npz") for name in archive.namelist())
+        report = json.loads(archive.read("result.json"))["run"]
+        for name in ("manifest.json", "summary.csv", "result.json"):
+            content = archive.read(name).decode()
+            assert "source.edf" not in content and tmp_path.name not in content
+        summary = dict(csv.reader(io.StringIO(archive.read("summary.csv").decode())))
+        assert summary["run_id"] == report["run_id"] == manifest["run_id"]
+        assert float(summary["window_start_s"]) == manifest["actual_range"]["start_s"] == 0
+        assert float(summary["window_duration_s"]) == manifest["actual_range"]["end_s"] == 10
+        assert summary["algorithm_version"] == report["result_summary"]["algorithm_version"]
+        artifact, = manifest["artifacts"]
+        with np.load(io.BytesIO(archive.read(f"artifacts/{artifact['artifact_id']}.npz"))) as arrays:
+            assert set(arrays.files) == {"frequency_hz", "psd_channel_0"}
+            assert arrays["frequency_hz"][np.argmax(arrays["psd_channel_0"])] == 10
 
 
 def test_result_export_rejects_corrupt_artifact_and_keeps_cancelled_output_null(tmp_path):

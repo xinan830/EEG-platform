@@ -74,6 +74,7 @@ class AcquisitionSignal:
     positive: str
     negatives: tuple[str, ...]
     kind: str
+    weights: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -285,6 +286,11 @@ def _read_acquisition_signal_view(
             or _field(montage, "DeviceSignature") != _field(recorded, "DeviceSignature")
             or _field(bound, "DeviceSignature") != _field(recorded, "DeviceSignature")):
             raise ValueError("device layout mismatch")
+        from app.scientific.contracts.signal_input_identity import is_ground_label
+        hw_ref_val = str(_field(recorded, "HardwareReferenceElectrodeLocation") or "").strip()
+        hw_gnd_val = str(_field(recorded, "HardwareGroundElectrodeLocation") or "").strip()
+        if is_ground_label(hw_ref_val) or (hw_ref_val and hw_gnd_val and hw_ref_val.casefold() == hw_gnd_val.casefold()):
+            raise ValueError("ground electrode cannot be used as hardware reference")
         for key in ("HardwareReferenceElectrodeLocation", "HardwareGroundElectrodeLocation"):
             if not _field(recorded, key) or _field(bound, key) != _field(recorded, key):
                 raise ValueError("hardware reference/ground mismatch")
@@ -325,6 +331,8 @@ def _read_acquisition_signal_view(
                 raise ValueError("output name does not describe its source formula")
             if len({x.casefold() for x in negatives}) != len(negatives):
                 raise ValueError("duplicate reference source")
+            if any(is_ground_label(x) or (hw_gnd_val and x.casefold() == hw_gnd_val.casefold()) for x in negatives):
+                raise ValueError("ground electrode cannot be used as a reference in derived formula")
             if kind == "channel" and positive.casefold() == negatives[0].casefold():
                 raise ValueError("positive and negative sources are identical")
             for label in (positive, *negatives):
@@ -427,7 +435,11 @@ class AcquisitionMontageSampleReader:
                 check_cancelled()
             positive = source[:, indexes[signal.positive.casefold()]]
             if signal.negatives:
-                reference = source[:, [indexes[label.casefold()] for label in signal.negatives]].mean(axis=1)
+                neg_values = source[:, [indexes[label.casefold()] for label in signal.negatives]]
+                if signal.weights:
+                    reference = neg_values @ np.asarray(signal.weights, dtype=np.float64)
+                else:
+                    reference = neg_values.mean(axis=1)
                 output[:, index] = positive - reference
             else:
                 output[:, index] = positive

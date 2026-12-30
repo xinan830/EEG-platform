@@ -18,15 +18,20 @@ public sealed partial class AlgorithmListViewModel
         await lease.DisposeAsync();
     }
 
+    private long registrationGeneration;
+
     private async Task AutoRegisterSelectedRecordingAsync()
     {
+        var generation = Interlocked.Increment(ref registrationGeneration);
         try
         {
-            await RegisterAsync();
+            await RegisterAsync(generation);
+            if (generation != Volatile.Read(ref registrationGeneration) || disposed) return;
             ScheduleAutomaticRun();
         }
         catch (Exception exception)
         {
+            if (generation != Volatile.Read(ref registrationGeneration) || disposed) return;
             ReportRunError(exception);
         }
     }
@@ -48,8 +53,11 @@ public sealed partial class AlgorithmListViewModel
         automaticRunDebounceTimer.Start();
     }
 
-    private async Task RegisterAsync()
+    private Task RegisterAsync() => RegisterAsync(Interlocked.Increment(ref registrationGeneration));
+
+    private async Task RegisterAsync(long generation)
     {
+        bool IsStale() => generation != Volatile.Read(ref registrationGeneration) || disposed;
         ResultSummaryText = "暂无结果摘要。";
         ProvenanceText = "暂无溯源信息。";
         StructuredPreviewText = "暂无结构化预览。";
@@ -86,6 +94,7 @@ public sealed partial class AlgorithmListViewModel
             .ToArray();
         RegisteredRecording = await runCoordinator.RegisterRecordingAsync(
             SourceDirectory.Trim(), CancellationToken.None, compatibleProfiles);
+        if (IsStale()) return;
         if (RegisteredRecording.Channels.Count == 0 || RegisteredRecording.DurationSeconds is not > 0)
             throw new InvalidOperationException("注册记录没有有效的通道或时长。");
         if (RegisteredRecording.SamplingRateHz is not > 0 ||
@@ -113,12 +122,19 @@ public sealed partial class AlgorithmListViewModel
         MontageProfiles.Clear();
         foreach (var profile in HistoricalMontageCatalogue.Deduplicate(
                      RegisteredRecording.MontageCatalogue ?? []))
-            MontageProfiles.Add(profile);
+            if (profile.SnapshotSource != "import_user_confirmation")
+                MontageProfiles.Add(profile);
         InitializeAlgorithmMontageSelection(RegisteredRecording.Id);
-        if (montageSelection is null || montageSelection.AvailableMontages.Count == 0)
-            throw new InvalidOperationException("注册记录没有可用的历史导联配置。");
+        if (montageSelection is null)
+            throw new InvalidOperationException("无法初始化当前记录的导联选择状态。");
         RaisePropertyChanged(nameof(HasRegisteredChannels));
-        if (montageSelection.SelectedMontage is null)
+        RaisePropertyChanged(nameof(HasSwitchableMontageProfiles));
+        if (montageSelection.AvailableMontages.Count == 0)
+        {
+            SelectedChannel = RegisteredChannels.FirstOrDefault() ?? string.Empty;
+            SelectedF4Channel = RegisteredChannels.Count > 1 ? RegisteredChannels[1] : string.Empty;
+        }
+        else if (montageSelection.SelectedMontage is null)
         {
             SelectedChannel = string.Empty;
             SelectedF4Channel = string.Empty;
@@ -130,7 +146,9 @@ public sealed partial class AlgorithmListViewModel
         }
         ApplyAlgorithmChannelDefaults();
         EndSecondsText = RegisteredRecording.DurationSeconds.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-        StatusText = $"已注册记录：{RegisteredRecording.OriginalName}，{RegisteredRecording.DurationSeconds.Value:0.###} 秒。请选择分析导联和范围。";
+        StatusText = montageSelection.AvailableMontages.Count == 0
+            ? $"已注册记录：{RegisteredRecording.OriginalName}（无采集导联目录，当前使用原始输入，参考未知），{RegisteredRecording.DurationSeconds.Value:0.###} 秒。"
+            : $"已注册记录：{RegisteredRecording.OriginalName}，{RegisteredRecording.DurationSeconds.Value:0.###} 秒。请选择分析导联和范围。";
     }
 
     internal static void ValidateSharedRecordingSource(IRecordingAccessSession recording)

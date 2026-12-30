@@ -57,9 +57,7 @@ public sealed partial class ProjectWorkspaceViewModel
         var project = SelectedProject ?? throw new InvalidOperationException("请先选择项目。");
         var client = backendClient ?? throw new InvalidOperationException("项目导入服务尚未连接后端。");
         var backendProject = await client.EnsureProjectAsync(project.Id, project.Name, project.Description, cancellationToken);
-        var snapshot = importSettings ?? (new ActiveChannelConfigurationStore().TryLoadMostRecentlyApplied(out var profile)
-            ? JsonSerializer.Serialize(profile)
-            : null);
+        var snapshot = importSettings;
         var imported = await client.ImportRecordingAsync(backendProject.ProjectId, filePath, subjectId,
             newSubjectLocalCode, snapshot, progress, cancellationToken, newSubjectName, newSubjectSex, ageAtRecordingYears,
             physicalRangeOverridesJson);

@@ -17,7 +17,13 @@ public sealed record RegisteredRecording(
     [property: JsonPropertyName("duration_s")] double? DurationSeconds,
     [property: JsonPropertyName("channels")] IReadOnlyList<string> Channels,
     [property: JsonPropertyName("source_sha256")] string? SourceSha256,
-    [property: JsonPropertyName("montage_catalogue")] IReadOnlyList<HistoricalMontageDescriptor>? MontageCatalogue = null);
+    [property: JsonPropertyName("montage_catalogue")] IReadOnlyList<HistoricalMontageDescriptor>? MontageCatalogue = null,
+    [property: JsonPropertyName("raw_channel_labels")] IReadOnlyList<string>? RawChannelLabels = null,
+    [property: JsonPropertyName("channel_types")] IReadOnlyList<string>? ChannelTypes = null,
+    [property: JsonPropertyName("channel_units")] IReadOnlyList<string>? ChannelUnits = null,
+    [property: JsonPropertyName("analysis_channels")] IReadOnlyList<string>? AnalysisChannels = null,
+    [property: JsonPropertyName("selected_montage_id")] string? SelectedMontageId = null,
+    [property: JsonPropertyName("import_version")] string? ImportVersion = null);
 
 public sealed record HistoricalMontageFormula(
     [property: JsonPropertyName("positive")] string Positive,
@@ -43,7 +49,10 @@ public sealed record HistoricalMontageDescriptor(
     [property: JsonPropertyName("unavailable_reason")] string? UnavailableReason,
     [property: JsonPropertyName("outputs")] IReadOnlyList<HistoricalMontageOutput> Outputs,
     [property: JsonPropertyName("source_profile_id")] string? SourceProfileId = null,
-    [property: JsonPropertyName("snapshot_source")] string? SnapshotSource = null);
+    [property: JsonPropertyName("snapshot_source")] string? SnapshotSource = null,
+    [property: JsonPropertyName("hardware_reference")] string? HardwareReference = null,
+    [property: JsonPropertyName("hardware_ground")] string? HardwareGround = null,
+    [property: JsonPropertyName("average_reference_labels")] IReadOnlyList<string>? AverageReferenceLabels = null);
 
 /// <summary>Removes duplicate historical projections returned by older backends.</summary>
 public static class HistoricalMontageCatalogue
@@ -77,7 +86,18 @@ public static class HistoricalMontageCatalogue
             output.Role.Trim(),
             output.Unit.Trim(),
             output.Available,
-            output.UnavailableReason?.Trim() ?? string.Empty)));
-        return string.Join('\u001F', profile.Label.Trim(), profile.Revision.Trim(), outputs);
+            output.UnavailableReason?.Trim() ?? string.Empty,
+            output.Formula?.Positive.Trim() ?? string.Empty,
+            output.Formula?.NegativeKind.Trim() ?? string.Empty,
+            output.Formula?.NegativeLabels is { } negs ? string.Join(',', negs.Select(n => n.Trim())) : string.Empty)));
+        var avg = profile.AverageReferenceLabels is { } pool
+            ? string.Join(',', pool.Select(n => n.Trim()))
+            : string.Empty;
+        return string.Join('\u001F',
+            profile.Label.Trim(),
+            profile.Revision.Trim(),
+            profile.SnapshotSource?.Trim() ?? string.Empty,
+            avg,
+            outputs);
     }
 }

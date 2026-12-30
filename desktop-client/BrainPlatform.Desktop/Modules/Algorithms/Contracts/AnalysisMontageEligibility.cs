@@ -40,11 +40,7 @@ internal static class AnalysisMontageEligibility
             && profile.DerivedChannels.Count > 0)
             return Describe(profile.DerivedChannels.Select(c => new HistoricalMontageFormula(
                 c.PositiveLabel, c.NegativeKind.ToString(), c.NegativeLabels)).ToArray());
-        var labels = montage.Outputs.Where(o => o.Available).Select(o => o.Label).ToArray();
-        if (labels.Length > 0 && labels.All(l => l.EndsWith("-AVG", StringComparison.OrdinalIgnoreCase))) return "AVG";
-        if (montage.IsAcquisitionDefault || labels.Length > 0 && labels.All(l => l.EndsWith("-REF", StringComparison.OrdinalIgnoreCase)))
-            return "REF";
-        return montage.Label;
+        return montage.IsAcquisitionDefault ? "REF" : "UNKNOWN";
     }
 
     private static bool MatchesOutput(string id, HistoricalMontageFormula formula, int count)

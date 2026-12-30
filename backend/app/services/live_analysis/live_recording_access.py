@@ -52,43 +52,45 @@ class _Chunk:
 class LiveRecordingAccessSession:
     """Owns one bounded live source; it never exposes the desktop ring buffer."""
 
-    def __init__(
-        self,
-        identity: LiveSourceIdentity,
-        sampling_rate_hz: float,
-        channel_names: Sequence[str],
-        channel_units: Sequence[str],
-        capacity_samples: int,
-    ) -> None:
+    def __init__(self, identity: LiveSourceIdentity, sampling_rate_hz: float,
+                 channel_names: Sequence[str], channel_units: Sequence[str], capacity_samples: int,
+                 *, native_channel_indices: Sequence[int] | None = None,
+                 stream_indices: Sequence[int] | None = None,
+                 hardware_reference: str | None = None, hardware_ground: str | None = None) -> None:
+        from app.scientific.contracts.signal_input_identity import is_ground_label
         if not identity.acquisition_session_id or not identity.stream_revision or not identity.schema_revision:
             raise LiveRecordingAccessError("LIVE_SESSION_ID_INVALID", "实时采集会话身份不能为空。")
         if sampling_rate_hz <= 0 or capacity_samples <= 0:
             raise LiveRecordingAccessError("LIVE_METADATA_INVALID", "实时采样率和保留容量必须为正数。")
-        names = tuple(channel_names)
-        units = tuple(channel_units)
-        if not names or len(names) != len(units) or len({name.casefold() for name in names}) != len(names):
+        names, units = tuple(channel_names), tuple(channel_units)
+        if not names or len(names) != len(units) or len({n.casefold() for n in names}) != len(names):
             raise LiveRecordingAccessError("LIVE_CHANNELS_INVALID", "实时通道名称与单位必须一一对应且唯一。")
-        if any(not name or not unit for name, unit in zip(names, units)):
+        if any(not n or not u for n, u in zip(names, units)):
             raise LiveRecordingAccessError("LIVE_CHANNELS_INVALID", "实时通道名称和单位不能为空。")
-        if any(unit != "V" for unit in units):
+        if any(u != "V" for u in units):
             raise LiveRecordingAccessError("LIVE_CHANNEL_UNITS_INVALID", "实时样本访问只接受 V 单位的 EEG 通道。")
-        self.identity = identity
-        self.sampling_rate_hz = float(sampling_rate_hz)
-        self.raw_channel_names = names
-        self.channel_names = names
+        if (native_channel_indices is not None and len(native_channel_indices) != len(names)) or (
+            stream_indices is not None and len(stream_indices) != len(names)
+        ):
+            raise LiveRecordingAccessError("LIVE_CHANNELS_INVALID", "原生/流通道索引数量必须与通道数一致。")
+        hw_ref = str(hardware_reference).strip() if hardware_reference else None
+        hw_gnd = str(hardware_ground).strip() if hardware_ground else None
+        if is_ground_label(hw_ref) or (hw_ref and hw_gnd and hw_ref.casefold() == hw_gnd.casefold()):
+            raise LiveRecordingAccessError("LIVE_REFERENCE_INVALID", "GND 不能作为实时硬件参考。")
+        self.identity, self.sampling_rate_hz = identity, float(sampling_rate_hz)
+        self.raw_channel_names = self.channel_names = names
         self.channel_units = units
+        self.native_channel_indices = tuple(int(i) for i in native_channel_indices) if native_channel_indices is not None else None
+        self.stream_indices = tuple(int(i) for i in stream_indices) if stream_indices is not None else None
+        self.hardware_ground, self._hardware_reference = hw_gnd, hw_ref
         self.capacity_samples = int(capacity_samples)
         self._chunks: deque[_Chunk] = deque()
         self._gaps: deque[tuple[int, int]] = deque()
-        self._retained_samples = 0
-        self._first_sample: int | None = None
-        self._high_watermark: int | None = None
+        self._retained_samples, self._first_sample, self._high_watermark = 0, None, None
         self._montage_revision = 0
         self._montage_signals: dict[str, tuple[int, tuple[int, ...]]] = {}
         self._montage_reference_kinds: dict[str, object] = {}
-        self._hardware_reference: str | None = None
-        self._closed = False
-        self._lock = threading.RLock()
+        self._closed, self._lock = False, threading.RLock()
 
     def append(
         self,
@@ -335,16 +337,11 @@ class LiveRecordingAccessService:
         self._sessions: dict[str, LiveRecordingAccessSession] = {}
         self._lock = threading.RLock()
 
-    def create(
-        self,
-        session_id: str,
-        stream_revision: str,
-        schema_revision: str,
-        sampling_rate_hz: float,
-        channel_names: Sequence[str],
-        channel_units: Sequence[str],
-        capacity_samples: int,
-    ) -> LiveRecordingAccessSession:
+    def create(self, session_id: str, stream_revision: str, schema_revision: str,
+               sampling_rate_hz: float, channel_names: Sequence[str], channel_units: Sequence[str],
+               capacity_samples: int, *, native_channel_indices: Sequence[int] | None = None,
+               stream_indices: Sequence[int] | None = None, hardware_reference: str | None = None,
+               hardware_ground: str | None = None) -> LiveRecordingAccessSession:
         with self._lock:
             if not session_id or session_id in self._sessions:
                 raise LiveRecordingAccessError("LIVE_SESSION_ID_INVALID", "实时采集会话身份为空或已存在。")
@@ -353,7 +350,8 @@ class LiveRecordingAccessService:
             session = LiveRecordingAccessSession(
                 LiveSourceIdentity(session_id, stream_revision, schema_revision),
                 sampling_rate_hz, channel_names, channel_units, capacity_samples,
-            )
+                native_channel_indices=native_channel_indices, stream_indices=stream_indices,
+                hardware_reference=hardware_reference, hardware_ground=hardware_ground)
             self._sessions[session_id] = session
             return session
 

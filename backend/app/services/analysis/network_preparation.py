@@ -1,6 +1,7 @@
 """Shared continuous network analysis filter and rejection contract."""
 
 from app.models.analysis_config import OfflinePreprocessingRequest
+from app.scientific.contracts.signal_input_identity import evaluate_reference_evidence, parse_signal_label
 from app.scientific.electrodes.common_reference import registered_spatial_sites
 from app.scientific.contracts.preprocessing import OfflinePreprocessingSpec, ScientificFilterSpec
 from app.scientific.primitives import BAND_RANGES_HZ, ConnectivityUnavailableError
@@ -11,6 +12,26 @@ def network_provenance(recordings, recording, error_type=ConnectivityUnavailable
     provenance = recordings.analysis_signal_provenance(recording)
     rows = provenance.get("formulas")
     if not rows and provenance.get("signal_mode") != "acquisition_montage" and not getattr(recording, "selected_montage_id", None):
+        raw_labels = tuple(getattr(recording, "raw_channel_labels", ()) or getattr(recording, "channels", ()))
+        raw_types = tuple(getattr(recording, "channel_types", ()))
+        if len(raw_types) != len(raw_labels):
+            raw_types = ("eeg",) * len(raw_labels)
+        raw_units = tuple(getattr(recording, "channel_units", ()))
+        if len(raw_units) != len(raw_labels):
+            raw_units = ("uV",) * len(raw_labels)
+        eeg_indices = [i for i, t in enumerate(raw_types) if str(t).casefold() == "eeg"]
+        if len(eeg_indices) >= 2:
+            parsed = [parse_signal_label(raw_labels[i], native_type=raw_types[i], unit=raw_units[i]) for i in range(len(raw_labels))]
+            evidence = evaluate_reference_evidence(parsed, eeg_column_indices=eeg_indices)
+            if evidence.status == "conflict" or evidence.unavailable_reason in {
+                "bipolar_source_columns_present",
+                "mixed_bipolar_and_unipolar_sources",
+                "ground_cannot_be_reference",
+            }:
+                raise error_type(
+                    "NETWORK_REQUIRES_COMMON_REFERENCE",
+                    f"网络分析拒绝原始双极或混合参考输入（{evidence.unavailable_reason}）。",
+                )
         return provenance  # Native recording; no software montage to interpret.
     if not registered_spatial_sites(rows, recording.channels):
         raise error_type(

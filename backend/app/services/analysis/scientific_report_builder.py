@@ -131,6 +131,7 @@ def build_scientific_report_bundle(
             **{k: r.get(k) for k in ("value", "unit", "status", "band", "window_key", "condition_label",
                                       "subject_key", "session_key", "effective_duration_s")},
             "input_digest": r.get("input_digest"),
+            "implementation_version": r.get("implementation_version"),
             "output_sha256": r.get("output_sha256"),
         }
 

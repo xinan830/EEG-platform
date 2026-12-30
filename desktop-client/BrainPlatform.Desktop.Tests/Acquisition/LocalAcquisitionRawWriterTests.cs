@@ -2,8 +2,70 @@ using System.Text.Json;
 
 namespace BrainPlatform.Desktop.Tests.Acquisition;
 
-public sealed class LocalAcquisitionRawWriterTests
+public sealed class LocalAcquisitionRawWriterTests(Xunit.Abstractions.ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Raw_writer_drains_across_background_analysis_cancellation(bool concurrent)
+    {
+        var directory = CreateTempDirectory();
+        try
+        {
+            var metadata = Metadata();
+            var sessionId = Guid.NewGuid();
+            var inner = await new LocalAcquisitionRawWriterFactory().CreateAsync(sessionId, metadata,
+                new AcquisitionProjectContext("fixture", "test", "test", directory, "{}"), directory, default);
+            await using var writer = new QueuedAcquisitionRawWriter(inner, capacity: 128);
+            var bridge = new CancellableAnalysis();
+            var dispatcher = concurrent ? new BoundedAnalysisDispatcher(bridge, capacity: 8) : null;
+            var cancelLatency = TimeSpan.Zero;
+            var memoryBefore = GC.GetTotalMemory(false);
+            try
+            {
+                for (var index = 0; index < 100; index++)
+                {
+                    var batch = Batch(index * 2);
+                    await writer.AppendBatchAsync(batch, default);
+                    if (dispatcher is null) continue;
+                    Assert.True(dispatcher.TryQueue(new AcquisitionAnalysisBatch(
+                        sessionId, metadata, batch, null, string.Empty)).Accepted);
+                    if (index != 49) continue;
+                    await bridge.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                    var timer = System.Diagnostics.Stopwatch.StartNew();
+                    await dispatcher.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+                    cancelLatency = timer.Elapsed;
+                    dispatcher = null;
+                }
+            }
+            finally
+            {
+                if (dispatcher is not null) await dispatcher.DisposeAsync();
+            }
+            await writer.CompleteAsync(DateTimeOffset.UtcNow, default);
+            var session = writer.RecordingDirectory;
+            using var summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(session, "recording-summary.json")));
+            Assert.Equal(200, summary.RootElement.GetProperty("effective_sample_count").GetInt64());
+            var audit = await File.ReadAllTextAsync(Path.Combine(session, "audit.jsonl"));
+            Assert.DoesNotContain("sample_gap", audit);
+            output.WriteLine($"concurrent={concurrent}, samples=200, cancel_ms={cancelLatency.TotalMilliseconds:F2}, audit_bytes={new FileInfo(Path.Combine(session, "audit.jsonl")).Length}, managed_delta={GC.GetTotalMemory(false)-memoryBefore}");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private sealed class CancellableAnalysis : IAcquisitionAnalysisBridge
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task PublishAsync(AcquisitionAnalysisBatch batch, CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            return Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+    }
+
     [Fact]
     public async Task Writer_PersistsManifestChunksAndExplicitGapAudit()
     {

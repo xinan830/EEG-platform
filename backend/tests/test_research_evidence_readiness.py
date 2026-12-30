@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-import hashlib
 import math
+from contextlib import closing
 
 import numpy as np
 
 from app.algorithms.cortical_hai.compute import raw_hai
 from app.algorithms.individualized.metrics import brainbeat, fatigue, meditation
-from app.algorithms.individualized.spectrum import MetricSpectra, band_power, bands
+from app.algorithms.individualized.spectrum import MetricSpectra
+from app.persistence import connect_database
+from app.services.workspace.reports import ReportSnapshotService
 from app.core.execution_snapshot_builder import build_execution_snapshot
 from app.core.execution_snapshot_contract import SnapshotParamItem
 from app.core.execution_snapshot_extractors import extract_signal_processing
@@ -62,13 +64,20 @@ def test_evidence_snapshot_preserves_missing_unknown_zero_and_failed_without_fab
     assert zero["time_window"]["valid_coverage_ratio"] == 0.0
 
 
-def test_legacy_report_bytes_remain_immutable_when_read():
-    legacy_payload = b'{"legacy": true, "missing_digest": true}'
-    before = hashlib.sha256(legacy_payload).hexdigest()
-    assert hashlib.sha256(legacy_payload).hexdigest() == before
+def test_legacy_report_bytes_remain_immutable_when_read(tmp_path):
+    service = ReportSnapshotService(tmp_path / "legacy.sqlite3")
+    payload = '{  "timebase_s": 10, "events": [] }'
+    with closing(connect_database(service.database_path)) as db:
+        db.execute("INSERT INTO report_snapshots VALUES (?, ?, ?, ?, ?)",
+                   ("old", "rec", "legacy", "2025-01-01", payload))
+        db.commit()
+        report = service.get("rec", "old")
+        assert report["payload"] == {"timebase_s": 10, "events": []}
+        assert service.list_reports("rec") == [report]
+        assert db.execute("SELECT payload_json FROM report_snapshots WHERE id='old'").fetchone()[0] == payload
 
 
-def test_independent_closed_form_checks_for_16_gap_algorithms():
+def test_individualized_formulas_on_known_spectra():
     freqs = np.linspace(1.0, 30.0, 117)
     fz_psd = np.full_like(freqs, 1e-12)
     fz_psd[(freqs >= 4.0) & (freqs <= 8.0)] = 4e-12
@@ -76,25 +85,30 @@ def test_independent_closed_form_checks_for_16_gap_algorithms():
     pz_psd[(freqs >= 8.0) & (freqs <= 12.0)] = 6e-12
     oz_psd = pz_psd.copy()
     iapf_hz = 10.0
-    limits = bands(iapf_hz)
+    def integral(psd, low, high):
+        # Uniform 0.25 Hz grid, inclusive bins and trapezoidal edge weights.
+        values = psd[(freqs >= low) & (freqs <= high)]
+        return .25 * (sum(values[1:-1]) + (values[0] + values[-1]) / 2)
     spectra = MetricSpectra(frequencies=freqs, by_role={"Fz": fz_psd, "Pz": pz_psd, "Oz": oz_psd}, reasons={})
 
     f_frame = fatigue(spectra, IndividualizedMetricState(origin_sample=0), iapf_hz)
     expected_fz_log = math.log(
-        band_power(freqs, fz_psd, *limits["theta"]) + 1e-20
-    ) - math.log(band_power(freqs, fz_psd, *limits["beta"]) + 1e-20)
+        integral(fz_psd, 4, 8) + 1e-20
+    ) - math.log(integral(fz_psd, 12, 30) + 1e-20)
     assert math.isclose(f_frame.diagnostics["powers"]["Fz"]["log_ratio"], expected_fz_log, rel_tol=1e-12, abs_tol=1e-15)
 
     b_frame = brainbeat(spectra, IndividualizedMetricState(origin_sample=0), iapf_hz)
-    rel_t = band_power(freqs, fz_psd, *limits["theta"]) / (band_power(freqs, fz_psd, 1, 30) + 1e-20)
-    rel_a = band_power(freqs, pz_psd, *limits["alpha"]) / (band_power(freqs, pz_psd, 1, 30) + 1e-20)
+    rel_t = integral(fz_psd, 4, 8) / (integral(fz_psd, 1, 30) + 1e-20)
+    rel_a = integral(pz_psd, 8, 12) / (integral(pz_psd, 1, 30) + 1e-20)
     expected_bb_log = math.log(rel_t + 1e-20) - math.log(rel_a + 1e-20)
     assert math.isclose(b_frame.diagnostics["log_raw"], expected_bb_log, rel_tol=1e-12, abs_tol=1e-15)
 
     m_frame = meditation(spectra, IndividualizedMetricState(origin_sample=0), iapf_hz)
     assert m_frame.values["rhythm_stability"] is None
     assert m_frame.states["rhythm_stability"] == "warmup"
-    assert m_frame.values["relaxation"] is not None
+    alpha_share = integral(pz_psd, 9, 11) / integral(pz_psd, 1, 30)
+    expected_relaxation = 100 / (1 + math.exp(-((alpha_share - .15) / .055)))
+    assert math.isclose(m_frame.values["relaxation"], expected_relaxation, rel_tol=1e-12)
 
     expected_hai = math.log10(
         float(np.trapezoid(fz_psd[(freqs >= 13) & (freqs <= 25)], freqs[(freqs >= 13) & (freqs <= 25)]))

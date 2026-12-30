@@ -7,6 +7,9 @@ namespace BrainPlatform.Desktop.Modules.Projects.ViewModels;
 public sealed class RecordingImportChannelRow : ObservableObject
 {
     private readonly Action? onStateChanged;
+    private string scientificLabel = string.Empty;
+    private string role = "auto";
+    private bool showInReview = true;
     private string physicalMin;
     private string physicalMax;
     private bool isFlagged;
@@ -21,13 +24,23 @@ public sealed class RecordingImportChannelRow : ObservableObject
         Channel = channel.Label;
         Label = string.IsNullOrWhiteSpace(channel.Label) ? "（未命名信号）" : channel.Label;
         IsSignal = !channel.IsAnnotation;
-        ScientificLabel = Channel.Trim();
-        if (channel.Transducer.Trim().Equals("EEG", StringComparison.OrdinalIgnoreCase) &&
-            ScientificLabel.StartsWith("E ", StringComparison.OrdinalIgnoreCase))
-            ScientificLabel = ScientificLabel[2..].Trim();
-        Role = channel.CanCalibrate && channel.Transducer.Trim().Equals("EEG", StringComparison.OrdinalIgnoreCase)
+        role = channel.CanCalibrate && channel.Transducer.Trim().Equals("EEG", StringComparison.OrdinalIgnoreCase)
             ? "eeg" : Channel.Contains("EKG", StringComparison.OrdinalIgnoreCase) || Channel.Contains("ECG", StringComparison.OrdinalIgnoreCase)
             ? "ecg" : channel.Transducer.Trim().Equals("EMG", StringComparison.OrdinalIgnoreCase) ? "emg" : "auto";
+        if (role is "ecg" or "emg" or "dedicated_eog")
+        {
+            scientificLabel = "未指定";
+            showInReview = false;
+        }
+        else
+        {
+            scientificLabel = Channel.Trim();
+            if (channel.Transducer.Trim().Equals("EEG", StringComparison.OrdinalIgnoreCase) &&
+                scientificLabel.StartsWith("E ", StringComparison.OrdinalIgnoreCase))
+                scientificLabel = scientificLabel[2..].Trim();
+            else if (scientificLabel.StartsWith("EEG ", StringComparison.OrdinalIgnoreCase))
+                scientificLabel = scientificLabel[4..].Trim();
+        }
         Unit = string.IsNullOrWhiteSpace(channel.Unit) ? "未知" : channel.Unit;
         SourceMin = channel.PhysicalMin;
         SourceMax = channel.PhysicalMax;
@@ -45,9 +58,129 @@ public sealed class RecordingImportChannelRow : ObservableObject
     }
 
     public bool IsSignal { get; }
-    public string ScientificLabel { get; set; }
-    public string Role { get; set; }
-    public bool ShowInReview { get; set; } = true;
+
+    public string ScientificLabel
+    {
+        get => scientificLabel;
+        set
+        {
+            if (!SetProperty(ref scientificLabel, value)) return;
+            RaisePropertyChanged(nameof(RawMontageLabel));
+            onStateChanged?.Invoke();
+        }
+    }
+
+    public string Role
+    {
+        get => role;
+        set
+        {
+            if (!SetProperty(ref role, value)) return;
+            RaisePropertyChanged(nameof(RawMontageLabel));
+            onStateChanged?.Invoke();
+        }
+    }
+
+    public bool ShowInReview
+    {
+        get => showInReview;
+        set
+        {
+            if (!SetProperty(ref showInReview, value)) return;
+            onStateChanged?.Invoke();
+        }
+    }
+
+    public bool IsOriginalBipolar => TrySplitBipolar(StripModalityPrefix(Channel), out _, out _);
+
+    public string RawMontageLabel => ComputeRawMontageLabel();
+
+    public bool TryValidateElectrode(out string? error)
+    {
+        var edited = (scientificLabel ?? string.Empty).Trim();
+        var isAux = role is "ecg" or "emg" or "dedicated_eog" or "unconfirmed";
+        if (isAux && (string.IsNullOrWhiteSpace(edited) || edited == "未指定"))
+        {
+            error = null;
+            return true;
+        }
+        if (string.IsNullOrWhiteSpace(edited) || edited == "未指定")
+        {
+            error = $"请填写 {Label} 的电极名称。";
+            return false;
+        }
+        if (IsGroundToken(edited))
+        {
+            error = $"{Label} 不能将 GND 作为电极或参考。";
+            return false;
+        }
+        if (IsOriginalBipolar && !TrySplitBipolar(edited, out var pos, out var neg))
+        {
+            error = $"{Label} 为原始双极通道，请以「正端 / 负端」形式填写（或保留 {StripModalityPrefix(Channel)}），不能改为单端电极。";
+            return false;
+        }
+        if (TrySplitBipolar(edited, out var p, out var n) && (string.Equals(p, n, StringComparison.OrdinalIgnoreCase) || IsGroundToken(p) || IsGroundToken(n)))
+        {
+            error = $"{Label} 的双极正负端必须不同且不能为 GND。";
+            return false;
+        }
+        error = null;
+        return true;
+    }
+
+    private string ComputeRawMontageLabel()
+    {
+        if (role is "ecg" or "emg" or "dedicated_eog") return "原始信号";
+        var cleaned = StripModalityPrefix(Channel);
+        if (TrySplitBipolar(cleaned, out var bp, out var bn)) return $"{bp}-{bn} · 双极";
+        var dash = cleaned.IndexOf('-');
+        if (dash > 0 && dash < cleaned.Length - 1)
+        {
+            var left = cleaned[..dash].Trim();
+            var right = cleaned[(dash + 1)..].Trim();
+            var rightUpper = right.ToUpperInvariant();
+            if (rightUpper == "LE") return $"{left}-LE · 参考待核实";
+            if (rightUpper is "GND" or "GROUND") return $"{left} · GND 不能作参考";
+            if (rightUpper is "REF" or "AVG" or "CAR" or "A1" or "A2" or "M1" or "M2") return $"{left} · 标签提示 {right}";
+        }
+        if (role == "unconfirmed") return "原始信号";
+        var display = string.IsNullOrWhiteSpace(scientificLabel) || scientificLabel == "未指定" ? cleaned : scientificLabel.Trim();
+        return string.IsNullOrWhiteSpace(display) ? "原始信号" : $"{display} · 参考未知";
+    }
+
+    private static string StripModalityPrefix(string label)
+    {
+        var text = (label ?? string.Empty).Trim();
+        if (text.StartsWith("EEG ", StringComparison.OrdinalIgnoreCase)) return text[4..].Trim();
+        if (text.StartsWith("E ", StringComparison.OrdinalIgnoreCase)) return text[2..].Trim();
+        return text;
+    }
+
+    private static bool IsGroundToken(string token)
+    {
+        var upper = token.Trim().ToUpperInvariant();
+        return upper is "GND" or "GROUND";
+    }
+
+    private static bool TrySplitBipolar(string text, out string positive, out string negative)
+    {
+        positive = string.Empty;
+        negative = string.Empty;
+        foreach (var sep in new[] { '/', '-' })
+        {
+            var idx = text.IndexOf(sep);
+            if (idx <= 0 || idx >= text.Length - 1) continue;
+            var left = text[..idx].Trim();
+            var right = text[(idx + 1)..].Trim();
+            var rightUpper = right.ToUpperInvariant();
+            if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right)) continue;
+            if (rightUpper is "REF" or "AVG" or "CAR" or "LE" or "A1" or "A2" or "M1" or "M2" or "GND" or "GROUND") continue;
+            positive = left;
+            negative = right;
+            return true;
+        }
+        return false;
+    }
 
     public int Index { get; }
     public string Channel { get; }

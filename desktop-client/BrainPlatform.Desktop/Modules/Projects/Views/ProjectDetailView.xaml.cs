@@ -111,8 +111,9 @@ public partial class ProjectDetailView : UserControl
         {
             if (workingCopy is not null)
             {
-                File.Delete(workingCopy);
-                Directory.Delete(Path.GetDirectoryName(workingCopy)!);
+                var tempDir = Path.GetDirectoryName(workingCopy);
+                if (!string.IsNullOrWhiteSpace(tempDir) && Directory.Exists(tempDir))
+                    Directory.Delete(tempDir, recursive: true);
             }
         }
     }

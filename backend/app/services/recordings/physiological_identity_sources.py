@@ -6,6 +6,10 @@ import json
 import re
 from typing import Any, Mapping, Sequence
 
+from app.scientific.contracts.signal_input_identity import (
+    parse_signal_label,
+    standard_eeg_sites,
+)
 from app.scientific.primitives import canonical_channel_key
 from app.services.recordings.physiological_channel_identity import (
     UNCONFIRMED_IDENTITY,
@@ -27,23 +31,19 @@ _NON_EEG_AUX_RE = re.compile(
 @lru_cache(maxsize=1)
 def _standard_eeg_sites() -> frozenset[str]:
     """Recognize standard 10-20 and high-density sites without fitting a scalp projection."""
-    from mne.channels import make_standard_montage
-    return frozenset(name.upper() for name in make_standard_montage("standard_1005").ch_names) | {"CB1", "CB2"}
+    return standard_eeg_sites()
 
 
 def _is_standard_eeg_label(label: str) -> bool:
-    left, sep, right = canonical_channel_key(label).partition("-")
-    sites = _standard_eeg_sites()
-    return left.strip() in sites and (not sep or right.strip() in sites)
+    parsed = parse_signal_label(label, native_type="eeg", unit="uV")
+    return parsed.structure in {"unipolar", "bipolar"} and parsed.physiological_type == "eeg"
 
 
 def imported_eeg_kind(raw: str, label: str) -> int:
-    """Single input vs electrode pair. This never establishes a shared reference."""
-    for name in (raw, label):
-        left, sep, right = name.upper().strip().partition("-")
-        if (sep and left.split() and left.split()[-1] in _standard_eeg_sites()
-                and right.strip() in _standard_eeg_sites() and right.strip() not in {"A1", "A2", "M1", "M2"}):
-            return 2
+    """Single input (1) vs electrode pair (2). This never establishes a shared reference."""
+    parsed = parse_signal_label(raw, edited_electrode=label, native_type="eeg", unit="uV")
+    if parsed.structure == "bipolar":
+        return 2
     return 1
 
 
@@ -63,7 +63,10 @@ def edf_auxiliary_type(label: str, native_type: str) -> str:
         return "emg"
     if _NON_EEG_AUX_RE.match(cleaned) or _NON_EEG_AUX_RE.match(canonical_channel_key(cleaned)):
         return "unconfirmed"
-    if native_type == "eeg" and _is_standard_eeg_label(cleaned):
+    parsed = parse_signal_label(cleaned, native_type=native_type, unit="uV")
+    if parsed.physiological_type in {"eog", "dedicated_eog", "ecg", "emg"}:
+        return parsed.physiological_type
+    if native_type == "eeg" and parsed.structure in {"unipolar", "bipolar"} and parsed.physiological_type == "eeg":
         return "eeg"
     return "unconfirmed"
 
@@ -124,7 +127,8 @@ def resolve_edf_roles(
     raw_labels = tuple(recording.raw_channel_labels or recording.channels)
     raw_types = tuple(recording.channel_types) if len(recording.channel_types) == len(raw_labels) else ("eeg",) * len(raw_labels)
     raw_units = tuple(recording.channel_units) if len(recording.channel_units) == len(raw_labels) else ("uV",) * len(raw_labels)
-    if len({name.casefold() for name in raw_labels}) != len(raw_labels):
+    has_duplicate_raw_labels = len({name.casefold() for name in raw_labels}) != len(raw_labels)
+    if has_duplicate_raw_labels and any(col is None for col, _ in overrides.values()):
         raise ValueError("CHANNEL_IDENTITY_INVALID: 原始电压源通道名称重复")
 
     base_identities: list[tuple[PhysiologicalIdentity, str]] = []
@@ -176,15 +180,22 @@ def resolve_edf_roles(
         base_identities[item["SourceColumn"]] = (ident, "unconfirmed" if ident.primary_type == "unconfirmed" else "import_snapshot")
 
     valid_names = {label.casefold(): idx for idx, label in enumerate(raw_labels)}
-    for folded_name, (col, _) in overrides.items():
-        if folded_name not in valid_names or (col is not None and col != valid_names[folded_name]):
+    overrides_by_col: dict[int, PhysiologicalIdentity] = {}
+    for folded_name, (col, ident) in overrides.items():
+        if col is not None:
+            if not (0 <= col < len(raw_labels)) or raw_labels[col].casefold() != folded_name:
+                raise ValueError("CHANNEL_IDENTITY_INVALID: 已保存通道身份与源列不匹配")
+            overrides_by_col[col] = ident
+        elif folded_name not in valid_names:
             raise ValueError("CHANNEL_IDENTITY_INVALID: 已保存通道身份与源列不匹配")
+        else:
+            overrides_by_col[valid_names[folded_name]] = ident
 
     resolved: list[ResolvedChannelRole] = []
     for col, (label, unit, (base_id, base_src)) in enumerate(zip(raw_labels, raw_units, base_identities, strict=True)):
-        override = overrides.get(label.casefold())
-        if override is not None:
-            resolved.append(ResolvedChannelRole(f"column:{col}", col, label, unit, override[1], "user_confirmed"))
+        override_ident = overrides_by_col.get(col)
+        if override_ident is not None:
+            resolved.append(ResolvedChannelRole(f"column:{col}", col, label, unit, override_ident, "user_confirmed"))
         else:
             resolved.append(ResolvedChannelRole(f"column:{col}", col, label, unit, base_id, base_src))
     return tuple(resolved)

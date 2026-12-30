@@ -24,6 +24,56 @@ def _preview(raw=("EEG F3", "ECG", "EEG F4")):
         import_channel_column_mapping_json=mapping)
 
 
+def test_service_requires_current_receipt_for_original_and_derived_inputs(tmp_path):
+    from app.services.recordings.recordings import RecordingService
+    from app.services.recordings.recording_input_state import confirm_shared_reference, revoke_shared_reference
+    from app.api.recordings import _serialize
+    from app.persistence import connect_database
+    from app.persistence.repositories.recording import RecordingRepository
+
+    svc = RecordingService(tmp_path / "signals", tmp_path / "data.sqlite3")
+    with connect_database(svc.database_path) as db:
+        RecordingRepository.insert_with_metadata(db, _preview())
+    rec = svc.require_recording("sample")
+    candidate = rec.montage_catalogue[0]["id"]
+    with pytest.raises(ValueError):
+        svc.select_analysis_montage(rec, candidate)
+    state = confirm_shared_reference(svc, rec.id)
+    fresh = svc.require_recording(rec.id)
+    assert _serialize(fresh)["montage_catalogue"][0]["id"] == candidate
+    choices = state["montage_catalogue"] + [x for x in state["derived_options"] if x["available"]]
+    assert len(choices) >= 2
+    for item in choices:
+        selected = svc.select_analysis_montage(fresh, item["id"])
+        assert selected.channels == tuple(x["id"] for x in item["outputs"])
+    revoke_shared_reference(svc, rec.id, confirmation_id=state["confirmation"]["confirmation_id"])
+    for item in choices:
+        with pytest.raises(ValueError):
+            svc.select_analysis_montage(fresh, item["id"])
+    again = confirm_shared_reference(svc, rec.id)
+    assert again["confirmation"]["confirmation_id"] != state["confirmation"]["confirmation_id"]
+    with pytest.raises(ValueError):
+        svc.select_analysis_montage(fresh, choices[0]["id"])
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api.recording_input_selection import router
+    app = FastAPI()
+    app.include_router(router)
+    app.state.recording_service = svc
+    with TestClient(app) as client:
+        preview = client.get("/api/recordings/sample/input-state").json()
+        assert preview["active_confirmation"] is None
+        assert preview["montage_catalogue"][0]["id"] == candidate
+        assert not any(item["available"] for item in preview["derived_options"])
+        endpoint = "/api/recordings/sample/shared-reference/confirm"
+        assert client.delete(endpoint).status_code == 422
+        assert client.delete(endpoint, params={"confirmation_id": again["confirmation"]["confirmation_id"]}).is_success
+        confirmed = client.post(endpoint, json={"expected_source_sha256": rec.source_sha256}).json()
+        assert confirmed["montage_catalogue"][0]["id"] != candidate
+        assert confirmed["confirmation"]["confirmation_id"]
+
+
 def test_original_selection_is_explicit_bound_to_input_and_reversible():
     original = _preview()
     snapshot = json.loads(original.import_channel_configuration_snapshot_json)

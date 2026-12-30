@@ -54,10 +54,12 @@ def test_batch_preflight_distinguishes_missing_channel_and_short_recording(tmp_p
     short = _recording(recordings, "short.edf", '["F3"]', 5)
     project = _project_with_sessions(recordings, projects, [complete, missing, short])
 
-    batch = batches.create(BatchRunCreateRequest(project_id=project.project_id, recording_ids=[complete, missing, short],
+    batch = batches.create(BatchRunCreateRequest(project_id=project.project_id, recording_ids=[complete, missing, short, complete],
         config={"channels": ["F3"], "time": {"start_s": 0, "end_s": 10}}))
     queue.process_next()
-    outcomes = {item.recording_id: item.outcome for item in batches.items(batch.batch_run_id)}
+    items = batches.items(batch.batch_run_id)
+    assert len(items) == 3
+    outcomes = {item.recording_id: item.outcome for item in items}
 
     assert outcomes[complete] == "completed"
     assert outcomes[missing] == "missing_channel"
@@ -65,7 +67,7 @@ def test_batch_preflight_distinguishes_missing_channel_and_short_recording(tmp_p
 
 
 def test_batch_requires_project_recording_and_can_cancel_child(tmp_path: Path):
-    recordings, projects, _queue, batches = _service(tmp_path)
+    recordings, projects, queue, batches = _service(tmp_path)
     included = _recording(recordings, "included.edf", '["F3"]', 10)
     outside = _recording(recordings, "outside.edf", '["F3"]', 10)
     project = _project_with_sessions(recordings, projects, [included])
@@ -78,6 +80,14 @@ def test_batch_requires_project_recording_and_can_cancel_child(tmp_path: Path):
         config={"channels": ["F3"], "time": {"start_s": 0, "end_s": 10}}, idempotency_key="batch-key")).batch_run_id == batch.batch_run_id
     assert batches.cancel(batch.batch_run_id).status == "cancelled"
     assert batches.items(batch.batch_run_id)[0].outcome == "cancelled"
+    cancelled = batches.items(batch.batch_run_id)[0].run_id
+    batches.retry(batch.batch_run_id)
+    completed = queue.process_next()
+    assert completed.parent_run_id == cancelled
+    assert completed.status == RunStatus.COMPLETED
+    batches.retry(batch.batch_run_id)
+    assert [item.run_id for item in batches.items(batch.batch_run_id)] == [completed.run_id]
+    assert queue.process_next() is None
 
 
 def test_research_quality_and_multi_window_stats_boundaries():
@@ -96,6 +106,9 @@ def test_research_quality_and_multi_window_stats_boundaries():
     s = summarize_condition_windows([1.0, 3.0, 5.0, None], [10.0, 10.0, 10.0, 0.0])
     assert (s.n_valid, s.n_excluded, s.mean, s.median, s.sample_std) == (3, 1, 3.0, 3.0, 2.0)
     assert compare_condition_summaries(s, s, metric_name="microstate_label", unit="label").status == "blocked"
+    overlapping = summarize_condition_windows([1., 2.], [10., 10.], intervals_s=[(0., 10.), (5., 15.)])
+    delta = compare_condition_summaries(overlapping, s, metric_name="psd", unit="uV^2/Hz")
+    assert overlapping.trend_only and delta.status == "blocked" and delta.n_pairs == 0
 
 
 def test_quality_spectrum_does_not_bridge_gaps_or_mix_display_windows():

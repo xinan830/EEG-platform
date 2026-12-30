@@ -45,7 +45,11 @@ def _custom_montage(value: str | None) -> list[dict[str, object]] | None:
 def _serialize(recording: RecordingSummary) -> dict:
     data = {field.name: getattr(recording, field.name) for field in fields(RecordingSummary)}
     data["channels"] = list(recording.channels)
-    data["montage_catalogue"] = list(recording.montage_catalogue)
+    if any(m.get("id", "").startswith("input-") for m in recording.montage_catalogue):
+        from app.services.recordings.imported_analysis_signals import imported_montage_catalogue
+        data["montage_catalogue"] = list(imported_montage_catalogue(recording))
+    else:
+        data["montage_catalogue"] = list(recording.montage_catalogue)
     return data
 
 
@@ -78,6 +82,7 @@ async def import_recording(
     channel_configuration_snapshot_json: str | None = Form(None),
     export_channel_identity_json: str | None = Form(None),
     physical_range_overrides_json: str | None = Form(None),
+    conversion_provenance_json: str | None = Form(None),
 ) -> dict:
     staged = None
     try:
@@ -85,7 +90,7 @@ async def import_recording(
         staged = await stage_upload(request, file, importer)
         recording = await publish_upload(request, lambda check: importer.publish_standalone(
             staged, check, channel_configuration_snapshot_json, export_channel_identity_json,
-            physical_range_overrides_json,
+            physical_range_overrides_json, conversion_provenance_json,
         ))
     except RecordingImportError as exc:
         return error_response(request, exc.status_code, exc.code, str(exc), exc.details)

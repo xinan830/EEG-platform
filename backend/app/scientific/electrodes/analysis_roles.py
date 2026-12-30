@@ -76,6 +76,7 @@ def resolve_electrode_roles(
     if len(by_name) != len(formula_rows):
         raise ValueError("ELECTRODE_FORMULAS_INVALID: duplicate formula names")
     groups: dict[str, dict[str, str]] = {}
+    duplicate_roles: dict[str, set[str]] = {}
     hardware_key = json.dumps(hardware_reference, sort_keys=True, ensure_ascii=False)
     for channel in available:
         if formula_rows:
@@ -99,11 +100,23 @@ def resolve_electrode_roles(
             role, suffix = canonical_electrode_role(channel)
             key = f"label-only:{suffix}:reference-unverified"
         if role:
-            groups.setdefault(key, {}).setdefault(role, channel)
+            group = groups.setdefault(key, {})
+            if role in group and group[role] != channel:
+                duplicate_roles.setdefault(key, set()).add(role)
+            else:
+                group[role] = channel
 
     # First search every group for a physical solution, then consider virtual Oz.
+    conflicting_required: set[str] = set()
     for virtual in (False, True):
         for key, group in groups.items():
+            dups = duplicate_roles.get(key, set())
+            needed_roles = set(requested)
+            if virtual and "Oz" in needed_roles and "Oz" not in group and {"O1", "O2"} <= group.keys():
+                needed_roles = (needed_roles - {"Oz"}) | {"O1", "O2"}
+            if dups & needed_roles:
+                conflicting_required.update(dups & needed_roles)
+                continue
             derived = None
             resolved = dict(group)
             if virtual and "Oz" in requested and "Oz" not in resolved and {"O1", "O2"} <= group.keys():
@@ -118,4 +131,8 @@ def resolve_electrode_roles(
             ))
             return ElectrodeRolePlan(requested, channels, sources, key,
                                      "formula_verified" if formula_rows else "label_only", derived)
+    if conflicting_required:
+        raise ValueError(
+            f"ELECTRODE_ROLE_DUPLICATE: 必需电极角色存在重复映射（{', '.join(sorted(conflicting_required))}）"
+        )
     raise ValueError(f"ELECTRODE_ROLES_UNAVAILABLE: no verified same-reference group for {requested}")

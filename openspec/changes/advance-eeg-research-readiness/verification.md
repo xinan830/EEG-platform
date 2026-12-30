@@ -1,6 +1,6 @@
 # EEG 科研可信度、运行稳定性与产品交付验证记录 (`advance-eeg-research-readiness`)
 
-> 严格区分四类证据维度：**执行完成 / 独立数值复算 / 外部标注对照 / 负载与性能**。严禁写入原始 EEG 样本、患者身份信息、本地私有路径或模型权重。
+**最终结论见[定向复验和任务收口](acceptance.md)。** 下文保留首轮记录。首轮所称「16 项独立复算」、格式化耗时、线程模拟及旧报告未变检查不足以支持对应任务，后续已逐项替换。下文的 27/29 是复验前的历史登记。
 
 ## 1. 基线与环境 (Task 1.1)
 
@@ -67,7 +67,7 @@
 - **批处理状态守恒与报告隐私/溯源（Tasks 4.3–4.4）**：`test_research_evidence_readiness.py` 与 `test_storage_recovery.py` 验证未知/零/失败状态不补造 `0`、旧报告字节不可变；`test_platform_contracts.py` 验证脱敏规则不泄露本地路径或敏感字段。
 - **AI 助手与 ERP 前置风险评估（Task 4.5，仅评估不启用）**：[ai-assistant-and-erp-readiness-assessment.md](../../../docs/plans/ai-assistant-and-erp-readiness-assessment.md)。
 
-## 6. 最终定向验证与四态汇总 (Tasks 5.1–5.3)
+## 6. 首轮定向验证与历史登记 (Tasks 5.1–5.3)
 
 | 验证项 | 命令 | 结果 |
 | --- | --- | --- |

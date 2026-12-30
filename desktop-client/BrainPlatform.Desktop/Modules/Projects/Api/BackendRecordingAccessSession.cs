@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
 using System.Text.Json.Serialization;
 using BrainPlatform.Desktop.Modules.Acquisition.Contracts;
 using BrainPlatform.Desktop.Modules.Channels.Domain;
@@ -8,6 +9,15 @@ using BrainPlatform.Desktop.Modules.Recordings.Access;
 using BrainPlatform.Desktop.Modules.Review.Playback;
 
 namespace BrainPlatform.Desktop.Modules.Projects.Api;
+
+internal sealed record RecordingInputState(
+    [property: JsonPropertyName("selection_revision")] long Revision,
+    [property: JsonPropertyName("role_fingerprint")] string? RoleFingerprint,
+    [property: JsonPropertyName("confirmation")] ReferenceReceipt? Confirmation,
+    [property: JsonPropertyName("montage_catalogue")] HistoricalMontageDescriptor[] Catalogue,
+    [property: JsonPropertyName("derived_options")] HistoricalMontageDescriptor[] Derived);
+
+internal sealed record ReferenceReceipt([property: JsonPropertyName("confirmation_id")] string Id);
 
 internal sealed class BackendRecordingAccessSession : IRecordingAccessSession
 {
@@ -43,9 +53,12 @@ internal sealed class BackendRecordingAccessSession : IRecordingAccessSession
             var configured = binding.Profile?.Channels.FirstOrDefault(channel =>
                 binding.NativeIndexes.TryGetValue(index, out var nativeIndex) && channel.NativeChannelIndex == nativeIndex);
             var isEeg = string.Equals(recording.ChannelTypes.ElementAtOrDefault(index), "eeg", StringComparison.OrdinalIgnoreCase);
+            var inferredKind = isEeg
+                ? (IsBipolarPairLabel(name) ? AcquisitionChannelKind.Bipolar : AcquisitionChannelKind.Reference)
+                : AcquisitionChannelKind.Unknown;
             return new AcquisitionChannel(index, configured?.NativeChannelIndex ?? index,
                 string.IsNullOrWhiteSpace(configured?.ElectrodeLabel) ? name : configured.ElectrodeLabel.Trim(),
-                configured?.ExpectedKind ?? (isEeg ? AcquisitionChannelKind.Bipolar : AcquisitionChannelKind.Unknown),
+                configured?.ExpectedKind ?? inferredKind,
                 "V");
         }).ToArray();
         if (binding.Profile is not null && (binding.Profile.ImportReview is null || binding.NativeIndexes.Count > 0) &&
@@ -63,6 +76,17 @@ internal sealed class BackendRecordingAccessSession : IRecordingAccessSession
 
     public LocalRawRecordingManifest Manifest { get; }
     public double DurationSeconds { get; }
+
+    private static bool IsBipolarPairLabel(string label)
+    {
+        var cleaned = label.Trim();
+        if (cleaned.StartsWith("EEG ", StringComparison.OrdinalIgnoreCase)) cleaned = cleaned[4..].Trim();
+        else if (cleaned.StartsWith("E ", StringComparison.OrdinalIgnoreCase)) cleaned = cleaned[2..].Trim();
+        var dash = cleaned.IndexOf('-');
+        if (dash <= 0 || dash >= cleaned.Length - 1) return false;
+        var right = cleaned[(dash + 1)..].Trim().ToUpperInvariant();
+        return right is not ("REF" or "AVG" or "CAR" or "LE" or "A1" or "A2" or "M1" or "M2" or "GND" or "GROUND");
+    }
     public RecordingAccessMetadata Metadata { get; }
     public long FirstSampleCounter => 0;
     public long LastSampleCounter => sampleCount - 1L;
@@ -109,7 +133,36 @@ internal sealed class BackendRecordingAccessSession : IRecordingAccessSession
     }
 
     public long GetContiguousSegmentOrigin(long sampleCounter) => 0;
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    private readonly SemaphoreSlim referenceGate = new(1);
+    private string? confirmation;
+    private bool closed;
+
+    internal async Task<RecordingInputState> ChangeReferenceAsync(bool enable)
+    {
+        await referenceGate.WaitAsync();
+        try
+        {
+            if (closed && enable) throw new ObjectDisposedException(nameof(BackendRecordingAccessSession));
+            if (client is not HttpResearchProjectClient api || enable == (confirmation != null))
+                throw new InvalidOperationException("无法更改参考，请重新打开录音。");
+            var state = await api.ChangeReferenceAsync(Manifest.SessionId.ToString("N"), Metadata.Revision, confirmation);
+            confirmation = enable ? state.Confirmation?.Id ?? throw new InvalidOperationException("缺少确认凭据。") : null;
+            return state;
+        }
+        finally { referenceGate.Release(); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        closed = true;
+        await referenceGate.WaitAsync();
+        referenceGate.Release();
+        if (confirmation != null)
+        {
+            try { await ChangeReferenceAsync(false); }
+            catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("撤销参考失败 {0}", ex.GetType().Name); }
+        }
+    }
 
     private void ValidateBlock(BackendRawSampleRange block, long start, long end)
     {

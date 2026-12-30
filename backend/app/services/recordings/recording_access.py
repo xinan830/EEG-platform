@@ -236,7 +236,10 @@ class RecordingAccessSession:
 
 
 class RecordingAccessService:
-    def __init__(self, storage_dir: Path, wpf_facts: WpfRecordingFactsCache, montage_snapshots: Any):
+    def __init__(self, storage_dir: Path, wpf_facts: WpfRecordingFactsCache, montage_snapshots: Any,
+                 resolve_imported=None, selection_revision=None):
+        self._selection_revision = selection_revision
+        self._resolve_imported = resolve_imported
         self._storage_dir = Path(storage_dir)
         self._wpf_facts = wpf_facts
         self._montage_snapshots = montage_snapshots
@@ -358,14 +361,13 @@ class RecordingAccessService:
                 channel_names = tuple(recording.raw_channel_labels)
             applied_bad = bad_channel_spec.normalized() if bad_channel_spec is not None else BadChannelSpec()
             if active_montage_id:
-                if not recording.import_montage_configuration_snapshot_json and not any(
-                        entry["id"] == active_montage_id for entry in recording.montage_catalogue):
+                if not recording.import_montage_configuration_snapshot_json and not self._resolve_imported:
                     raise RecordingAccessError("ANALYSIS_MONTAGE_UNSUPPORTED", "该记录没有可验证的导联快照。")
                 from app.services.recordings.acquisition_analysis_signals import AcquisitionMontageSampleReader
                 from app.services.recordings.bad_channel_reader import apply_bad_channels_to_montage_reader
                 from app.services.recordings.imported_analysis_signals import imported_source_channel_labels, read_imported_acquisition_signal_view
-                reader.names = imported_source_channel_labels(recording)
-                view = read_imported_acquisition_signal_view(recording, active_montage_id)
+                reader.names = imported_source_channel_labels(recording) if recording.import_channel_column_mapping_json else source_channel_names
+                view = (self._resolve_imported or read_imported_acquisition_signal_view)(recording, active_montage_id)
                 from app.services.recordings.recording_reference_sources import isolate_reference_sources
                 reader, view, applied_bad = isolate_reference_sources(reader, artifact_reference_channels,
                     source_names=source_channel_names, view=view, bad_spec=applied_bad)
@@ -395,9 +397,16 @@ class RecordingAccessService:
             if calibration_sha256:
                 signal_view_sha256 = f"{signal_view_sha256 or ''}:calibration:{calibration_sha256}"
             identity = RecordingSourceIdentity(recording.id, source_sha256, recording.import_version, signal_view_sha256)
+            revision = view.provenance.get("selection_revision") if active_montage_id else None
+
+            def validate_source():
+                _ensure_file_signature(path, signature)
+                if revision is not None and self._selection_revision(recording.id) != revision:
+                    raise RecordingAccessError("ANALYSIS_MONTAGE_STALE", "参考确认已变化，请重新选择导联。")
+
             session = RecordingAccessSession(
                 identity, reader, sfreq, sample_count, channel_names, events,
-                lambda: _ensure_file_signature(path, signature), serialize_reads=True, applied_bad_channel_spec=applied_bad,
+                validate_source, serialize_reads=True, applied_bad_channel_spec=applied_bad,
             )
             session.rejected_annotations = rejected
         except BaseException:

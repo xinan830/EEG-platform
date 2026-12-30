@@ -167,11 +167,18 @@ class SleepStagingService:
         classifier_sha = None
         if self._engine_runner is None:
             _, _, classifier_sha = resolve_packaged_classifier(eog_cand is not None, emg_cand is not None)
+        formulas_digest = repr(tuple(
+            (str(f.get("name", "")), str(f.get("positive", "")), str(f.get("negative_kind", "")), tuple(f.get("negative_labels") or ()))
+            for f in (provenance.get("formulas") or ())
+            if isinstance(f, dict)
+        ))
         cache_key = (
             classifier_sha,
             recording.id, target.source_sha256, role_fp, effective_montage or "",
             target.import_version, target.import_physical_range_overrides_json,
             provenance.get("montage_fingerprint"),
+            provenance.get("snapshot_sha256"),
+            formulas_digest,
             eeg_cand.name, eog_cand.source_key if eog_cand else "none",
             emg_cand.source_key if emg_cand else "none", SLEEP_STAGING_ALGORITHM_VERSION,
         )

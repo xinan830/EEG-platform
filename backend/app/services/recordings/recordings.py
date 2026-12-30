@@ -33,9 +33,12 @@ class RecordingService:
         self._analysis_provenance_lock = threading.RLock()
         self._analysis_provenance_cache: OrderedDict[tuple, dict] = OrderedDict()
         from app.services.recordings.analysis_montage_snapshots import AnalysisMontageSnapshots
+        from app.services.recordings.shared_reference_sessions import SharedReferenceSessionStore
         self._analysis_montage_snapshots = AnalysisMontageSnapshots(self.database_path)
+        self._shared_reference_sessions = SharedReferenceSessionStore()
         self._recording_access = RecordingAccessService(self.storage_dir, self._wpf_recording_facts,
-                                                        self._analysis_montage_snapshots)
+                                                        self._analysis_montage_snapshots, self._resolve_imported,
+                                                        self._shared_reference_sessions.selection_revision)
         self._delete_listeners: list[Callable[[str], None]] = []
         ensure_storage_directories()
         self._initialize_database()
@@ -198,7 +201,21 @@ class RecordingService:
                 "montage_catalogue": catalogue,
             })
         from app.services.recordings.imported_analysis_signals import enrich_imported_recording_summary
-        return enrich_imported_recording_summary(summary)
+        recording = enrich_imported_recording_summary(summary)
+        if recording.extension in {".edf", ".bdf"} and not recording.import_montage_configuration_snapshot_json:
+            from app.services.recordings.recording_input_state import assemble_input_state
+            from dataclasses import replace
+            state = assemble_input_state(self, recording)
+            return replace(recording, montage_catalogue=tuple(state["montage_catalogue"]) +
+                           tuple(x for x in state["derived_options"] if x["available"]))
+        return recording
+
+    def _resolve_imported(self, recording, montage_id):
+        from app.services.recordings.imported_analysis_signals import read_imported_acquisition_signal_view
+        if recording.import_montage_configuration_snapshot_json:
+            return read_imported_acquisition_signal_view(recording, montage_id)
+        from app.services.recordings.recording_input_state import resolve_input_view
+        return resolve_input_view(self, recording, montage_id)
 
 
     def open_access_session(
@@ -216,7 +233,14 @@ class RecordingService:
             scientific_channels=scientific_channels,
         )
 
-    def select_analysis_montage(self, recording: RecordingSummary, montage_id: str) -> RecordingSummary:
+    def select_analysis_montage(
+        self,
+        recording: RecordingSummary,
+        montage_id: str,
+        *,
+        confirmation_id: str | None = None,
+        selection_revision: int | None = None,
+    ) -> RecordingSummary:
         """Validate a registered montage snapshot and bind its output channels."""
         if recording.stored_name.startswith("wpf-montage:"):
             directory = recording.stored_name.removeprefix("wpf-montage:")
@@ -224,8 +248,15 @@ class RecordingService:
         elif recording.import_montage_configuration_snapshot_json or (
             montage_id and any(entry["id"] == montage_id for entry in recording.montage_catalogue)
         ):
-            from app.services.recordings.imported_analysis_signals import read_imported_acquisition_signal_view
-            view = read_imported_acquisition_signal_view(recording, montage_id)
+            view = self._resolve_imported(recording, montage_id)
+            if confirmation_id is not None or selection_revision is not None:
+                from app.services.recordings.recording_channel_roles import role_fingerprint
+                self._shared_reference_sessions.verify(
+                    recording,
+                    role_fingerprint=role_fingerprint(self.storage_dir, recording),
+                    confirmation_id=confirmation_id,
+                    expected_selection_revision=selection_revision,
+                )
         else:
             raise ValueError("ANALYSIS_MONTAGE_UNSUPPORTED: 该记录没有可验证的导联快照")
         return RecordingSummary(**{
@@ -291,10 +322,7 @@ class RecordingService:
                 recording.id, recording.stored_name.removeprefix("wpf-montage:"), recording.selected_montage_id,
             ).provenance
         if recording.selected_montage_id:
-            from app.services.recordings.imported_analysis_signals import read_imported_acquisition_signal_view
-            return read_imported_acquisition_signal_view(
-                recording, recording.selected_montage_id,
-            ).provenance
+            return self._resolve_imported(recording, recording.selected_montage_id).provenance
         return {"signal_mode": "raw", "analysis_reference": "original_recording_no_software_rereference"}
 
     def _set_metadata(
@@ -317,10 +345,13 @@ class RecordingService:
 
     def _delete_recording(self, recording: RecordingSummary) -> None:
         from app.services.recordings.recording_channel_roles import identity_path
+        from app.services.recordings.channel_presentation import presentation_path
+        self._shared_reference_sessions.clear_recording(recording.id)
         self.invalidate_recording(recording.id)
         (self.storage_dir / recording.stored_name).unlink(missing_ok=True)
         self._catalog.delete(recording.id)
         identity_path(self.storage_dir, recording).unlink(missing_ok=True)
+        presentation_path(self.storage_dir, recording.id).unlink(missing_ok=True)
 
     def delete_import_if_unreferenced(self, recording_id: str) -> bool:
         """Delete an imported EDF/BDF blob only after its project and analysis references are gone."""

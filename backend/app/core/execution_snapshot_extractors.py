@@ -75,11 +75,15 @@ def normalize_reference_label(raw_ref: Any) -> tuple[str, str | None]:
         str(item.get("negative_kind") or "").strip().lower()
         for item in formula_list
     }
-    mid_low = (montage_id or "").lower()
-    if "originalhardwarereference" in neg_kinds or "ref" in mid_low:
+    snapshot_source = str(montage_obj.get("snapshot_source") or parsed.get("snapshot_source") or "").strip().lower()
+    if snapshot_source == "import_user_confirmation" or (montage_id and montage_id.startswith("confirm-common-")):
+        return "原始导联（用户确认共同参考）", montage_id
+    if "originalhardwarereference" in neg_kinds:
         return "原始硬件参考 (REF)", montage_id
-    if "mean" in neg_kinds or "commonaverage" in neg_kinds or "average" in neg_kinds or "avg" in mid_low or "car" in mid_low:
+    if "mean" in neg_kinds or "commonaverage" in neg_kinds or "average" in neg_kinds:
         return "平均参考 (AVG)", montage_id
+    if "specifiedpair" in neg_kinds:
+        return "双耳参考 (M1/M2)", montage_id
     if "channel" in neg_kinds:
         all_negs: set[str] = set()
         for item in formula_list:
@@ -96,9 +100,9 @@ def normalize_reference_label(raw_ref: Any) -> tuple[str, str | None]:
         if upper_negs and upper_negs.issubset({"M1", "M2", "A1", "A2"}):
             return "双耳参考 (M1/M2)", montage_id
         return "双极导联", montage_id
-    if "bipolar" in neg_kinds or "bipolar" in mid_low:
+    if "bipolar" in neg_kinds:
         return "双极导联", montage_id
-    if "linkedears" in neg_kinds or "m1m2" in mid_low:
+    if "linkedears" in neg_kinds:
         return "双耳参考 (M1/M2)", montage_id
     if montage_id and re.fullmatch(r"analysis-montage-[0-9a-f]{16,}", montage_id, re.IGNORECASE):
         return "自定义分析导联", montage_id

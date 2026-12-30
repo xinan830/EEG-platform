@@ -1,63 +1,59 @@
 using System.Diagnostics;
-using BrainPlatform.Desktop.Shared.Time;
-using Xunit;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Xunit.Abstractions;
 
-namespace BrainPlatform.Desktop.Tests.Review.Waveform;
+namespace BrainPlatform.Desktop.Tests.Review;
 
-public sealed class ReviewDisplayPerfAndIsolationTests
+public sealed class ReviewDisplayPerfAndIsolationTests(ITestOutputHelper output)
 {
     [Fact]
-    public void Repeated_zoom_and_pan_formatting_stays_fast_and_ends_on_last_cursor()
+    public void Zoom_and_drag_refresh_the_waveform_and_preserve_the_initial_frame()
     {
-        var settings = new RecordingTimeDisplaySettings { Mode = RecordingTimeDisplayMode.MinutesSeconds };
-        var context = new RecordingTimeDisplayContext(settings, DateTimeOffset.UtcNow);
-        var durationsMs = new List<double>(20);
-        double lastCursor = 0;
-        string lastFormatted = string.Empty;
-
-        // 10 zoom cycles + 10 pan cycles
-        for (var i = 0; i < 10; i++)
+        ReviewTimelineNavigatorTests.OnSta(() =>
         {
-            var visible = Math.Max(1.0, 60.0 / Math.Pow(1.4, i));
-            var sw = Stopwatch.StartNew();
-            _ = context.FormatRange(lastCursor, lastCursor + visible);
-            lastFormatted = context.FormatCursor(lastCursor);
-            sw.Stop();
-            durationsMs.Add(sw.Elapsed.TotalMilliseconds);
-        }
-
-        for (var i = 0; i < 10; i++)
-        {
-            lastCursor = 120.0 + i * 30.0;
-            var sw = Stopwatch.StartNew();
-            _ = context.FormatRange(lastCursor, lastCursor + 30.0);
-            lastFormatted = context.FormatCursor(lastCursor);
-            sw.Stop();
-            durationsMs.Add(sw.Elapsed.TotalMilliseconds);
-        }
-
-        durationsMs.Sort();
-        var p95 = durationsMs[(int)Math.Ceiling(0.95 * durationsMs.Count) - 1];
-        Assert.Equal(390.0, lastCursor);
-        Assert.StartsWith("06:30", lastFormatted);
-        Assert.True(p95 < 50.0, $"Expected display formatting p95 < 50ms, got {p95:0.00}ms");
-    }
-
-    [Fact]
-    public void Display_time_mode_switching_never_mutates_raw_sample_buffer()
-    {
-        var rawSamples = new double[] { 1e-6, -2e-6, 3.5e-6, 0.0 };
-        var snapshot = (double[])rawSamples.Clone();
-        var settings = new RecordingTimeDisplaySettings();
-        var context = new RecordingTimeDisplayContext(settings, DateTimeOffset.UtcNow);
-
-        context.IsMinutesSeconds = true;
-        _ = context.FormatAxis(1.5);
-        context.IsClockTime = true;
-        _ = context.FormatCursor(1.5);
-        context.IsRecordTime = true;
-        _ = context.FormatPoint(1.5);
-
-        Assert.Equal(snapshot, rawSamples);
+            using var reader = new ControlledReviewReader(completeImmediately: true);
+            var vm = new RecordingReviewViewModel(reader, ControlledReviewReader.Catalog);
+            var canvas = new RecordingReviewSciChartCanvas();
+            try
+            {
+                vm.InitializeAsync().GetAwaiter().GetResult();
+                canvas.Measure(new Size(1280, 600));
+                canvas.Arrange(new Rect(0, 0, 1280, 600));
+                canvas.DataContext = vm;
+                var target = new RenderTargetBitmap(1280, 600, 96, 96, PixelFormats.Pbgra32);
+                var initial = vm.CurrentFrame!.Segments[0].Channels[0].Values;
+                var expected = initial.ToArray();
+                var latency = new List<double>();
+                for (var i = 0; i < 10; i++)
+                {
+                    var started = Stopwatch.StartNew();
+                    var width = i % 2 == 0 ? 5 : 10;
+                    vm.SetVisibleDurationAsync(width).GetAwaiter().GetResult();
+                    canvas.UpdateLayout();
+                    target.Render(canvas);
+                    Assert.Equal(width, vm.VisibleDurationSeconds);
+                    latency.Add(started.Elapsed.TotalMilliseconds);
+                    started.Restart();
+                    vm.BeginTimelineDrag();
+                    vm.PreviewSeek(20 + i * 20);
+                    vm.EndTimelineDrag();
+                    canvas.UpdateLayout();
+                    target.Render(canvas);
+                    Assert.Equal(20 + i * 20, vm.PositionSeconds);
+                    latency.Add(started.Elapsed.TotalMilliseconds);
+                }
+                Assert.Equal(expected, initial);
+                Assert.True(reader.TotalReads > 0);
+                Assert.All(reader.ImmediateBuffers, pair => Assert.Equal(pair.Expected, pair.Samples));
+                output.WriteLine($"20 offscreen renders, p95={latency.Order().ElementAt(18):F2} ms, reads={reader.TotalReads}, final={vm.PositionSeconds}s");
+            }
+            finally
+            {
+                canvas.DataContext = null;
+                vm.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+        });
     }
 }

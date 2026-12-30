@@ -25,6 +25,7 @@ class WpfChannel:
     label: str
     kind: str
     unit: str
+    native_channel_index: int | None = None
 
 
 @dataclass(frozen=True)
@@ -69,12 +70,15 @@ def inspect_wpf_recording(source_directory: str | Path, check_cancelled: Callabl
         raw_index = item["StreamIndex"] if "StreamIndex" in item else item.get("stream_index")
         if type(raw_index) is not int:
             raise WpfRecordingError("WPF_RECORDING_MANIFEST_INVALID", "WPF 通道索引必须是整数。")
+        raw_native = item["NativeChannelIndex"] if "NativeChannelIndex" in item else item.get("native_channel_index")
+        native_index = raw_native if type(raw_native) is int else None
         try:
             channels.append(WpfChannel(
                 raw_index,
                 str(item.get("Label", item.get("label")) or ""),
                 str(item.get("Kind", item.get("kind"))),
                 str(item.get("Unit", item.get("unit")) or ""),
+                native_index,
             ))
         except (TypeError, ValueError) as exc:
             raise WpfRecordingError("WPF_RECORDING_MANIFEST_INVALID", "WPF 通道表包含无效字段。") from exc

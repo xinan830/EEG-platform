@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.recordings import router as recordings_router
+from app.api.recording_input_selection import router as recording_input_selection_router
 from app.api.preprocessing import router as preprocessing_router
 from app.api.recording_signal_preview import router as signal_preview_router
 from app.api.recording_signal_export import router as signal_export_router
@@ -317,6 +318,7 @@ app.state.cache_maintenance_service = CacheMaintenanceService(
     export_gate=app.state.recording_signal_exporter.gate,
 )
 app.include_router(recordings_router)
+app.include_router(recording_input_selection_router)
 app.include_router(preprocessing_router)
 app.include_router(signal_preview_router)
 app.include_router(signal_export_router)

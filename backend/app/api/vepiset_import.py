@@ -1,4 +1,6 @@
+import json
 import logging
+import threading
 from typing import Literal
 
 from fastapi import APIRouter, Request
@@ -22,15 +24,31 @@ router = APIRouter()
 async def prepare_mat(request: Request, unit: Literal["V", "mV", "uV"]):
     request_id = getattr(request.state, "request_id", None)
     export, source = create_temp_export()
+    cancelled = threading.Event()
+
+    def _check_cancelled() -> None:
+        if cancelled.is_set():
+            raise VepisetImportError("MAT 转换已取消。")
+
     try:
         with source.open("wb") as stream:
             async for chunk in request.stream():
+                if await request.is_disconnected():
+                    cancelled.set()
+                    export.cleanup()
+                    return error_response(request, 499, "VEPISET_MAT_CANCELLED", "客户端已断开，MAT 转换已取消。")
                 append_mat_chunk(stream, chunk)
-        await run_in_threadpool(convert_vepiset_safe, source, export.output_path, unit)
+        if await request.is_disconnected():
+            cancelled.set()
+            export.cleanup()
+            return error_response(request, 499, "VEPISET_MAT_CANCELLED", "客户端已断开，MAT 转换已取消。")
+        provenance = await run_in_threadpool(convert_vepiset_safe, source, export.output_path, unit, _check_cancelled)
         logger.info("vepiset_mat_converted request_id=%s unit=%s", request_id, unit)
+        headers = {"X-Conversion-Provenance": json.dumps(provenance, ensure_ascii=True, separators=(",", ":"))}
         return FileResponse(
             export.output_path,
             media_type="application/octet-stream",
+            headers=headers,
             background=BackgroundTask(export.cleanup),
         )
     except VepisetImportError as exc:
@@ -38,5 +56,6 @@ async def prepare_mat(request: Request, unit: Literal["V", "mV", "uV"]):
         logger.warning("vepiset_mat_rejected request_id=%s unit=%s error=%s", request_id, unit, exc)
         return error_response(request, 422, "VEPISET_MAT_INVALID", str(exc))
     except BaseException:
+        cancelled.set()
         export.cleanup()
         raise
