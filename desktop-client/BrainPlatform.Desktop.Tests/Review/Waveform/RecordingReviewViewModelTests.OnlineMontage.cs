@@ -1,7 +1,31 @@
+using BrainPlatform.Desktop.Modules.Algorithms.Contracts;
+
 namespace BrainPlatform.Desktop.Tests.Review;
 
 public sealed partial class RecordingReviewViewModelTests
 {
+    [Fact]
+    public async Task ImportedReferenceRequiresExplicitSelectionAndCanBeRevoked()
+    {
+        var manifest = Manifest(Configuration()) with { PayloadFormat = "edf-bdf" };
+        var catalog = new RecordingMontageCatalogResult(null, AcquisitionMontageStatus.MissingSnapshot,
+            new RawSignalViewDefinition(["F3", "F4"]), [], []);
+        var descriptor = new HistoricalMontageDescriptor("confirm-common-test", "1", "hash", "共同参考",
+            false, true, null, [], SnapshotSource: "import_user_confirmation");
+        var recording = new RegisteredRecording(manifest.SessionId.ToString("N"), "sample.edf", ".edf",
+            "", 500, 10, ["F3", "F4"], null, [descriptor]);
+        await using var vm = new RecordingReviewViewModel(new FakeReader(manifest), catalog,
+            registeredAnalysisRecording: recording);
+        Assert.True(vm.CanConfirmRawReference);
+        Assert.False(vm.CommonReferenceConfirmed);
+        vm.CommonReferenceConfirmed = true;
+        Assert.Equal(descriptor.Id, vm.WorkspaceMontageSelection.Capture().ConfirmedRawId);
+        Assert.Null(vm.CurrentViewingMontage);
+        vm.CommonReferenceConfirmed = false;
+        Assert.Null(vm.WorkspaceMontageSelection.Capture().ConfirmedRawId);
+        Assert.Equal(2, vm.WorkspaceMontageSelection.Revision);
+    }
+
     [Fact]
     public async Task OnlineProfileAutoSelectsAndSwitchesBackWithoutChangingAlgorithmSelection()
     {

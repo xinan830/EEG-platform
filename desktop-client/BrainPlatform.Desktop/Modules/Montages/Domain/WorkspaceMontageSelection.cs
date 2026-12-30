@@ -33,8 +33,12 @@ public sealed class WorkspaceMontageSelection<TMontage> where TMontage : class
 
     public WorkspaceMontageSelectionSnapshot<TMontage> Capture() => Volatile.Read(ref current);
 
-    public bool Select(TMontage? montage)
+    public bool Select(TMontage? montage) => SelectInput(montage, null);
+
+    internal bool SelectInput(TMontage? montage, string? confirmedRawId)
     {
+        if (confirmedRawId != null && (montage != null || AcquisitionMontage != null || availableMontages.Count != 0))
+            throw new InvalidOperationException("已有导联快照，不能覆盖其参考。");
         if (montage is not null && !ContainsReference(montage))
             throw new InvalidOperationException("所选导联与此录音的已验证导联目录不匹配。");
 
@@ -43,8 +47,9 @@ public sealed class WorkspaceMontageSelection<TMontage> where TMontage : class
         lock (gate)
         {
             previous = current;
-            if (ReferenceEquals(previous.SelectedMontage, montage)) return false;
-            selected = new WorkspaceMontageSelectionSnapshot<TMontage>(RecordingId, montage, previous.Revision + 1);
+            if (ReferenceEquals(previous.SelectedMontage, montage) && previous.ConfirmedRawId == confirmedRawId) return false;
+            selected = new WorkspaceMontageSelectionSnapshot<TMontage>(RecordingId, montage, previous.Revision + 1)
+                { ConfirmedRawId = confirmedRawId };
             Volatile.Write(ref current, selected);
         }
         SelectionChanged?.Invoke(this, new(previous, selected));
@@ -58,7 +63,10 @@ public sealed class WorkspaceMontageSelection<TMontage> where TMontage : class
 public sealed record WorkspaceMontageSelectionSnapshot<TMontage>(
     string RecordingId,
     TMontage? SelectedMontage,
-    long Revision);
+    long Revision)
+{
+    public string? ConfirmedRawId { get; init; }
+}
 
 public sealed class WorkspaceMontageSelectionChangedEventArgs<TMontage>(
     WorkspaceMontageSelectionSnapshot<TMontage> previous,

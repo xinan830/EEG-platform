@@ -221,7 +221,9 @@ class RecordingService:
         if recording.stored_name.startswith("wpf-montage:"):
             directory = recording.stored_name.removeprefix("wpf-montage:")
             view = self._analysis_montage_snapshots.resolve(recording.id, directory, montage_id)
-        elif recording.import_montage_configuration_snapshot_json:
+        elif recording.import_montage_configuration_snapshot_json or (
+            montage_id and any(entry["id"] == montage_id for entry in recording.montage_catalogue)
+        ):
             from app.services.recordings.imported_analysis_signals import read_imported_acquisition_signal_view
             view = read_imported_acquisition_signal_view(recording, montage_id)
         else:
@@ -288,7 +290,7 @@ class RecordingService:
             return self._analysis_montage_snapshots.resolve(
                 recording.id, recording.stored_name.removeprefix("wpf-montage:"), recording.selected_montage_id,
             ).provenance
-        if recording.import_montage_configuration_snapshot_json and recording.selected_montage_id:
+        if recording.selected_montage_id:
             from app.services.recordings.imported_analysis_signals import read_imported_acquisition_signal_view
             return read_imported_acquisition_signal_view(
                 recording, recording.selected_montage_id,

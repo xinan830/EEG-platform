@@ -42,7 +42,8 @@ public sealed record HistoricalMontageDescriptor(
     [property: JsonPropertyName("available")] bool Available,
     [property: JsonPropertyName("unavailable_reason")] string? UnavailableReason,
     [property: JsonPropertyName("outputs")] IReadOnlyList<HistoricalMontageOutput> Outputs,
-    [property: JsonPropertyName("source_profile_id")] string? SourceProfileId = null);
+    [property: JsonPropertyName("source_profile_id")] string? SourceProfileId = null,
+    [property: JsonPropertyName("snapshot_source")] string? SnapshotSource = null);
 
 /// <summary>Removes duplicate historical projections returned by older backends.</summary>
 public static class HistoricalMontageCatalogue

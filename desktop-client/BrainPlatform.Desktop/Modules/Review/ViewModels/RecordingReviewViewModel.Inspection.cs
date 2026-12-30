@@ -6,9 +6,10 @@ public sealed partial class RecordingReviewViewModel
 {
     internal ReviewCurrentSettingsContext CaptureCurrentSettingsContext(ReviewAnalysisCardViewModel slot)
     {
-        var selectedMontage = montageSelection.Capture().SelectedMontage;
+        var selection = montageSelection.Capture();
+        var selectedMontage = selection.SelectedMontage;
         var resolvedMontage = analysisRecording is not null
-            ? ResolveAnalysisMontage(analysisRecording, selectedMontage)
+            ? ResolveAnalysisMontage(analysisRecording, selection)
             : null;
         var montageId = resolvedMontage?.Id ?? selectedMontage?.Id ?? string.Empty;
         var refLabel = selectedMontage?.DisplayName ?? resolvedMontage?.Label ?? AcquisitionMontage?.DisplayName ?? "原始采集导联";

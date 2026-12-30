@@ -358,7 +358,8 @@ class RecordingAccessService:
                 channel_names = tuple(recording.raw_channel_labels)
             applied_bad = bad_channel_spec.normalized() if bad_channel_spec is not None else BadChannelSpec()
             if active_montage_id:
-                if not recording.import_montage_configuration_snapshot_json:
+                if not recording.import_montage_configuration_snapshot_json and not any(
+                        entry["id"] == active_montage_id for entry in recording.montage_catalogue):
                     raise RecordingAccessError("ANALYSIS_MONTAGE_UNSUPPORTED", "该记录没有可验证的导联快照。")
                 from app.services.recordings.acquisition_analysis_signals import AcquisitionMontageSampleReader
                 from app.services.recordings.bad_channel_reader import apply_bad_channels_to_montage_reader

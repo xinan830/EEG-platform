@@ -29,7 +29,7 @@ public sealed partial class RecordingReviewViewModel
                 SourceChannelCount,
                 SamplingRateHz,
                 DurationSeconds,
-                montageSelection.Capture().SelectedMontage?.DisplayName ?? AcquisitionMontage?.DisplayName ?? "原始采集导联",
+                montageSelection.Capture().SelectedMontage?.DisplayName ?? AcquisitionMontage?.DisplayName ?? RawInputLabel,
                 HighPassHz,
                 LowPassHz,
                 NotchHz),
@@ -92,7 +92,7 @@ public sealed partial class RecordingReviewViewModel
         }
 
         var selection = montageSelection.Capture();
-        var montage = ResolveAnalysisMontage(analysisRecording, selection.SelectedMontage);
+        var montage = ResolveAnalysisMontage(analysisRecording, selection);
         if (selection.SelectedMontage is not null && montage is null)
             throw new ReviewInputMappingException("montage_snapshot_unavailable",
                 "后端没有当前导联快照，科学对比不可用。", "montage");

@@ -37,6 +37,16 @@ def _is_standard_eeg_label(label: str) -> bool:
     return left.strip() in sites and (not sep or right.strip() in sites)
 
 
+def imported_eeg_kind(raw: str, label: str) -> int:
+    """Single input vs electrode pair. This never establishes a shared reference."""
+    for name in (raw, label):
+        left, sep, right = name.upper().strip().partition("-")
+        if (sep and left.split() and left.split()[-1] in _standard_eeg_sites()
+                and right.strip() in _standard_eeg_sites() and right.strip() not in {"A1", "A2", "M1", "M2"}):
+            return 2
+    return 1
+
+
 def edf_auxiliary_type(label: str, native_type: str) -> str:
     """Classify EDF/BDF physiological type from native header and standard label rules."""
     cleaned = str(label).strip()

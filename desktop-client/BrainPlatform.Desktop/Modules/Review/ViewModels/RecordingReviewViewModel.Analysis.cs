@@ -197,7 +197,7 @@ public sealed partial class RecordingReviewViewModel
                 token.ThrowIfCancellationRequested();
 
                 var selection = montageSelection.Capture();
-                var montage = ResolveAnalysisMontage(recorded, selection.SelectedMontage);
+                var montage = ResolveAnalysisMontage(recorded, selection);
                 hasUnresolvedAnalysisMontage = selection.SelectedMontage is not null && montage is null;
                 if (hasUnresolvedAnalysisMontage)
                     throw new ReviewInputMappingException("montage_snapshot_unavailable",
@@ -274,8 +274,8 @@ public sealed partial class RecordingReviewViewModel
         WorkspaceMontageSelectionSnapshot<MontageProfile> previousSelection,
         WorkspaceMontageSelectionSnapshot<MontageProfile> selectedSelection)
     {
-        var previous = ResolveAnalysisMontage(recording, previousSelection.SelectedMontage);
-        var selected = ResolveAnalysisMontage(recording, selectedSelection.SelectedMontage);
+        var previous = ResolveAnalysisMontage(recording, previousSelection);
+        var selected = ResolveAnalysisMontage(recording, selectedSelection);
         hasUnresolvedAnalysisMontage = selectedSelection.SelectedMontage is not null && selected is null;
         if (hasUnresolvedAnalysisMontage) return;
 
@@ -295,16 +295,23 @@ public sealed partial class RecordingReviewViewModel
         finally { loadingAnalysisParameters = false; }
     }
 
-    private static HistoricalMontageDescriptor? ResolveAnalysisMontage(RegisteredRecording recording, MontageProfile? selected) =>
-        selected is null ? null : recording.MontageCatalogue?.FirstOrDefault(item =>
+    private static HistoricalMontageDescriptor? ResolveAnalysisMontage(RegisteredRecording recording,
+        WorkspaceMontageSelectionSnapshot<MontageProfile> selection)
+    {
+        if (selection.ConfirmedRawId is { } id)
+            return recording.MontageCatalogue?.SingleOrDefault(item => item.Available && item.Id == id)
+                ?? throw new ReviewInputMappingException("montage_snapshot_unavailable",
+                    "原始通道映射已改变，请重新打开录音并核实参考。", "montage");
+        return selection.SelectedMontage is not { } selected ? null : recording.MontageCatalogue?.FirstOrDefault(item =>
             string.Equals(item.Id, selected.Id, StringComparison.Ordinal) ||
             string.Equals(item.SourceProfileId, selected.Id, StringComparison.Ordinal));
+    }
 
     private HistoricalMontageDescriptor? ResolveRequiredAnalysisMontage(RegisteredRecording recording)
     {
-        var selected = montageSelection.Capture().SelectedMontage;
+        var selected = montageSelection.Capture();
         var montage = ResolveAnalysisMontage(recording, selected);
-        if (selected is not null && montage is null)
+        if (selected.SelectedMontage is not null && montage is null)
             throw new ReviewInputMappingException("montage_snapshot_unavailable",
                 "后端没有当前导联快照，不能沿用旧导联结果。", "montage");
         return montage;

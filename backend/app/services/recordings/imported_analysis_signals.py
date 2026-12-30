@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+from dataclasses import replace
 
 from app.models.recording import RecordingSummary
 from app.services.recordings.acquisition_analysis_signals import (
+    AcquisitionSignal,
     AcquisitionSignalView,
+    _materialize_template_positions,
     _catalogue_entry,
     _catalogue_projection_key,
     _channel_kind,
@@ -92,6 +96,58 @@ def resolve_imported_analysis_channels(summary: RecordingSummary) -> tuple[str, 
     return summary.channels
 
 
+def _common_input_option(recording):
+    """Offer a session-only assertion, never infer a reference from electrode names."""
+    from app.services.recordings.recording_channel_roles import resolve_recording_roles
+    from app.services.recordings.physiological_identity_sources import _standard_eeg_sites, imported_eeg_kind
+
+    if (recording.extension not in {".edf", ".bdf"} or not recording.source_sha256
+            or recording.import_acquisition_montage_snapshot_json or recording.import_montage_catalogue_snapshot_json
+            or not recording.import_channel_configuration_snapshot_json or not recording.import_channel_column_mapping_json):
+        return None
+    snapshot = json.loads(recording.import_channel_configuration_snapshot_json)
+    if "ImportReview" not in snapshot:
+        return None
+    labels = imported_source_channel_labels(recording)
+    columns = [i for i, kind in enumerate(recording.channel_types) if kind.casefold() == "eeg"]
+    if (len(columns) < 2 or len(recording.channel_units) != len(labels)
+            or len(set(s.casefold() for s in labels)) != len(labels)
+            or json.loads(recording.import_channel_column_mapping_json) != [
+                {"source_column": i, "native_channel_index": i} for i in columns]
+            or [ch["NativeChannelIndex"] for ch in snapshot["Channels"] if ch["IsSelectedForDisplay"]] != columns):
+        return None
+    roles = resolve_recording_roles(None, recording)
+    if [i for i, role in enumerate(roles) if role.identity.is_eeg_primary] != columns:
+        return None
+    sources, signals, references = {}, [], set()
+    for i in columns:
+        name = labels[i]
+        raw = recording.raw_channel_labels[i]
+        suffix = raw.partition("-")[2].strip().upper()
+        references.add(suffix)
+        if (name.upper() not in _standard_eeg_sites() or imported_eeg_kind(raw, name) != 1
+                or suffix not in {"", "REF", "A1", "A2", "M1", "M2"} or len(references) > 1):
+            return None
+        sources[name] = {"native_channel_index": i, "stream_index": i, "unit": "V", "kind": "reference"}
+        signals.append(AcquisitionSignal(name, name, (), "originalhardwarereference"))
+    digest = hashlib.sha256(json.dumps(
+        ["import-common-v1", recording.id, recording.source_sha256, recording.raw_channel_labels,
+         recording.channel_units, recording.channel_identities, recording.import_physical_range_overrides_json,
+         sources, snapshot],
+        sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    positions = {name: {"enabled": True} for name in sources}
+    _materialize_template_positions(positions)
+    return AcquisitionSignalView(tuple(signals), {
+        "signal_mode": "acquisition_montage", "projection_version": "import-common-v1",
+        "analysis_reference": "user_confirmed_common_reference", "snapshot_source": "import_user_confirmation",
+        "snapshot_sha256": digest, "montage_id": "confirm-common-" + digest,
+        "montage_label": "原始导联（用户确认共同参考）", "source_mapping": sources,
+        "hardware_reference": None, "hardware_ground": None, "map_positions": positions,
+        "formulas": [{"name": s.name, "positive": s.positive, "negative_kind": s.kind,
+                      "negative_labels": []} for s in signals],
+    })
+
+
 def read_imported_acquisition_signal_view(
     recording, montage_id: str | None = None,
 ) -> AcquisitionSignalView:
@@ -99,6 +155,11 @@ def read_imported_acquisition_signal_view(
     try:
         if not recording.import_channel_configuration_snapshot_json or not recording.import_channel_column_mapping_json:
             raise ValueError("recording has no verified channel binding")
+        if not recording.import_montage_configuration_snapshot_json:
+            option = _common_input_option(recording)
+            if option is None or montage_id != option.provenance["montage_id"]:
+                raise ValueError("未明确确认当前录音的共同参考，或通道映射已改变")
+            return option
         snapshot = json.loads(recording.import_channel_configuration_snapshot_json)
         mapping = {
             int(item["source_column"]): int(item["native_channel_index"])
@@ -136,7 +197,8 @@ def read_imported_acquisition_signal_view(
 def imported_montage_catalogue(recording) -> tuple[dict[str, object], ...]:
     """Describe only montage projections that were validated at import time."""
     if not recording.import_montage_configuration_snapshot_json:
-        return ()
+        option = _common_input_option(recording)
+        return (_catalogue_entry(option),) if option else ()
     profiles = json.loads(recording.import_montage_catalogue_snapshot_json or "[]")
     profile_ids = {str(_field(profile, "Id", "")) for profile in profiles}
     base = json.loads(recording.import_montage_configuration_snapshot_json)
@@ -170,9 +232,16 @@ def imported_montage_catalogue(recording) -> tuple[dict[str, object], ...]:
 
 def enrich_imported_recording_summary(summary: RecordingSummary) -> RecordingSummary:
     """Attach enabled raw EEG analysis_channels and validated imported montage_catalogue."""
-    analysis_channels = resolve_imported_analysis_channels(summary)
-    enriched = RecordingSummary(**{**summary.__dict__, "analysis_channels": analysis_channels})
-    if not enriched.import_montage_configuration_snapshot_json:
-        return enriched
-    catalogue = imported_montage_catalogue(enriched)
-    return RecordingSummary(**{**enriched.__dict__, "montage_catalogue": catalogue})
+    if summary.import_channel_configuration_snapshot_json and not summary.import_montage_configuration_snapshot_json:
+        snapshot = json.loads(summary.import_channel_configuration_snapshot_json)
+        if "ImportReview" in snapshot and summary.import_channel_column_mapping_json:
+            from app.services.recordings.physiological_identity_sources import imported_eeg_kind
+            # Early preview imports used Bipolar for every EEG column. Keep the stored evidence intact.
+            for ch in snapshot["Channels"]:
+                col = ch["NativeChannelIndex"]
+                if type(col) is not int or not 0 <= col < len(summary.raw_channel_labels):
+                    raise ValueError("IMPORT_CHANNEL_BINDING_INVALID: 原始 EEG 通道列越界")
+                ch["ExpectedKind"] = imported_eeg_kind(summary.raw_channel_labels[col], ch["ElectrodeLabel"])
+            summary = replace(summary, import_channel_configuration_snapshot_json=json.dumps(snapshot))
+    enriched = replace(summary, analysis_channels=resolve_imported_analysis_channels(summary))
+    return replace(enriched, montage_catalogue=imported_montage_catalogue(enriched))

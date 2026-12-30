@@ -193,7 +193,7 @@ def _normalize_snapshot(hardware: dict, key: str, expected_type: type) -> str | 
 
 def _bind_import_rows(rows, labels, channel_types):
     """Bind scientific identity and independent review settings by source column."""
-    from app.services.recordings.physiological_identity_sources import edf_auxiliary_type
+    from app.services.recordings.physiological_identity_sources import edf_auxiliary_type, imported_eeg_kind
 
     if not isinstance(rows, list) or len(rows) != len(labels):
         raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "导入预览与文件通道数不匹配。")
@@ -220,7 +220,8 @@ def _bind_import_rows(rows, labels, channel_types):
         review.append({"DisplayName": display.strip(), "ShowInReview": visible})
         channel_types[col] = "misc" if role == "unconfirmed" else role
         if role == "eeg":
-            channels.append({"NativeChannelIndex": col, "ExpectedKind": 2, "ElectrodeLabel": label.strip(),
+            channels.append({"NativeChannelIndex": col, "ExpectedKind": imported_eeg_kind(raw, label),
+                             "ElectrodeLabel": label.strip(),
                              "DisplayOrder": col, "IsSelectedForDisplay": True})
             mapping.append({"source_column": col, "native_channel_index": col})
     return json.dumps({"Channels": channels, "PhysiologicalIdentities": identities, "ImportReview": review}), json.dumps(mapping)

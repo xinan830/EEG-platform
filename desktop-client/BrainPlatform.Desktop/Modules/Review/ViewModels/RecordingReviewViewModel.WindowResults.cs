@@ -186,6 +186,8 @@ public sealed partial class RecordingReviewViewModel
                 DynamicConnectivityAnalysis.SelectedWindowSeconds, DynamicConnectivityAnalysis.SelectedStepSeconds);
         string? CheckMontage(RegisteredRecording recording)
         {
+            if (UsesOriginalInput && !CommonReferenceConfirmed && panel == SourceLocalizationPanelId)
+                return RawReferenceHint;
             try { return AnalysisMontageEligibility.BlockReason(panel, ResolveRequiredAnalysisMontage(recording)); }
             catch (ReviewInputMappingException ex) { return ex.Message; }
         }
