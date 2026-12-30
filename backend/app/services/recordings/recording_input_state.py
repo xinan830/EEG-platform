@@ -9,7 +9,7 @@ from typing import Any, Mapping, Sequence
 from app.scientific.contracts.signal_input_identity import (
     ReferenceEvidence,
     evaluate_reference_evidence,
-    parse_signal_label,
+    parse_signal_columns,
 )
 from app.services.recordings.channel_presentation import (
     read_channel_presentation,
@@ -41,7 +41,17 @@ def _load_snapshot_dict(recording) -> dict[str, Any]:
         return {}
 
 
-def _source_labels_and_mapping(recording) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], tuple[str, ...], dict[int, int]]:
+def _source_labels_and_mapping(recordings, recording):
+    """Resolve source slots independently of projected channels and hardware indexes."""
+    if recording.extension == ".wpf":
+        directory = recording.stored_name.split(":", 1)[1]
+        facts = recordings._wpf_recording_facts.get(directory, recording.source_sha256)
+        sources = [facts.channels[i] for i in facts.eeg_indexes]
+        labels = tuple(ch.label for ch in sources)
+        native = {i: ch.native_channel_index if ch.native_channel_index is not None else ch.stream_index
+                  for i, ch in enumerate(sources)}
+        streams = tuple(ch.stream_index for ch in sources)
+        return labels, labels, ("eeg",) * len(labels), ("V",) * len(labels), native, streams
     raw_labels = tuple(recording.raw_channel_labels or recording.channels)
     raw_types = tuple(recording.channel_types) if len(recording.channel_types) == len(raw_labels) else ("eeg",) * len(raw_labels)
     raw_units = tuple(recording.channel_units) if len(recording.channel_units) == len(raw_labels) else ("uV",) * len(raw_labels)
@@ -54,13 +64,12 @@ def _source_labels_and_mapping(recording) -> tuple[tuple[str, ...], tuple[str, .
             display_labels = imported_source_channel_labels(recording)
             mapping_rows = json.loads(recording.import_channel_column_mapping_json)
             native_by_col = {int(row["source_column"]): int(row["native_channel_index"]) for row in mapping_rows}
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-            display_labels = tuple(recording.channels)
-            native_by_col = {idx: idx for idx in range(len(raw_labels))}
+        except (KeyError, TypeError, ValueError, IndexError) as exc:
+            raise ValueError("CHANNEL_IDENTITY_INVALID: 无法验证导入通道映射") from exc
     else:
         display_labels = tuple(recording.channels) if len(recording.channels) == len(raw_labels) else raw_labels
         native_by_col = {idx: idx for idx in range(len(raw_labels))}
-    return raw_labels, display_labels, raw_types, raw_units, native_by_col
+    return raw_labels, display_labels, raw_types, raw_units, native_by_col, range(len(raw_labels))
 
 
 def _has_trusted_snapshot(recording) -> bool:
@@ -78,7 +87,7 @@ def _evaluate_columns_and_reference(
     *,
     user_declared_shared: bool = False,
 ) -> tuple[list[dict[str, Any]], list[Any], tuple[str, ...], list[int], ReferenceEvidence, str | None, dict[str, Any] | None]:
-    raw_labels, display_labels, raw_types, raw_units, native_by_col = _source_labels_and_mapping(recording)
+    raw_labels, display_labels, raw_types, raw_units, native_by_col, streams = _source_labels_and_mapping(recordings, recording)
     snapshot = _load_snapshot_dict(recording)
     conversion_provenance = snapshot.get("ConversionProvenance") if isinstance(snapshot.get("ConversionProvenance"), dict) else None
     presentation = read_channel_presentation(recordings.storage_dir, recording.id, recording.source_sha256)
@@ -86,16 +95,17 @@ def _evaluate_columns_and_reference(
 
     roles = resolve_recording_roles(recordings.storage_dir, recording)
     role_by_col = {r.source_column: r for r in roles}
+    if recording.extension == ".wpf":
+        role_by_col = {i: role_by_col[native] for i, native in native_by_col.items() if native in role_by_col}
     role_fp = role_fingerprint(recordings.storage_dir, recording)
 
-    parsed_columns = [
-        parse_signal_label(raw_labels[i], edited_electrode=display_labels[i], native_type=raw_types[i], unit=raw_units[i])
-        for i in range(len(raw_labels))
-    ]
     eeg_indices = [
         i for i in range(len(raw_labels))
         if i in role_by_col and role_by_col[i].identity.is_eeg_primary
     ]
+    effective_labels = [name if i in role_by_col and role_by_col[i].identity.is_eeg_primary else raw_labels[i]
+                        for i, name in enumerate(display_labels)]
+    parsed_columns = parse_signal_columns(raw_labels, effective_labels, raw_types, raw_units)
     has_trusted = _has_trusted_snapshot(recording)
     hw_ref = snapshot.get("HardwareReferenceElectrodeLocation")
     hw_gnd = snapshot.get("HardwareGroundElectrodeLocation")
@@ -124,6 +134,8 @@ def _evaluate_columns_and_reference(
     )
     if declared_at_import and evidence.status == "user_declared":
         evidence = replace(evidence, evidence_source="import_user_declaration", can_confirm_shared_reference=False)
+    elif recording.extension == ".wpf" or has_trusted:
+        evidence = replace(evidence, can_confirm_shared_reference=False)
 
     columns_dto: list[dict[str, Any]] = []
     for i in range(len(raw_labels)):
@@ -136,7 +148,7 @@ def _evaluate_columns_and_reference(
         columns_dto.append({
             "source_column": i,
             "native_channel_index": native_by_col.get(i, i),
-            "stream_index": i,
+            "stream_index": streams[i],
             "raw_label": raw_labels[i],
             "electrode_label": display_labels[i],
             "positive_electrode": parsed.positive_electrode,
@@ -163,7 +175,7 @@ def get_recording_input_state(recordings, recording_id: str) -> dict[str, Any]:
 def assemble_input_state(recordings, recording, *, preview=False):
     roles_fp = role_fingerprint(recordings.storage_dir, recording)
     active = None if preview else recordings._shared_reference_sessions.active_confirmation(recording, role_fingerprint=roles_fp)
-    rev = recordings._shared_reference_sessions.selection_revision(recording.id)
+    rev = active.selection_revision if active else recordings._shared_reference_sessions.selection_revision(recording.id)
 
     columns_dto, parsed_columns, display_labels, eeg_indices, evidence, role_fp, conv_prov = (
         _evaluate_columns_and_reference(
@@ -178,11 +190,14 @@ def assemble_input_state(recordings, recording, *, preview=False):
             recording.id, directory
         )
         derived_options: tuple[dict[str, object], ...] = ()
+    elif recording.extension == ".wpf":
+        catalogue, cat_status, cat_reason = (), "no_acquisition_catalogue", None
+        derived_options = ()
     else:
         catalogue, cat_status, cat_reason = imported_montage_catalogue_with_status(recording)
         derived_options = (
             ()
-            if _has_trusted_snapshot(recording) or cat_status == "damaged"
+            if _has_trusted_snapshot(recording) or cat_status == "damaged" or not catalogue
             else build_standard_derived_options(
                 parsed_columns,
                 display_labels,
@@ -190,10 +205,11 @@ def assemble_input_state(recordings, recording, *, preview=False):
                 reference_evidence=evidence,
                 recording_id=recording.id,
                 snapshot_source="import_derived",
+                source_columns=columns_dto,
             )
         )
 
-    if not _has_trusted_snapshot(recording):
+    if recording.extension in {".edf", ".bdf"} and not _has_trusted_snapshot(recording):
         import hashlib
 
         def scoped(entry):
@@ -276,6 +292,8 @@ def confirm_shared_reference(
     )
     recordings.invalidate_recording(recording.id)
     state = get_recording_input_state(recordings, recording.id)
+    if state["active_confirmation"] != confirmation.to_dict():
+        raise SharedReferenceError("SHARED_REFERENCE_REVISION_STALE", "录音参考已变化，请刷新。", status_code=409)
     state["confirmation"] = confirmation.to_dict()
     return state
 
@@ -289,7 +307,7 @@ def revoke_shared_reference(
     recording = recordings.require_recording(recording_id)
     recordings._shared_reference_sessions.revoke(recording.id, confirmation_id=confirmation_id)
     recordings.invalidate_recording(recording.id)
-    return get_recording_input_state(recordings, recording.id)
+    return assemble_input_state(recordings, recordings.require_recording(recording.id), preview=True)
 
 
 def validate_recording_derived_montage(
@@ -307,7 +325,7 @@ def validate_recording_derived_montage(
         active = recordings._shared_reference_sessions.verify(
             recording, role_fingerprint=role_fp, confirmation_id=confirmation_id
         )
-    _, parsed_columns, display_labels, eeg_indices, evidence, _, _ = _evaluate_columns_and_reference(
+    columns, parsed_columns, display_labels, eeg_indices, evidence, _, _ = _evaluate_columns_and_reference(
         recordings, recording, user_declared_shared=(active is not None)
     )
     signals, source_mapping = validate_custom_derived_formulas(
@@ -318,6 +336,7 @@ def validate_recording_derived_montage(
         bad_channels=bad_channels,
         require_shared_reference=True,
         reference_evidence=evidence,
+        source_columns=columns,
     )
     return {
         "valid": True,

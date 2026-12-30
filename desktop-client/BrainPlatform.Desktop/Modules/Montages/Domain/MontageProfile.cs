@@ -134,7 +134,7 @@ public sealed record DerivedMontageChannel(
     [JsonIgnore]
     public string WaveformLabel => NegativeKind == MontageNegativeKind.SpecifiedPair &&
         string.Equals(Name, MontageDisplay.CreateName(PositiveLabel, NegativeKind, null), StringComparison.OrdinalIgnoreCase)
-            ? $"{PositiveLabel}-（{string.Join(",", NegativeLabels)}）" : Name;
+            ? $"{PositiveLabel}-({string.Join(",", NegativeLabels)})" : Name;
 }
 
 public static class MontageDisplay

@@ -72,6 +72,39 @@ def row(positive, kind=0, negatives=(), order=0):
             "NegativeKind": kind, "NegativeLabels": list(negatives), "DisplayOrder": order}
 
 
+def test_device_input_state_uses_stream_order_independent_of_native_and_output_order(tmp_path):
+    from app.services.recordings.recording_input_state import get_recording_input_state, validate_recording_derived_montage
+
+    root = tmp_path / "device"
+    values, manifest = fixture_recording(root, [row("F7", 1, ["F3"]), row("Cz", order=1)])
+    for channel in manifest["Channels"]:
+        channel["NativeChannelIndex"] += 10
+    manifest["Channels"].reverse()
+    hardware = manifest["HardwareConfiguration"]
+    snapshot = json.loads(hardware["channel_configuration_snapshot_json"])
+    for channel in snapshot["Channels"]:
+        channel["NativeChannelIndex"] += 10
+    profile = json.loads(hardware["montage_configuration_snapshot_json"])
+    profile["ChannelConfigurationSnapshot"] = snapshot
+    hardware["channel_configuration_snapshot_json"] = json.dumps(snapshot)
+    hardware["montage_configuration_snapshot_json"] = json.dumps(profile)
+    (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    service = RecordingService(tmp_path / "signals", tmp_path / "db.sqlite3")
+    recording = service.register_wpf_recording(str(root), signal_mode="acquisition_montage")
+    state = get_recording_input_state(service, recording.id)
+    assert [(c["electrode_label"], c["native_channel_index"], c["stream_index"]) for c in state["columns"]] == [
+        ("F3", 10, 0), ("F7", 11, 1), ("Cz", 12, 2)]
+    assert state["reference_evidence"]["status"] == "explicit"
+    checked = validate_recording_derived_montage(service, recording.id, [
+        {"name": "F7-F3", "positive": "F7", "negative_kind": "channel", "negative_labels": ["F3"]},
+    ])
+    assert checked["source_mapping"]["F7"]["native_channel_index"] == 11
+    assert checked["source_mapping"]["F7"]["stream_index"] == 1
+    with service.open_access_session(recording) as session:
+        result = session.read_samples(17, 139, ["F7-F3"]).values_v
+    np.testing.assert_allclose(result[:, 0], values[17:139, 1] - values[17:139, 0], atol=1e-18, rtol=0)
+
+
 def test_registration_exposes_only_saved_outputs_and_preserves_raw(tmp_path):
     root = tmp_path / "recording"
     values, _ = fixture_recording(root)

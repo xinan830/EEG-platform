@@ -218,14 +218,14 @@ def merge_conversion_provenance(snapshot_json: str | None, conversion_provenance
 def _bind_import_rows(rows, labels, channel_types, channel_units, declare_shared=False, source_sha256=None):
     """Bind scientific identity, orthogonal structure, and independent review settings by source column."""
     from app.scientific.contracts.signal_input_identity import evaluate_reference_evidence, parse_signal_label
-    from app.services.recordings.physiological_identity_sources import edf_import_channel_role, imported_eeg_kind
+    from app.services.recordings.physiological_identity_sources import edf_import_channel_role
 
     if not isinstance(rows, list) or len(rows) != len(labels):
         raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "导入预览与文件通道数不匹配。")
     if type(declare_shared) is not bool or (declare_shared and not source_sha256):
         raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "共同参考声明缺少有效的录音来源。")
     channels, mapping, identities, review, structures, parsed_columns = [], [], [], [], [], []
-    seen_display, seen_scientific = set(), set()
+    seen_scientific = set()
     for col, (row, raw) in enumerate(zip(rows, labels, strict=True)):
         if not isinstance(row, dict) or row.get("RawLabel") != raw:
             raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列标签与文件不符。")
@@ -246,37 +246,26 @@ def _bind_import_rows(rows, labels, channel_types, channel_units, declare_shared
         label = str(raw_label).strip() if isinstance(raw_label, str) else ""
         display = str(raw_display).strip() if isinstance(raw_display, str) else ""
         if role == "eeg":
-            if label in {"", "未指定"} or display in {"", "未指定"}:
+            if label in {"", "未指定"} or display in {"", "未指定"} or label.casefold() in seen_scientific:
                 raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列名称为空或重复。")
-            if display.casefold() in seen_display or label.casefold() in seen_scientific:
-                raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列名称为空或重复。")
-            seen_display.add(display.casefold())
             seen_scientific.add(label.casefold())
         else:
             if not label or label == "未指定":
                 label = raw
             if not display or display == "未指定":
                 display = label
-            if display.casefold() in seen_display or label.casefold() in seen_scientific:
-                raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列名称为空或重复。")
-            seen_display.add(display.casefold())
-            seen_scientific.add(label.casefold())
-        parsed = parse_signal_label(raw, edited_electrode=label, native_type=role, unit=unit)
+        parsed = parse_signal_label(raw, edited_electrode=label if role == "eeg" else None, native_type=role, unit=unit)
         parsed_columns.append(parsed)
         identities.append({"SourceColumn": col, "Identity": role})
         review.append({"DisplayName": display, "ShowInReview": visible})
-        structures.append({
-            "source_column": col,
-            "raw_label": raw,
-            "structure": parsed.structure,
-            "positive_electrode": parsed.positive_electrode,
-            "negative_electrode": parsed.negative_electrode,
-            "reference_token_raw": parsed.reference_token_raw,
-            "reference_hint": parsed.reference_hint,
-        })
+        if role == "eeg" and "invalid_single_electrode_mapping" in parsed.notes:
+            raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列请填写有效的单端电极。")
+        if role == "eeg" and "original_bipolar_preserved" in parsed.notes and ("/" in label or "-" in label):
+            raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列请填写两个不同的有效电极。")
+        structures.append(parsed.source_structure(col))
         channel_types[col] = "misc" if role == "unconfirmed" else role
         if role == "eeg":
-            channels.append({"NativeChannelIndex": col, "ExpectedKind": imported_eeg_kind(raw, label),
+            channels.append({"NativeChannelIndex": col, "ExpectedKind": 2 if parsed.structure == "bipolar" else 1,
                              "ElectrodeLabel": label,
                              "DisplayOrder": col, "IsSelectedForDisplay": True})
             mapping.append({"source_column": col, "native_channel_index": col})
@@ -289,9 +278,7 @@ def _bind_import_rows(rows, labels, channel_types, channel_units, declare_shared
     if declare_shared:
         columns = [row["NativeChannelIndex"] for row in channels]
         evidence = evaluate_reference_evidence(parsed_columns, eeg_column_indices=columns)
-        sites = [parsed_columns[col].positive_electrode for col in columns]
-        if (not evidence.can_confirm_shared_reference or any(site is None for site in sites)
-                or len(set(sites)) != len(sites)):
+        if not evidence.can_confirm_shared_reference:
             raise RecordingImportError(
                 "IMPORT_SHARED_REFERENCE_INVALID",
                 "无法保存共同参考声明。请检查 EEG 是否为同参考的独立单端电极，且不存在重复电极或参考冲突。",

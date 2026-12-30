@@ -201,12 +201,10 @@ class EdfBdfImportService:
             except ValueError as exc:
                 raise RecordingImportError("ELECTRODE_GEOMETRY_INVALID", str(exc)) from exc
         if snapshot is not None and column_mapping is not None:
-            configured = json.loads(snapshot)["Channels"]
-            configured_by_index = {item["NativeChannelIndex"]: item["ElectrodeLabel"].strip() for item in configured}
-            for item in json.loads(column_mapping):
-                configured_label = configured_by_index[item["native_channel_index"]]
-                if configured_label:
-                    display_channels[item["source_column"]] = configured_label
+            from app.services.recordings.imported_analysis_signals import mapped_source_labels
+            display_channels = list(mapped_source_labels(
+                raw_channels, channel_types, json.loads(snapshot), json.loads(column_mapping),
+            ))
         canonical = [canonical_channel_label(name) for name in display_channels]
         if any(not name for name in canonical) or len(set(name.casefold() for name in canonical)) != len(canonical):
             raise RecordingImportError("RECORDING_CHANNEL_METADATA_INVALID", "EDF/BDF 通道映射产生了重复或无效标签。")

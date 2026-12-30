@@ -80,8 +80,8 @@ public partial class ImportChannelsDialog : Window
                 Rows.ScrollIntoView(row);
                 return;
             }
-            var label = (row.ScientificLabel ?? string.Empty).Trim();
-            if (string.IsNullOrWhiteSpace(label) || label == "未指定") label = row.Channel;
+            if (row.Role != "eeg") continue;
+            var label = row.ScientificLabel.Trim();
             if (eegLabels.Add(label)) continue;
             Status.Foreground = Brushes.Firebrick;
             Status.Text = $"请检查 {row.Label} 的电极名称，重复：{label}。";

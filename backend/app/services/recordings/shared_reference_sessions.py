@@ -159,6 +159,13 @@ class SharedReferenceSessionStore:
                         "recovery_action": "reload_input_state",
                     },
                 )
+            if rec_id in self._confirmations:
+                raise SharedReferenceError(
+                    "SHARED_REFERENCE_ALREADY_CONFIRMED",
+                    "该录音已有有效的共同参考确认，请刷新输入状态。",
+                    status_code=409,
+                    details={"field": "confirmation_id", "recovery_action": "reload_input_state"},
+                )
             next_rev = current_rev + 1
             confirmation = SharedReferenceConfirmation(
                 recording_id=rec_id,
@@ -177,7 +184,7 @@ class SharedReferenceSessionStore:
         rec_id = str(recording_id)
         with self._lock:
             current = self._confirmations.get(rec_id)
-            if confirmation_id and current is not None and current.confirmation_id != confirmation_id:
+            if current is None or current.confirmation_id != confirmation_id:
                 raise SharedReferenceError(
                     "SHARED_REFERENCE_CONFIRMATION_INVALID",
                     "指定的共同参考确认已失效或不属于当前录音。",

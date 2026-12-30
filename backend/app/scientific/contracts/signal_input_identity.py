@@ -18,6 +18,9 @@ ReferenceEvidenceStatus = Literal["explicit", "user_declared", "label_hint", "un
 VOLTAGE_UNIT_KEYS = frozenset({"v", "mv", "uv", "µv", "μv", "volt", "volts", "microvolt", "microvolts"})
 _REFERENCE_HINT_TOKENS = frozenset({"REF", "AVG", "CAR", "A1", "A2", "M1", "M2"})
 _EAR_REFERENCE_TOKENS = frozenset({"A1", "A2", "M1", "M2"})
+_LEGACY_SITES = {"T7": "T3", "T8": "T4", "P7": "T5", "P8": "T6"}
+
+
 _GROUND_TOKENS = frozenset({"GND", "GROUND"})
 _MODALITY_PREFIX_RE = re.compile(r"^(?:EEG|E)\s+", re.IGNORECASE)
 _EOG_RE = re.compile(r"^(?:EOG|LEOG|REOG|HEOG|VEOG|LOC|ROC)(?:[\s_-].*|\d.*|$)", re.IGNORECASE)
@@ -44,6 +47,14 @@ class ParsedSignalIdentity:
     raw_montage_label: str
     notes: tuple[str, ...] = ()
 
+    def source_structure(self, column: int) -> dict[str, object]:
+        """Persist the effective endpoints alongside the immutable source label."""
+        return {
+            "source_column": column, "raw_label": self.raw_label, "structure": self.structure,
+            "positive_electrode": self.positive_electrode, "negative_electrode": self.negative_electrode,
+            "reference_token_raw": self.reference_token_raw, "reference_hint": self.reference_hint,
+        }
+
 
 @dataclass(frozen=True)
 class ReferenceEvidence:
@@ -69,6 +80,12 @@ class ReferenceEvidence:
             "can_confirm_shared_reference": self.can_confirm_shared_reference,
             "unavailable_reason": self.unavailable_reason,
         }
+
+
+def electrode_site_key(site: str) -> str:
+    """Identify one physical site across old and current temporal labels."""
+    key = site.strip().upper()
+    return _LEGACY_SITES.get(key, key)
 
 
 def is_ground_label(label: str | None) -> bool:
@@ -122,7 +139,12 @@ def _split_edited_electrode(edited_electrode: str | None) -> tuple[str | None, s
     for sep in ("/", "-"):
         if sep in text:
             left, _, right = text.partition(sep)
-            return canonical_site_name(left), canonical_site_name(right)
+            if sep == "-" and right.strip().upper() in _REFERENCE_HINT_TOKENS | {"LE"}:
+                return canonical_site_name(left), None
+            positive, negative = canonical_site_name(left), canonical_site_name(right)
+            if not positive or not negative or electrode_site_key(positive) == electrode_site_key(negative):
+                return None, None
+            return positive, negative
     return canonical_site_name(text), None
 
 
@@ -178,6 +200,9 @@ def parse_signal_label(
     right_trimmed = right_raw.strip()
     right_upper = right_trimmed.upper()
     right_site = canonical_site_name(right_trimmed) if sep else None
+    edited = (edited_electrode or "").strip()
+    corrected = bool(edited and edited.casefold() != original.casefold())
+    edit_pos, edit_neg = _split_edited_electrode(edited) if corrected else (None, None)
 
     if (
         sep
@@ -189,15 +214,20 @@ def parse_signal_label(
     ):
         pos_out, neg_out = left_site, right_site
         notes: tuple[str, ...] = ()
-        edit_pos, edit_neg = _split_edited_electrode(edited_electrode)
         if edit_pos and edit_neg and edit_pos.upper() != edit_neg.upper():
             pos_out, neg_out = edit_pos, edit_neg
-        elif edited_electrode and edited_electrode.strip() and edit_neg is None:
+        elif corrected:
             notes = ("original_bipolar_preserved",)
         return ParsedSignalIdentity(
             original, "bipolar", pos_out, neg_out, None, None, "eeg", f"{pos_out}-{neg_out} · 双极", notes
         )
 
+    if corrected and left_site and (not edit_pos or edit_neg):
+        return ParsedSignalIdentity(original, "unresolved", None, None, None, None, "unconfirmed",
+                                    "待确认", ("invalid_single_electrode_mapping",))
+    # A correction replaces the electrode, never the acquisition reference or source structure.
+    if edit_pos and not edit_neg and (left_site or right_upper in _REFERENCE_HINT_TOKENS | {"LE", "GND", "GROUND"}):
+        left_site = edit_pos
     if sep and left_site is not None:
         if right_upper == "LE":
             return ParsedSignalIdentity(
@@ -220,7 +250,6 @@ def parse_signal_label(
             original, "unipolar", left_site, None, None, None, "eeg", f"{left_site} · 参考未知"
         )
 
-    edit_pos, edit_neg = _split_edited_electrode(edited_electrode)
     if edit_pos and edit_neg and edit_pos.upper() != edit_neg.upper():
         return ParsedSignalIdentity(
             original, "bipolar", edit_pos, edit_neg, None, None, "eeg",
@@ -233,6 +262,16 @@ def parse_signal_label(
         )
 
     return ParsedSignalIdentity(original, "unresolved", None, None, None, None, "unconfirmed", "原始信号")
+
+
+def parse_signal_columns(
+    raw_labels: Sequence[str], mapped_labels: Sequence[str], native_types: Sequence[str], units: Sequence[str],
+) -> list[ParsedSignalIdentity]:
+    """Parse aligned source columns, preserving their original reference evidence."""
+    return [
+        parse_signal_label(raw, edited_electrode=mapped, native_type=kind, unit=unit)
+        for raw, mapped, kind, unit in zip(raw_labels, mapped_labels, native_types, units, strict=True)
+    ]
 
 
 def evaluate_reference_evidence(
@@ -294,12 +333,19 @@ def evaluate_reference_evidence(
             (), False, False, "bipolar_source_columns_present",
         )
 
-    unresolved_cols = [idx for idx in group if parsed_columns[idx].structure == "unresolved"]
+    unresolved_cols = [idx for idx in group if parsed_columns[idx].structure != "unipolar"
+                       or not parsed_columns[idx].positive_electrode]
     if unresolved_cols:
         return ReferenceEvidence(
             "unknown", None, group, "none", (), False, False, "unresolved_eeg_channels"
         )
 
+    sites = [electrode_site_key(parsed_columns[idx].positive_electrode) for idx in group]
+    if len(set(sites)) != len(sites):
+        return ReferenceEvidence(
+            "conflict", None, group, "channel_structure",
+            ("duplicate_electrode_roles",), False, False, "duplicate_electrode_roles",
+        )
     hints = {parsed_columns[idx].reference_hint or "" for idx in group}
     if len(hints) > 1:
         hint_desc = ",".join(sorted(h if h else "<none>" for h in hints))

@@ -108,7 +108,7 @@ class ContinuousPreprocessingService:
         if recording.sfreq is not None and recording.duration_s is not None and recording.channels:
             sample_count = int(round(float(recording.duration_s) * float(recording.sfreq)))
             contract_channels = selected_channels or scientific_names
-            if reference_channels:
+            if reference_channels and signal_provenance.get("formulas"):
                 from app.services.recordings.recording_reference_sources import exclude_reference_outputs
                 raw_labels = () if recording.extension == ".wpf" else recording.raw_channel_labels
                 contract_channels = exclude_reference_outputs(contract_channels, raw_labels,

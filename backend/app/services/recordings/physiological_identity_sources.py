@@ -39,14 +39,6 @@ def _is_standard_eeg_label(label: str) -> bool:
     return parsed.structure in {"unipolar", "bipolar"} and parsed.physiological_type == "eeg"
 
 
-def imported_eeg_kind(raw: str, label: str) -> int:
-    """Single input (1) vs electrode pair (2). This never establishes a shared reference."""
-    parsed = parse_signal_label(raw, edited_electrode=label, native_type="eeg", unit="uV")
-    if parsed.structure == "bipolar":
-        return 2
-    return 1
-
-
 def _edf_label_role(label: str, native_type: str) -> str:
     cleaned = str(label).strip()
     prefix, _, name = cleaned.partition(" ")

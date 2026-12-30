@@ -152,6 +152,11 @@ public sealed class RecordingImportChannelRow : ObservableObject
             error = $"{Label} 为原始双极通道，请以「正端 / 负端」形式填写。";
             return false;
         }
+        if (role == "eeg" && isOriginalUnipolar && (edited.Contains('/') || edited.Contains('-')))
+        {
+            error = $"{Label} 为单端通道，请只填写电极位置，例如 F4。";
+            return false;
+        }
         if (TrySplitBipolar(edited, out var p, out var n) && (string.Equals(p, n, StringComparison.OrdinalIgnoreCase) || IsGroundToken(p) || IsGroundToken(n)))
         {
             error = $"{Label} 的双极正负端必须不同且不能为 GND。";

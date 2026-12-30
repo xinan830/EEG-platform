@@ -56,6 +56,19 @@ def test_parse_spec_labels_preserve_structure_and_raw_tokens():
     assert ch1_edited.reference_hint is None
 
 
+def test_corrected_single_sites_keep_reference_and_detect_physical_aliases():
+    for suffix in ("", "-REF", "-M1", "-LE", "-GND"):
+        parsed = parse_signal_label("EEG T4" + suffix, edited_electrode="F4")
+        assert parsed.positive_electrode == "F4"
+        assert parsed.reference_token_raw == (suffix[1:] or None)
+    assert parse_signal_label("T4", edited_electrode="F4 / C4").structure == "unresolved"
+    assert parse_signal_label("T4", edited_electrode="invalid").structure == "unresolved"
+    columns = [parse_signal_label("T4"), parse_signal_label("C4", edited_electrode="T8")]
+    evidence = evaluate_reference_evidence(columns, eeg_column_indices=[0, 1], user_declared_shared=True)
+    assert evidence.status == "conflict"
+    assert evidence.unavailable_reason == "duplicate_electrode_roles"
+
+
 def test_gnd_cannot_be_reference():
     fp1_gnd = parse_signal_label("Fp1-GND")
     assert fp1_gnd.reference_hint == "GND"

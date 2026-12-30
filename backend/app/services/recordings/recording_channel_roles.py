@@ -295,9 +295,8 @@ def source_identity_lookup(storage_dir, recording) -> dict[str, str]:
     lookup = {r.name.casefold(): r.identity.primary_type for r in roles}
     if recording.extension != ".wpf" and recording.import_channel_column_mapping_json:
         from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
-        for raw, alias in zip(recording.raw_channel_labels, imported_source_channel_labels(recording), strict=True):
-            if lookup.get(raw.casefold()) == "eeg":
-                lookup[alias.casefold()] = "eeg"
+        for role, alias in zip(roles, imported_source_channel_labels(recording), strict=True):
+            lookup[alias.casefold()] = role.identity.primary_type
     return lookup
 
 
@@ -317,7 +316,7 @@ def scientific_channel_names(recordings, recording):
             return tuple(recording.channels)
         from app.services.recordings.recording_reference_sources import exclude_reference_outputs
         return exclude_reference_outputs(
-            recording.channels, recording.raw_channel_labels,
+            recording.channels, () if recording.extension == ".wpf" else recording.raw_channel_labels,
             [r.name for r in roles if not r.identity.is_eeg_primary],
             recordings.analysis_signal_provenance(recording),
         )

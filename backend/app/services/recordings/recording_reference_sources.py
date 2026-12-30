@@ -33,9 +33,9 @@ def voltage_source_indexes(raw, path) -> list[int]:
 
 def exclude_reference_outputs(channel_names, source_names, selected, provenance=None, bad_spec=None):
     """Predict EEG outputs after removing selected raw auxiliary dependencies."""
-    aliases = set(selected)
-    folded = {name.casefold() for name in selected}
     mapping = (provenance or {}).get("source_mapping", {})
+    aliases = set(selected) if not mapping or not source_names else set()
+    folded = {name.casefold() for name in selected}
     for label, entry in mapping.items():
         index = entry.get("stream_index")
         if isinstance(index, int) and 0 <= index < len(source_names) and source_names[index].casefold() in folded:
@@ -62,7 +62,7 @@ def isolate_reference_sources(reader, selected, *, source_names=None, view=None,
     if bad_spec is not None and selected:
         from dataclasses import replace
 
-        reference_labels = selected | {name.casefold() for name in aliases}
+        reference_labels = {name.casefold() for name in aliases}
         bad_spec = replace(
             bad_spec,
             channels=tuple(name for name in bad_spec.channels if name.casefold() not in reference_labels),

@@ -15,7 +15,7 @@ from typing import Any, Mapping, Sequence
 from app.scientific.contracts.signal_input_identity import (
     ParsedSignalIdentity,
     ReferenceEvidence,
-    canonical_site_name,
+    electrode_site_key,
     is_ground_label,
 )
 from app.services.recordings.acquisition_analysis_signals import (
@@ -38,7 +38,6 @@ TRANSVERSE_BIPOLAR_PAIRS: tuple[tuple[str, str], ...] = (
     ("T5", "O1"), ("O1", "O2"), ("O2", "T6"),
 )
 
-_SITE_ALIASES = {"T3": "T7", "T7": "T3", "T4": "T8", "T8": "T4", "T5": "P7", "P7": "T5", "T6": "P8", "P8": "T6"}
 
 
 @dataclass(frozen=True)
@@ -48,16 +47,6 @@ class DerivedFormulaSpec:
     negatives: tuple[str, ...] = ()
     negative_kind: str = "originalhardwarereference"
     weights: tuple[float, ...] = ()
-
-
-def _lookup_site(site: str, available: Mapping[str, tuple[int, str, ParsedSignalIdentity]]) -> tuple[int, str, ParsedSignalIdentity] | None:
-    key = site.upper()
-    if key in available:
-        return available[key]
-    alias = _SITE_ALIASES.get(key)
-    if alias and alias in available:
-        return available[alias]
-    return None
 
 
 def _index_unipolar_sources(
@@ -76,7 +65,7 @@ def _index_unipolar_sources(
         label = labels[idx]
         if label.casefold() in bad_channels or parsed.positive_electrode.casefold() in bad_channels:
             continue
-        key = parsed.positive_electrode.upper()
+        key = electrode_site_key(parsed.positive_electrode)
         if key in by_site:
             duplicates.add(key)
         else:
@@ -165,6 +154,13 @@ def _build_view_entry(
     }
 
 
+def _source_entry(index: int, columns: Sequence[Mapping[str, Any]] | None) -> dict[str, object]:
+    """Preserve source coordinates when device and stream numbering differ."""
+    column = columns[index] if columns is not None else {}
+    return {"native_channel_index": column.get("native_channel_index", index),
+            "stream_index": column.get("stream_index", index), "unit": "V", "kind": "reference"}
+
+
 def validate_custom_derived_formulas(
     specs: Sequence[Mapping[str, Any]],
     parsed_columns: Sequence[ParsedSignalIdentity],
@@ -174,6 +170,7 @@ def validate_custom_derived_formulas(
     bad_channels: Sequence[str] = (),
     require_shared_reference: bool = True,
     reference_evidence: ReferenceEvidence | None = None,
+    source_columns: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[tuple[AcquisitionSignal, ...], dict[str, dict[str, object]]]:
     """Validate custom derived montage formulas against source columns.
 
@@ -195,7 +192,7 @@ def validate_custom_derived_formulas(
         lbl = labels[idx]
         by_label.setdefault(lbl.casefold(), []).append((idx, lbl, parsed))
         if parsed.positive_electrode and parsed.structure == "unipolar":
-            by_label.setdefault(parsed.positive_electrode.casefold(), []).append((idx, lbl, parsed))
+            by_label.setdefault(electrode_site_key(parsed.positive_electrode).casefold(), []).append((idx, lbl, parsed))
 
     derived_output_names = {
         str(s.get("name", "")).strip().casefold()
@@ -216,7 +213,7 @@ def validate_custom_derived_formulas(
             raise ValueError("DERIVED_MONTAGE_GND_FORBIDDEN: GND 不能作为参考或计算源")
         if cleaned.casefold() in derived_output_names:
             raise ValueError(f"DERIVED_MONTAGE_CYCLE: 检测到循环或衍生间依赖（{cleaned}）")
-        candidates = by_label.get(cleaned.casefold()) or []
+        candidates = by_label.get(electrode_site_key(cleaned).casefold()) or []
         unique = {idx: (idx, lbl, parsed) for idx, lbl, parsed in candidates}
         if len(unique) != 1:
             if not unique:
@@ -252,7 +249,7 @@ def validate_custom_derived_formulas(
                 raise ValueError(f"DERIVED_MONTAGE_DUPLICATE_REF: {name} 包含重复参考电极 {n_label}")
             seen_neg_idx.add(n_idx)
             neg_labels.append(n_label)
-            source_mapping[n_label] = {"native_channel_index": n_idx, "stream_index": n_idx, "unit": "V", "kind": "reference"}
+            source_mapping[n_label] = _source_entry(n_idx, source_columns)
 
         if neg_kind == "originalhardwarereference" and neg_labels:
             raise ValueError(f"DERIVED_MONTAGE_INVALID_KIND: {name} 硬件参考不能包含负端列表")
@@ -284,7 +281,7 @@ def validate_custom_derived_formulas(
             raise ValueError(f"DERIVED_MONTAGE_DUPLICATE_FORMULA: 存在重复导联公式（{name}）")
         seen_formulas.add(formula_key)
 
-        source_mapping[pos_label] = {"native_channel_index": pos_idx, "stream_index": pos_idx, "unit": "V", "kind": "reference"}
+        source_mapping[pos_label] = _source_entry(pos_idx, source_columns)
         signals.append(AcquisitionSignal(name, pos_label, tuple(neg_labels), neg_kind, weights))
 
     return tuple(signals), source_mapping
@@ -299,16 +296,19 @@ def build_standard_derived_options(
     bad_channels: Sequence[str] = (),
     recording_id: str = "",
     snapshot_source: str = "import_user_confirmation",
+    source_columns: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[dict[str, object], ...]:
     """Build catalog descriptions for AVG, linked ears, longitudinal, and transverse bipolar."""
     bad_set = frozenset(name.strip().casefold() for name in bad_channels if name and name.strip())
     by_site, duplicates = _index_unipolar_sources(parsed_columns, labels, eeg_indices=eeg_indices, bad_channels=bad_set)
     source_mapping = {
-        lbl: {"native_channel_index": idx, "stream_index": idx, "unit": "V", "kind": "reference"}
+        lbl: _source_entry(idx, source_columns)
         for idx, lbl, _ in by_site.values()
     }
-    ref_ok = reference_evidence.status in {"explicit", "user_declared"}
+    ref_ok = not duplicates and reference_evidence.status in {"explicit", "user_declared"}
     ref_reason = None if ref_ok else (reference_evidence.unavailable_reason or "shared_reference_unconfirmed")
+    if duplicates:
+        ref_reason = "duplicate_electrode_roles"
 
     entries: list[dict[str, object]] = []
     # 1. Average reference (AVG)
@@ -369,8 +369,8 @@ def build_standard_derived_options(
     ):
         built: list[AcquisitionSignal] = []
         for pos, neg in pairs:
-            p_src = _lookup_site(pos, by_site)
-            n_src = _lookup_site(neg, by_site)
+            p_src = by_site.get(electrode_site_key(pos))
+            n_src = by_site.get(electrode_site_key(neg))
             if p_src and n_src and p_src[0] != n_src[0]:
                 built.append(AcquisitionSignal(f"{p_src[1]}-{n_src[1]}", p_src[1], (n_src[1],), "channel"))
         entries.append(_build_view_entry(

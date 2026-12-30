@@ -1,7 +1,7 @@
 """Shared continuous network analysis filter and rejection contract."""
 
 from app.models.analysis_config import OfflinePreprocessingRequest
-from app.scientific.contracts.signal_input_identity import evaluate_reference_evidence, parse_signal_label
+from app.scientific.contracts.signal_input_identity import evaluate_reference_evidence, parse_signal_columns
 from app.scientific.electrodes.common_reference import registered_spatial_sites
 from app.scientific.contracts.preprocessing import OfflinePreprocessingSpec, ScientificFilterSpec
 from app.scientific.primitives import BAND_RANGES_HZ, ConnectivityUnavailableError
@@ -21,7 +21,11 @@ def network_provenance(recordings, recording, error_type=ConnectivityUnavailable
             raw_units = ("uV",) * len(raw_labels)
         eeg_indices = [i for i, t in enumerate(raw_types) if str(t).casefold() == "eeg"]
         if len(eeg_indices) >= 2:
-            parsed = [parse_signal_label(raw_labels[i], native_type=raw_types[i], unit=raw_units[i]) for i in range(len(raw_labels))]
+            labels = raw_labels
+            if getattr(recording, "import_channel_column_mapping_json", None):
+                from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
+                labels = imported_source_channel_labels(recording)
+            parsed = parse_signal_columns(raw_labels, labels, raw_types, raw_units)
             evidence = evaluate_reference_evidence(parsed, eeg_column_indices=eeg_indices)
             if evidence.status == "conflict" or evidence.unavailable_reason in {
                 "bipolar_source_columns_present",

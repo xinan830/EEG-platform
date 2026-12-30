@@ -42,6 +42,9 @@ public sealed class RecordingImportDialogUiTests
                 Assert.Equal("T4", previewCell.Text);
                 editor.Text = "F4";
                 Assert.Equal("F4", previewCell.Text);
+                editor.Text = "F4 / C4";
+                Assert.Equal("待确认", previewCell.Text);
+                editor.Text = "F4";
                 Assert.Equal("T4", t4.Label);
                 Assert.Equal("T4", t4.Channel);
 

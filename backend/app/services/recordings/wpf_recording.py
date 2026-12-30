@@ -84,6 +84,8 @@ def inspect_wpf_recording(source_directory: str | Path, check_cancelled: Callabl
             raise WpfRecordingError("WPF_RECORDING_MANIFEST_INVALID", "WPF 通道表包含无效字段。") from exc
     if not channels or {item.stream_index for item in channels} != set(range(len(channels))):
         raise WpfRecordingError("WPF_RECORDING_MANIFEST_INVALID", "WPF 通道索引必须是从 0 开始的完整无重复排列。")
+    channels.sort(key=lambda item: item.stream_index)
+
     def kind_name(item: WpfChannel) -> str:
         # System.Text.Json serializes the C# enum numerically by default.
         return {1: "reference", 2: "bipolar", 4: "samplecounter"}.get(int(item.kind), item.kind.casefold()) if item.kind.isdigit() else item.kind.casefold()
