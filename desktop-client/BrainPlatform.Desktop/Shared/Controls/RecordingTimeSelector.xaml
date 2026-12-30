@@ -6,10 +6,11 @@
             <Setter Property="Foreground" Value="#64748B" />
             <Setter Property="FontSize" Value="11.5" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Segment" Background="Transparent" CornerRadius="4" Padding="9,3.5">
+                        <Border x:Name="Segment" Background="Transparent" CornerRadius="4" Padding="8,3.5">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -38,8 +39,10 @@
     </UserControl.Resources>
     <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5" Padding="2">
         <StackPanel Orientation="Horizontal">
-            <RadioButton Content="记录时间" Style="{StaticResource TimeSegmentStyle}"
+            <RadioButton Content="秒数" Style="{StaticResource TimeSegmentStyle}"
                          IsChecked="{Binding IsRecordTime, Mode=TwoWay}" ToolTip="从记录起点开始的秒数" />
+            <RadioButton Content="分:秒" Style="{StaticResource TimeSegmentStyle}"
+                         IsChecked="{Binding IsMinutesSeconds, Mode=TwoWay}" ToolTip="按分:秒显示记录时间（超过 1 小时自动显示 时:分:秒）" />
             <RadioButton Content="采集时间" Style="{StaticResource TimeSegmentStyle}"
                          IsChecked="{Binding IsClockTime, Mode=TwoWay}" IsEnabled="{Binding CanShowClock}"
                          ToolTip="{Binding ClockAvailabilityText}" ToolTipService.ShowOnDisabled="True" />

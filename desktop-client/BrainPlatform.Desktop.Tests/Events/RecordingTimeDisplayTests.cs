@@ -73,4 +73,26 @@ public sealed class RecordingTimeDisplayTests
         context.IsClockTime = true;
         Assert.Equal("--", context.FormatPoint(seconds));
     }
+
+    [Fact]
+    public void Minutes_seconds_mode_formats_points_axes_hours_and_cursor_without_requiring_origin()
+    {
+        var context = new RecordingTimeDisplayContext(new RecordingTimeDisplaySettings());
+        context.IsMinutesSeconds = true;
+        Assert.True(context.IsMinutesSeconds);
+        Assert.Equal("记录时间（分:秒）", context.AxisTitle);
+        Assert.Equal("10:21", context.FormatPoint(621.0));
+        Assert.Equal("13:32", context.FormatPoint(812.383));
+        Assert.Equal("01:02:15", context.FormatPoint(3735.0));
+        Assert.Equal("01:00", context.FormatPoint(59.9999));
+        Assert.Equal("00:10.5", context.FormatAxis(10.5));
+        Assert.Equal("10:21", context.FormatAxis(621.0));
+        Assert.Equal("13:32", context.FormatCursor(812.383));
+        Assert.Equal("00:38 – 00:45", context.FormatRange(38, 45));
+
+        var local = new DateTimeOffset(2026, 10, 10, 10, 0, 0,
+            TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 10, 10)));
+        context.RecordingStartUtc = local.ToUniversalTime();
+        Assert.Equal("13:32（10:13:32.383）", context.FormatCursor(812.383));
+    }
 }

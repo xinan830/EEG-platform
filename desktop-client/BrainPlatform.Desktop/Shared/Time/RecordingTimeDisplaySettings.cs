@@ -1,6 +1,6 @@
 namespace BrainPlatform.Desktop.Shared.Time;
 
-public enum RecordingTimeDisplayMode { Relative, Clock }
+public enum RecordingTimeDisplayMode { Relative, MinutesSeconds, Clock }
 
 /// <summary>Workspace display preference; never part of an analysis request.</summary>
 public sealed class RecordingTimeDisplaySettings : ObservableObject

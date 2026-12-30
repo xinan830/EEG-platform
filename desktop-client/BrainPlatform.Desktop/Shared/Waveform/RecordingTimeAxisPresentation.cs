@@ -81,7 +81,10 @@ public static class RecordingTimeAxisPresentation
             Axis.AxisTitle = context?.IsClockTime == true
                 ? originalTitle is "记录时间（s）" or "时间（s）" ? "采集时间"
                     : originalTitle.Replace("（s）", "（采集时间）", StringComparison.Ordinal)
-                : originalTitle;
+                : context?.IsMinutesSeconds == true
+                    ? originalTitle is "记录时间（s）" or "时间（s）" ? "记录时间（分:秒）"
+                        : originalTitle.Replace("（s）", "（分:秒）", StringComparison.Ordinal)
+                    : originalTitle;
             Axis.InvalidateElement();
         }
     }

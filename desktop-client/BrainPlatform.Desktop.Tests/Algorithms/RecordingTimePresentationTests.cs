@@ -74,17 +74,21 @@ public sealed class RecordingTimePresentationTests
             control.Arrange(new Rect(0, 0, width, control.DesiredSize.Height));
             control.UpdateLayout();
             var segments = FindChildren<RadioButton>(control).ToArray();
-            Assert.Equal(2, segments.Length);
+            Assert.Equal(3, segments.Length);
             Assert.True(segments[0].IsChecked);
-            Assert.Equal(hasOrigin, segments[1].IsEnabled);
+            Assert.True(segments[1].IsEnabled);
+            Assert.Equal(hasOrigin, segments[2].IsEnabled);
             Assert.True(segments.Sum(segment => segment.ActualWidth) + 6 <= width);
             foreach (var segment in segments)
                 Assert.True(segment.DesiredSize.Height <= control.ActualHeight);
+            segments[1].IsChecked = true;
+            Assert.True(context.IsMinutesSeconds);
+            Assert.False(segments[0].IsChecked);
             if (hasOrigin)
             {
-                segments[1].IsChecked = true;
+                segments[2].IsChecked = true;
                 Assert.True(context.IsClockTime);
-                Assert.False(segments[0].IsChecked);
+                Assert.False(segments[1].IsChecked);
             }
             control.UpdateLayout();
             control.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);

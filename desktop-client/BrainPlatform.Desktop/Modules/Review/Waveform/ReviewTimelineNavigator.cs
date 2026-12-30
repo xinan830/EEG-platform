@@ -182,7 +182,9 @@ public sealed class ReviewTimelineNavigator : FrameworkElement
                 ? context.IsClockTime ? context.FormatAxis(seconds) : context.FormatPoint(seconds)
                 : TimeDisplayMode == RecordingTimeDisplayMode.Clock && RecordingStartUtc != default
                     ? RecordingClockLabelFormatter.Format(RecordingStartUtc, seconds)
-                    : seconds.ToString("0.###", CultureInfo.InvariantCulture) + " s";
+                    : TimeDisplayMode == RecordingTimeDisplayMode.MinutesSeconds
+                        ? RecordingTimeDisplayContext.FormatMinutesSeconds(seconds, includeFractional: false)
+                        : seconds.ToString("0.###", CultureInfo.InvariantCulture) + " s";
             var text = new FormattedText(
                 label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                 new Typeface("Segoe UI"), 10, Brushes.DimGray, VisualTreeHelper.GetDpi(this).PixelsPerDip);

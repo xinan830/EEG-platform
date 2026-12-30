@@ -63,5 +63,6 @@ flowchart TB
 
 - [桌面模块边界](desktop-client-module-boundaries.md) · [后端职责表与新增算法模板](backend-module-boundaries.md) · [科学实现归属](scientific-backend-ownership.md)
 - [生产接入检查](../../backend/tests/test_algorithm_admission.py) · [治理检查脚本](../../backend/scripts/check_architecture_governance.py) · [发布构建](../../build_release.ps1)
+- [科研可信度验证记录](../../openspec/changes/advance-eeg-research-readiness/verification.md) · [AI 助手与 ERP 前置评估](../plans/ai-assistant-and-erp-readiness-assessment.md)
 
 架构图描述当前实现。单次测试覆盖和未验收范围单独登记在对应变更的验收记录中。
