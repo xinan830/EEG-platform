@@ -69,6 +69,7 @@ public sealed class PsdReviewSelectorTests
                 (Id: "alpha", Label: "Alpha 波"),
                 (Id: "beta", Label: "Beta 波"),
                 (Id: "gamma", Label: "Gamma 波"),
+                (Id: "custom", Label: "自定义频段"),
             };
             Assert.Equal(expected, model.TopomapBandOptions.Select(option => (option.Id, option.Label)));
 
@@ -78,14 +79,15 @@ public sealed class PsdReviewSelectorTests
                 Arrange(panel);
 
                 Assert.Equal(option.Id, model.SelectedTopomapBandId);
-                Assert.Equal($"psd.band-mean-density.{option.Id}", model.SelectedTopomapFieldId);
+                Assert.Equal(option.Id == "custom", Descendants<ReviewBandEditor>(panel).Single().Visibility == Visibility.Visible);
+                Assert.Equal(option.Id == "custom" ? "psd.band-mean-density.custom_1_40" : $"psd.band-mean-density.{option.Id}", model.SelectedTopomapFieldId);
                 Assert.Contains(Descendants<TextBlock>(selector), text => text.Text == option.Label);
             }
 
             selector.SelectedValue = "";
             Arrange(panel);
             Assert.True(model.IsAllTopomapBandsSelected);
-            Assert.Equal(expected.Skip(1).Select(option => $"psd.band-mean-density.{option.Id}"),
+            Assert.Equal(expected.Skip(1).Take(5).Select(option => $"psd.band-mean-density.{option.Id}"),
                 model.SelectedTopomapFieldIds);
 
             model.ApplyTopomap(CreateAllBandResponse());

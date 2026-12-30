@@ -24,7 +24,7 @@ public sealed class TopomapCanvas : FrameworkElement
 
     public static readonly DependencyProperty ColorScaleStateProperty = DependencyProperty.Register(
         nameof(ColorScaleState), typeof(TopomapColorScaleState), typeof(TopomapCanvas),
-        new FrameworkPropertyMetadata(null, OnScaleConfigurationChanged));
+        new FrameworkPropertyMetadata(null, OnColorScaleStateChanged));
 
     public static readonly DependencyProperty ShowFieldTitleProperty = DependencyProperty.Register(
         nameof(ShowFieldTitle), typeof(bool), typeof(TopomapCanvas),
@@ -32,9 +32,14 @@ public sealed class TopomapCanvas : FrameworkElement
 
     public TopomapCanvas()
     {
-        Loaded += (_, _) => SchedulePreparation();
+        Loaded += (_, _) =>
+        {
+            TopomapColorScaleState.Rebind(null, ColorScaleState, OnColorScaleChanged);
+            SchedulePreparation();
+        };
         Unloaded += (_, _) =>
         {
+            TopomapColorScaleState.Rebind(ColorScaleState, null, OnColorScaleChanged);
             CancelPreparation();
             _snapshot = null;
             _diagnosticSnapshot = null;
@@ -115,6 +120,18 @@ public sealed class TopomapCanvas : FrameworkElement
         }
         canvas.SchedulePreparation();
     }
+
+    private static void OnColorScaleStateChanged(DependencyObject dependencyObject,
+        DependencyPropertyChangedEventArgs args)
+    {
+        var canvas = (TopomapCanvas)dependencyObject;
+        if (canvas.IsLoaded)
+            TopomapColorScaleState.Rebind(args.OldValue as TopomapColorScaleState,
+                args.NewValue as TopomapColorScaleState, canvas.OnColorScaleChanged);
+        canvas.SchedulePreparation(clearSnapshot: true);
+    }
+
+    private void OnColorScaleChanged(object? sender, EventArgs e) => SchedulePreparation(clearSnapshot: true);
 
     private static void OnScaleConfigurationChanged(DependencyObject dependencyObject,
         DependencyPropertyChangedEventArgs args) => ((TopomapCanvas)dependencyObject).SchedulePreparation();

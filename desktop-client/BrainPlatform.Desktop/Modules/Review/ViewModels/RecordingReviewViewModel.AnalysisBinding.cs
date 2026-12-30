@@ -201,11 +201,12 @@ public sealed partial class RecordingReviewViewModel
             var fields = string.IsNullOrEmpty(RbpAnalysis.SelectedTopomapBandId)
                 ? new[] { "delta", "theta", "alpha", "beta", "gamma" }
                     .Select(band => $"rbp.{RbpAnalysis.SelectedTopomapPowerType}.{band}").ToArray()
-                : new[] { $"rbp.{RbpAnalysis.SelectedTopomapPowerType}.{RbpAnalysis.SelectedTopomapBandId}" };
+                : new[] { RbpAnalysis.SelectedFieldId };
             var result = await provider.LoadTopomapAsync(window, token, fields);
             if (token.IsCancellationRequested || requestRevision != Volatile.Read(ref slot.TopomapRequestRevision) ||
                 !ReferenceEquals(window, slot.CurrentWindow)) return;
-            if (result is null || !MatchesLockedRange(slot, result.WindowStartSeconds, result.WindowEndSeconds))
+            if (result is null || (result.Status == "ready" &&
+                !MatchesLockedRange(slot, result.WindowStartSeconds, result.WindowEndSeconds)))
             {
                 RbpAnalysis.ClearTopomap();
                 slot.SetTopomapFailure("地形图不可用或返回区间与锁定区间不一致。");
@@ -299,7 +300,8 @@ public sealed partial class RecordingReviewViewModel
             if (!token.IsCancellationRequested && requestRevision == Volatile.Read(ref slot.TopomapRequestRevision) &&
                 (useSummary ? PsdAnalysis.IsSummaryScopeSelected : ReferenceEquals(window, slot.CurrentWindow)))
             {
-                if (result is null || !MatchesLockedRange(slot, result.WindowStartSeconds, result.WindowEndSeconds))
+                if (result is null || (result.Status == "ready" &&
+                    !MatchesLockedRange(slot, result.WindowStartSeconds, result.WindowEndSeconds)))
                 {
                     PsdAnalysis.ClearTopomap();
                     PsdAnalysis.SetTopomapStatus("地形图不可用或返回区间与锁定区间不一致。");

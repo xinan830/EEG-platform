@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 TopomapStatus = Literal["ready", "unavailable"]
@@ -51,8 +51,8 @@ class TopomapField(BaseModel):
 class TopomapResponse(BaseModel):
     run_id: str
     recording_id: str
-    window_start_s: float = Field(ge=0)
-    window_end_s: float = Field(gt=0)
+    window_start_s: float | None = Field(ge=0, allow_inf_nan=False)
+    window_end_s: float | None = Field(gt=0, allow_inf_nan=False)
     status: TopomapStatus
     algorithm_version: str
     implementation_version: str
@@ -62,3 +62,11 @@ class TopomapResponse(BaseModel):
     fields: list[TopomapField] = Field(default_factory=list)
     failure: dict[str, object] | None = None
     provenance: dict[str, object] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_window(self) -> "TopomapResponse":
+        if self.window_start_s is None and self.window_end_s is None and self.status == "unavailable":
+            return self
+        if self.window_start_s is None or self.window_end_s is None or self.window_end_s <= self.window_start_s:
+            raise ValueError("topomap window must have ordered time bounds")
+        return self

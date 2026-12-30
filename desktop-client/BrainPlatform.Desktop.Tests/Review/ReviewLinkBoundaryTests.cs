@@ -283,6 +283,8 @@ public sealed partial class RecordingReviewViewModelTests
         await vm.OpenAnalysisAsync("psd");
         vm.PsdAnalysis.SelectedScope = PsdReviewAnalysisViewModel.ScopeWindow;
         vm.PsdAnalysis.SelectedChannel = "F3-REF";
+        vm.PsdAnalysis.FilterSpectrum = true;
+        vm.PsdAnalysis.CustomBand.Restore(7.5, 13);
         await vm.OpenAnalysisAsync("source_localization");
         var source = vm.GetOpenSlot("source_localization")!;
         vm.SourceLocalizationAnalysis.SelectedBandId = "custom";
@@ -297,11 +299,14 @@ public sealed partial class RecordingReviewViewModelTests
             Assert.True(vm.SaveCurrentSyncLayout("test", store).Saved);
             source.FollowCursor = false;
             vm.SourceLocalizationAnalysis.SelectedBandId = "beta";
+            vm.PsdAnalysis.FilterSpectrum = false;
+            vm.PsdAnalysis.CustomBand.Restore(1, 40);
             vm.PsdAnalysis.SelectedScope = PsdReviewAnalysisViewModel.ScopeSummary;
             vm.PsdAnalysis.SelectedChannel = null;
             await vm.RestoreSavedSyncLayoutAsync(store);
             Assert.Null(vm.SyncLayoutWarning);
             Assert.True(source.FollowCursor);
+            Assert.Equal((7.5, 13d), vm.PsdAnalysis.SpectrumRange);
             Assert.Equal("F3-REF", vm.PsdAnalysis.SelectedChannel);
             Assert.Equal(PsdReviewAnalysisViewModel.ScopeWindow, vm.PsdAnalysis.SelectedScope);
             Assert.Equal("custom", client.SourceRequests.Last().FrequencyBand);

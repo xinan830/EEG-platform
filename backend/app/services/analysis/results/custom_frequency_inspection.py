@@ -72,6 +72,7 @@ class CustomFrequencyInspectionService:
                 frequencies, rbp_spectrum, denominator, request.low_hz, request.high_hz)
             rows.append(CustomFrequencyRangeChannel(
                 channel=channel,
+                psd_integrated_power_uv2=psd_power * 1e12 if psd_power is not None else None,
                 psd_quality=psd_quality[0], psd_quality_reasons=psd_quality[1],
                 rbp_quality=rbp_quality[0], rbp_quality_reasons=rbp_quality[1],
                 rbp_denominator_uv2=denominator,

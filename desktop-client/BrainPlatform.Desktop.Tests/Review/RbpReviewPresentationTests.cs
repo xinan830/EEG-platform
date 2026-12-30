@@ -296,6 +296,9 @@ public sealed class RbpReviewPresentationTests
         var band = new TopomapField("rbp.absolute.alpha", "alpha", "uV^2", null, [], null, "ready", [], [], null, null);
         model.Apply(Ready(5) with { RunId = "session-1" }, 5);
         model.TopomapColorScales.Remember(band, 1, 5);
+        Assert.Null(model.TopomapColorScales.GetBounds(band));
+
+        model.TopomapColorScales.IsLocked = true;
         Assert.Equal((1d, 5d), model.TopomapColorScales.GetBounds(band));
 
         model.Apply(Ready(6) with { RunId = "session-1" }, 6);

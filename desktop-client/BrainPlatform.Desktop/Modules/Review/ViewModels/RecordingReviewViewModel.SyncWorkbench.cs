@@ -224,7 +224,14 @@ public sealed partial class RecordingReviewViewModel
                 case PacPanelId: PacAnalysis.SelectedChannel = selected; break;
             }
         }
-        if (useOwnBand && cfg.BandId == "custom")
+        if (useOwnBand && cfg.BandId == "custom" && cfg.PanelId is "psd" or "rbp")
+        {
+            var bandRange = cfg.PanelId == "psd" ? PsdAnalysis.CustomBand : RbpAnalysis.CustomBand;
+            bandRange.Restore(cfg.CustomLowHz ?? double.NaN, cfg.CustomHighHz ?? double.NaN);
+            if (cfg.PanelId == "psd") PsdAnalysis.SelectedTopomapBandId = "custom";
+            else RbpAnalysis.SelectedTopomapBandId = "custom";
+        }
+        else if (useOwnBand && cfg.BandId == "custom")
         {
             var low = cfg.CustomLowHz?.ToString("R", CultureInfo.InvariantCulture);
             var high = cfg.CustomHighHz?.ToString("R", CultureInfo.InvariantCulture);

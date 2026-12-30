@@ -37,6 +37,15 @@ class RbpFrame:
         return "rejected" if self.quality == "gate_failed" else "unavailable"
 
 
+def load_rbp_spectrum(source, start_s: float, end_s: float, channels: list[str], *, notch_hz: float | None):
+    return source.load_spectrum(
+        start_s=start_s, window_s=end_s - start_s, channels=channels,
+        filter_low_hz=official.RBP_FILTER_LOW_HZ, filter_high_hz=official.RBP_FILTER_HIGH_HZ,
+        output_low_hz=official.RBP_FILTER_LOW_HZ, output_high_hz=official.RBP_FILTER_HIGH_HZ,
+        notch_hz=notch_hz, quality_policy="per_channel_annotation",
+    )
+
+
 def execute_rbp_frame(
     inputs: AlgorithmInputs, start_s: float, end_s: float,
     check_cancelled: Callable[[], None] | None = None,
@@ -51,13 +60,7 @@ def execute_rbp_frame(
     gate_quality: dict[str, Any] | None = None
     spectrum_started = perf_counter()
     try:
-        spectrum = inputs.payload.load_spectrum(
-            start_s=start_s, window_s=end_s - start_s, channels=list(inputs.channels),
-            filter_low_hz=official.RBP_FILTER_LOW_HZ, filter_high_hz=official.RBP_FILTER_HIGH_HZ,
-            output_low_hz=official.RBP_FILTER_LOW_HZ, output_high_hz=official.RBP_FILTER_HIGH_HZ,
-            notch_hz=notch_hz,
-            quality_policy="per_channel_annotation",
-        )
+        spectrum = load_rbp_spectrum(inputs.payload, start_s, end_s, list(inputs.channels), notch_hz=notch_hz)
     except SpectralQualityGateError as exc:
         gate_quality = dict(exc.quality)
     spectrum_load_ms = (perf_counter() - spectrum_started) * 1000

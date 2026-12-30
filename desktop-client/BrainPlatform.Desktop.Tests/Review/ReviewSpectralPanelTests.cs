@@ -27,7 +27,7 @@ public sealed class ReviewSpectralPanelTests(WpfApplicationFixture fixture)
             panel.UpdateLayout();
             var grid = Descendants(panel).OfType<DataGrid>().Single();
             var selector = Descendants(panel).OfType<ComboBox>().Single();
-            Assert.Equal(5, selector.Items.Count);
+            Assert.Equal(6, selector.Items.Count);
             Assert.Equal("alpha", selector.SelectedValue);
             Assert.Equal(5, grid.Columns.Count);
             Assert.True(grid.IsReadOnly);

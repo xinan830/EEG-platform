@@ -19,8 +19,18 @@ public sealed partial class RecordingReviewViewModel
     public bool IsSpectralValuesPanelOpen => ActiveAnalysisPanelKind == ReviewAnalysisPanelKind.SpectralValues;
     public bool IsSpectralInspectionPanelOpen => IsSpectralValuesPanelOpen || IsCustomFrequencyInspectionPanelOpen;
 
-    private void InitializeSpectralValues() => OpenSpectralValuesCommand =
-        new AsyncRelayCommand(() => OpenAnalysisAsync(SpectralValuesPanelId), ReportCommandError);
+    private void InitializeSpectralValues()
+    {
+        OpenSpectralValuesCommand = new AsyncRelayCommand(() => OpenAnalysisAsync(SpectralValuesPanelId), ReportCommandError);
+        SpectralValues.ProjectionChanged += () =>
+        {
+            CancelSpectralProjection();
+            if (GetOpenSlot(SpectralValuesPanelId) is not { } slot) return;
+            StopSpectralPreparation(slot);
+            slot.PreparedSpectralWindow = null;
+            _ = RefreshSpectralValuesAsync(slot);
+        };
+    }
 
     private void AttachSpectralRbp(ReviewAnalysisCardViewModel slot, AlgorithmCatalogItem algorithm,
         WorkspaceMontageSelectionSnapshot<MontageProfile> selection, HistoricalMontageDescriptor? montage)
@@ -64,12 +74,30 @@ public sealed partial class RecordingReviewViewModel
         {
             ReviewSpectralSources.Validate(psd, rbp, PsdParameters.Channels);
             SpectralValues.Clear("正在读取当前窗口的频段投影…");
+            var prepared = CurrentPreparedSpectralWindow(slot, psd, rbp);
+            var snap = psd.ExecutionSnapshot
+                ?? ExecutionSnapshotParser.TryExtractFromProvenance(psd.Provenance)
+                ?? rbp.ExecutionSnapshot
+                ?? ExecutionSnapshotParser.TryExtractFromProvenance(rbp.Provenance);
+            if (SpectralValues.IsCustomBand)
+            {
+                var provider = slot.Coordinator.GetCapability<IReviewCustomFrequencyProvider>()
+                    ?? throw new InvalidOperationException("当前窗口不支持自定义频段。");
+                var range = SpectralValues.CustomBand;
+                var result = prepared?.Range is { } saved && saved.LowHz == range.Low && saved.HighHz == range.High
+                    ? saved : await provider.LoadRangeAsync(psd, rbp, range.Low, range.High, request.Token);
+                if (IsCurrentSpectralProjection(revision, psd, rbp) && !request.IsCancellationRequested)
+                {
+                    SpectralValues.ApplyRange(psd, rbp, result);
+                    if (snap is not null) slot.SetExecutionSnapshot(snap);
+                }
+                return;
+            }
             var psdProvider = slot.Coordinator.GetCapability<IReviewScalarProvider>() ??
                 throw new InvalidOperationException("PSD adapter 不提供现有频段投影。");
             var rbpProvider = (slot.SpectralRbpBinding?.Coordinator ?? analysisCoordinators["rbp"])
                 .GetCapability<IReviewScalarProvider>() ??
                 throw new InvalidOperationException("RBP adapter 不提供振幅投影。");
-            var prepared = CurrentPreparedSpectralWindow(slot, psd, rbp);
             if (prepared?.ProjectionError is { } error) throw error;
             var density = prepared?.Density is { } savedDensity ? Task.FromResult(savedDensity) :
                 psdProvider.LoadScalarsAsync(psd, request.Token,
@@ -81,10 +109,6 @@ public sealed partial class RecordingReviewViewModel
             if (IsCurrentSpectralProjection(revision, psd, rbp) && !request.IsCancellationRequested)
             {
                 SpectralValues.Apply(psd, rbp, await density, await amplitude);
-                var snap = psd.ExecutionSnapshot
-                    ?? ExecutionSnapshotParser.TryExtractFromProvenance(psd.Provenance)
-                    ?? rbp.ExecutionSnapshot
-                    ?? ExecutionSnapshotParser.TryExtractFromProvenance(rbp.Provenance);
                 if (snap is not null)
                     slot.SetExecutionSnapshot(snap);
             }

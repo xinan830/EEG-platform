@@ -7,7 +7,7 @@ using BrainPlatform.Desktop.Shared.Controls.Topomap;
 namespace BrainPlatform.Desktop.Modules.Review.ViewModels;
 
 /// <summary>PSD-only result projection for the Review panel (supports full-run summary and single-window modes).</summary>
-public sealed class PsdReviewAnalysisViewModel : ObservableObject
+public sealed partial class PsdReviewAnalysisViewModel : ObservableObject
 {
     public const string ScopeSummary = "全段汇总";
     public const string ScopeWindow = "当前窗口";
@@ -37,15 +37,6 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
         get => channels;
         private set => SetProperty(ref channels, value);
     }
-    public IReadOnlyList<PsdTopomapBandOption> TopomapBandOptions { get; } =
-    [
-        new("", "全部频段"),
-        new("delta", "Delta 波"),
-        new("theta", "Theta 波"),
-        new("alpha", "Alpha 波"),
-        new("beta", "Beta 波"),
-        new("gamma", "Gamma 波"),
-    ];
     public string? SelectedChannel
     {
         get => selectedChannel;
@@ -53,19 +44,6 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
         {
             if (channelSelection.ShouldIgnoreTransientClear(value)) return;
             if (SetProperty(ref selectedChannel, value)) RaisePropertyChanged(nameof(TopomapField));
-        }
-    }
-    public string SelectedTopomapBandId
-    {
-        get => selectedTopomapBandId;
-        set
-        {
-            if (!TopomapBandOptions.Any(option => option.Id == value)) return;
-            if (!SetProperty(ref selectedTopomapBandId, value)) return;
-            RaisePropertyChanged(nameof(SelectedTopomapFieldId));
-            RaisePropertyChanged(nameof(SelectedTopomapFieldIds));
-            RaisePropertyChanged(nameof(IsAllTopomapBandsSelected));
-            RaisePropertyChanged(nameof(TopomapField));
         }
     }
     public string SelectedView
@@ -104,9 +82,9 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
     public TopomapColorScaleState TopomapColorScales { get; } = new();
     public string? SelectedTopomapFieldId => IsAllTopomapBandsSelected
         ? null
-        : $"psd.band-mean-density.{SelectedTopomapBandId}";
+        : $"psd.band-mean-density.{(IsCustomBand ? CustomBand.Id : SelectedTopomapBandId)}";
     public IReadOnlyList<string> SelectedTopomapFieldIds => IsAllTopomapBandsSelected
-        ? TopomapBandOptions.Where(option => !string.IsNullOrEmpty(option.Id))
+        ? TopomapBandOptions.Where(option => option.Id is not ("" or "custom"))
             .Select(option => $"psd.band-mean-density.{option.Id}").ToArray()
         : SelectedTopomapFieldId is { } fieldId ? [fieldId] : [];
     public bool IsAllTopomapBandsSelected => string.IsNullOrEmpty(SelectedTopomapBandId);
@@ -368,9 +346,10 @@ public sealed class PsdReviewAnalysisViewModel : ObservableObject
 
     public void SetTopomapStatus(string value) => SetProperty(ref topomapStatus, value, nameof(StatusText));
 
-    private static (double StartSeconds, double EndSeconds)? ValidRange(double startSeconds, double endSeconds) =>
-        double.IsFinite(startSeconds) && double.IsFinite(endSeconds) && startSeconds >= 0.0d && endSeconds > startSeconds
-            ? (startSeconds, endSeconds)
+    private static (double StartSeconds, double EndSeconds)? ValidRange(double? startSeconds, double? endSeconds) =>
+        startSeconds is double start && endSeconds is double end &&
+        double.IsFinite(start) && double.IsFinite(end) && start >= 0.0d && end > start
+            ? (start, end)
             : null;
 
     private static IReadOnlyList<string> ReadChannels(DynamicWindowResponse response)

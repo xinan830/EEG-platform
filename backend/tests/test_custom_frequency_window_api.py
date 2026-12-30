@@ -76,7 +76,13 @@ def test_projection_reads_saved_current_window_only_and_preserves_five_band_outp
         with monkeypatch.context() as scoped:
             scoped.setattr(windows._artifact_store, "_decode",
                 lambda *_, **__: pytest.fail("range drag must reuse the validated saved window"))
-            for low, high in ((1, 3), (1.1, 2.9), (1, 50)):
+            from app.services.analysis.results.result_scalars import ResultScalarsService
+            from app.services.analysis.results.result_scalar_inputs import ResultProjectionUnavailable
+            scalars = ResultScalarsService(windows)
+            for invalid in ("custom_0_50", "custom_10_10", "custom_40_30", "custom_1_51", "custom_nan_5"):
+                with pytest.raises(ResultProjectionUnavailable):
+                    scalars.read_window(pair["rbp_window_id"], field_ids=[f"rbp.relative.{invalid}"])
+            for low, high in ((1, 3), (1.1, 2.9), (1, 40), (1, 50)):
                 response = client.post("/api/analysis-windows/custom-frequency/range",
                     json={**pair, "low_hz": low, "high_hz": high})
                 assert response.status_code == 200, response.text
@@ -85,6 +91,15 @@ def test_projection_reads_saved_current_window_only_and_preserves_five_band_outp
                                       spectrum["arrays"]["spectral_psd"][0], low, high) * 1e12
                 assert row["rbp_absolute_power_uv2"] == pytest.approx(expected)
                 assert row["amplitude_rms_uv"] == pytest.approx(np.sqrt(expected))
+                assert row["psd_integrated_power_uv2"] == pytest.approx(row["psd_density_uv2_per_hz"] * (high - low))
+                for prefix, target in (
+                    ("psd.band-mean-density", row["psd_density_uv2_per_hz"] * 1e-12),
+                    ("rbp.absolute", expected),
+                    ("rbp.relative", expected / row["rbp_denominator_uv2"]),
+                ):
+                    field = f"{prefix}.custom_{low}_{high}"
+                    projection = scalars.read_window(pair[prefix[:3] + "_window_id"], field_ids=[field])
+                    assert projection.fields[0].points[0].value == pytest.approx(target, rel=1e-12, abs=1e-24)
         for algorithm, payload in saved.items():
             assert windows.get(payload["window_id"]) == snapshot[algorithm]
         warm = client.post("/api/analysis-windows/ensure", json={

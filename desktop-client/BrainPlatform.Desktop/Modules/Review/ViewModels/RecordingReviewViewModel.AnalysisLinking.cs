@@ -353,6 +353,10 @@ public sealed partial class RecordingReviewViewModel
 
     private ReviewLinkedBand? ResolveSourceBand(string sourcePanelId)
     {
+        var range = sourcePanelId == "psd" ? PsdAnalysis.CustomBand : RbpAnalysis.CustomBand;
+        if ((sourcePanelId == "psd" && PsdAnalysis.IsCustomBand) ||
+            (sourcePanelId == "rbp" && RbpAnalysis.SelectedTopomapBandId == "custom"))
+            return new("custom", range.Low, range.High, null, "bandpass", $"{range.Low}–{range.High} Hz");
         if (sourcePanelId == "psd" && !string.IsNullOrWhiteSpace(PsdAnalysis.SelectedTopomapBandId))
             return MapStandardBand(PsdAnalysis.SelectedTopomapBandId);
         if (sourcePanelId == "rbp" && !string.IsNullOrWhiteSpace(RbpAnalysis.SelectedTopomapBandId))

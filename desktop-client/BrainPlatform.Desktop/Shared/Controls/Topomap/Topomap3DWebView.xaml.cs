@@ -43,7 +43,7 @@ public partial class Topomap3DWebView : UserControl
 
     public static readonly DependencyProperty ColorScaleStateProperty = DependencyProperty.Register(
         nameof(ColorScaleState), typeof(TopomapColorScaleState), typeof(Topomap3DWebView),
-        new PropertyMetadata(null, OnSceneInputChanged));
+        new PropertyMetadata(null, OnColorScaleStateChanged));
 
     public static readonly DependencyProperty ShowDimensionSwitcherProperty = DependencyProperty.Register(
         nameof(ShowDimensionSwitcher), typeof(bool), typeof(Topomap3DWebView),
@@ -192,6 +192,7 @@ public partial class Topomap3DWebView : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        AttachColorScaleState();
         if (usingFallback)
         {
             SyncFallbackProperties();
@@ -209,10 +210,7 @@ public partial class Topomap3DWebView : UserControl
         }
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e)
-    {
-        CancelSync();
-    }
+    private void OnUnloaded(object sender, RoutedEventArgs e) { DetachColorScaleState(); CancelSync(); }
 
     private static Task<CoreWebView2Environment> GetSharedEnvironmentAsync()
     {

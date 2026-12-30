@@ -46,17 +46,27 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
                 !SetProperty(ref selectedChart, value == "单窗占比图" ? "堆叠历史图" : value)) return;
             RaisePropertyChanged(nameof(IsStackedChartSelected));
             RaisePropertyChanged(nameof(IsTopomapSelected));
+            RaisePropertyChanged(nameof(IsCustomBand));
             RaisePropertyChanged(nameof(StatusText));
         }
     }
     public bool IsStackedChartSelected => selectedChart == "堆叠历史图";
     public bool IsTopomapSelected => SelectedChart == "脑电地形图";
     public TopomapResponse? Topomap { get => topomap; private set => SetProperty(ref topomap, value); }
+    public ReviewBandRange CustomBand { get; } = new();
+    public RbpReviewAnalysisViewModel() => CustomBand.Applied += () =>
+    {
+        RaisePropertyChanged(nameof(SelectedTopomapBandId));
+        RaisePropertyChanged(nameof(SelectedTopomapField));
+    };
+    public bool IsCustomBand => SelectedTopomapBandId == "custom" && IsTopomapSelected;
+    public string SelectedFieldId => $"rbp.{SelectedTopomapPowerType}.{(SelectedTopomapBandId == "custom" ? CustomBand.Id : SelectedTopomapBandId)}";
     public IReadOnlyList<TopomapBandOption> TopomapBandOptions { get; } =
     [
         new("", "全部频段"),
         new("delta", "Delta 波"), new("theta", "Theta 波"), new("alpha", "Alpha 波"),
         new("beta", "Beta 波"), new("gamma", "Gamma 波"),
+        new("custom", "自定义频段"),
     ];
     public IReadOnlyList<TopomapPowerTypeOption> TopomapPowerTypeOptions { get; } =
     [
@@ -79,13 +89,14 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
         set
         {
             if (!SetProperty(ref selectedTopomapBandId, value)) return;
+            RaisePropertyChanged(nameof(IsCustomBand));
             RaisePropertyChanged(nameof(SelectedTopomapField));
             RaisePropertyChanged(nameof(IsAllTopomapBandsSelected));
         }
     }
     public TopomapField? SelectedTopomapField => Topomap?.Fields.FirstOrDefault(item =>
         !string.IsNullOrEmpty(SelectedTopomapBandId) &&
-        string.Equals(item.FieldId, $"rbp.{SelectedTopomapPowerType}.{SelectedTopomapBandId}", StringComparison.OrdinalIgnoreCase));
+        string.Equals(item.FieldId, SelectedFieldId, StringComparison.OrdinalIgnoreCase));
     public bool IsAllTopomapBandsSelected => string.IsNullOrEmpty(SelectedTopomapBandId);
     public string TopomapWindowText => Topomap is { } map
         ? FormatRange(map.WindowStartSeconds, map.WindowEndSeconds)
@@ -102,10 +113,9 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
     public bool IsWindowLocked => lockedStartSeconds is not null && lockedEndSeconds is not null;
     public (double StartSeconds, double EndSeconds)? CurrentCursorWindowRange { get; private set; }
     public (double StartSeconds, double EndSeconds)? DisplayedWindowRange =>
-        IsTopomapSelected && Topomap is { Status: "ready" } map &&
-        double.IsFinite(map.WindowStartSeconds) && double.IsFinite(map.WindowEndSeconds) &&
-        map.WindowStartSeconds >= 0.0d && map.WindowEndSeconds > map.WindowStartSeconds
-            ? (map.WindowStartSeconds, map.WindowEndSeconds)
+        IsTopomapSelected && Topomap is { Status: "ready", WindowStartSeconds: double start, WindowEndSeconds: double end } &&
+        double.IsFinite(start) && double.IsFinite(end) && start >= 0.0d && end > start
+            ? (start, end)
             : CurrentCursorWindowRange;
     private bool linkedCursorDriven;
     internal void SetLinkedCursorDriven(bool value)
@@ -164,7 +174,7 @@ public sealed class RbpReviewAnalysisViewModel : ObservableObject
     public void ApplyTopomap(TopomapResponse response)
     {
         if (response is { Fields.Count: > 0 } && !string.IsNullOrEmpty(SelectedTopomapBandId) && !response.Fields.Any(field =>
-                string.Equals(field.FieldId, $"rbp.{SelectedTopomapPowerType}.{SelectedTopomapBandId}", StringComparison.OrdinalIgnoreCase)))
+                string.Equals(field.FieldId, SelectedFieldId, StringComparison.OrdinalIgnoreCase)))
             SelectedTopomapBandId = "";
         SetTopomap(response);
     }

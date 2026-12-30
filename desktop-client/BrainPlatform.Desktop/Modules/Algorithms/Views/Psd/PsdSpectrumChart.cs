@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using BrainPlatform.Desktop.Modules.Algorithms.ViewModels.Psd;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Globalization;
@@ -21,6 +22,15 @@ public sealed class PsdSpectrumChart : FrameworkElement
     private const double PlotLeft = 0;
     private const double PlotTop = 0;
     private const double HoverHitTolerance = 8.0;
+
+    public static readonly DependencyProperty SpectrumRangeProperty = DependencyProperty.Register(
+        nameof(SpectrumRange), typeof(ValueTuple<double, double>), typeof(PsdSpectrumChart),
+        new FrameworkPropertyMetadata((0d, 50d), FrameworkPropertyMetadataOptions.AffectsRender));
+    public (double Low, double High) SpectrumRange
+    {
+        get => ((double, double))GetValue(SpectrumRangeProperty);
+        set => SetValue(SpectrumRangeProperty, value);
+    }
 
     public static readonly DependencyProperty PointsProperty = DependencyProperty.Register(
         nameof(Points), typeof(IEnumerable), typeof(PsdSpectrumChart),
@@ -63,6 +73,7 @@ public sealed class PsdSpectrumChart : FrameworkElement
             AttachCollection(e.NewValue as IEnumerable);
             InvalidateVisual();
         }
+        else if (e.Property == SpectrumRangeProperty) ClearHover();
         else if (e.Property == UnitProperty)
         {
             InvalidateVisual();
@@ -187,33 +198,16 @@ public sealed class PsdSpectrumChart : FrameworkElement
 
     private ( (double Frequency, double Value)[] Points, double MinX, double MaxX, double MinY, double MaxY ) GetCurrentData()
     {
-        var raw = Points?.Cast<object>()
-            .Select(item =>
-            {
-                if (item is null) return (Frequency: (double?)null, Value: (double?)null);
-                var type = item.GetType();
-                var frequencyObject = type.GetProperty("Frequency")?.GetValue(item);
-                var valueObject = type.GetProperty("Value")?.GetValue(item);
-                var frequency = frequencyObject is double frequencyValue ? frequencyValue : (double?)null;
-                var value = valueObject is double valueValue ? valueValue : (double?)null;
-                return (Frequency: frequency, Value: value);
-            })
-            // The PSD view is explicitly a 0–50 Hz view. Ignore malformed
-            // samples outside that declared display contract instead of
-            // stretching the axis and showing impossible hover frequencies.
-            .Where(item => item.Frequency is double f && item.Value is double v &&
-                           double.IsFinite(f) && double.IsFinite(v) && f >= 0 && f <= 50)
-            .Select(item => (Frequency: item.Frequency!.Value, Value: item.Value!.Value))
-            .OrderBy(item => item.Frequency)
+        var (minX, maxX) = SpectrumRange;
+        var raw = Points?.OfType<PsdPreviewPoint>()
+            .Where(p => double.IsFinite(p.Value) && p.Frequency is >= 0 and <= 50)
+            .OrderBy(p => p.Frequency)
+            .Select(p => (p.Frequency, p.Value))
             .ToArray();
-
-        // Do not draw synthetic data when the backend has not produced a result.
-        // A blank chart is scientifically safer than a plausible-looking curve.
-        var points = raw is { Length: >= 2 } ? raw : Array.Empty<(double Frequency, double Value)>();
-
-        var minX = 0.0;
-        const double maxDisplayFrequency = 50.0;
-        var maxX = maxDisplayFrequency;
+        var points = raw is not { Length: >= 2 } ? Array.Empty<(double Frequency, double Value)>()
+            : minX == 0 && maxX == 50 ? raw
+            : raw[0].Frequency > minX || raw[^1].Frequency < maxX ? []
+            : raw.Where(p => p.Frequency >= minX && p.Frequency <= maxX).ToArray();
         var minY = 0.0;
         var maxY = points.Length == 0 ? 55.0 : Math.Max(55.0, Math.Ceiling(points.Max(item => item.Value) / 10.0) * 10.0);
 
@@ -226,7 +220,11 @@ public sealed class PsdSpectrumChart : FrameworkElement
         if (ActualWidth <= 1 || ActualHeight <= 1) return;
 
         var (points, minX, maxX, minY, maxY) = GetCurrentData();
-        if (points.Length < 2) return;
+        if (points.Length < 2)
+        {
+            if (minX > 0) DrawAxisText(drawingContext, "频谱未覆盖该范围或有效频点不足", new Point(8, 10), 12);
+            return;
+        }
 
         var xRange = Math.Max(maxX - minX, double.Epsilon);
         var yRange = Math.Max(maxY - minY, double.Epsilon);
@@ -283,7 +281,7 @@ public sealed class PsdSpectrumChart : FrameworkElement
         {
             var x = ActualWidth * i / 5.0;
             dc.DrawLine(gridPen, new Point(x, 0), new Point(x, ActualHeight));
-            DrawAxisText(dc, $"{minX + (maxX - minX) * i / 5:0.#}", new Point(x - 10, ActualHeight - 20), 11);
+            DrawAxisText(dc, $"{minX + (maxX - minX) * i / 5:0.###}", new Point(x - 10, ActualHeight - 20), 11);
         }
         const int yTicks = 5;
         for (var i = 0; i <= yTicks; i++)

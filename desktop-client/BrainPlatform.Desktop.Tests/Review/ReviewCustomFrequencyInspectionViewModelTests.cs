@@ -7,6 +7,24 @@ namespace BrainPlatform.Desktop.Tests.Review;
 public sealed class ReviewCustomFrequencyInspectionViewModelTests
 {
     [Fact]
+    public void Table_checks_range_and_window_before_publishing_custom_values()
+    {
+        var table = new ReviewSpectralValuesViewModel { SelectedBandId = "custom" };
+        table.InitializeChannels(ChannelNames);
+        var bins = Bins();
+        var result = new CustomFrequencyRangeResponse("range", "registered", 5000, 10000, 1, 40,
+            [new(ChannelNames[0], "clean", [], "clean", [], 100, 2, 25, 25, 5, 78),
+             new(ChannelNames[1], "clean", [], "unavailable", [], null, 3, null, null, null, 117)],
+            bins.PsdProvenance, bins.RbpProvenance);
+        table.ApplyRange(Window("psd"), Window("rbp"), result);
+        Assert.Equal(25, table.Rows[0].RelativePowerPercent);
+        Assert.Contains("78 µV²", table.Rows[0].Details);
+        Assert.Null(table.Rows[1].AbsolutePowerUv2);
+        Assert.Throws<InvalidOperationException>(() => table.ApplyRange(Window("psd"), Window("rbp"), result with { HighHz = 39 }));
+        Assert.Throws<InvalidOperationException>(() => table.ApplyRange(Window("psd"), Window("rbp"), result with { StartSample = 0 }));
+    }
+
+    [Fact]
     public void Single_frequency_snaps_to_backend_axis_and_channel_selection_changes_only_the_curve()
     {
         var model = new ReviewCustomFrequencyInspectionViewModel();

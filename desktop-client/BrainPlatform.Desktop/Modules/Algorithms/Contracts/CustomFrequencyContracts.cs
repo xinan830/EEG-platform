@@ -58,7 +58,8 @@ public sealed record CustomFrequencyRangeChannel(
     [property: JsonPropertyName("psd_density_uv2_per_hz")] double? PsdDensityUv2PerHz,
     [property: JsonPropertyName("rbp_absolute_power_uv2")] double? RbpAbsolutePowerUv2,
     [property: JsonPropertyName("rbp_relative_power_percent")] double? RbpRelativePowerPercent,
-    [property: JsonPropertyName("amplitude_rms_uv")] double? AmplitudeRmsUv);
+    [property: JsonPropertyName("amplitude_rms_uv")] double? AmplitudeRmsUv,
+    [property: JsonPropertyName("psd_integrated_power_uv2")] double? PsdIntegratedPowerUv2 = null);
 
 public sealed record CustomFrequencyRangeResponse(
     [property: JsonPropertyName("mode")] string Mode,

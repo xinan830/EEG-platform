@@ -10,12 +10,39 @@ namespace BrainPlatform.Desktop.Tests.Review;
 public sealed class ReviewPsdAnalysisTests
 {
     [Fact]
+    public void Applied_custom_range_controls_spectrum_and_field_identity_without_publishing_invalid_drafts()
+    {
+        var model = new PsdReviewAnalysisViewModel { FilterSpectrum = true };
+        Assert.Equal((1d, 40d), model.SpectrumRange);
+        var band = model.CustomBand;
+        band.LowText = "8.5";
+        band.HighText = "12";
+        Assert.Equal("psd.band-mean-density.custom_1_40", model.SelectedTopomapFieldId);
+        band.ApplyCommand.Execute(null);
+        Assert.Equal((8.5, 12d), model.SpectrumRange);
+        foreach (var high in new[] { "51", "8.5", "0", "NaN", "" })
+        {
+            band.HighText = high;
+            band.ApplyCommand.Execute(null);
+            Assert.NotEmpty(band.Error);
+            Assert.Equal("psd.band-mean-density.custom_8.5_12", model.SelectedTopomapFieldId);
+        }
+        var rbp = new RbpReviewAnalysisViewModel { SelectedTopomapBandId = "custom" };
+        rbp.CustomBand.Restore(band.Low, band.High);
+        Assert.Equal("rbp.relative.custom_8.5_12", rbp.SelectedFieldId);
+        rbp.SelectedTopomapPowerType = "absolute";
+        Assert.Equal("rbp.absolute.custom_8.5_12", rbp.SelectedFieldId);
+        model.FilterSpectrum = false;
+        Assert.Equal((0d, 50d), model.SpectrumRange);
+    }
+
+    [Fact]
     public void Topomap_options_expose_all_bands_and_concise_canonical_band_labels()
     {
         var options = new PsdReviewAnalysisViewModel().TopomapBandOptions;
 
-        Assert.Equal(new[] { "", "delta", "theta", "alpha", "beta", "gamma" }, options.Select(item => item.Id));
-        Assert.Equal(new[] { "全部频段", "Delta 波", "Theta 波", "Alpha 波", "Beta 波", "Gamma 波" },
+        Assert.Equal(new[] { "", "delta", "theta", "alpha", "beta", "gamma", "custom" }, options.Select(item => item.Id));
+        Assert.Equal(new[] { "全部频段", "Delta 波", "Theta 波", "Alpha 波", "Beta 波", "Gamma 波", "自定义频段" },
             options.Select(item => item.Label));
     }
 

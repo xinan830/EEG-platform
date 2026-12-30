@@ -42,8 +42,8 @@ public sealed record TopomapField(
 public sealed record TopomapResponse(
     [property: JsonPropertyName("run_id")] string RunId,
     [property: JsonPropertyName("recording_id")] string RecordingId,
-    [property: JsonPropertyName("window_start_s")] double WindowStartSeconds,
-    [property: JsonPropertyName("window_end_s")] double WindowEndSeconds,
+    [property: JsonPropertyName("window_start_s")] double? WindowStartSeconds,
+    [property: JsonPropertyName("window_end_s")] double? WindowEndSeconds,
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("algorithm_version")] string AlgorithmVersion,
     [property: JsonPropertyName("implementation_version")] string ImplementationVersion,

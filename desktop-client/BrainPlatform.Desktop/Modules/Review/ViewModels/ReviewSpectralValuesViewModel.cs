@@ -25,11 +25,23 @@ public sealed class ReviewSpectralValuesViewModel : ObservableObject
         new("delta", "Delta 波 · 1–4 Hz"), new("theta", "Theta 波 · 4–8 Hz"),
         new("alpha", "Alpha 波 · 8–13 Hz"), new("beta", "Beta 波 · 13–30 Hz"),
         new("gamma", "Gamma 波 · 30–50 Hz"),
+        new("custom", "自定义频段"),
     ];
+    public ReviewBandRange CustomBand { get; } = new();
+    public bool IsCustomBand => SelectedBandId == "custom";
+    internal event Action? ProjectionChanged;
+    public ReviewSpectralValuesViewModel() => CustomBand.Applied += () => ProjectionChanged?.Invoke();
     public string SelectedBandId
     {
         get => selectedBandId;
-        set { if (Bands.Any(band => band.Id == value) && SetProperty(ref selectedBandId, value)) UpdateRows(); }
+        set
+        {
+            var wasCustom = IsCustomBand;
+            if (!Bands.Any(band => band.Id == value) || !SetProperty(ref selectedBandId, value)) return;
+            RaisePropertyChanged(nameof(IsCustomBand));
+            if (wasCustom || IsCustomBand) ProjectionChanged?.Invoke();
+            else UpdateRows();
+        }
     }
     public string StatusText { get => statusText; private set => SetProperty(ref statusText, value); }
     public string WindowText { get => windowText; private set => SetProperty(ref windowText, value); }
@@ -78,6 +90,29 @@ public sealed class ReviewSpectralValuesViewModel : ObservableObject
             $"参考：{context.GetProperty("reference")}\n滤波：{context.GetProperty("filters")}\n" +
             $"PSD 身份：{psd.BackendIdentity}\nRBP 身份：{rbp.BackendIdentity}";
         UpdateRows();
+    }
+
+    internal void ApplyRange(WindowPreviewResponse psd, WindowPreviewResponse rbp, CustomFrequencyRangeResponse value)
+    {
+        ReviewCustomFrequencyInspectionViewModel.ValidatePair(channels, Rows.Select(row => row.Channel),
+            psd, rbp, value.RecordingId, value.StartSample, value.EndSample,
+            value.PsdProvenance, value.RbpProvenance, value.Channels.Select(item => item.Channel));
+        if (!IsCustomBand || value.Mode != "range" || value.LowHz != CustomBand.Low || value.HighHz != CustomBand.High ||
+            value.Channels.Any(ReviewCustomFrequencyInspectionViewModel.InvalidRangeChannel))
+            throw new InvalidOperationException("自定义频段与当前选择不一致。");
+        WindowText = $"{psd.WindowStartSeconds:0.###}–{psd.WindowEndSeconds:0.###} s · 样本 [{value.StartSample}, {value.EndSample})";
+        ProvenanceText = $"{CustomBand.Caption} · PSD {value.PsdProvenance.WindowId} · RBP {value.RbpProvenance.WindowId}";
+        for (var i = 0; i < Rows.Count; i++)
+        {
+            var row = value.Channels[i];
+            Rows[i].Update(row.AmplitudeRmsUv, row.RbpAbsolutePowerUv2, row.RbpRelativePowerPercent,
+                row.PsdDensityUv2PerHz, $"{row.Channel} · {value.LowHz}–{value.HighHz} Hz\n" +
+                $"PSD：{DescribeQuality(row.PsdQuality, row.PsdQualityReasons)}\n" +
+                $"PSD 积分功率：{FormatValue(row.PsdIntegratedPowerUv2)} µV²\n" +
+                $"RBP：{DescribeQuality(row.RbpQuality, row.RbpQualityReasons)}\n" +
+                $"1–50 Hz 总功率：{FormatValue(row.RbpDenominatorUv2)} µV²");
+        }
+        StatusText = $"{CustomBand.Caption} · 相对功率分母为 1–50 Hz 总功率 · — 表示不可用";
     }
 
     private void UpdateRows()

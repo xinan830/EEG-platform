@@ -29,7 +29,7 @@ public partial class Topomap3DView : UserControl
         new PropertyMetadata(null, OnModelChanged));
     public static readonly DependencyProperty ColorScaleStateProperty = DependencyProperty.Register(
         nameof(ColorScaleState), typeof(TopomapColorScaleState), typeof(Topomap3DView),
-        new PropertyMetadata(null, OnModelChanged));
+        new PropertyMetadata(null, OnColorScaleStateChanged));
 
     private const double InitialFieldOfViewDegrees = 42;
     private const double MinimumFieldOfViewDegrees = 2;
@@ -128,10 +128,11 @@ public partial class Topomap3DView : UserControl
         }
     }
 
-    private void OnLoaded(object sender, RoutedEventArgs e) => SchedulePreparation();
+    private void OnLoaded(object sender, RoutedEventArgs e) { AttachColorScaleState(); SchedulePreparation(); }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        DetachColorScaleState();
         CancelPreparation();
         StopAllAnimations();
     }

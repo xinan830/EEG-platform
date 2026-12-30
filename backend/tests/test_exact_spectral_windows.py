@@ -3,6 +3,7 @@
 import json
 import sqlite3
 import time
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -96,6 +97,115 @@ def test_invalid_intervals_never_enqueue(api):
         assert db.execute("SELECT COUNT(*) FROM dynamic_analysis_sessions").fetchone()[0] == 0
 
 
+def test_full_rbp_custom_topomap_matches_exact_window(tmp_path, monkeypatch):
+    import pyedflib
+    from app.api.recordings import router as recordings_router
+    from app.api.topomap import dynamic_router, router
+    from app.services.analysis.results.topomap import TopomapService
+
+    client, _, windows, runs, _ = configure_api(tmp_path)
+    client.app.state.recording_service = runs.recordings
+    client.app.state.topomap_service = TopomapService(client.app.state.result_service, runs, windows)
+    client.app.include_router(router)
+    client.app.include_router(dynamic_router)
+    client.app.include_router(recordings_router)
+    try:
+        labels = ["F3", "F4", "Cz", "Pz"]
+        source = tmp_path / "shared.edf"
+        with pyedflib.EdfWriter(str(source), len(labels), pyedflib.FILETYPE_EDFPLUS) as writer:
+            writer.setSignalHeaders([
+                dict(label=label, dimension="uV", sample_frequency=200, physical_min=-100, physical_max=100,
+                     digital_min=-32768, digital_max=32767, transducer="", prefilter="")
+                for label in labels
+            ])
+            time_s = np.arange(18000) / 200
+            writer.writeSamples([(index + 1) * np.sin(2 * np.pi * frequency * time_s)
+                                 for index, frequency in enumerate([6, 10, 20, 45])])
+        response = client.post("/api/recordings/import", files={"file": (source.name, source.read_bytes())}, data={
+            "channel_configuration_snapshot_json": json.dumps({
+                "ImportSignalRows": [dict(RawLabel=label, Role="eeg", ScientificLabel=label, DisplayName=label,
+                                          ShowInReview=True)
+                                     for label in labels],
+                "DeclareSharedReference": True,
+            }),
+        })
+        assert response.status_code == 201, response.text
+        recording = runs.recordings.require_recording(response.json()["id"])
+        montage = next(item for item in recording.montage_catalogue if item.get("derivation_kind") == "average")
+        channels = [output["id"] for output in reversed(montage["outputs"])]
+        payload = request(recording, "rbp", 65, 75)
+        payload["config"].update(
+            channel=channels[0], channels=channels, analysis_montage_id=montage["id"],
+            analysis_montage_revision=montage["revision"], analysis_montage_fingerprint=montage["fingerprint"],
+            analysis_montage_outputs=[{"output": output["id"], "role": output["role"]} for output in montage["outputs"]],
+        )
+        config = {**payload["config"], "mode": "dynamic", "time": {"start_s": 0, "end_s": 90}}
+        response = client.post("/api/runs/ensure", json={
+            "recording_id": recording.id, "analysis_type": "official_algorithm", "config": config,
+        })
+        assert response.status_code == 202, response.text
+        run = runs.process_next()
+        assert run is not None and run.status == "completed", run
+        assert run.run_id == response.json()["run_id"]
+        exact = ensure(client, payload)
+
+        load_spectrum = runs.spectral_analysis.load_spectrum
+        spectrum_calls = []
+
+        def count_spectra(recording, start_s, window_s, channels, **kwargs):
+            spectrum_calls.append((start_s, window_s, channels))
+            return load_spectrum(recording, start_s, window_s, channels, **kwargs)
+
+        monkeypatch.setattr(runs.spectral_analysis, "load_spectrum", count_spectra)
+        url = f"/api/runs/{run.run_id}/topomap"
+
+        def full_map(field, cursor_sample=15080):
+            response = client.get(url, params={"cursor_sample": cursor_sample, "field_ids": field})
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        for cursor_sample in (0, 200):
+            missing = full_map("rbp.absolute.custom_1_40", cursor_sample=cursor_sample)
+            assert missing["status"] == "unavailable" and missing["fields"] == []
+            assert missing["window_start_s"] is None and missing["window_end_s"] is None
+            assert missing["failure"]["detail"]["reason_codes"] == ["NO_COMPLETED_WINDOW"]
+        assert full_map("rbp.absolute.alpha")["status"] == "ready"
+        assert spectrum_calls == []
+        for power, band, unit in [("absolute", "1_40", "uV^2"), ("relative", "8.5_12", "ratio"),
+                                  ("amplitude", "1_40", "uV")]:
+            field = f"rbp.{power}.custom_{band}"
+            result = full_map(field)
+            assert result["status"] == "ready", result.get("failure")
+            assert (result["window_start_s"], result["window_end_s"]) == (65, 75)
+            mapped = result["fields"][0]
+            expected = client.get(
+                f"/api/analysis-windows/{exact['window_id']}/topomap", params={"field_ids": field},
+            )
+            assert expected.status_code == 200, expected.text
+            assert mapped["unit"] == unit and mapped["grid"]
+            assert mapped["included_channels"] == channels
+            np.testing.assert_allclose(
+                [point["value"] for point in mapped["points"]],
+                [point["value"] for point in expected.json()["fields"][0]["points"]],
+                rtol=1e-10,
+            )
+        assert spectrum_calls == [(65, 10, channels)]
+        next_window = full_map("rbp.absolute.custom_1_40", cursor_sample=15200)
+        assert next_window["status"] == "ready"
+        assert (next_window["window_start_s"], next_window["window_end_s"]) == (66, 76)
+        assert spectrum_calls[-1] == (66, 10, channels) and len(spectrum_calls) == 2
+
+        require_recording = runs.recordings.require_recording
+        monkeypatch.setattr(runs.recordings, "require_recording", lambda recording_id:
+                            replace(require_recording(recording_id), source_sha256="f" * 64))
+        changed = full_map("rbp.absolute.custom_1_40")
+        assert changed["failure"]["code"] == "TOPOMAP_SOURCE_CONTEXT_INVALID"
+        assert len(spectrum_calls) == 2
+    finally:
+        windows.close(wait=True)
+        client.close()
+
+
 def test_import_reference_survives_reopen_and_drives_psd_topomap(api, tmp_path):
     import pyedflib
     from app.api.recordings import router
@@ -171,6 +281,19 @@ def test_import_reference_survives_reopen_and_drives_psd_topomap(api, tmp_path):
             analysis_montage_outputs=[{"output": output["id"], "role": output["role"]} for output in montage["outputs"]],
         )
         window = ensure(client, payload)
+        if kind == "average":
+            rbp = ensure(client, {**payload, "algorithm_id": "rbp",
+                "config": {**payload["config"], "algorithm_id": "rbp", "channel": labels[0]}})
+            for source, prefix, unit in ((window, "psd.band-mean-density", "V^2/Hz"),
+                                         (rbp, "rbp.absolute", "uV^2"), (rbp, "rbp.relative", "ratio")):
+                field_id = f"{prefix}.custom_8.5_12"
+                custom = client.get(f"/api/analysis-windows/{source['window_id']}/topomap",
+                                    params={"field_ids": field_id})
+                assert custom.status_code == 200, custom.text
+                band = custom.json()["fields"][0]
+                assert band["field_id"] == field_id and band["unit"] == unit
+                assert band["frequency_range_hz"] == [8.5, 12]
+                assert band["status"] == "ready" and band["grid"]
         response = client.get(f"/api/analysis-windows/{window['window_id']}/topomap",
                               params={"field_ids": "psd.band-mean-density.delta"})
         assert response.status_code == 200, response.text

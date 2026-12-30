@@ -132,7 +132,7 @@ public sealed class ReviewCustomFrequencyInspectionViewModel : ObservableObject
     public void ApplyBins(WindowPreviewResponse psd, WindowPreviewResponse rbp, CustomFrequencyBinsResponse value)
     {
         var started = Stopwatch.GetTimestamp();
-        ValidatePair(psd, rbp, value.RecordingId, value.StartSample, value.EndSample,
+        ValidatePair(channels, Rows.Select(row => row.Channel), psd, rbp, value.RecordingId, value.StartSample, value.EndSample,
             value.PsdProvenance, value.RbpProvenance, value.Channels.Select(item => item.Channel));
         if (value.Mode != "bins" || value.FrequencyHz.Count < 2 ||
             value.FrequencyHz.Any(frequency => !double.IsFinite(frequency) || frequency < 1 || frequency > 50) ||
@@ -186,8 +186,7 @@ public sealed class ReviewCustomFrequencyInspectionViewModel : ObservableObject
             value.StartSample != bins.StartSample || value.EndSample != bins.EndSample ||
             value.PsdProvenance != bins.PsdProvenance || value.RbpProvenance != bins.RbpProvenance ||
             !value.Channels.Select(item => item.Channel).SequenceEqual(channels, StringComparer.Ordinal) ||
-            value.Channels.Any(row => new[] { row.PsdDensityUv2PerHz, row.RbpAbsolutePowerUv2,
-                row.RbpRelativePowerPercent, row.AmplitudeRmsUv, row.RbpDenominatorUv2 }.Any(InvalidMetric)))
+            value.Channels.Any(InvalidRangeChannel))
             throw new InvalidOperationException("范围投影与当前 PSD/RBP 窗口或导联顺序不一致。");
         if (value.LowHz != RangeLowHz || value.HighHz != RangeHighHz)
             throw new InvalidOperationException("范围投影边界已过期。");
@@ -297,9 +296,15 @@ public sealed class ReviewCustomFrequencyInspectionViewModel : ObservableObject
         RaisePropertyChanged(nameof(IsRangeValid));
     }
 
+    internal static bool InvalidRangeChannel(CustomFrequencyRangeChannel row) =>
+        InvalidMetric(row.PsdDensityUv2PerHz) || InvalidMetric(row.PsdIntegratedPowerUv2) ||
+        InvalidMetric(row.RbpAbsolutePowerUv2) || InvalidMetric(row.RbpRelativePowerPercent) ||
+        InvalidMetric(row.AmplitudeRmsUv) || InvalidMetric(row.RbpDenominatorUv2);
+
     private static bool InvalidMetric(double? value) => value is { } number && (!double.IsFinite(number) || number < 0);
 
-    private void ValidatePair(WindowPreviewResponse psd, WindowPreviewResponse rbp, string recordingId,
+    internal static void ValidatePair(IReadOnlyList<string> channels, IEnumerable<string> displayedChannels,
+        WindowPreviewResponse psd, WindowPreviewResponse rbp, string recordingId,
         long startSample, long endSample, CustomFrequencyProvenance psdProvenance,
         CustomFrequencyProvenance rbpProvenance, IEnumerable<string> rowChannels)
     {
@@ -310,7 +315,7 @@ public sealed class ReviewCustomFrequencyInspectionViewModel : ObservableObject
             psdRange.WindowId != psdProvenance.WindowId || rbpRange.WindowId != rbpProvenance.WindowId ||
             !MatchesIdentity(psdProvenance, psd) || !MatchesIdentity(rbpProvenance, rbp) ||
             !rowChannels.SequenceEqual(channels, StringComparer.Ordinal) ||
-            !channels.SequenceEqual(Rows.Select(row => row.Channel), StringComparer.Ordinal))
+            !channels.SequenceEqual(displayedChannels, StringComparer.Ordinal))
             throw new InvalidOperationException("频率投影与当前 PSD/RBP 窗口或通道顺序不一致。");
     }
 

@@ -169,9 +169,13 @@ public static class ReviewLinkCapabilities
 
             case "psd" or "rbp":
                 var stdId = MatchStandardFiveBandId(band);
+                if ((stdId is null || band.BandId == "custom") && band.LowHz is double lo && band.HighHz is double hi &&
+                    ReviewBandRange.Valid(lo, hi))
+                    return (new("频段", LinkFieldResolutionStatus.Applied, $"{lo}–{hi} Hz", "使用当前频谱，保留 1–50 Hz 分母"),
+                        band with { BandId = "custom" }, null);
                 return stdId is not null
                     ? (new LinkFieldOutcome("频段", LinkFieldResolutionStatus.Applied, $"地形图 {stdId}", "仅更新地形图/观察频带，Welch 与 RBP 分母独立"), band with { BandId = stdId }, null)
-                    : (new LinkFieldOutcome("频段", LinkFieldResolutionStatus.Independent, "保持当前频带", "仅预设五频段可映射至地形图，Welch/RBP 分母独立"), null, null);
+                    : (new LinkFieldOutcome("频段", LinkFieldResolutionStatus.Independent, "保持当前频带", "需要 1–50 Hz 内的明确范围"), null, null);
 
             case "stft":
                 return (new("频段", LinkFieldResolutionStatus.Independent, "固定 1–50 Hz", "STFT 时频图保留自身 1–50 Hz 与窗长参数"), null, null);

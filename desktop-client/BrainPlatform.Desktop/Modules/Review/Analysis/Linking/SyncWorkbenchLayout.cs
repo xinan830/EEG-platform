@@ -75,8 +75,9 @@ public sealed record SyncWorkbenchLayout(
             if (p.FocusChannel is { } ch && (string.IsNullOrWhiteSpace(ch) || ch.Length > 128 ||
                 ch.Any(c => char.IsControl(c) || c is '/' or '\\' or ':')))
                 return (false, "布局焦点导联名称无效。");
-            if (p.BandId == "custom" && (p.PanelId != "source_localization" ||
+            if (p.BandId == "custom" && (p.PanelId is not ("source_localization" or "psd" or "rbp") ||
                 p.CustomLowHz is not double low || p.CustomHighHz is not double high ||
+                (p.PanelId != "source_localization" && !ViewModels.ReviewBandRange.Valid(low, high)) ||
                 !double.IsFinite(low) || !double.IsFinite(high) || low >= high))
                 return (false, "自定义频段缺少有效上下界，请重新设置。");
             if ((p.FollowScope & ~LinkFieldScope.All) != 0 ||

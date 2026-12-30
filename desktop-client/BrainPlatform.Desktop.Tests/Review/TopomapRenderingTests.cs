@@ -85,6 +85,8 @@ public sealed class TopomapRenderingTests
 
         state.Remember(field, 1e-12, 8e-12);
 
+        Assert.Null(state.GetBounds(field));
+        state.IsLocked = true;
         Assert.Equal((1e-12, 8e-12), state.GetBounds(field));
         Assert.Equal("µV²/Hz", TopomapCanvas.DisplayUnit(field.Unit));
         Assert.Equal("1", TopomapCanvas.FormatScaleValue(1e-12, field.Unit));
@@ -92,9 +94,11 @@ public sealed class TopomapRenderingTests
     }
 
     [Fact]
-    public async Task Absolute_scale_is_locked_per_band_until_reset()
+    public async Task Absolute_scale_is_adaptive_by_default_and_locks_current_window_when_enabled()
     {
         var state = new TopomapColorScaleState();
+        var scaleChanges = 0;
+        state.ScaleChanged += (_, _) => scaleChanges++;
 
         var alpha = CreateBand("alpha", "uV^2", 2, 8);
         var laterAlpha = CreateBand("alpha", "uV^2", 1, 20);
@@ -102,21 +106,42 @@ public sealed class TopomapRenderingTests
             alpha, 160, 160, CancellationToken.None));
         var alphaBounds = (alphaSnapshot.Minimum, alphaSnapshot.Maximum);
         state.Remember(alpha, alphaBounds.Item1, alphaBounds.Item2);
-        var laterAlphaBounds = state.GetBounds(laterAlpha);
         var beta = CreateBand("beta", "uV^2", 4, 12);
         var betaSnapshot = await Task.Run(() => TopomapVisualPreparer.Prepare(
             beta, 160, 160, CancellationToken.None));
         state.Remember(beta, betaSnapshot.Minimum, betaSnapshot.Maximum);
-        var betaBounds = state.GetBounds(beta);
 
+        // Default is per-window adaptive scaling.
+        Assert.False(state.IsLocked);
         Assert.Equal((2d, 8d), alphaBounds);
-        Assert.Equal(alphaBounds, laterAlphaBounds);
-        Assert.Equal((4d, 12d), betaBounds);
-
-        state.Reset();
         Assert.Null(state.GetBounds(laterAlpha));
+        Assert.Null(state.GetBounds(beta));
+        Assert.Equal(0, scaleChanges);
+
+        // Locking captures the currently displayed window's latest bounds.
+        state.IsLocked = true;
+        Assert.Equal(1, scaleChanges);
+        Assert.Equal(alphaBounds, state.GetBounds(laterAlpha));
+        Assert.Equal((betaSnapshot.Minimum, betaSnapshot.Maximum), state.GetBounds(beta));
+
+        // Subsequent window updates do not overwrite locked bounds.
         state.Remember(laterAlpha, 1, 20);
+        Assert.Equal(alphaBounds, state.GetBounds(laterAlpha));
+
+        // Unlocking returns to adaptive scaling immediately.
+        state.IsLocked = false;
+        Assert.Equal(2, scaleChanges);
+        Assert.Null(state.GetBounds(laterAlpha));
+
+        // Re-locking after unlock snapshots the newer latest bounds.
+        state.IsLocked = true;
+        Assert.Equal(3, scaleChanges);
         Assert.Equal((1d, 20d), state.GetBounds(laterAlpha));
+
+        // Reset clears both latest and locked bounds and notifies listeners.
+        state.Reset();
+        Assert.Equal(4, scaleChanges);
+        Assert.Null(state.GetBounds(laterAlpha));
     }
 
     [Fact]

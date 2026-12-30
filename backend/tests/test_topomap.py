@@ -534,6 +534,22 @@ def test_topomap_route_requires_explicit_field_ids_and_rejects_old_query_contrac
         assert old_contract.status_code == 422
 
 
+def test_topomap_unavailable_without_bounds_for_dynamic_and_summary():
+    service = _service([], [])
+    service.dynamic_window_service = SimpleNamespace(get=lambda *_args, **_kwargs: {
+        "identity": {"algorithm_id": "rbp", "recording_id": "recording-1"},
+        "state": "insufficient_data", "plan": {"start_s": 0, "end_s": 0},
+    })
+    dynamic = service.build_dynamic_window("window", field_ids=["rbp.absolute.alpha"])
+    service.run_queue.get("run").config["algorithm_id"] = "psd"
+    service.result_service.psd_summary = lambda _run_id: {"status": "unavailable"}
+    summary = service.build_run_summary("run", field_ids=["psd.band-mean-density.alpha"])
+    for result, code in ((dynamic, "TOPOMAP_WINDOW_UNAVAILABLE"), (summary, "TOPOMAP_SUMMARY_UNAVAILABLE")):
+        assert result.status == "unavailable" and result.fields == []
+        assert result.window_start_s is None and result.window_end_s is None
+        assert result.failure["code"] == code
+
+
 def test_interpolation_preserves_exact_grid_samples_and_circular_boundary():
     grid = TopomapService(None, None)._interpolate([
         ("left", -1.0, 0.0, 2.0), ("center", 0.0, 0.0, 3.0), ("right", 1.0, 0.0, 4.0),

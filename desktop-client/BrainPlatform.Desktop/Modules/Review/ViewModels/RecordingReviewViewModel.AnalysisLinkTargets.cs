@@ -94,6 +94,8 @@ public sealed partial class RecordingReviewViewModel
     {
         var channel = preview.EffectiveFocusChannel;
         var band = preview.EffectiveBand;
+        if (band is { BandId: "custom", LowHz: double low, HighHz: double high } && preview.TargetPanelId is "psd" or "rbp")
+            (preview.TargetPanelId == "psd" ? PsdAnalysis.CustomBand : RbpAnalysis.CustomBand).Restore(low, high);
         switch (preview.TargetPanelId)
         {
             case "psd":

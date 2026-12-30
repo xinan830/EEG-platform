@@ -4,7 +4,9 @@ import math
 from typing import Any
 
 from app.models.result_scalars import ResultScalarField, ResultScalarPoint, ResultScalarsResponse
-from app.services.analysis.results.result_scalar_inputs import RESULT_SCALAR_ADAPTERS, ResultProjectionUnavailable
+from app.services.analysis.results.result_scalar_inputs import (
+    RESULT_SCALAR_ADAPTERS, ResultProjectionUnavailable, read_projection_window,
+)
 
 
 class ResultScalarsService:
@@ -13,7 +15,7 @@ class ResultScalarsService:
 
     def read_window(self, window_id: str, *, field_ids: list[str],
                     project_id: str | None = None) -> ResultScalarsResponse:
-        payload = self.dynamic_window_service.get(window_id, project_id=project_id)
+        payload = read_projection_window(self.dynamic_window_service, window_id, project_id, field_ids)
         identity = payload.get("identity") or {}
         algorithm = str(identity.get("algorithm_id", ""))
         adapter = RESULT_SCALAR_ADAPTERS.get(algorithm)

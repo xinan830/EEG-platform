@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 import numpy as np
 
 from app.algorithms.rbp.amplitude import band_rms_uv
+from app.algorithms.rbp.custom_frequency import project_interval, saved_denominators_uv2
+from app.models.custom_frequency_inspection import valid_frequency_range
 from app.scientific.contracts.analysis import FREQUENCY_BANDS_HZ
 from app.scientific.primitives import band_power
 
@@ -54,6 +57,56 @@ class ResultScalarAdapter(Protocol):
                     field_ids: list[str]) -> ResultScalarInput: ...
 
 
+def read_projection_window(service, window_id, project_id, field_ids):
+    if any(isinstance(field, str) and ".custom_" in field for field in field_ids or []):
+        return service.get(window_id, project_id=project_id, include_projection_source=True)
+    return service.get(window_id, project_id=project_id)
+
+
+def _custom_range(band: str) -> tuple[float, float] | None:
+    if not band.startswith("custom_"):
+        return None
+    if len(band) <= 64 and re.fullmatch(r"custom_[0-9]+(?:\.[0-9]+)?_[0-9]+(?:\.[0-9]+)?", band):
+        _, low, high = band.split("_")
+        if valid_frequency_range(float(low), float(high)):
+            return float(low), float(high)
+    raise ResultProjectionUnavailable("TOPOMAP_FIELD_ID_INVALID", "自定义频段需满足 1 ≤ 下限 < 上限 ≤ 50 Hz。")
+
+
+def _declared_unit(unit):
+    return unit.get("unit") if isinstance(unit, dict) else unit
+
+
+def _rbp_interval(result, channels, quality, bounds, power_type):
+    arrays = result.get("arrays") or {}
+    units = result.get("array_units") or {}
+    low, high = bounds
+    try:
+        axis = np.asarray((result.get("axes") or {}).get("frequency_hz"), dtype=float)
+        spectra = np.asarray(arrays.get("spectral_psd"), dtype=float)
+        totals = saved_denominators_uv2(arrays, len(channels))
+    except (ValueError, TypeError) as exc:
+        raise ResultProjectionUnavailable("RBP_SPECTRUM_INVALID", "RBP 频谱数据无效。") from exc
+    if (axis.ndim != 1 or axis.size < 2 or not np.isfinite(axis).all() or np.any(np.diff(axis) <= 0)
+            or spectra.shape != (len(channels), axis.size) or axis[0] > low or axis[-1] < high
+            or (result.get("axis_units") or {}).get("frequency_hz") != "Hz"
+            or units.get("spectral_psd") != "V^2/Hz"
+            or any(_declared_unit(units.get(f"{band}_absolute_power")) != "uV^2"
+                   for band in RbpResultScalarAdapter.metrics)
+            or not isinstance(quality, dict) or set(quality) != set(channels) or len(set(channels)) != len(channels)):
+        raise ResultProjectionUnavailable("RBP_SPECTRUM_INVALID", "当前窗口缺少完整的 RBP 频谱、单位或通道质量信息。")
+    values = []
+    for channel, row, total in zip(channels, spectra, totals, strict=True):
+        if (quality[channel].get("status") not in {"clean", "warning"} or
+                not np.isfinite(row).all() or np.any(row < 0) or total is None):
+            values.append(None)
+            continue
+        power, percent, rms = project_interval(axis, row, total, low, high)
+        values.append({"absolute": power, "relative": None if percent is None else percent / 100,
+                       "amplitude": rms}[power_type])
+    return values
+
+
 class RbpResultScalarAdapter:
     algorithm_id = "rbp"
     metrics = ("delta", "theta", "alpha", "beta", "gamma")
@@ -64,8 +117,7 @@ class RbpResultScalarAdapter:
         power_type, band_id = resolve_rbp_field_ids(field_ids)
         if power_type not in {"relative", "absolute", "amplitude"}:
             raise ResultProjectionUnavailable("TOPOMAP_POWER_TYPE_INVALID", "不支持的地形图功率类型。")
-        if band_id is not None and band_id not in self.metrics:
-            raise ResultProjectionUnavailable("TOPOMAP_BAND_ID_INVALID", "不支持的地形图频段。")
+        bounds = _custom_range(band_id or "")
         result = payload.get("result") or payload
         identity = payload.get("identity") or result.get("identity") or {}
         arrays = result.get("arrays") or {}
@@ -86,13 +138,18 @@ class RbpResultScalarAdapter:
         failures_by_field: dict[str, dict[str, object]] = {}
         missing: list[str] = []
         array_units = result.get("array_units") or {}
+        if bounds:
+            field = field_ids[0]
+            values_by_band[field] = _rbp_interval(result, channels, quality_by_channel, bounds, power_type)
+            units_by_band[field] = {"absolute": "uV^2", "relative": "ratio", "amplitude": "uV"}[power_type]
+            metadata_by_field[field] = {"frequency_range_hz": bounds, "label": f"{bounds[0]:g}–{bounds[1]:g} Hz"}
+            provenance_by_field[field] = {"projection_identity": "rbp-custom-band-v1", "denominator_hz": [1, 50]}
         for band in self.metrics:
             if band_id is not None and band != band_id:
                 continue
             array_name = band if power_type == "relative" else f"{band}_absolute_power"
             values = arrays.get(array_name)
-            unit = array_units.get(array_name)
-            declared_unit = unit.get("unit") if isinstance(unit, dict) else unit
+            declared_unit = _declared_unit(array_units.get(array_name))
             expected_unit = "ratio" if power_type == "relative" else "uV^2"
             is_valid = isinstance(values, list) and len(values) == len(channels)
             if power_type != "relative" and declared_unit != expected_unit:
@@ -155,7 +212,7 @@ class PsdResultScalarAdapter:
         for field_id in field_ids:
             if field_id.startswith("psd.band-mean-density."):
                 band_id = field_id.removeprefix("psd.band-mean-density.")
-                if band_id in self.bands:
+                if band_id in self.bands or _custom_range(band_id):
                     parsed_fields.append(("band", band_id))
                     continue
             elif field_id.startswith("psd.frequency-bin."):
@@ -187,8 +244,7 @@ class PsdResultScalarAdapter:
         finite_values = values[np.isfinite(values)]
         if finite_values.size and np.any(finite_values < 0):
             raise ResultProjectionUnavailable("TOPOMAP_PSD_CONTRACT_INVALID", "PSD 密度不得为负值。")
-        psd_unit = (result.get("array_units") or {}).get("psd")
-        psd_unit = psd_unit.get("unit") if isinstance(psd_unit, dict) else psd_unit
+        psd_unit = _declared_unit((result.get("array_units") or {}).get("psd"))
         if psd_unit != "V^2/Hz":
             raise ResultProjectionUnavailable("TOPOMAP_PSD_CONTRACT_INVALID", "PSD 数组单位必须是 V^2/Hz。")
         evidence = result.get("evidence") or {}
@@ -226,11 +282,11 @@ class PsdResultScalarAdapter:
             provenance.update({"projection_identity": "psd-band-mean-density-v1",
                                "frequency_reduction": "trapezoidal_integral_divided_by_full_bandwidth"})
             for field_id, (_, band_id) in zip(field_ids, parsed_fields, strict=True):
-                low_hz, high_hz = self.bands[band_id]
+                low_hz, high_hz = _custom_range(band_id) or self.bands[band_id]
                 units_by_band[field_id] = "V^2/Hz"
                 metadata_by_field[field_id] = {
                     "frequency_range_hz": (low_hz, high_hz),
-                    "label": f"{band_id.title()} 平均 PSD ({low_hz:g}–{high_hz:g} Hz)",
+                    "label": f"{band_id.title() if band_id in self.bands else '自定义'} 平均 PSD ({low_hz:g}–{high_hz:g} Hz)",
                 }
                 provenance_by_field[field_id] = {"bandwidth_hz": high_hz - low_hz}
                 if frequencies.size < 2 or frequencies[0] > low_hz or frequencies[-1] < high_hz:
@@ -268,8 +324,9 @@ def resolve_rbp_field_ids(field_ids: list[str] | None) -> tuple[str, str | None]
         raise ResultProjectionUnavailable("TOPOMAP_FIELD_ID_INVALID", "地形图 field_id 不属于当前算法结果。")
     parsed = []
     for value in field_ids:
-        parts = value.split(".")
-        if len(parts) != 3 or parts[1] not in {"relative", "absolute", "amplitude"} or parts[2] not in RbpResultScalarAdapter.metrics:
+        parts = value.split(".", 2)
+        if (len(parts) != 3 or parts[1] not in {"relative", "absolute", "amplitude"} or
+                (parts[2] not in RbpResultScalarAdapter.metrics and not (len(field_ids) == 1 and _custom_range(parts[2])))):
             raise ResultProjectionUnavailable("TOPOMAP_FIELD_ID_INVALID", "RBP field_id 必须是 rbp.relative.<band>、rbp.absolute.<band> 或 rbp.amplitude.<band>。")
         parsed.append((parts[1], parts[2]))
     if len(set(item[0] for item in parsed)) != 1:

@@ -13,13 +13,17 @@ class CustomFrequencyWindowPair(BaseModel):
     project_id: str | None = None
 
 
+def valid_frequency_range(low: float, high: float) -> bool:
+    return 1 <= low < high <= 50
+
+
 class CustomFrequencyRangeRequest(CustomFrequencyWindowPair):
     low_hz: float = Field(allow_inf_nan=False)
     high_hz: float = Field(allow_inf_nan=False)
 
     @model_validator(mode="after")
     def validate_range(self):
-        if self.low_hz < 1.0 or self.high_hz > 50.0 or self.high_hz <= self.low_hz:
+        if not valid_frequency_range(self.low_hz, self.high_hz):
             raise ValueError("frequency range must satisfy 1 <= low_hz < high_hz <= 50")
         return self
 
@@ -54,6 +58,7 @@ class CustomFrequencyBinChannel(CustomFrequencyChannelQuality):
 
 
 class CustomFrequencyRangeChannel(CustomFrequencyChannelQuality):
+    psd_integrated_power_uv2: float | None = None
     rbp_denominator_uv2: float | None
     psd_density_uv2_per_hz: float | None
     rbp_absolute_power_uv2: float | None

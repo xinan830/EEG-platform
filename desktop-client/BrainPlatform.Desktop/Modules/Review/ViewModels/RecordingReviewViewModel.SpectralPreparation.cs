@@ -26,10 +26,11 @@ public sealed partial class RecordingReviewViewModel
         var psdBinding = slot.Binding ?? throw new InvalidOperationException("PSD 未绑定。");
         var rbpBinding = slot.SpectralRbpBinding ?? throw new InvalidOperationException("RBP 未绑定。");
         var custom = slot.AlgorithmId == CustomFrequencyInspectionPanelId;
-        var range = custom && CustomFrequencyInspection.Mode == ReviewCustomFrequencyMode.Range &&
+        var tableRange = slot.AlgorithmId == SpectralValuesPanelId && SpectralValues.IsCustomBand;
+        var range = tableRange || custom && CustomFrequencyInspection.Mode == ReviewCustomFrequencyMode.Range &&
             CustomFrequencyInspection.IsRangeValid;
-        var low = CustomFrequencyInspection.RangeLowHz;
-        var high = CustomFrequencyInspection.RangeHighHz;
+        var low = tableRange ? SpectralValues.CustomBand.Low : CustomFrequencyInspection.RangeLowHz;
+        var high = tableRange ? SpectralValues.CustomBand.High : CustomFrequencyInspection.RangeHighHz;
         var started = Stopwatch.GetTimestamp();
         var psdTask = psdBinding.PrepareAtSampleAsync(sample, token);
         var rbpTask = rbpBinding.PrepareAtSampleAsync(sample, token);
@@ -41,11 +42,11 @@ public sealed partial class RecordingReviewViewModel
         try
         {
             ReviewSpectralSources.Validate(result.Psd, result.Rbp, PsdParameters.Channels);
-            if (custom)
+            if (custom || tableRange)
             {
                 var provider = slot.Coordinator.GetCapability<IReviewCustomFrequencyProvider>() ??
                     throw new InvalidOperationException("PSD adapter 不提供自定义频率投影。");
-                result = result with { Bins = await provider.LoadBinsAsync(result.Psd, result.Rbp, token) };
+                if (custom) result = result with { Bins = await provider.LoadBinsAsync(result.Psd, result.Rbp, token) };
                 if (range) result = result with
                 {
                     Range = await provider.LoadRangeAsync(result.Psd, result.Rbp, low, high, token),

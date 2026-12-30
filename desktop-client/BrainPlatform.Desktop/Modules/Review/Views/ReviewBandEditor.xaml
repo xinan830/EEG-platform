@@ -1,0 +1,26 @@
+<UserControl x:Class="BrainPlatform.Desktop.Modules.Review.Views.ReviewBandEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Style>
+        <Style TargetType="UserControl">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsCustomBand}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Style>
+    <WrapPanel DataContext="{Binding CustomBand}" Margin="8,4" VerticalAlignment="Center">
+        <TextBlock Text="范围" VerticalAlignment="Center" Foreground="#475569" Margin="0,0,6,0"/>
+        <TextBox Width="62" Padding="5,3" Text="{Binding LowText, UpdateSourceTrigger=PropertyChanged}"
+                 AutomationProperties.Name="频段下限 Hz"/>
+        <TextBlock Text=" – " VerticalAlignment="Center"/>
+        <TextBox Width="62" Padding="5,3" Text="{Binding HighText, UpdateSourceTrigger=PropertyChanged}"
+                 AutomationProperties.Name="频段上限 Hz"/>
+        <TextBlock Text="Hz" Margin="5,0,8,0" VerticalAlignment="Center"/>
+        <Button Content="应用" Command="{Binding ApplyCommand}" Padding="10,3"/>
+        <TextBlock Text="{Binding Caption}" Foreground="#0369A1" VerticalAlignment="Center" Margin="8,0"/>
+        <TextBlock Text="{Binding Error}" Foreground="#B45309" VerticalAlignment="Center"/>
+    </WrapPanel>
+</UserControl>

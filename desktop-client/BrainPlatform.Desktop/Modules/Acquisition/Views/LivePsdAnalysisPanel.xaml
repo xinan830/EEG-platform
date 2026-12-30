@@ -56,6 +56,21 @@
                         </Style>
                     </ComboBox.Style>
                 </ComboBox>
+                <CheckBox Content="锁定色标" Margin="6,0,0,0" VerticalAlignment="Center"
+                          FontSize="11" Foreground="#475569"
+                          IsChecked="{Binding PsdAnalysis.TopomapColorScales.IsLocked, Mode=TwoWay}"
+                          ToolTip="勾选后锁定当前窗口各频段的 PSD 色标范围，便于跨时间窗对比">
+                    <CheckBox.Style>
+                        <Style TargetType="CheckBox">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding PsdAnalysis.IsTopomapSelected}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </CheckBox.Style>
+                </CheckBox>
             </StackPanel>
         </shared:AnalysisPanelShell.HeaderContent>
         <Grid>

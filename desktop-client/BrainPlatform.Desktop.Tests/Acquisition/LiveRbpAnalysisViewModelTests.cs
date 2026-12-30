@@ -97,6 +97,32 @@ public sealed class LiveRbpAnalysisViewModelTests
         Assert.Equal("rbp.relative.alpha", viewModel.SelectedTopomapField!.FieldId);
     }
 
+    [Fact]
+    public void Live_rbp_and_psd_sessions_reset_topomap_color_scales()
+    {
+        var rbp = new LiveRbpAnalysisViewModel();
+        var rbpBand = new TopomapField("rbp.absolute.alpha", "alpha", "uV^2", null, [], null, "ready", [], [], null, null);
+        rbp.Begin(SessionId);
+        rbp.TopomapColorScales.Remember(rbpBand, 1, 10);
+        rbp.TopomapColorScales.IsLocked = true;
+        Assert.Equal((1d, 10d), rbp.TopomapColorScales.GetBounds(rbpBand));
+        rbp.Begin(Guid.NewGuid());
+        Assert.Null(rbp.TopomapColorScales.GetBounds(rbpBand));
+
+        rbp.TopomapColorScales.Remember(rbpBand, 2, 12);
+        rbp.Clear();
+        Assert.Null(rbp.TopomapColorScales.GetBounds(rbpBand));
+
+        var psd = new LivePsdAnalysisViewModel();
+        var psdBand = new TopomapField("psd.band-mean-density.alpha", "alpha", "V^2/Hz", null, [], null, "ready", [], [], null, null);
+        psd.Begin();
+        psd.TopomapColorScales.Remember(psdBand, 1e-12, 8e-12);
+        psd.TopomapColorScales.IsLocked = true;
+        Assert.Equal((1e-12, 8e-12), psd.TopomapColorScales.GetBounds(psdBand));
+        psd.Begin();
+        Assert.Null(psd.TopomapColorScales.GetBounds(psdBand));
+    }
+
     private static LiveRbpUpdate Update(double start, double end, double delta, long revision) =>
         new("ready", "", start, end, "rbp-live-v1",
             [new LiveRbpChannelResult("Fz", [delta, 0.2, 0.3, 0.1, 0.3], "clean", "", "")], SessionId, revision);
