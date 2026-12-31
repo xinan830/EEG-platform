@@ -14,7 +14,7 @@ public sealed class TemporaryMontageEditorViewTests(WpfApplicationFixture applic
     public void FullEditorBindsSessionSourcesSaveReferencesAndOutputTable() => application.Run(() =>
     {
         var source = TemporaryMontageFixture.Create("F3", "F4", "Cz").ChannelConfigurationSnapshot;
-        var window = new TemporaryMontageEditorWindow(source, null, null);
+        var window = new TemporaryMontageEditorWindow(source, null, null, null);
         var view = Assert.IsType<MontageDetailView>(window.Content);
         var context = Assert.IsType<TemporaryMontageEditorContext>(view.DataContext);
         var editor = context.MontageConfigurations;

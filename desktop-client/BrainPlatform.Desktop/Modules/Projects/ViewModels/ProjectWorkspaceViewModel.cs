@@ -200,7 +200,7 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
             if (SetProperty(ref selectedProject, value))
             {
                 if (projectChanged) ResetRecordingQueryForProjectSwitch();
-                RefreshRecordings();
+                RefreshRecordings(projectChanged);
                 RaisePropertyChanged(nameof(HasSelectedProject));
             }
         }
@@ -291,48 +291,6 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
         await store.DeleteAsync(project.Id, CancellationToken.None);
         await RefreshAsync();
         notifications.PublishSuccess($"已从平台移除项目“{project.Name}”；磁盘目录和原始数据未删除。");
-    }
-
-    public void RefreshRecordings()
-    {
-        var selectedSessionId = SelectedRecording?.SessionId;
-        Recordings.Clear();
-        CompletedRecordings.Clear();
-        SelectedRecording = null;
-        if (SelectedProject is null)
-        {
-            ReloadLocalTrashCount();
-            RefreshRecordingView(resetPage: true);
-            return;
-        }
-        ReloadLocalTrashCount();
-
-        foreach (var recording in recordingCatalog.Read(SelectedProject.RecordingsDirectory))
-        {
-            var subject = RecordingMetadataStore.ReadSubject(recording.RecordingDirectory);
-            Recordings.Add(new ProjectRecordingRow(
-                recording.SessionId,
-                ReadDisplayName(recording.RecordingDirectory, $"采集_{recording.RecordingStartUtc.ToLocalTime():yyyyMMdd_HHmmss}"),
-                recording.RecordingStartUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
-                recording.DurationText,
-                $"{recording.SamplingRateHz} Hz",
-                $"{recording.SignalChannelCount} 信号通道",
-                recording.Status,
-                recording.RecordingDirectory,
-                recording.RecordingStartUtc,
-                SamplingRateHz: recording.SamplingRateHz,
-                DurationSeconds: recording.EffectiveDurationSeconds ?? 0,
-                SubjectCode: subject.Code, SubjectName: subject.Name, SubjectId: subject.SubjectId,
-                SubjectSex: subject.Sex, AgeAtRecordingYears: subject.AgeAtRecordingYears,
-                SignalChannelCount: recording.SignalChannelCount));
-            if (Recordings[^1].Status == "已完成")
-            {
-                CompletedRecordings.Add(Recordings[^1]);
-            }
-        }
-
-        SelectedRecording = Recordings.FirstOrDefault(recording => recording.SessionId == selectedSessionId);
-        RefreshRecordingView(resetPage: true);
     }
 
     public async Task RenameRecordingAsync(ProjectRecordingRow recording, string name)
@@ -468,11 +426,8 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
             RaisePropertyChanged(nameof(RecordingCurrentPage));
         }
 
-        PagedRecordings.Clear();
-        foreach (var recording in FilteredRecordings.Skip((RecordingCurrentPage - 1) * RecordingPageSize).Take(RecordingPageSize))
-        {
-            PagedRecordings.Add(recording);
-        }
+        var page = FilteredRecordings.Skip((RecordingCurrentPage - 1) * RecordingPageSize).Take(RecordingPageSize).ToArray();
+        UpdateRecordingPageRows(page);
 
         RaisePropertyChanged(nameof(RecordingTotalPages));
         RaisePropertyChanged(nameof(CanGoToPreviousRecordingPage));

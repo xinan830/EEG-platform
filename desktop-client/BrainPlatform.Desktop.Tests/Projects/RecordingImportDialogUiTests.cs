@@ -16,6 +16,38 @@ namespace BrainPlatform.Desktop.Tests.Projects;
 public sealed class RecordingImportDialogUiTests
 {
     [Fact]
+    public void MatImportDefaultsToVepisetWithoutSelectingAUnit()
+    {
+        WpfTestApplication.Run(() =>
+        {
+            var dialog = new MatUnitDialog();
+            var setDialog = new MatUnitDialog(isSet: true);
+            try
+            {
+                dialog.Show();
+                dialog.UpdateLayout();
+                var formats = Assert.IsType<ListBox>(dialog.FindName("FileLayout"));
+                var units = Assert.IsType<ListBox>(dialog.FindName("Units"));
+                Assert.Equal("vepiset_mat", dialog.SourceLayout);
+                Assert.Same(formats.Items[0], formats.SelectedItem);
+                Assert.Equal(-1, units.SelectedIndex);
+                formats.SelectedIndex = 1;
+                Assert.Equal("continuous_mat", dialog.SourceLayout);
+                Assert.Equal(-1, units.SelectedIndex);
+
+                var setFormats = Assert.IsType<ListBox>(setDialog.FindName("FileLayout"));
+                Assert.Single(setFormats.Items);
+                Assert.Equal("eeglab_set", setDialog.SourceLayout);
+            }
+            finally
+            {
+                dialog.Close();
+                setDialog.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void MontagePreviewFollowsEditingAndPreservesSourceReference()
     {
         WpfTestApplication.Run(() =>
@@ -35,7 +67,7 @@ public sealed class RecordingImportDialogUiTests
                 Assert.Equal("原始通道标签（只读）", grid.Columns[0].Header);
                 var originalLabelHeader = Assert.IsType<StackPanel>(grid.Columns[0].HeaderTemplate.LoadContent());
                 Assert.Contains("文件里这条信号叫什么？", Assert.IsType<string>(originalLabelHeader.ToolTip));
-                Assert.Equal("通道映射（可编辑）", grid.Columns[1].Header);
+                Assert.Equal("电极标签（可编辑）", grid.Columns[1].Header);
                 var electrodeCell = grid.Columns[1].GetCellContent(t4);
                 var editor = Assert.IsType<TextBox>(VisualTreeHelper.GetChild(electrodeCell, 0));
                 var previewCell = Assert.IsType<TextBlock>(grid.Columns[2].GetCellContent(t4));

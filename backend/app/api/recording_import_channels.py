@@ -10,7 +10,7 @@ from app.services.recordings.channel_settings import editable_recording, update_
 from app.services.recordings.recording_import_errors import RecordingImportError
 
 from app.scientific.contracts.signal_input_identity import parse_signal_label
-from app.services.recordings.physiological_identity_sources import edf_import_channel_role
+from app.services.recordings.physiological_identity_sources import edf_import_channel_role, validated_import_identities_v2
 
 router = APIRouter()
 
@@ -83,6 +83,10 @@ def get_channel_settings(recording_id: str, request: Request):
                zip(recording.raw_channel_labels, recording.channel_units, strict=True)]
     suggestions = inspect_import_channels(ImportChannelsRequest(channels=headers))
     electrodes = {x["NativeChannelIndex"]: x["ElectrodeLabel"] for x in snapshot.get("Channels", [])}
+    identities = {
+        row["SourceColumn"]: row["identity"]
+        for row in validated_import_identities_v2(snapshot, recording.raw_channel_labels, recording.channel_units)
+    }
     conversion = snapshot.get("ConversionProvenance", {})
     device = conversion.get("source_columns", []) if conversion.get("source_format") == "wpf_raw" else []
     rows = []
@@ -90,13 +94,16 @@ def get_channel_settings(recording_id: str, request: Request):
         if device and str(device[i]["kind"]).casefold() in {"2", "bipolar"}:
             suggestion = suggestion.model_copy(update={"is_bipolar": True, "shared_reference_montage_label": None})
         role, name, visible = suggestion.role, suggestion.mapping_label, suggestion.show_in_review
+        identity = identities.get(i)
         if "ImportReview" in snapshot:
             review = snapshot["ImportReview"][i]
-            if role not in {"auxiliary", "stim"}:
-                role = snapshot["PhysiologicalIdentities"][i]["Identity"]
+            if identity is not None and role not in {"auxiliary", "stim"}:
+                role = identity.primary_type
             name = electrodes.get(i, review["DisplayName"])
             visible = review["ShowInReview"]
-        rows.append(dict(suggestion=suggestion, unit=headers[i].unit, role=role, name=name, visible=visible))
+        rows.append(dict(suggestion=suggestion, unit=headers[i].unit, role=role, name=name, visible=visible,
+                         site=identity.site if identity else None,
+                         use_as_eog_proxy=bool(identity and identity.is_eog_proxy)))
     return dict(revision=revision, source_sha256=recording.source_sha256, rows=rows,
                 declare_shared_reference="ImportReferenceDeclaration" in snapshot)
 

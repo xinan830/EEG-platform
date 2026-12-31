@@ -242,6 +242,7 @@ def merge_conversion_provenance(snapshot_json: str | None, conversion_provenance
 
 def _bind_import_rows(rows, labels, channel_types, channel_units, declare_shared=False, source_sha256=None):
     """Bind scientific identity, orthogonal structure, and independent review settings by source column."""
+    from app.scientific.contracts.channel_identity import parse_physiological_identity
     from app.scientific.contracts.signal_input_identity import evaluate_reference_evidence, parse_signal_label
     from app.services.recordings.physiological_identity_sources import edf_import_channel_role
 
@@ -283,7 +284,16 @@ def _bind_import_rows(rows, labels, channel_types, channel_units, declare_shared
                 display = label
         parsed = parse_signal_label(raw, edited_electrode=label if role == "eeg" else None, native_type=role, unit=unit)
         parsed_columns.append(parsed)
-        identities.append({"SourceColumn": col, "Identity": role})
+        try:
+            identity = parse_physiological_identity({
+                "primary_type": role, "site": row.get("Site"), "secondary_uses": row.get("SecondaryUses"),
+            }, channel_name=raw)
+        except ValueError as exc:
+            raise RecordingImportError("CHANNEL_IDENTITY_INVALID", str(exc)) from exc
+        identities.append({
+            "SourceColumn": col,
+            "Identity": identity.to_dict() if identity.site or identity.secondary_uses else role,
+        })
         review.append({"DisplayName": display, "ShowInReview": visible})
         if role == "eeg" and "invalid_single_electrode_mapping" in parsed.notes:
             raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列请填写有效的单端电极。")

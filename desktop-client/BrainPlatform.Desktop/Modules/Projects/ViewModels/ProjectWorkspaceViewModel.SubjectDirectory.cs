@@ -82,21 +82,10 @@ public sealed partial class ProjectWorkspaceViewModel
             var updatedRow = row with { SubjectId = resolved.SubjectId, SubjectCode = resolved.Code, SubjectName = resolved.Name,
                 SubjectSex = resolved.Sex, AgeAtRecordingYears = resolved.AgeAtRecordingYears };
             if (row != updatedRow) updatedAny = true;
-            ReplaceSubjectRow(row, updatedRow);
+            if (Recordings.Contains(row)) UpdateRecordingRow(row, updatedRow);
         }
         if (updatedAny) RefreshRecordingView(resetPage: false);
         return directory;
-    }
-
-    private void ReplaceSubjectRow(ProjectRecordingRow row, ProjectRecordingRow updated)
-    {
-        if (row == updated) return;
-        var index = Recordings.IndexOf(row);
-        if (index < 0) return;
-        Recordings[index] = updated;
-        var completed = CompletedRecordings.IndexOf(row);
-        if (completed >= 0) CompletedRecordings[completed] = updated;
-        if (SelectedRecording == row) SelectedRecording = updated;
     }
 
     private void RequireSubjectProject(string projectId)

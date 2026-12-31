@@ -21,7 +21,7 @@ public sealed partial class RecordingImportDialog
             ImportSignalRows = calibrationRows.Where(row => row.IsSignal).Select(row => new
             {
                 RawLabel = row.Channel, DisplayName = row.ScientificLabel,
-                row.ScientificLabel, Role = row.ImportRole, row.ShowInReview
+                row.ScientificLabel, Role = row.ImportRole, row.ShowInReview, row.Site, row.SecondaryUses
             })
         });
     }
@@ -69,7 +69,7 @@ public sealed partial class RecordingImportDialog
     private void OnEditChannels(object sender, RoutedEventArgs e)
     {
         var signals = calibrationRows.Where(row => row.IsSignal).ToArray();
-        var original = signals.Select(r => (r.ScientificLabel, r.Role, r.ShowInReview)).ToArray();
+        var original = signals.Select(r => (r.ScientificLabel, r.Role, r.ShowInReview, r.Site, r.UseAsEogProxy)).ToArray();
         var dialog = new ImportChannelsDialog(signals, declareSharedReference) { Owner = this };
         if (dialog.ShowDialog() != true)
         {
@@ -78,6 +78,8 @@ public sealed partial class RecordingImportDialog
                 signals[i].ScientificLabel = original[i].ScientificLabel;
                 signals[i].Role = original[i].Role;
                 signals[i].ShowInReview = original[i].ShowInReview;
+                signals[i].Site = original[i].Site;
+                signals[i].UseAsEogProxy = original[i].UseAsEogProxy;
             }
             return;
         }

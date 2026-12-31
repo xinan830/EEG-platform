@@ -32,7 +32,13 @@ public partial class MontageDetailView : UserControl
         }
         try
         {
-            directionWindow = new MontageDirectionWindow(editor)
+            var locationClient = DataContext switch
+            {
+                DesktopWorkspaceViewModel workspace => workspace.ElectrodeLocationClient,
+                TemporaryMontageEditorContext temporary => temporary.ElectrodeLocationClient,
+                _ => null,
+            };
+            directionWindow = new MontageDirectionWindow(editor, locationClient)
             {
                 Owner = Window.GetWindow(this),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,

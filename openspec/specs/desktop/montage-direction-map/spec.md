@@ -19,6 +19,11 @@ The desktop client SHALL provide a floating direction-map view from the montage 
 - **WHEN** a formula endpoint has no valid diagram position
 - **THEN** the endpoint relationship is omitted from the map and the view explains that unresolved positions are not drawn
 
+#### Scenario: Imported recording without saved map coordinates
+- **WHEN** the operator opens the direction map for a montage whose EEG channels lack saved map coordinates
+- **THEN** the map requests positions from the standard electrode location service using the current channel labels
+- **AND** it uses the resolved positions for the preview only and reports unavailable positions or a failed request in the map
+
 #### Scenario: Display-only semantics
 - **WHEN** the operator views montage directions
 - **THEN** the map displays no EEG values and does not change signal or analysis reference calculations

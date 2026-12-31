@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using BrainPlatform.Desktop.Modules.Channels.Api;
 using BrainPlatform.Desktop.Modules.Events.Views;
 using BrainPlatform.Desktop.Modules.Review.Diagnostics;
 using BrainPlatform.Desktop.Modules.Review.Views.Preprocessing;
@@ -23,6 +24,7 @@ public partial class RecordingReviewView : UserControl
     private PreprocessingPipelineDialog? preprocessingDialog;
     private SessionToolbarController? toolbarController;
     private IDisposable? toolbarSubscription;
+    internal IElectrodeLocationClient? ElectrodeLocationClient { get; init; }
 
     public RecordingReviewView()
     {
@@ -349,7 +351,7 @@ public partial class RecordingReviewView : UserControl
     {
         if (ViewModel is not { } viewModel) return;
         var dialog = new TemporaryMontageEditorWindow(viewModel.OnlineMontageSource,
-            viewModel.TemporaryWaveformMontage, Window.GetWindow(this));
+            viewModel.TemporaryWaveformMontage, Window.GetWindow(this), ElectrodeLocationClient);
         if (dialog.ShowDialog() != true || dialog.SavedProfile is not { } profile) return;
         try { await viewModel.SetTemporaryWaveformMontageAsync(profile); }
         catch (Exception exception) { viewModel.ReportMontageSelectionError(exception); }

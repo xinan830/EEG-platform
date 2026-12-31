@@ -71,9 +71,9 @@
                                      Foreground="#334155" VerticalContentAlignment="Center"/>
                         </DataTemplate></DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTemplateColumn Header="通道映射（可编辑）" Width="*">
+                    <DataGridTemplateColumn Header="电极标签（可编辑）" Width="*">
                         <DataGridTemplateColumn.CellTemplate><DataTemplate>
-                            <TextBox AutomationProperties.Name="通道映射" IsEnabled="{Binding CanEditRole}" Text="{Binding ScientificLabel, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox AutomationProperties.Name="电极标签" IsEnabled="{Binding CanEditRole}" Text="{Binding ScientificLabel, UpdateSourceTrigger=PropertyChanged}"
                                      ToolTip="单端填写电极名（如 Fp1）；双极填写「正端 / 负端」（如 Fp1 / F7）；辅助通道可保留「未指定」。"/>
                         </DataTemplate></DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
@@ -92,6 +92,23 @@
                                       ToolTip="隐藏波形仅影响阅图显示，不改变 EEG 科学分析资格。"
                                       IsChecked="{Binding ShowInReview, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                         </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTemplateColumn Header="部位 / 兼任" Width="138">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <CheckBox Content="兼任 EOG 代理" VerticalAlignment="Center"
+                                              ToolTip="保留脑电身份，同时可供睡眠分期作为眼电代理。"
+                                              IsChecked="{Binding UseAsEogProxy, Mode=TwoWay}"
+                                              Visibility="{Binding CanUseAsEogProxy, Converter={StaticResource ImportBoolToVis}}"/>
+                                    <ComboBox Style="{StaticResource AppRoundedFilterComboBoxStyle}"
+                                              AutomationProperties.Name="采集部位"
+                                              ItemsSource="{Binding SiteOptions}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                              SelectedValue="{Binding Site, Mode=TwoWay}"
+                                              Visibility="{Binding CanSelectSite, Converter={StaticResource ImportBoolToVis}}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
                 </DataGrid.Columns>
             </DataGrid>

@@ -4,7 +4,7 @@
              xmlns:toolbar="clr-namespace:BrainPlatform.Desktop.Shared.Controls.Toolbar"
              xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework">
     <Grid>
-        <Border x:Name="SearchPill" Width="210" Height="26" Background="#F1F5F9" BorderBrush="#E2E8F0"
+        <Border x:Name="SearchPill" MinWidth="96" MaxWidth="210" HorizontalAlignment="Stretch" Height="26" Background="#F1F5F9" BorderBrush="#E2E8F0"
                 BorderThickness="1" CornerRadius="6" Padding="8,0" Cursor="IBeam"
                 shell:WindowChrome.IsHitTestVisibleInChrome="True"
                 PreviewMouseLeftButtonDown="OnSearchPillPreviewMouseDown">
@@ -25,6 +25,7 @@
                          TextChanged="OnQueryTextChanged" PreviewKeyDown="OnQueryPreviewKeyDown" />
                 <TextBlock x:Name="PlaceholderText" Grid.Column="1" Text="搜索工具 / 算法 (Ctrl+K)"
                            FontSize="11.5" Foreground="#94A3B8" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
                            IsHitTestVisible="False" />
             </Grid>
         </Border>

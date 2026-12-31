@@ -105,15 +105,10 @@ public partial class MainWindow
         EegSessionWindow? openedWindow = null;
         try
         {
-            var view = new RecordingReviewView { DataContext = viewModel };
+            var view = new RecordingReviewView { DataContext = viewModel, ElectrodeLocationClient = workspace.ElectrodeLocationClient };
             openedWindow = new EegSessionWindow(this, "数据回溯", view,
                 SessionCloseRequest.Review, DisposeRecordingReviewAsync,
-                () =>
-                {
-                    reviewSessionWindow = null;
-                    if (IsApplicationShuttingDown) return;
-                    ShowProjectDetailView();
-                },
+                () => reviewSessionWindow = null,
                 () => IsApplicationShuttingDown);
             reviewSessionWindow = openedWindow;
             openedWindow.Show();

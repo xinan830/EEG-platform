@@ -103,7 +103,8 @@ public partial class AcquisitionWorkspaceView : UserControl
     {
         if (DataContext is not DesktopWorkspaceViewModel workspace) return;
         if (workspace.Acquisition.OnlineMontageSource is not { } source) return;
-        var dialog = new TemporaryMontageEditorWindow(source, workspace.Acquisition.TemporaryWaveformMontage, Window.GetWindow(this));
+        var dialog = new TemporaryMontageEditorWindow(source, workspace.Acquisition.TemporaryWaveformMontage,
+            Window.GetWindow(this), workspace.ElectrodeLocationClient);
         if (dialog.ShowDialog() != true || dialog.SavedProfile is not { } profile) return;
         try { workspace.Acquisition.SetTemporaryWaveformMontage(profile); }
         catch (Exception exception) { workspace.Notifications.PublishError(exception.Message); }

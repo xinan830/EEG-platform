@@ -6,6 +6,8 @@ namespace BrainPlatform.Desktop.Modules.Projects.ViewModels;
 
 public sealed partial class ProjectWorkspaceViewModel
 {
+    private int importedRefreshRevision;
+
     public Task<IReadOnlyList<ImportChannelSuggestion>> InspectImportChannelsAsync(
         IReadOnlyList<ImportChannelHeader> channels, CancellationToken cancellationToken) =>
         (backendClient ?? throw new InvalidOperationException("项目导入服务尚未连接后端。"))
@@ -18,24 +20,30 @@ public sealed partial class ProjectWorkspaceViewModel
     public async Task RefreshImportedRecordingsAsync(CancellationToken cancellationToken = default)
     {
         if (backendClient is null || SelectedProject is not { } project) return;
+        var revision = ++importedRefreshRevision;
         try
         {
             var backendProject = await backendClient.EnsureProjectAsync(project.Id, project.Name, project.Description, cancellationToken);
             var sessions = await backendClient.ListSessionsAsync(backendProject.ProjectId, cancellationToken);
-            if (SelectedProject?.Id != project.Id) return;
+            if (revision != importedRefreshRevision) return;
             await RefreshLocalSubjectsAsync(project.Id, cancellationToken);
+            var previous = Recordings.Where(row => row.SourceKind == "backend").ToDictionary(row => row.SessionId);
+            var rows = new List<(ProjectRecordingRow? Previous, ProjectRecordingRow Current)>();
             foreach (var session in sessions)
             {
-                if (SelectedProject?.Id != project.Id) return;
-                var existing = Recordings.FirstOrDefault(row => row.SourceKind == "backend" && row.SessionId == session.SessionId);
-                if (existing is not null)
+                if (revision != importedRefreshRevision) return;
+                if (previous.Remove(session.SessionId, out var existing))
                 {
-                    ReplaceImportedRecording(existing, string.IsNullOrWhiteSpace(session.Label) ? existing.Name : session.Label,
-                        session.SubjectCode ?? "", session.SubjectName, session.SubjectId, session.SubjectSex, session.AgeAtRecordingYears);
+                    rows.Add((existing, existing with
+                    {
+                        Name = string.IsNullOrWhiteSpace(session.Label) ? existing.Name : session.Label,
+                        SubjectCode = session.SubjectCode ?? "", SubjectName = session.SubjectName,
+                        SubjectId = session.SubjectId, SubjectSex = session.SubjectSex,
+                        AgeAtRecordingYears = session.AgeAtRecordingYears,
+                    }));
                     continue;
                 }
                 var recording = await backendClient.GetRecordingAsync(session.RecordingId, cancellationToken);
-                if (SelectedProject?.Id != project.Id) return;
                 if (recording.Extension is not (".edf" or ".bdf")) continue;
                 var created = DateTimeOffset.TryParse(recording.CreatedAt, out var parsed) ? parsed : DateTimeOffset.MinValue;
                 var row = new ProjectRecordingRow(session.SessionId,
@@ -47,13 +55,22 @@ public sealed partial class ProjectWorkspaceViewModel
                     recording.Channels, (int)Math.Round(recording.SamplingRateHz ?? 0), recording.DurationSeconds ?? 0,
                     session.SubjectCode ?? "", session.SubjectName, session.SubjectId, session.SubjectSex, session.AgeAtRecordingYears,
                     recording.Channels.Count);
-                Recordings.Add(row);
-                CompletedRecordings.Add(row);
+                rows.Add((null, row));
             }
-            RefreshRecordingView(resetPage: false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (revision != importedRefreshRevision) return;
+            foreach (var removed in previous.Values)
+                UpdateRecordingRow(removed, null);
+            foreach (var (oldRow, newRow) in rows)
+                UpdateRecordingRow(oldRow, newRow);
+            RefreshRecordingView();
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception exception) { notifications.PublishError($"同步项目导入记录失败：{exception.Message}"); }
+        catch (Exception exception)
+        {
+            if (revision == importedRefreshRevision)
+                notifications.PublishError($"同步项目导入记录失败：{exception.Message}");
+        }
     }
 
     public async Task<BackendImportedRecording> ImportRecordingAsync(string filePath, string? subjectId,
@@ -79,23 +96,10 @@ public sealed partial class ProjectWorkspaceViewModel
         var client = backendClient ?? throw new InvalidOperationException("项目服务尚未连接后端。");
         var session = await client.RenameSessionAsync(project.Id, recording.SessionId, displayName, CancellationToken.None);
         if (SelectedProject?.Id != project.Id) return;
+        importedRefreshRevision++;
         var current = Recordings.FirstOrDefault(row => row.SourceKind == "backend" && row.SessionId == session.SessionId);
-        if (current is not null) ReplaceImportedRecording(current, session.Label);
+        if (current is not null) UpdateRecordingRow(current, current with { Name = session.Label });
         RefreshRecordingView(resetPage: false);
-    }
-
-    private void ReplaceImportedRecording(ProjectRecordingRow recording, string name, string? subjectCode = null, string? subjectName = null,
-        string? subjectId = null, string? subjectSex = null, int? ageAtRecordingYears = null)
-    {
-        var renamed = recording with { Name = name, SubjectCode = subjectCode ?? recording.SubjectCode, SubjectName = subjectName ?? recording.SubjectName,
-            SubjectId = subjectCode is null ? recording.SubjectId : subjectId,
-            SubjectSex = subjectCode is null ? recording.SubjectSex : subjectSex,
-            AgeAtRecordingYears = subjectCode is null ? recording.AgeAtRecordingYears : ageAtRecordingYears };
-        if (recording == renamed) return;
-        Recordings[Recordings.IndexOf(recording)] = renamed;
-        var completedIndex = CompletedRecordings.IndexOf(recording);
-        if (completedIndex >= 0) CompletedRecordings[completedIndex] = renamed;
-        if (SelectedRecording == recording) SelectedRecording = renamed;
     }
 
     public async Task<IReadOnlyList<BackendResearchSubject>> ListSubjectsAsync(CancellationToken cancellationToken)

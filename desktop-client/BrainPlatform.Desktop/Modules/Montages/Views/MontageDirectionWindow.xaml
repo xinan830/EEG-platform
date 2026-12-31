@@ -9,6 +9,7 @@
         <StackPanel Margin="0,0,0,12">
             <TextBlock Text="导联指向关系" FontSize="20" FontWeight="SemiBold" Foreground="#0F172A"/>
             <TextBlock Text="箭头从导联公式的正端指向负参考端，例如 F3-REF 显示为 F3 → REF。此图仅展示导联关系，不表示幅值或电极电位。" TextWrapping="Wrap" FontSize="12" Foreground="#475569" Margin="0,5,0,0"/>
+            <TextBlock x:Name="DirectionStatus" FontSize="12" Foreground="#475569" Margin="0,5,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
         <Border Grid.Row="1" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10">
             <views:MontageDirectionMap x:Name="DirectionMap"/>

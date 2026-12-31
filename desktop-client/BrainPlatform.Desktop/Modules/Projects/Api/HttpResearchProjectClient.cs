@@ -22,7 +22,8 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
             rows = settings.Rows.Select(r => new Dictionary<string, object?>
             {
                 ["RawLabel"] = r.Suggestion.Label, ["ScientificLabel"] = r.Name, ["DisplayName"] = r.Name,
-                ["Role"] = r.Role, ["ShowInReview"] = r.Visible
+                ["Role"] = r.Role, ["ShowInReview"] = r.Visible, ["Site"] = r.Site,
+                ["SecondaryUses"] = r.UseAsEogProxy ? new[] { PhysiologicalSecondaryUses.EogProxy } : Array.Empty<string>()
             })
         }, token);
 

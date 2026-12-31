@@ -20,7 +20,8 @@ public sealed class HttpResearchProjectClientTests
                     revision = 3, source_sha256 = "hash", declare_shared_reference = false,
                     rows = new[] { new { suggestion = new { label = "T4", role = "eeg", electrode = "T4",
                         raw_montage_label = "T4", shared_reference_montage_label = "T4-REF",
-                        is_bipolar = false, show_in_review = true }, unit = "uV", role = "eeg", name = "F4", visible = false } }
+                        is_bipolar = false, show_in_review = true }, unit = "uV", role = "eeg", name = "F4", visible = false,
+                        use_as_eog_proxy = true } }
                 }) };
             Assert.Equal(HttpMethod.Put, request.Method);
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
@@ -31,6 +32,7 @@ public sealed class HttpResearchProjectClientTests
             Assert.Equal("T4", row.GetProperty("RawLabel").GetString());
             Assert.Equal("F4", row.GetProperty("ScientificLabel").GetString());
             Assert.False(row.GetProperty("ShowInReview").GetBoolean());
+            Assert.Equal("eog_proxy", row.GetProperty("SecondaryUses")[0].GetString());
             return new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = JsonContent.Create(new { changed = true, scientific_change = true }) };
         })) { BaseAddress = new Uri("http://localhost/") };
@@ -39,6 +41,7 @@ public sealed class HttpResearchProjectClientTests
         var row = new BrainPlatform.Desktop.Modules.Projects.ViewModels.RecordingImportChannelRow(settings.Rows[0], 0);
         row.SetSharedReferencePreview(true);
         Assert.Equal("F4-REF", row.PreviewMontageLabel);
+        Assert.True(row.UseAsEogProxy);
         Assert.True((await client.SaveChannelSettingsAsync("r", settings with { SharedReference = true }, default)).ScientificChange);
     }
 

@@ -5,7 +5,7 @@ using BrainPlatform.Desktop.Modules.Projects.Storage;
 namespace BrainPlatform.Desktop.Modules.Projects.ViewModels;
 
 /// <summary>Reactive row view-model for a signal channel in the EDF/BDF import preview table.</summary>
-public sealed class RecordingImportChannelRow : ObservableObject
+public sealed partial class RecordingImportChannelRow : ObservableObject
 {
     private static readonly IReadOnlyDictionary<string, string> ElectrodeRoles = new Dictionary<string, string>
     {
@@ -43,6 +43,8 @@ public sealed class RecordingImportChannelRow : ObservableObject
         CanEditRole = saved.Suggestion.Role is not ("auxiliary" or "stim");
         ScientificLabel = saved.Name ?? "未指定";
         Role = saved.Role == "eog" ? "dedicated_eog" : saved.Role;
+        Site = saved.Site ?? "";
+        UseAsEogProxy = saved.UseAsEogProxy;
         ShowInReview = saved.Visible;
     }
 
@@ -78,7 +80,6 @@ public sealed class RecordingImportChannelRow : ObservableObject
         "stim" => TriggerRole, "auxiliary" => AuxiliaryRole, _ => ElectrodeRoles
     };
     public string ImportRole => role == "auxiliary" ? "unconfirmed" : role;
-
     public void ApplySuggestion(ImportChannelSuggestion suggestion)
     {
         IsOriginalBipolar = suggestion.IsBipolar;
@@ -113,6 +114,11 @@ public sealed class RecordingImportChannelRow : ObservableObject
         set
         {
             if (!SetProperty(ref role, value)) return;
+            if (!CanUseAsEogProxy) UseAsEogProxy = false;
+            if (!SiteOptions.Any(option => option.Value == Site)) Site = "";
+            RaisePropertyChanged(nameof(CanUseAsEogProxy));
+            RaisePropertyChanged(nameof(CanSelectSite));
+            RaisePropertyChanged(nameof(SiteOptions));
             RaisePropertyChanged(nameof(PreviewMontageLabel));
             onStateChanged?.Invoke();
         }

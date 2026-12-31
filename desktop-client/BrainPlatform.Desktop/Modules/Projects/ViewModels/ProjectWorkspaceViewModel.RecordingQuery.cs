@@ -237,11 +237,14 @@ public sealed partial class ProjectWorkspaceViewModel
         var query = recordingSearchText.Trim();
         var (from, to) = GetEffectiveRecordingDateRange();
         var matched = Recordings.Where(row => MatchesRecordingFilters(row, query, from, to));
-        var ordered = SortRecordings(matched);
+        var ordered = SortRecordings(matched).ToArray();
 
-        FilteredRecordings.Clear();
-        foreach (var row in ordered)
-            FilteredRecordings.Add(row);
+        if (!FilteredRecordings.SequenceEqual(ordered))
+        {
+            FilteredRecordings.Clear();
+            foreach (var row in ordered)
+                FilteredRecordings.Add(row);
+        }
 
         if (SelectedRecording is not null && !FilteredRecordings.Contains(SelectedRecording))
             SelectedRecording = null;

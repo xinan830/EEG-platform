@@ -13,7 +13,8 @@ public sealed record ImportChannelSuggestion(string Label, string Role, string? 
     [property: JsonPropertyName("positive_electrode")] string? PositiveElectrode = null,
     [property: JsonPropertyName("negative_electrode")] string? NegativeElectrode = null);
 
-public sealed record SavedChannel(ImportChannelSuggestion Suggestion, string Unit, string Role, string? Name, bool Visible);
+public sealed record SavedChannel(ImportChannelSuggestion Suggestion, string Unit, string Role, string? Name, bool Visible,
+    string? Site = null, [property: JsonPropertyName("use_as_eog_proxy")] bool UseAsEogProxy = false);
 public sealed record RecordingSettings(int Revision,
     [property: JsonPropertyName("source_sha256")] string SourceHash,
     [property: JsonPropertyName("declare_shared_reference")] bool SharedReference,

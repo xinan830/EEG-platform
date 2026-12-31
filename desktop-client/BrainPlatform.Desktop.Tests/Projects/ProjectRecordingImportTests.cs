@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using BrainPlatform.Desktop.Modules.Projects.Api;
 using BrainPlatform.Desktop.Modules.Projects.Domain;
 
@@ -141,12 +142,53 @@ public sealed class ProjectRecordingImportTests
         var workspace = await CreateWorkspaceAsync(root, client);
         await workspace.RefreshImportedRecordingsAsync();
         var imported = Assert.Single(workspace.Recordings, row => row.SourceKind == "backend");
+        var previousList = new TaskCompletionSource<IReadOnlyList<BackendResearchSession>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var originalList = client.ListSessions;
+        client.ListSessions = (_, _) => previousList.Task;
+        var pendingRefresh = workspace.RefreshImportedRecordingsAsync();
 
         await workspace.DeleteRecordingAsync(imported);
+        previousList.SetResult(await originalList("project-one", CancellationToken.None));
+        await pendingRefresh;
 
         Assert.Equal(("project-one", "session-one"), (client.LastDeleteProjectId, client.LastDeleteSessionId));
         Assert.DoesNotContain(imported, workspace.Recordings);
         Assert.DoesNotContain(imported, workspace.CompletedRecordings);
+        Assert.Empty(workspace.PagedRecordings);
+    }
+
+    [Fact]
+    public async Task LocalDeletePreservesImportedRowsAndTheirSelection()
+    {
+        var root = Directory.CreateTempSubdirectory("mixed-recording-delete-");
+        try
+        {
+            var workspace = await CreateWorkspaceAsync(root.FullName, new FakeClient());
+            var local = Path.Combine(workspace.SelectedProject!.RecordingsDirectory, "local");
+            Directory.CreateDirectory(local);
+            File.WriteAllText(Path.Combine(local, "manifest.json"), JsonSerializer.Serialize(new
+            {
+                SessionId = Guid.NewGuid(), RecordingStartUtc = DateTimeOffset.UtcNow,
+                DeviceName = "测试设备", SamplingRateHz = 500, Channels = Array.Empty<object>(),
+            }));
+            workspace.RefreshRecordings();
+            await workspace.RefreshImportedRecordingsAsync();
+            var imported = Assert.Single(workspace.PagedRecordings, row => row.SourceKind == "backend");
+            workspace.SelectedRecording = imported;
+            var pageChanges = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+            workspace.PagedRecordings.CollectionChanged += (_, e) => pageChanges.Add(e.Action);
+
+            workspace.RefreshRecordings();
+            Assert.Empty(pageChanges);
+            await workspace.DeleteRecordingAsync(Assert.Single(workspace.Recordings, row => row.SourceKind == "wpf"));
+
+            Assert.Same(imported, Assert.Single(workspace.Recordings));
+            Assert.Same(imported, Assert.Single(workspace.PagedRecordings));
+            Assert.Same(imported, workspace.SelectedRecording);
+            Assert.Equal(System.Collections.Specialized.NotifyCollectionChangedAction.Remove, Assert.Single(pageChanges));
+        }
+        finally { root.Delete(recursive: true); }
     }
 
     [Fact]

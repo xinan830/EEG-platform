@@ -54,7 +54,7 @@ internal static class DeviceAnalysisCopy
                         kind = c.GetProperty("kind"), identity = c.GetProperty("physiological_identity") })
                 },
                 ImportSignalRows = rows.Select(r => new { RawLabel = r.Channel, r.ScientificLabel,
-                    DisplayName = r.ScientificLabel, Role = r.ImportRole, r.ShowInReview })
+                    DisplayName = r.ScientificLabel, Role = r.ImportRole, r.ShowInReview, r.Site, r.SecondaryUses })
             });
             var session = Guid.Parse(source.SessionId);
             if (Guid.Parse(root.GetProperty("session_id").GetString()!) != session)
@@ -70,7 +70,8 @@ internal static class DeviceAnalysisCopy
 
     private static RecordingImportChannelRow CreateRow(JsonElement channel, ImportChannelSuggestion suggestion, int index)
     {
-        var role = channel.GetProperty("physiological_identity").GetProperty("primary_type").GetString()!;
+        var identity = channel.GetProperty("physiological_identity");
+        var role = identity.GetProperty("primary_type").GetString()!;
         var label = channel.GetProperty("source_label").GetString();
         var bipolar = channel.GetProperty("kind").ToString().ToLowerInvariant() is "2" or "bipolar";
         if (role == "eeg" && (string.IsNullOrWhiteSpace(label) || bipolar != suggestion.IsBipolar))
@@ -78,6 +79,9 @@ internal static class DeviceAnalysisCopy
         if (bipolar) suggestion = suggestion with { IsBipolar = true, SharedReferenceMontageLabel = null };
         if (suggestion.Role is "auxiliary" or "stim") role = suggestion.Role;
         return new RecordingImportChannelRow(new SavedChannel(suggestion, "uV", role,
-            suggestion.MappingLabel ?? label, role == "eeg"), index);
+            suggestion.MappingLabel ?? label, role == "eeg",
+            role is "emg" or "dedicated_eog" ? identity.GetProperty("site").GetString() : null,
+            role == "eeg" && identity.GetProperty("secondary_uses").EnumerateArray()
+                .Any(use => use.GetString() == PhysiologicalSecondaryUses.EogProxy)), index);
     }
 }

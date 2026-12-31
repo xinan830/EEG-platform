@@ -14,7 +14,8 @@ public sealed class MontageDirectionProjectionTests
             Channel("F3", new ElectrodeMapPosition(-0.3, -0.2)));
         var row = Row("F3", MontageNegativeKind.OriginalHardwareReference);
 
-        var arrow = MontageDirectionProjection.Create(configuration, [row], []).Single();
+        var arrow = MontageDirectionProjection.CreateArrows(MontageDirectionProjection.ConfiguredPositions(configuration),
+            [row.ToModel([])]).Single();
 
         Assert.Equal(("F3", "REF"), (arrow.FromLabel, arrow.ToLabel));
         Assert.Equal(-0.3, arrow.FromX);
@@ -31,7 +32,8 @@ public sealed class MontageDirectionProjectionTests
         var channelRow = Row("F3", MontageNegativeKind.Channel, "C3");
         var averageRow = Row("F3", MontageNegativeKind.Mean);
 
-        var arrows = MontageDirectionProjection.Create(configuration, [channelRow, averageRow], ["C3", "C4"]);
+        var arrows = MontageDirectionProjection.CreateArrows(MontageDirectionProjection.ConfiguredPositions(configuration),
+            [channelRow.ToModel([]), averageRow.ToModel(["C3", "C4"])]);
 
         Assert.Equal(new[] { "C3", "C3", "C4" }, arrows.Select(arrow => arrow.ToLabel));
         Assert.All(arrows, arrow => Assert.Equal("F3", arrow.FromLabel));
@@ -46,11 +48,11 @@ public sealed class MontageDirectionProjectionTests
         var unreferencedElectrode = Channel("O2", new ElectrodeMapPosition(0.28, 0.85));
         var configuration = Configuration(Channel("F3", new ElectrodeMapPosition(-0.3, -0.2)), hiddenElectrode, unreferencedElectrode);
 
-        var points = MontageDirectionProjection.CreatePoints(configuration);
+        var positions = MontageDirectionProjection.ConfiguredPositions(configuration);
 
-        Assert.Contains(points, point => point.Label == "O1");
-        Assert.Contains(points, point => point.Label == "O2");
-        Assert.DoesNotContain(MontageDirectionProjection.Create(configuration, [Row("F3", MontageNegativeKind.OriginalHardwareReference)], []),
+        Assert.Contains("O1", positions.Keys);
+        Assert.Contains("O2", positions.Keys);
+        Assert.DoesNotContain(MontageDirectionProjection.CreateArrows(positions, [Row("F3", MontageNegativeKind.OriginalHardwareReference).ToModel([])]),
             arrow => arrow.FromLabel is "O1" or "O2" || arrow.ToLabel is "O1" or "O2");
     }
 
@@ -61,10 +63,10 @@ public sealed class MontageDirectionProjectionTests
             StandardChannel("O1", -0.0294134, -0.1124490, 0.008839, -0.20944567100473832, 0.5344564790544133),
             StandardChannel("O2", 0.0298426, -0.1121560, 0.0088, 0.18317502629299898, 0.5325828772907352));
 
-        var points = MontageDirectionProjection.CreatePoints(configuration);
+        var positions = MontageDirectionProjection.ConfiguredPositions(configuration);
 
-        Assert.Contains(points, point => point.Label == "O1" && point.X == -0.20944567100473832 && point.Y == 0.5344564790544133);
-        Assert.Contains(points, point => point.Label == "O2" && point.X == 0.18317502629299898 && point.Y == 0.5325828772907352);
+        Assert.Equal(new(-0.20944567100473832, 0.5344564790544133), positions["O1"]);
+        Assert.Equal(new(0.18317502629299898, 0.5325828772907352), positions["O2"]);
     }
 
     private static ChannelConfigurationProfile Configuration(params ChannelConfigurationEntry[] channels) => new(

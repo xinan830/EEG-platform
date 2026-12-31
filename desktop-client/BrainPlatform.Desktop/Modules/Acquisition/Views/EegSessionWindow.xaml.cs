@@ -69,9 +69,14 @@ public partial class EegSessionWindow : Window
             });
             CaptionSearchBox.Controller = controller;
             CaptionSearchBox.Visibility = Visibility.Visible;
+            CaptionSearchColumn.Width = new GridLength(1, GridUnitType.Star);
+            CaptionSearchColumn.MaxWidth = 222;
+            UpdateResponsiveCaptionLayout();
             return;
         }
 
+        CaptionSearchColumn.Width = GridLength.Auto;
+        CaptionSearchColumn.MaxWidth = double.PositiveInfinity;
         if (EegSessionPresentation.GetMenu(page) is { } menu)
         {
             // The caption inherits the owner workspace, but menu commands belong to the page.
@@ -83,6 +88,17 @@ public partial class EegSessionWindow : Window
                 new Binding(nameof(FrameworkElement.DataContext)) { Source = page });
             CaptionMenuHost.Content = menu;
         }
+        UpdateResponsiveCaptionLayout();
+    }
+
+    private void OnWindowLoaded(object sender, RoutedEventArgs e) => UpdateResponsiveCaptionLayout();
+    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e) => UpdateResponsiveCaptionLayout(e.NewSize.Width);
+
+    internal void UpdateResponsiveCaptionLayout(double? overrideWidth = null)
+    {
+        var width = overrideWidth ?? (ActualWidth > 0 ? ActualWidth : Width);
+        TemplateBadgeText.Visibility = width >= 1340 ? Visibility.Visible : Visibility.Collapsed;
+        TitleBreadcrumbPanel.Visibility = width >= 1140 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
