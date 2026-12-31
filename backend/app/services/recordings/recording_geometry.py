@@ -34,7 +34,7 @@ def recording_electrode_geometry(recording: RecordingSummary, *, storage_dir=Non
     roles = resolve_recording_roles(storage_dir, recording)
     eeg_names = {role.name.casefold() for role in roles if role.identity.is_eeg_primary}
     if recording.extension != ".wpf" and recording.import_channel_column_mapping_json:
-        from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
+        from app.services.recordings.source_column_labels import imported_source_channel_labels
         aliases = imported_source_channel_labels(recording)
         eeg_names = {aliases[role.source_column].casefold() for role in roles if role.identity.is_eeg_primary}
     filtered = [row for row in geometry["electrodes"] if row["label"].casefold() in eeg_names]

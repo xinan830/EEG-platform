@@ -9,6 +9,40 @@ namespace BrainPlatform.Desktop.Tests.Projects;
 public sealed class HttpResearchProjectClientTests
 {
     [Fact]
+    public async Task EditChannelSettingsPreservesSourceColumnAndRevision()
+    {
+        using var http = new HttpClient(new StubHandler(async (request, token) =>
+        {
+            Assert.Equal("/api/recordings/r/channel-settings", request.RequestUri!.AbsolutePath);
+            if (request.Method == HttpMethod.Get)
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new
+                {
+                    revision = 3, source_sha256 = "hash", declare_shared_reference = false,
+                    rows = new[] { new { suggestion = new { label = "T4", role = "eeg", electrode = "T4",
+                        raw_montage_label = "T4", shared_reference_montage_label = "T4-REF",
+                        is_bipolar = false, show_in_review = true }, unit = "uV", role = "eeg", name = "F4", visible = false } }
+                }) };
+            Assert.Equal(HttpMethod.Put, request.Method);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            var payload = body.RootElement;
+            Assert.Equal(3, payload.GetProperty("revision").GetInt32());
+            Assert.True(payload.GetProperty("declare_shared_reference").GetBoolean());
+            var row = payload.GetProperty("rows")[0];
+            Assert.Equal("T4", row.GetProperty("RawLabel").GetString());
+            Assert.Equal("F4", row.GetProperty("ScientificLabel").GetString());
+            Assert.False(row.GetProperty("ShowInReview").GetBoolean());
+            return new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = JsonContent.Create(new { changed = true, scientific_change = true }) };
+        })) { BaseAddress = new Uri("http://localhost/") };
+        var client = new HttpResearchProjectClient(http);
+        var settings = await client.GetChannelSettingsAsync("r", default);
+        var row = new BrainPlatform.Desktop.Modules.Projects.ViewModels.RecordingImportChannelRow(settings.Rows[0], 0);
+        row.SetSharedReferencePreview(true);
+        Assert.Equal("F4-REF", row.PreviewMontageLabel);
+        Assert.True((await client.SaveChannelSettingsAsync("r", settings with { SharedReference = true }, default)).ScientificChange);
+    }
+
+    [Fact]
     public async Task ImportAndRecordEditSendDemographicsUsingTheirCorrectOwners()
     {
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.edf");

@@ -39,6 +39,11 @@ public partial class ImportChannelsDialog : Window
 
     private void OnRowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(RecordingImportChannelRow.Role) && SharedReference.IsChecked == true)
+        {
+            SharedReference.IsChecked = false;
+            ReferenceStatus.Text = "通道身份已变更，请依据采集记录重新确认共同参考";
+        }
         if (e.PropertyName is nameof(RecordingImportChannelRow.Role)
             or nameof(RecordingImportChannelRow.ScientificLabel) or nameof(RecordingImportChannelRow.ShowInReview))
             UpdateSummary();

@@ -128,7 +128,7 @@ public sealed partial class ProjectWorkspaceViewModel
                 if (SelectedRecording == recording) SelectedRecording = null;
                 Recordings.Remove(recording);
                 CompletedRecordings.Remove(recording);
-                ApplyRecordingPage();
+                RefreshRecordingView(resetPage: false);
                 await RefreshTrashAsync();
                 notifications.PublishSuccess($"已将导入记录“{recording.Name}”移入项目回收站，可随时恢复或清空。");
                 return;
@@ -137,7 +137,7 @@ public sealed partial class ProjectWorkspaceViewModel
             if (SelectedRecording == recording) SelectedRecording = null;
             Recordings.Remove(recording);
             CompletedRecordings.Remove(recording);
-            ApplyRecordingPage();
+            RefreshRecordingView(resetPage: false);
             notifications.PublishSuccess(result.RecordingDeleted
                 ? $"已删除导入记录“{recording.Name}”及其原始文件。"
                 : $"已从项目移除导入记录“{recording.Name}”；原始文件仍有其他引用或无法安全删除，因此已保留。");

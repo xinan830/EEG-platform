@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from app.services.recordings.physiological_channel_identity import VOLTAGE_UNITS
 from app.services.recordings.recording_channel_roles import resolve_recording_roles
-from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
+from app.services.recordings.source_column_labels import imported_source_channel_labels
 from app.core.provenance import sha256_json
 from app.models.spikenet2_ied import (
     SpikeNet2CandidatePageResponse,

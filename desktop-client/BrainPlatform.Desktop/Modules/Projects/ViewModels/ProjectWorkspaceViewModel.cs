@@ -25,7 +25,8 @@ public sealed record ProjectRecordingRow(
     string SubjectName = "",
     string? SubjectId = null,
     string? SubjectSex = null,
-    int? AgeAtRecordingYears = null)
+    int? AgeAtRecordingYears = null,
+    int SignalChannelCount = 0)
 {
     public string SubjectText => new RecordingSubject(SubjectCode, SubjectName).DisplayText;
     public string SubjectDetailsText => new RecordingSubject(SubjectCode, SubjectName, SubjectId, SubjectSex, AgeAtRecordingYears).DetailsText;
@@ -126,7 +127,7 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
 
     public int RecordingCurrentPage => recordingCurrentPage;
 
-    public int RecordingTotalPages => Math.Max(1, (int)Math.Ceiling(Recordings.Count / (double)RecordingPageSize));
+    public int RecordingTotalPages => Math.Max(1, (int)Math.Ceiling(FilteredRecordings.Count / (double)RecordingPageSize));
 
     public bool CanGoToPreviousRecordingPage => RecordingCurrentPage > 1;
 
@@ -195,8 +196,10 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
         get => selectedProject;
         set
         {
+            var projectChanged = !string.Equals(selectedProject?.Id, value?.Id, StringComparison.Ordinal);
             if (SetProperty(ref selectedProject, value))
             {
+                if (projectChanged) ResetRecordingQueryForProjectSwitch();
                 RefreshRecordings();
                 RaisePropertyChanged(nameof(HasSelectedProject));
             }
@@ -299,7 +302,7 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
         if (SelectedProject is null)
         {
             ReloadLocalTrashCount();
-            ApplyRecordingPage();
+            RefreshRecordingView(resetPage: true);
             return;
         }
         ReloadLocalTrashCount();
@@ -317,8 +320,11 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
                 recording.Status,
                 recording.RecordingDirectory,
                 recording.RecordingStartUtc,
+                SamplingRateHz: recording.SamplingRateHz,
+                DurationSeconds: recording.EffectiveDurationSeconds ?? 0,
                 SubjectCode: subject.Code, SubjectName: subject.Name, SubjectId: subject.SubjectId,
-                SubjectSex: subject.Sex, AgeAtRecordingYears: subject.AgeAtRecordingYears));
+                SubjectSex: subject.Sex, AgeAtRecordingYears: subject.AgeAtRecordingYears,
+                SignalChannelCount: recording.SignalChannelCount));
             if (Recordings[^1].Status == "已完成")
             {
                 CompletedRecordings.Add(Recordings[^1]);
@@ -326,9 +332,7 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
         }
 
         SelectedRecording = Recordings.FirstOrDefault(recording => recording.SessionId == selectedSessionId);
-        recordingCurrentPage = 1;
-        RaisePropertyChanged(nameof(RecordingCurrentPage));
-        ApplyRecordingPage();
+        RefreshRecordingView(resetPage: true);
     }
 
     public async Task RenameRecordingAsync(ProjectRecordingRow recording, string name)
@@ -465,7 +469,7 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
         }
 
         PagedRecordings.Clear();
-        foreach (var recording in Recordings.Skip((RecordingCurrentPage - 1) * RecordingPageSize).Take(RecordingPageSize))
+        foreach (var recording in FilteredRecordings.Skip((RecordingCurrentPage - 1) * RecordingPageSize).Take(RecordingPageSize))
         {
             PagedRecordings.Add(recording);
         }

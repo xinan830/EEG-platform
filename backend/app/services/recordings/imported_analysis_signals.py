@@ -7,6 +7,7 @@ import json
 from dataclasses import replace
 
 from app.models.recording import RecordingSummary
+from app.services.recordings.source_column_labels import imported_source_channel_labels, snapshot_field as _field
 from app.services.recordings.acquisition_analysis_signals import (
     AcquisitionSignal,
     AcquisitionSignalView,
@@ -14,45 +15,9 @@ from app.services.recordings.acquisition_analysis_signals import (
     _catalogue_entry,
     _catalogue_projection_key,
     _channel_kind,
-    _field,
     _read_acquisition_signal_view,
 )
 from app.services.recordings.wpf_recording import WpfRecordingError
-
-
-def imported_source_channel_labels(recording) -> tuple[str, ...]:
-    """Resolve mapped input labels independently of a selected montage's output channels."""
-    return mapped_source_labels(
-        recording.raw_channel_labels, recording.channel_types,
-        json.loads(recording.import_channel_configuration_snapshot_json),
-        json.loads(recording.import_channel_column_mapping_json),
-    )
-
-
-def mapped_source_labels(raw_labels, channel_types, snapshot, bindings) -> tuple[str, ...]:
-    """Keep source order and reserve mapped EEG labels before naming non-EEG columns."""
-    mapping = {
-        int(item["source_column"]): int(item["native_channel_index"])
-        for item in bindings
-    }
-    configured = {
-        int(_field(item, "NativeChannelIndex")): item
-        for item in _field(snapshot, "Channels", [])
-    }
-    names = [
-        str(_field(configured[native_index], "ElectrodeLabel", "")).strip() or raw_label
-        if (native_index := mapping.get(index)) in configured and channel_type.casefold() == "eeg"
-        else raw_label
-        for index, (raw_label, channel_type) in enumerate(
-            zip(raw_labels, channel_types, strict=True)
-        )
-    ]
-    if "ImportReview" in snapshot:
-        reserved = {names[i].casefold() for i in mapping}
-        for i, name in enumerate(names):
-            if i not in mapping and name.casefold() in reserved:
-                names[i] = f"{name} [源列 {i + 1}]"
-    return tuple(names)
 
 
 def resolve_imported_analysis_channels(summary: RecordingSummary) -> tuple[str, ...]:

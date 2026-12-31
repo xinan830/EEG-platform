@@ -389,8 +389,8 @@
     },
     "backend/app/services/recordings/recording_access.py": {
       "decision": "keep",
-      "max_lines": 468,
-      "reason": "Session checks file identity, channel identity and confirmation revision across reads. Selection and projection rules stay in recording_input_state. Extract format adapters before another read mode."
+      "max_lines": 473,
+      "reason": "Session checks file identity, channel identity and confirmation revision across reads. Timeline parsing lives in edf_timeline. The identity cache validates each file revision once. Extract format adapters before another read mode."
     },
     "backend/app/services/preprocessing/offline_scientific_preprocessing.py": {
       "decision": "keep",

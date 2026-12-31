@@ -61,6 +61,7 @@ public sealed partial class ProjectWorkspaceViewModel
         var subjects = await backendClient!.ListSubjectsAsync(projectId, token);
         var directory = subjects.ToList();
         RequireSubjectProject(projectId);
+        var updatedAny = false;
         foreach (var row in Recordings.Where(item => item.SourceKind != "backend").ToArray())
         {
             token.ThrowIfCancellationRequested();
@@ -78,9 +79,12 @@ public sealed partial class ProjectWorkspaceViewModel
             if (resolved.SubjectId is { } resolvedId && directory.All(item => item.SubjectId != resolvedId))
                 directory.Add(new(resolvedId, projectId, resolved.Code, "", resolved.Name, resolved.Sex));
             RequireSubjectProject(projectId);
-            ReplaceSubjectRow(row, row with { SubjectId = resolved.SubjectId, SubjectCode = resolved.Code, SubjectName = resolved.Name,
-                SubjectSex = resolved.Sex, AgeAtRecordingYears = resolved.AgeAtRecordingYears });
+            var updatedRow = row with { SubjectId = resolved.SubjectId, SubjectCode = resolved.Code, SubjectName = resolved.Name,
+                SubjectSex = resolved.Sex, AgeAtRecordingYears = resolved.AgeAtRecordingYears };
+            if (row != updatedRow) updatedAny = true;
+            ReplaceSubjectRow(row, updatedRow);
         }
+        if (updatedAny) RefreshRecordingView(resetPage: false);
         return directory;
     }
 

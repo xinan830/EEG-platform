@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
+from app.services.recordings.recording_identity import _sha256_file as hash_recording
 import threading
 import time
 from collections import OrderedDict
@@ -15,6 +15,8 @@ from typing import Any, Callable, Sequence
 import numpy as np
 
 from app.models.recording import RecordingSummary
+from app.services.recordings.source_column_labels import imported_source_channel_labels
+from app.services.recordings.edf_timeline import RecordingTimelineError, validate_record_timeline
 from app.scientific.contracts.preprocessing import BadChannelSpec
 from app.services.recordings.recording_samples import (
     EdfSampleReader,
@@ -98,6 +100,10 @@ class _FileIdentityCache:
                 # The immutable registration hash remains the source identity;
                 # bounded reads still fence mutations with the file signature.
                 source_sha256 = expected_sha256
+            try:
+                validate_record_timeline(path)
+            except RecordingTimelineError as exc:
+                raise RecordingAccessError(exc.code, str(exc)) from exc
             if _file_signature(path) != signature:
                 raise RecordingAccessError(
                     "RECORDING_SOURCE_CHANGED_DURING_READ",
@@ -244,6 +250,7 @@ class RecordingAccessService:
         self._wpf_facts = wpf_facts
         self._montage_snapshots = montage_snapshots
         self._file_identities = _FileIdentityCache()
+        self.channel_versions: dict[str, str] = {}
 
     def open_session(
         self, recording: RecordingSummary, *, analysis_montage_id: str | None = None,
@@ -358,7 +365,6 @@ class RecordingAccessService:
             check_roles = bool(active_montage_id and active_montage_id.startswith("input-"))
             roles_signature = identity_signature(self._storage_dir, recording) if check_roles else None
             if raw_unprojected and recording.import_channel_configuration_snapshot_json and recording.import_channel_column_mapping_json:
-                from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
                 channel_names = imported_source_channel_labels(recording)
             elif raw_unprojected and recording.raw_channel_labels:
                 channel_names = tuple(recording.raw_channel_labels)
@@ -368,7 +374,7 @@ class RecordingAccessService:
                     raise RecordingAccessError("ANALYSIS_MONTAGE_UNSUPPORTED", "该记录没有可验证的导联快照。")
                 from app.services.recordings.acquisition_analysis_signals import AcquisitionMontageSampleReader
                 from app.services.recordings.bad_channel_reader import apply_bad_channels_to_montage_reader
-                from app.services.recordings.imported_analysis_signals import imported_source_channel_labels, read_imported_acquisition_signal_view
+                from app.services.recordings.imported_analysis_signals import read_imported_acquisition_signal_view
                 reader.names = imported_source_channel_labels(recording) if recording.import_channel_column_mapping_json else source_channel_names
                 view = (self._resolve_imported or read_imported_acquisition_signal_view)(recording, active_montage_id)
                 from app.services.recordings.recording_reference_sources import isolate_reference_sources
@@ -404,6 +410,8 @@ class RecordingAccessService:
 
             def validate_source():
                 _ensure_file_signature(path, signature)
+                if self.channel_versions.get(recording.id, recording.import_version) != recording.import_version:
+                    raise RecordingAccessError("ANALYSIS_MONTAGE_STALE", "通道配置已更新，请重新打开录音。")
                 if check_roles and identity_signature(self._storage_dir, recording) != roles_signature:
                     raise RecordingAccessError("ANALYSIS_MONTAGE_STALE", "通道身份已变化，请重新选择导联。")
                 if revision is not None and self._selection_revision(recording.id) != revision:
@@ -434,14 +442,10 @@ def _ensure_file_signature(path: Path, expected: tuple[int, int, int, int]) -> N
 
 
 def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
     try:
-        with path.open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(block)
+        return hash_recording(path)
     except OSError as exc:
         raise RecordingAccessError("RECORDING_SOURCE_UNAVAILABLE", "录音文件无法读取。") from exc
-    return digest.hexdigest()
 
 
 def _unavailable_intervals(

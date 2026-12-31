@@ -10,8 +10,19 @@ public sealed record ImportChannelSuggestion(string Label, string Role, string? 
     [property: JsonPropertyName("show_in_review")] bool ShowInReview,
     [property: JsonPropertyName("shared_reference_montage_label")] string? SharedReferenceMontageLabel = null);
 
+public sealed record SavedChannel(ImportChannelSuggestion Suggestion, string Unit, string Role, string? Name, bool Visible);
+public sealed record RecordingSettings(int Revision,
+    [property: JsonPropertyName("source_sha256")] string SourceHash,
+    [property: JsonPropertyName("declare_shared_reference")] bool SharedReference,
+    SavedChannel[] Rows);
+public sealed record ChannelSaveResult(bool Changed, [property: JsonPropertyName("scientific_change")] bool ScientificChange);
+
 public interface IResearchProjectClient
 {
+    Task<RecordingSettings> GetChannelSettingsAsync(string id, CancellationToken token)
+        => throw new NotSupportedException("当前项目服务不支持编辑通道。");
+    Task<ChannelSaveResult> SaveChannelSettingsAsync(string id, RecordingSettings settings, CancellationToken token)
+        => throw new NotSupportedException("当前项目服务不支持编辑通道。");
     Task<IReadOnlyList<ImportChannelSuggestion>> InspectImportChannelsAsync(
         IReadOnlyList<ImportChannelHeader> channels, CancellationToken cancellationToken)
         => throw new NotSupportedException("当前项目服务无法识别导入通道。");

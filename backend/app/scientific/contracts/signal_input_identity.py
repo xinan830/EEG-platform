@@ -24,7 +24,7 @@ _LEGACY_SITES = {"T7": "T3", "T8": "T4", "P7": "T5", "P8": "T6"}
 _GROUND_TOKENS = frozenset({"GND", "GROUND"})
 _MODALITY_PREFIX_RE = re.compile(r"^(?:EEG|E)\s+", re.IGNORECASE)
 _EOG_RE = re.compile(r"^(?:EOG|LEOG|REOG|HEOG|VEOG|LOC|ROC)(?:[\s_-].*|\d.*|$)", re.IGNORECASE)
-_ECG_RE = re.compile(r"^(?:ECG|EKG)(?:[\s_-].*|\d.*|$)", re.IGNORECASE)
+_ECG_RE = re.compile(r"^(?:P\s+)?(?:ECG|EKG)(?:[\s_-].*|\d.*|$)", re.IGNORECASE)
 _EMG_RE = re.compile(r"^(?:EMG|CHIN|SUBMENTAL|LEG|TIB)(?:[\s_-].*|\d.*|$)", re.IGNORECASE)
 _AUX_RE = re.compile(
     r"^(?:AUX|TRIG|TRIGGER|STATUS|GND|GROUND|REF|SPO2|HR|PULSE|RESP|SNORE|FLOW|PLETH|SAMPLECOUNTER|EVENT|MARKER)"

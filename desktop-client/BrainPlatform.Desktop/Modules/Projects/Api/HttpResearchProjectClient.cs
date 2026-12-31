@@ -12,6 +12,20 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    public Task<RecordingSettings> GetChannelSettingsAsync(string id, CancellationToken token) =>
+        SendAsync<RecordingSettings>(HttpMethod.Get, $"api/recordings/{Escape(id)}/channel-settings", null, token);
+
+    public Task<ChannelSaveResult> SaveChannelSettingsAsync(string id, RecordingSettings settings, CancellationToken token) =>
+        SendAsync<ChannelSaveResult>(HttpMethod.Put, $"api/recordings/{Escape(id)}/channel-settings", new
+        {
+            settings.Revision, source_sha256 = settings.SourceHash, declare_shared_reference = settings.SharedReference,
+            rows = settings.Rows.Select(r => new Dictionary<string, object?>
+            {
+                ["RawLabel"] = r.Suggestion.Label, ["ScientificLabel"] = r.Name, ["DisplayName"] = r.Name,
+                ["Role"] = r.Role, ["ShowInReview"] = r.Visible
+            })
+        }, token);
+
     public async Task<IReadOnlyList<ImportChannelSuggestion>> InspectImportChannelsAsync(
         IReadOnlyList<ImportChannelHeader> channels, CancellationToken cancellationToken) =>
         await SendAsync<List<ImportChannelSuggestion>>(HttpMethod.Post, "api/recordings/import/channels",

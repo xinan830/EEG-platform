@@ -9,6 +9,7 @@ from threading import RLock
 from uuid import uuid4
 
 from app.models.recording import RecordingSummary
+from app.services.recordings.source_column_labels import imported_source_channel_labels
 from app.services.recordings.physiological_identity_sources import (
     resolve_edf_roles,
     validated_import_identities_v2,
@@ -294,7 +295,6 @@ def source_identity_lookup(storage_dir, recording) -> dict[str, str]:
     roles = resolve_recording_roles(storage_dir, recording)
     lookup = {r.name.casefold(): r.identity.primary_type for r in roles}
     if recording.extension != ".wpf" and recording.import_channel_column_mapping_json:
-        from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
         for role, alias in zip(roles, imported_source_channel_labels(recording), strict=True):
             lookup[alias.casefold()] = role.identity.primary_type
     return lookup
@@ -322,7 +322,6 @@ def scientific_channel_names(recordings, recording):
         )
     labels = tuple(r.name for r in roles)
     if recording.extension != ".wpf" and recording.import_channel_column_mapping_json:
-        from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
         labels = imported_source_channel_labels(recording)
     return tuple(label for label, role in zip(labels, roles, strict=True) if role.identity.is_eeg_primary)
 
@@ -358,7 +357,6 @@ def resolve_removal_references(recordings, recording, spec):
         else:
             eog, eog_source = (), None
     if recording.extension != ".wpf" and recording.import_channel_column_mapping_json:
-        from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
         mapped = imported_source_channel_labels(recording)
         role_by_name = {r.name.casefold(): r for r in roles}
         aliases = {

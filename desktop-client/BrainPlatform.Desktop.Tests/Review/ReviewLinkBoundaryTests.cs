@@ -281,6 +281,7 @@ public sealed partial class RecordingReviewViewModelTests
         await vm.InitializeAsync();
         await vm.SeekAsync(40);
         await vm.OpenAnalysisAsync("psd");
+        vm.PsdAnalysis.SelectedView = "频谱";
         vm.PsdAnalysis.SelectedScope = PsdReviewAnalysisViewModel.ScopeWindow;
         vm.PsdAnalysis.SelectedChannel = "F3-REF";
         vm.PsdAnalysis.FilterSpectrum = true;

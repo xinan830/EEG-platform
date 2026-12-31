@@ -45,11 +45,12 @@ public sealed partial class ProjectWorkspaceViewModel
                     $"{recording.SamplingRateHz:0.##} Hz", $"{recording.Channels.Count} 信号通道", "已完成", string.Empty,
                     created == DateTimeOffset.MinValue ? null : created, recording.Id, "backend", recording.SourceSha256,
                     recording.Channels, (int)Math.Round(recording.SamplingRateHz ?? 0), recording.DurationSeconds ?? 0,
-                    session.SubjectCode ?? "", session.SubjectName, session.SubjectId, session.SubjectSex, session.AgeAtRecordingYears);
+                    session.SubjectCode ?? "", session.SubjectName, session.SubjectId, session.SubjectSex, session.AgeAtRecordingYears,
+                    recording.Channels.Count);
                 Recordings.Add(row);
                 CompletedRecordings.Add(row);
             }
-            ApplyRecordingPage();
+            RefreshRecordingView(resetPage: false);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception exception) { notifications.PublishError($"同步项目导入记录失败：{exception.Message}"); }
@@ -80,7 +81,7 @@ public sealed partial class ProjectWorkspaceViewModel
         if (SelectedProject?.Id != project.Id) return;
         var current = Recordings.FirstOrDefault(row => row.SourceKind == "backend" && row.SessionId == session.SessionId);
         if (current is not null) ReplaceImportedRecording(current, session.Label);
-        ApplyRecordingPage();
+        RefreshRecordingView(resetPage: false);
     }
 
     private void ReplaceImportedRecording(ProjectRecordingRow recording, string name, string? subjectCode = null, string? subjectName = null,

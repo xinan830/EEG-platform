@@ -8,7 +8,7 @@ public sealed class PsdTopomapDensityTests
     [Fact]
     public void MontageSwitchKeepsElectrodeAndSeparatesSpectrumAndMapStatus()
     {
-        var model = new PsdReviewAnalysisViewModel { SelectedTopomapBandId = "alpha" };
+        var model = new PsdReviewAnalysisViewModel { SelectedTopomapBandId = "alpha", SelectedView = "频谱" };
         model.SetChannels(["Fp1-REF", "O2-REF"]);
         model.SelectedChannel = "O2-REF";
         model.SetChannels(["Fp1-AVG", "O2-AVG"]);

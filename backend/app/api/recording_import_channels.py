@@ -2,8 +2,12 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter
-from pydantic import BaseModel, Field, StringConstraints
+from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field, StrictBool, StringConstraints
+
+from app.core.api_contract import error_response
+from app.services.recordings.channel_settings import editable_recording, update_channels
+from app.services.recordings.recording_import_errors import RecordingImportError
 
 from app.scientific.contracts.signal_input_identity import parse_signal_label
 from app.services.recordings.physiological_identity_sources import edf_import_channel_role
@@ -55,3 +59,43 @@ def inspect_import_channels(payload: ImportChannelsRequest) -> list[ImportChanne
             is_bipolar=bipolar, show_in_review=role == "eeg",
         ))
     return suggestions
+
+
+class ChannelSettingsUpdate(BaseModel):
+    revision: int = Field(ge=0)
+    source_sha256: str = Field(pattern="^[a-f0-9]{64}$")
+    declare_shared_reference: StrictBool
+    rows: list[dict] = Field(min_length=1, max_length=9999)
+
+
+@router.get("/{recording_id}/channel-settings")
+def get_channel_settings(recording_id: str, request: Request):
+    try:
+        recording, snapshot, revision = editable_recording(request.app.state.recording_service, recording_id)
+    except RecordingImportError as exc:
+        return error_response(request, exc.status_code, exc.code, str(exc), exc.details)
+    headers = [ImportChannelHeader(label=name, unit=unit) for name, unit in
+               zip(recording.raw_channel_labels, recording.channel_units, strict=True)]
+    suggestions = inspect_import_channels(ImportChannelsRequest(channels=headers))
+    electrodes = {x["NativeChannelIndex"]: x["ElectrodeLabel"] for x in snapshot.get("Channels", [])}
+    rows = []
+    for i, suggestion in enumerate(suggestions):
+        role, name, visible = suggestion.role, suggestion.electrode, suggestion.show_in_review
+        if "ImportReview" in snapshot:
+            review = snapshot["ImportReview"][i]
+            if role != "auxiliary":
+                role = snapshot["PhysiologicalIdentities"][i]["Identity"]
+            name = electrodes.get(i, review["DisplayName"])
+            visible = review["ShowInReview"]
+        rows.append(dict(suggestion=suggestion, unit=headers[i].unit, role=role, name=name, visible=visible))
+    return dict(revision=revision, source_sha256=recording.source_sha256, rows=rows,
+                declare_shared_reference="ImportReferenceDeclaration" in snapshot)
+
+
+@router.put("/{recording_id}/channel-settings")
+def save_channel_settings(recording_id: str, payload: ChannelSettingsUpdate, request: Request):
+    try:
+        return update_channels(request.app.state.recording_service, recording_id, payload.revision,
+                               payload.source_sha256, payload.rows, payload.declare_shared_reference)
+    except RecordingImportError as exc:
+        return error_response(request, exc.status_code, exc.code, str(exc), exc.details)

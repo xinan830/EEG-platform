@@ -77,6 +77,16 @@ class RecordingService:
         facts_count, facts_bytes = self._wpf_recording_facts.stats()
         return (prov_count + facts_count, prov_count * 2048 + facts_bytes)
 
+    def save_channel_revision(self, recording: RecordingSummary, revision: int, scientific: bool) -> bool:
+        # Deletion listeners purge reviewed events. Only retire readers of the old scientific input.
+        with self._analysis_provenance_lock:
+            if not self._catalog.replace_channels(recording, revision):
+                return False
+            if scientific:
+                self._recording_access.channel_versions[recording.id] = recording.import_version
+                self._shared_reference_sessions.bump_selection_revision(recording.id, clear_confirmation=True)
+            return True
+
     def invalidate_recording(self, recording_id: str) -> None:
         with self._analysis_provenance_lock:
             for key in [key for key in self._analysis_provenance_cache if key[0] == recording_id]:

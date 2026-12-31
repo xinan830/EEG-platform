@@ -140,6 +140,24 @@ public partial class ProjectDetailView : UserControl
     private void OnRecordingPageRequested(object sender, PageRequestedEventArgs e) =>
         Workspace.Projects.GoToRecordingPage(e.Page);
 
+    private void OnClearRecordingSearchClick(object sender, RoutedEventArgs e)
+    {
+        Workspace.Projects.RecordingSearchText = string.Empty;
+        RecordingSearchBox.Focus();
+    }
+
+    private void OnResetRecordingFiltersClick(object sender, RoutedEventArgs e) =>
+        Workspace.Projects.ResetRecordingFilters();
+
+    private void OnToggleRecordingSortDirectionClick(object sender, RoutedEventArgs e) =>
+        Workspace.Projects.ToggleRecordingSortDirection();
+
+    private void OnSortColumnHeaderClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string column })
+            Workspace.Projects.ToggleRecordingSort(column);
+    }
+
     private void OnOpenProjectTrashClick(object sender, RoutedEventArgs e)
     {
         if (Workspace.Projects.SelectedProject is null) return;
@@ -183,12 +201,20 @@ public partial class ProjectDetailView : UserControl
 
     private void OnOpenRecordingMoreMenuClick(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { ContextMenu: { } menu })
+        if (sender is Button { ContextMenu: { } menu } button)
         {
-            if (sender is FrameworkElement { DataContext: ProjectRecordingRow recording } && menu.Items.Count > 0 &&
+            if (button.DataContext is ProjectRecordingRow recording && menu.Items.Count > 0 &&
                 menu.Items[0] is MenuItem renameItem)
                 renameItem.IsEnabled = recording.CanRename;
-            menu.PlacementTarget = sender as UIElement;
+            menu.PlacementTarget = button;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Custom;
+            menu.CustomPopupPlacementCallback = (popupSize, targetSize, _) =>
+            [
+                new(new Point(targetSize.Width - popupSize.Width + 8, targetSize.Height + 2),
+                    System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal),
+                new(new Point(targetSize.Width - popupSize.Width + 8, -popupSize.Height - 2),
+                    System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal),
+            ];
             menu.IsOpen = true;
         }
     }

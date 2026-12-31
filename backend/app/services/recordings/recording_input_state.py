@@ -21,8 +21,8 @@ from app.services.recordings.derived_montage_engine import (
 )
 from app.services.recordings.imported_analysis_signals import (
     imported_montage_catalogue_with_status,
-    imported_source_channel_labels,
 )
+from app.services.recordings.source_column_labels import imported_source_channel_labels
 from app.services.recordings.recording_channel_roles import (
     resolve_recording_roles,
     role_fingerprint,

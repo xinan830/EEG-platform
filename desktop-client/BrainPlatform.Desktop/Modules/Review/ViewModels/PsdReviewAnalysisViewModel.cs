@@ -19,9 +19,9 @@ public sealed partial class PsdReviewAnalysisViewModel : ObservableObject
     private string topomapStatus = string.Empty;
     private IReadOnlyList<string> channels = [];
     private string? selectedChannel;
-    private string selectedTopomapBandId = "delta";
-    private string selectedView = "频谱";
-    private string selectedScope = ScopeSummary;
+    private string selectedTopomapBandId = "";
+    private string selectedView = "脑电地形图";
+    private string selectedScope = ScopeWindow;
     private TopomapResponse? topomap;
     private string analysisRangeText = "分析范围不可用";
     private string topomapRangeText = "分析范围不可用";

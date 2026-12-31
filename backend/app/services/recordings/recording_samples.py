@@ -13,6 +13,7 @@ from typing import Any, Callable, Protocol
 import numpy as np
 
 from app.services.recordings.physiological_identity_sources import edf_import_channel_role
+from app.services.recordings.edf_timeline import validate_record_timeline
 from app.services.recordings.wpf_recording import (
     WpfRecordingError,
     WpfRecordingFacts,
@@ -296,6 +297,8 @@ def finite_values_or_none(values: Any) -> list[list[float | None]]:
 def open_edf_bdf_header(path: Path):
     """Open a lazy reader; the caller owns its context."""
     import mne
+
+    validate_record_timeline(path)
 
     reader = mne.io.read_raw_bdf if path.suffix.lower() == ".bdf" else mne.io.read_raw_edf
     return reader(path, preload=False, verbose=False)

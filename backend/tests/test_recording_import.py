@@ -820,12 +820,13 @@ def test_import_review_edits_do_not_change_hidden_signal_input(tmp_path):
         inspect()
 
 
-def test_import_channel_preview_agrees_with_saved_analysis_input(tmp_path):
+@pytest.mark.parametrize("ecg_label", ["EKG EKG", "P EKG", "p ECG1"])
+def test_import_channel_preview_agrees_with_saved_analysis_input(tmp_path, ecg_label):
     from app.services.recordings.imported_analysis_signals import resolve_imported_analysis_channels
     from app.services.recordings.recording_channel_roles import validate_imported_raw_analysis_channels
 
     path = tmp_path / "mixed.edf"
-    labels = ["EEG Fc2", "EKG EKG", "SPO2", "HR", "1"]
+    labels = ["EEG Fc2", ecg_label, "SPO2", "HR", "1"]
     units = ["uV", "uV", "%", "bpm", "uV"]
     with pyedflib.EdfWriter(str(path), len(labels), pyedflib.FILETYPE_EDFPLUS) as writer:
         writer.setSignalHeaders([

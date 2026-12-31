@@ -73,9 +73,16 @@ public sealed class ReviewFullRunAnalysisTests
     }
 
     [Fact]
-    public void Psd_full_run_defaults_to_summary_and_switches_between_summary_and_window()
+    public void Psd_full_run_defaults_to_window_all_band_topomap_and_switches_between_summary_and_window()
     {
         var model = new PsdReviewAnalysisViewModel();
+        Assert.Equal("脑电地形图", model.SelectedView);
+        Assert.True(model.IsTopomapSelected);
+        Assert.Equal(PsdReviewAnalysisViewModel.ScopeWindow, model.SelectedScope);
+        Assert.True(model.IsWindowScopeSelected);
+        Assert.Equal(string.Empty, model.SelectedTopomapBandId);
+        Assert.True(model.IsAllTopomapBandsSelected);
+
         var summary = new PsdRunSummaryResponse(
             "run-psd-1", "rec-1", "available", "clean", "mean_over_valid_dynamic_windows",
             TotalWindows: 10, ValidWindows: 9,
@@ -93,6 +100,8 @@ public sealed class ReviewFullRunAnalysisTests
             ArrayUnits: new Dictionary<string, string> { ["psd"] = "V^2/Hz", ["band_share"] = "ratio" },
             Evidence: null, ScientificVersion: "official-psd-v1", ImplementationVersion: "build-1");
 
+        model.SelectedView = "频谱";
+        model.SelectedScope = PsdReviewAnalysisViewModel.ScopeSummary;
         model.ApplyFullRunSummary(summary);
 
         Assert.True(model.IsFullRunSummaryLoaded);

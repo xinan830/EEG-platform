@@ -15,6 +15,7 @@ from .optional_subject_migration import migration_025_optional_subjects, migrati
 from .analysis_montage_migration import migration_022_analysis_montage_snapshots
 from .recording_channel_binding_migration import (
     migration_023_recording_channel_bindings, migration_024_recording_montage_bindings,
+    migration_029_recording_indexes, migration_033_channel_history,
 )
 from .dynamic_identity_migration import migration_019_dynamic_resolved_identity
 from .on_demand_migrations import migration_020_dynamic_producer_metadata
@@ -351,11 +352,6 @@ def _migration_013_run_request_keys(connection: sqlite3.Connection) -> None:
     connection.execute("INSERT OR IGNORE INTO run_request_keys SELECT idempotency_key, run_id FROM analysis_runs WHERE idempotency_key IS NOT NULL")
 
 
-def _migration_029_recording_indexes(connection: sqlite3.Connection) -> None:
-    connection.execute("CREATE INDEX IF NOT EXISTS idx_recordings_source_version ON recordings(source_sha256, import_version)")
-    connection.execute("CREATE INDEX IF NOT EXISTS idx_recordings_created ON recordings(created_at DESC)")
-
-
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "legacy-tables", _migration_001_legacy_tables),
     Migration(2, "recording-identity", _migration_002_recording_identity),
@@ -386,10 +382,11 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(27, "analysis-cache-invalidations", migration_027_analysis_cache_invalidations),
     Migration(28, "recording-physical-range-overrides", lambda connection: _add_column(
         connection, "recordings", "import_physical_range_overrides_json TEXT")),
-    Migration(29, "recording-lookup-indexes", _migration_029_recording_indexes),
+    Migration(29, "recording-lookup-indexes", migration_029_recording_indexes),
     Migration(30, "spikenet2-ied-review", migration_030_spikenet2_ied_review),
     Migration(31, "project-session-trash", migration_031_project_session_trash),
     Migration(32, "spikenet2-source", migration_032_spikenet2_source),
+    Migration(33, "recording-channel-history", migration_033_channel_history),
 )
 CURRENT_SCHEMA_VERSION = MIGRATIONS[-1].version
 

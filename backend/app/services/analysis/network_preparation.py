@@ -23,7 +23,7 @@ def network_provenance(recordings, recording, error_type=ConnectivityUnavailable
         if len(eeg_indices) >= 2:
             labels = raw_labels
             if getattr(recording, "import_channel_column_mapping_json", None):
-                from app.services.recordings.imported_analysis_signals import imported_source_channel_labels
+                from app.services.recordings.source_column_labels import imported_source_channel_labels
                 labels = imported_source_channel_labels(recording)
             parsed = parse_signal_columns(raw_labels, labels, raw_types, raw_units)
             evidence = evaluate_reference_evidence(parsed, eeg_column_indices=eeg_indices)

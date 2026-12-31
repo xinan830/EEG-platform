@@ -29,6 +29,21 @@ public sealed class RecordingImportChannelRow : ObservableObject
     private bool hasValidationError;
     private string validationError = string.Empty;
 
+    public RecordingImportChannelRow(SavedChannel saved, int index)
+    {
+        Index = index + 1;
+        Channel = Label = saved.Suggestion.Label;
+        Unit = SourceUnit = saved.Unit;
+        IsSignal = true;
+        OriginalMin = OriginalMax = OriginalRange = SamplingRateText = DigitalRange = string.Empty;
+        CompactDetails = DetailsToolTip = physicalMin = physicalMax = string.Empty;
+        ApplySuggestion(saved.Suggestion);
+        CanEditRole = saved.Suggestion.Role != "auxiliary";
+        ScientificLabel = saved.Name ?? "未指定";
+        Role = saved.Role == "eog" ? "dedicated_eog" : saved.Role;
+        ShowInReview = saved.Visible;
+    }
+
     public RecordingImportChannelRow(EdfBdfImportChannel channel, Action? onStateChanged = null)
     {
         this.onStateChanged = onStateChanged;

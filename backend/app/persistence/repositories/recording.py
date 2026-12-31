@@ -16,6 +16,34 @@ class RecordingRepository:
     def __init__(self, database_path: Path):
         self._database_path = database_path
 
+    def channel_revision(self, recording_id: str) -> int:
+        with connect_database(self._database_path) as db:
+            return db.execute("SELECT COALESCE(MAX(revision),0) FROM recording_channel_history "
+                              "WHERE recording_id=?", (recording_id,)).fetchone()[0]
+
+    def replace_channels(self, recording: RecordingSummary, revision: int) -> bool:
+        with connect_database(self._database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT channels_json, canonical_channel_labels_json, channel_types_json, import_version,
+                          import_channel_configuration_snapshot_json, import_channel_column_mapping_json
+                   FROM recordings WHERE id=? AND source_sha256=? AND ?=(
+                       SELECT COALESCE(MAX(revision),0) FROM recording_channel_history WHERE recording_id=?
+                   )""", (recording.id, recording.source_sha256, revision, recording.id)).fetchone()
+            if row is None:
+                return False
+            db.execute("INSERT INTO recording_channel_history(recording_id,revision,previous_json) VALUES(?,?,?)",
+                       (recording.id, revision + 1, json.dumps(dict(row), ensure_ascii=False)))
+            db.execute(
+                """UPDATE recordings SET channels_json=?, canonical_channel_labels_json=?, channel_types_json=?,
+                   import_version=?, import_channel_configuration_snapshot_json=?, import_channel_column_mapping_json=?
+                   WHERE id=?""",
+                (json.dumps(recording.channels), json.dumps(recording.canonical_channel_labels),
+                 json.dumps(recording.channel_types), recording.import_version,
+                 recording.import_channel_configuration_snapshot_json,
+                 recording.import_channel_column_mapping_json, recording.id))
+            return True
+
     def insert_source(self, recording: RecordingSummary) -> None:
         with connect_database(self._database_path) as connection:
             connection.execute(
@@ -200,6 +228,7 @@ class RecordingRepository:
 
     def delete(self, recording_id: str) -> None:
         with connect_database(self._database_path) as connection:
+            connection.execute("DELETE FROM recording_channel_history WHERE recording_id = ?", (recording_id,))
             connection.execute("DELETE FROM recordings WHERE id = ?", (recording_id,))
 
     @staticmethod

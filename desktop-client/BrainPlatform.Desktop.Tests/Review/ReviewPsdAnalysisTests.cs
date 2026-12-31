@@ -82,7 +82,7 @@ public sealed class ReviewPsdAnalysisTests
     {
         var client = new OnDemandDetailClient { Respond = OnDemandDetailClient.PsdResponse };
         var adapter = new ReviewWindowAnalysisAdapter(client, "psd", "PSD", true);
-        var model = new PsdReviewAnalysisViewModel();
+        var model = new PsdReviewAnalysisViewModel { SelectedView = "频谱" };
         var request = Request();
 
         model.Apply(await adapter.LoadOnDemandAsync("recording", request, 2000, CancellationToken.None));
@@ -108,7 +108,7 @@ public sealed class ReviewPsdAnalysisTests
     [Fact]
     public void Current_range_tracks_the_backend_topomap_window_and_is_unavailable_when_cleared()
     {
-        var model = new PsdReviewAnalysisViewModel();
+        var model = new PsdReviewAnalysisViewModel { SelectedTopomapBandId = "delta" };
         var field = new TopomapField("psd.band-mean-density.delta", "Delta 平均 PSD (1–4 Hz)", "V^2/Hz",
             null, [], null, "unavailable", [], [], null, null, [1, 4]);
         model.ApplyTopomap(new TopomapResponse("window", "recording", 10, 20, "ready", "v1", "build",
@@ -146,7 +146,7 @@ public sealed class ReviewPsdAnalysisTests
             },
         };
         var adapter = new ReviewWindowAnalysisAdapter(client, "psd", "PSD", true);
-        var model = new PsdReviewAnalysisViewModel();
+        var model = new PsdReviewAnalysisViewModel { SelectedView = "频谱" };
 
         model.Apply(await adapter.LoadOnDemandAsync("recording", Request(), 2000, CancellationToken.None));
 

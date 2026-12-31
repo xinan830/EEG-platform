@@ -16,6 +16,7 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/WorkspaceStyles.xaml" />
                 <ResourceDictionary Source="/BrainPlatform.Desktop;component/Shared/Styles/AnalysisStyles.xaml" />
+                <ResourceDictionary Source="/BrainPlatform.Desktop;component/Modules/Review/Views/ReviewToolbarStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
             <DataTemplate x:Key="ImportedMontageLabelTemplate"><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" /></DataTemplate>
@@ -238,52 +239,34 @@
                                         <DataTemplate><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" /></DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
-                                <TextBlock Margin="10,0" VerticalAlignment="Center">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Text" Value="{Binding RawInputLabel}"/>
-                                            <Setter Property="ToolTip" Value="{Binding RawReferenceHint}"/>
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding HasCompatibleViewingMontages}" Value="False">
-                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding UsesOriginalInput}" Value="False">
-                                                    <Setter Property="Text" Value="无兼容导联"/>
-                                                    <Setter Property="ToolTip" Value="{Binding MontageSelectionHint}"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding HasImportedInputs}" Value="True">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
+                                <TextBlock Margin="10,0" VerticalAlignment="Center" Style="{StaticResource ReviewRawMontageHintStyle}"/>
                                 <ComboBox x:Name="ImportedMontageSelector" MaxWidth="228" Style="{StaticResource EegParameterComboBoxStyle}" ItemTemplate="{StaticResource ImportedMontageLabelTemplate}"
                                           ToolTip="波形和分析共用当前导联" SelectionChanged="OnImportedInputChanged"
                                           Visibility="{Binding HasImportedInputs, Converter={StaticResource BooleanToVisibilityConverter}}"
                                           ItemsSource="{Binding ImportedInputs}" SelectedItem="{Binding ImportedSelection, Mode=OneWay}"/>
                                 </Grid>
                             </controls:EegParameterField>
-                            <Button Content="临时波形导联" Click="OnOnlineMontageClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom" ToolTip="选择或编辑仅用于波形显示的配置" />
-                            <Border Margin="0,0,6,2" Padding="7,3" CornerRadius="4" Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" VerticalAlignment="Bottom" Visibility="{Binding IsTemporaryWaveformMontageActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Button x:Name="EditRecordingChannels" Content="通道与参考" Visibility="Collapsed"
+                                    Style="{StaticResource ReviewToolbarActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom"
+                                    ToolTip="修改通道身份、显示和共同参考" />
+                            <Button Content="临时波形导联" Click="OnOnlineMontageClick" Style="{StaticResource ReviewToolbarActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom"
+                                    analysis:ReviewToolbarButton.IsActive="{Binding IsTemporaryWaveformMontageActive}" analysis:ReviewToolbarButton.ActiveTone="Amber"
+                                    ToolTip="选择或编辑仅用于波形显示的配置" />
+                            <Border Style="{StaticResource ReviewToolbarTempMontageBadgeStyle}" Visibility="{Binding IsTemporaryWaveformMontageActive, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{Binding TemporaryWaveformMontageBadgeText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#92400E" VerticalAlignment="Center" />
-                                    <Button Content="恢复分析导联" Click="OnClearTemporaryMontageClick" Margin="6,0,0,0" Padding="6,1" FontSize="11" Background="White" Foreground="#92400E" BorderBrush="#F59E0B" BorderThickness="1" Cursor="Hand" ToolTip="退出临时显示导联，恢复当前工作区分析导联" />
+                                    <Button Content="恢复分析导联" Click="OnClearTemporaryMontageClick" Style="{StaticResource ReviewToolbarAmberInlineButtonStyle}" ToolTip="退出临时显示导联，恢复当前工作区分析导联" />
                                 </StackPanel>
                             </Border>
-                            <Button Content="算法联动" Click="OnOpenAnalysisLinkClick" Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0"
-                                    VerticalAlignment="Bottom"
-                                    Visibility="{Binding IsCrossPanelLinkingEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                    ToolTip="创建或编辑分析会话 · Shift 拖动波形框选区间" />
-                            <Button Content="质量中心" Click="OnOpenSignalQualityCenterClick"
-                                    Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom"
-                                    Visibility="{Binding IsSignalQualityCenterEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                    ToolTip="打开信号质量评估中心（未陷波原始质量 vs 处理后对照）" />
-                            <Button x:Name="ComparisonMenuButton" Content="对比 A/B ▾" Click="OnComparisonMenuClick"
-                                    Style="{StaticResource AppCompactActionButtonStyle}" Margin="0,0,8,0" VerticalAlignment="Bottom"
-                                    Visibility="{Binding IsComparisonWorkbenchEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                    ToolTip="将当前分析窗固定为基线 A 或对照 B，并打开前后测对比工作台">
+                            <Border Style="{StaticResource ReviewToolbarDividerStyle}" />
+                            <Button Content="算法联动" Click="OnOpenAnalysisLinkClick" Style="{StaticResource ReviewToolbarActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom"
+                                    analysis:ReviewToolbarButton.IsActive="{Binding HasSession}"
+                                    Visibility="{Binding IsCrossPanelLinkingEnabled, Converter={StaticResource BooleanToVisibilityConverter}}" ToolTip="创建或编辑分析会话 · Shift 拖动波形框选区间" />
+                            <Button Content="质量中心" Click="OnOpenSignalQualityCenterClick" Style="{StaticResource ReviewToolbarActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom"
+                                    Visibility="{Binding IsSignalQualityCenterEnabled, Converter={StaticResource BooleanToVisibilityConverter}}" ToolTip="打开信号质量评估中心（未陷波原始质量 vs 处理后对照）" />
+                            <Button x:Name="ComparisonMenuButton" Content="对比 A/B" Click="OnComparisonMenuClick" Style="{StaticResource ReviewToolbarActionButtonStyle}" Margin="0,0,8,0" VerticalAlignment="Bottom"
+                                    analysis:ReviewToolbarButton.ShowChevron="True"
+                                    Visibility="{Binding IsComparisonWorkbenchEnabled, Converter={StaticResource BooleanToVisibilityConverter}}" ToolTip="将当前分析窗固定为基线 A 或对照 B，并打开前后测对比工作台">
                                 <Button.ContextMenu>
                                     <ContextMenu Style="{StaticResource AppDropdownContextMenuStyle}" MinWidth="176">
                                         <MenuItem Header="固定当前窗为 A（基线）" Click="OnFreezeSideAClick" Style="{StaticResource AppDropdownMenuItemStyle}" />
@@ -293,14 +276,10 @@
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>
-
-
                         </StackPanel>
 
-                        <Button x:Name="LayoutPresetButton" DockPanel.Dock="Right" Content="排版布局 ▾"
-                                Click="OnLayoutPresetClick"
-                                Style="{StaticResource AppCompactActionButtonStyle}"
-                                Margin="8,0,0,0" VerticalAlignment="Bottom"
+                        <Button x:Name="LayoutPresetButton" DockPanel.Dock="Right" Content="排版布局" Click="OnLayoutPresetClick" Style="{StaticResource ReviewToolbarLayoutButtonStyle}" Margin="8,0,0,0" VerticalAlignment="Bottom"
+                                analysis:ReviewToolbarButton.ShowChevron="True"
                                 ToolTip="拖拽任意面板标题栏可自定义拆分/标签页/浮窗，或选择预设布局">
                             <Button.ContextMenu>
                                 <ContextMenu Style="{StaticResource AppDropdownContextMenuStyle}">

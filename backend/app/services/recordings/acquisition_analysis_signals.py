@@ -16,12 +16,9 @@ import numpy as np
 
 from app.services.recordings.wpf_recording import WpfRecordingError
 from app.services.recordings.electrode_locations import resolve_electrode_labels
+from app.services.recordings.source_column_labels import snapshot_field as _field
 
 _LOGGER = logging.getLogger("brain_platform.recording_access.montage")
-
-
-def _field(item: dict, name: str, default=None):
-    return next((value for key, value in item.items() if key.casefold() == name.casefold()), default)
 
 
 def _kind(value) -> str:

@@ -17,6 +17,7 @@ from app.persistence.repositories.recording import RecordingRepository
 from app.services.recordings.recording_identity import RECORDING_IMPORT_VERSION, canonical_channel_label
 from app.services.recordings.recording_import_bindings import _bind_channel_configuration, _bind_export_channel_identity
 from app.services.recordings.recording_import_errors import RecordingImportError, publication_error
+from app.services.recordings.edf_timeline import RecordingTimelineError
 from app.services.recordings.recording_samples import edf_bdf_metadata, open_edf_bdf_header
 from app.services.recordings.recordings import RecordingService
 from app.services.recordings.recording_upload_staging import stage_blocks
@@ -138,6 +139,20 @@ class EdfBdfImportService:
             raise
         return ImportedProjectRecording(self.recordings.require_recording(recording_id), session_id, subject_id, project_id)
 
+    def rebind_channels(self, recording: RecordingSummary, configuration: str) -> RecordingSummary:
+        """Validate against the stored source using the same rules as initial publication."""
+        from app.services.recordings.recording_identity import _sha256_file
+        path = self.storage_dir / recording.stored_name
+        if not path.is_file() or _sha256_file(path) != recording.source_sha256:
+            raise RecordingImportError("SOURCE_CHANGED", "录音文件缺失或已变化，无法修改通道。", 409)
+        staged = StagedRecordingImport(path, recording.original_name, recording.extension,
+                                       recording.source_sha256, recording.file_size_bytes)
+        provenance = json.loads(recording.import_channel_configuration_snapshot_json or "{}").get("ConversionProvenance")
+        metadata = self._inspect(path, configuration, source_sha256=recording.source_sha256,
+                                 physical_range_overrides_json=recording.import_physical_range_overrides_json,
+                                 conversion_provenance_json=json.dumps(provenance) if provenance else None)
+        return self._imported_summary(recording.id, recording.stored_name, staged, recording.created_at, metadata)
+
     def _inspect(self, path: Path, channel_configuration_snapshot_json: str | None = None,
                  export_channel_identity_json: str | None = None, source_sha256: str | None = None,
                  physical_range_overrides_json: str | None = None,
@@ -149,6 +164,8 @@ class EdfBdfImportService:
                     raw, resolve_type_prefixes=channel_configuration_snapshot_json is None and export_channel_identity_json is None,
                 )
                 calibration_json = inspect_edf_bdf_ranges(raw, physical_range_overrides_json)
+        except RecordingTimelineError as exc:
+            raise RecordingImportError(exc.code, str(exc)) from exc
         except CalibrationValidationError as exc:
             code = "RECORDING_CALIBRATION_REQUIRED" if str(exc) == "override_required" else "RECORDING_CALIBRATION_INVALID"
             raise RecordingImportError(
@@ -201,7 +218,7 @@ class EdfBdfImportService:
             except ValueError as exc:
                 raise RecordingImportError("ELECTRODE_GEOMETRY_INVALID", str(exc)) from exc
         if snapshot is not None and column_mapping is not None:
-            from app.services.recordings.imported_analysis_signals import mapped_source_labels
+            from app.services.recordings.source_column_labels import mapped_source_labels
             display_channels = list(mapped_source_labels(
                 raw_channels, channel_types, json.loads(snapshot), json.loads(column_mapping),
             ))

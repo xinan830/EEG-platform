@@ -213,6 +213,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <Grid Grid.Row="0" Margin="0,0,0,12">
@@ -247,8 +248,128 @@
                         </StackPanel>
                     </Grid>
 
+                    <!-- 搜索、筛选与排序工具栏 -->
+                    <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- 左侧：搜索 + 多维筛选 + 重置 -->
+                            <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6"
+                                        Width="240" Height="32" Padding="8,0" Margin="0,2,8,2">
+                                    <Grid VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Path Data="M 14,14 L 19,19 M 6.5,12 A 5.5,5.5 0 1 1 12,6.5 A 5.5,5.5 0 0 1 6.5,12 Z"
+                                              Width="13" Height="13" Stretch="Uniform" Stroke="#94A3B8" StrokeThickness="1.6"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                        <TextBox x:Name="RecordingSearchBox" Grid.Column="1" Style="{StaticResource AppSearchBoxStyle}"
+                                                 BorderThickness="0" Background="Transparent" VerticalAlignment="Center"
+                                                 FontSize="12.5" Foreground="#0F172A" Padding="0"
+                                                 Text="{Binding Projects.RecordingSearchText, UpdateSourceTrigger=PropertyChanged}" />
+                                        <TextBlock Grid.Column="1" Text="搜索名称、受试者、采样率..." FontSize="12" Foreground="#94A3B8"
+                                                   IsHitTestVisible="False" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Text, ElementName=RecordingSearchBox}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <Button Grid.Column="2" Click="OnClearRecordingSearchClick" ToolTip="清空搜索"
+                                                Background="Transparent" BorderThickness="0" Cursor="Hand" Padding="3,0"
+                                                Margin="4,0,0,0" VerticalAlignment="Center" FocusVisualStyle="{x:Null}">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Projects.HasRecordingSearchText}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                            <Path Data="M 1,1 L 7,7 M 7,1 L 1,7" Width="8" Height="8" Stretch="Uniform"
+                                                  Stroke="#94A3B8" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                        </Button>
+                                    </Grid>
+                                </Border>
+
+                                <ComboBox Style="{StaticResource CompactFilterComboBoxStyle}" Width="100" Margin="0,2,8,2"
+                                          ToolTip="按数据来源筛选"
+                                          ItemsSource="{Binding Projects.RecordingSourceFilterOptions}"
+                                          SelectedItem="{Binding Projects.RecordingSourceFilter, Mode=TwoWay}" />
+                                <ComboBox Style="{StaticResource CompactFilterComboBoxStyle}" Width="100" Margin="0,2,8,2"
+                                          ToolTip="按记录状态筛选"
+                                          ItemsSource="{Binding Projects.RecordingStatusFilterOptions}"
+                                          SelectedItem="{Binding Projects.RecordingStatusFilter, Mode=TwoWay}" />
+                                <ComboBox Style="{StaticResource CompactFilterComboBoxStyle}" Width="112" Margin="0,2,8,2"
+                                          ToolTip="按受试者关联状态筛选"
+                                          ItemsSource="{Binding Projects.RecordingSubjectFilterOptions}"
+                                          SelectedItem="{Binding Projects.RecordingSubjectFilter, Mode=TwoWay}" />
+                                <ComboBox Style="{StaticResource CompactFilterComboBoxStyle}" Width="100" Margin="0,2,8,2"
+                                          ToolTip="按采集时间范围筛选"
+                                          ItemsSource="{Binding Projects.RecordingTimeFilterOptions}"
+                                          SelectedItem="{Binding Projects.RecordingTimeFilter, Mode=TwoWay}" />
+                                <Button Content="重置筛选" Click="OnResetRecordingFiltersClick" Margin="0,2,0,2"
+                                        ToolTip="清空搜索关键词和所有筛选条件">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource CompactGhostButtonStyle}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Setter Property="Foreground" Value="{StaticResource BlueBrandPrimaryBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Projects.HasActiveRecordingFilters}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </WrapPanel>
+
+                            <!-- 右侧：排序字段 + 升/降序切换 -->
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                <TextBlock Text="排序" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <ComboBox Style="{StaticResource CompactFilterComboBoxStyle}" Width="108"
+                                          ToolTip="选择排序字段"
+                                          ItemsSource="{Binding Projects.RecordingSortFieldOptions}"
+                                          SelectedItem="{Binding Projects.RecordingSortField, Mode=TwoWay}" />
+                                <Button Style="{StaticResource CompactGhostButtonStyle}" Click="OnToggleRecordingSortDirectionClick"
+                                        Margin="6,0,0,0" ToolTip="切换升序 / 降序">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path Width="10" Height="10" Stretch="Uniform" Stroke="#475569" StrokeThickness="1.5"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              Margin="0,0,4,0" VerticalAlignment="Center">
+                                            <Path.Style>
+                                                <Style TargetType="Path">
+                                                    <Setter Property="Data" Value="M 2,7 L 5,4 L 8,7 M 5,4 V 10" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Projects.RecordingSortDescending}" Value="True">
+                                                            <Setter Property="Data" Value="M 2,7 L 5,10 L 8,7 M 5,4 V 10" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Path.Style>
+                                        </Path>
+                                        <TextBlock Text="{Binding Projects.RecordingSortDirectionText}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
                     <!-- 表格容器 -->
-                    <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
+                    <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
                         <ScrollViewer x:Name="RecordingsScrollViewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
                                       Focusable="False">
                             <Grid Width="{Binding ViewportWidth, ElementName=RecordingsScrollViewer}" MinWidth="1200"
@@ -258,7 +379,7 @@
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
-                                <!-- 表头 (浅灰底色 #F8FAFC，与每一行使用完全一致的列定义与对齐方式) -->
+                                <!-- 表头 (浅灰底色 #F8FAFC，支持点击列头排序，与每一行使用完全一致的列定义) -->
                                 <Border Grid.Row="0" Background="#F8FAFC" BorderThickness="0,0,0,1" BorderBrush="#E2E8F0" CornerRadius="8,8,0,0">
                                     <Grid Margin="16,0" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                         <Grid.ColumnDefinitions>
@@ -271,13 +392,48 @@
                                             <ColumnDefinition Width="1.15*" MinWidth="150" />
                                             <ColumnDefinition Width="1.1*" MinWidth="145" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="记录名称" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" Margin="6,0" />
-                                        <TextBlock Grid.Column="1" Text="受试者" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" Margin="6,0" />
-                                        <TextBlock Grid.Column="2" Text="记录状态" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" Margin="6,0" />
-                                        <TextBlock Grid.Column="3" Text="采集时间" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" Margin="6,0" />
-                                        <TextBlock Grid.Column="4" Text="时长" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" Margin="6,0" />
-                                        <TextBlock Grid.Column="5" Text="采样率" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" Margin="6,0" />
-                                        <TextBlock Grid.Column="6" Text="信号通道数" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" Margin="6,0" />
+                                        <Button Grid.Column="0" Style="{StaticResource SortableColumnHeaderButtonStyle}" Tag="name" Click="OnSortColumnHeaderClick" ToolTip="按记录名称排序">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="记录名称"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource TableHeaderText}"><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="name"><Setter Property="Foreground" Value="{StaticResource BlueBrandPrimaryBrush}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                                <Path Width="7" Height="5" Stretch="Uniform" Fill="{StaticResource BlueBrandPrimaryBrush}" Margin="5,1,0,0" VerticalAlignment="Center"><Path.Style><Style TargetType="Path"><Setter Property="Visibility" Value="Collapsed" /><Setter Property="Data" Value="M 0,4 L 3.5,0 L 7,4 Z" /><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="name"><Setter Property="Visibility" Value="Visible" /></DataTrigger><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Projects.RecordingSortColumn}" Value="name" /><Condition Binding="{Binding Projects.RecordingSortDescending}" Value="True" /></MultiDataTrigger.Conditions><Setter Property="Data" Value="M 0,0 L 3.5,4 L 7,0 Z" /></MultiDataTrigger></Style.Triggers></Style></Path.Style></Path>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="1" Style="{StaticResource SortableColumnHeaderButtonStyle}" Tag="subject" Click="OnSortColumnHeaderClick" ToolTip="按受试者排序">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="受试者"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource TableHeaderText}"><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="subject"><Setter Property="Foreground" Value="{StaticResource BlueBrandPrimaryBrush}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                                <Path Width="7" Height="5" Stretch="Uniform" Fill="{StaticResource BlueBrandPrimaryBrush}" Margin="5,1,0,0" VerticalAlignment="Center"><Path.Style><Style TargetType="Path"><Setter Property="Visibility" Value="Collapsed" /><Setter Property="Data" Value="M 0,4 L 3.5,0 L 7,4 Z" /><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="subject"><Setter Property="Visibility" Value="Visible" /></DataTrigger><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Projects.RecordingSortColumn}" Value="subject" /><Condition Binding="{Binding Projects.RecordingSortDescending}" Value="True" /></MultiDataTrigger.Conditions><Setter Property="Data" Value="M 0,0 L 3.5,4 L 7,0 Z" /></MultiDataTrigger></Style.Triggers></Style></Path.Style></Path>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="2" Style="{StaticResource SortableColumnHeaderButtonStyle}" Tag="status" Click="OnSortColumnHeaderClick" ToolTip="按记录状态排序">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="记录状态"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource TableHeaderText}"><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="status"><Setter Property="Foreground" Value="{StaticResource BlueBrandPrimaryBrush}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                                <Path Width="7" Height="5" Stretch="Uniform" Fill="{StaticResource BlueBrandPrimaryBrush}" Margin="5,1,0,0" VerticalAlignment="Center"><Path.Style><Style TargetType="Path"><Setter Property="Visibility" Value="Collapsed" /><Setter Property="Data" Value="M 0,4 L 3.5,0 L 7,4 Z" /><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="status"><Setter Property="Visibility" Value="Visible" /></DataTrigger><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Projects.RecordingSortColumn}" Value="status" /><Condition Binding="{Binding Projects.RecordingSortDescending}" Value="True" /></MultiDataTrigger.Conditions><Setter Property="Data" Value="M 0,0 L 3.5,4 L 7,0 Z" /></MultiDataTrigger></Style.Triggers></Style></Path.Style></Path>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="3" Style="{StaticResource SortableColumnHeaderButtonStyle}" Tag="started_at" Click="OnSortColumnHeaderClick" ToolTip="按采集时间排序">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="采集时间"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource TableHeaderText}"><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="started_at"><Setter Property="Foreground" Value="{StaticResource BlueBrandPrimaryBrush}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                                <Path Width="7" Height="5" Stretch="Uniform" Fill="{StaticResource BlueBrandPrimaryBrush}" Margin="5,1,0,0" VerticalAlignment="Center"><Path.Style><Style TargetType="Path"><Setter Property="Visibility" Value="Collapsed" /><Setter Property="Data" Value="M 0,4 L 3.5,0 L 7,4 Z" /><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="started_at"><Setter Property="Visibility" Value="Visible" /></DataTrigger><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Projects.RecordingSortColumn}" Value="started_at" /><Condition Binding="{Binding Projects.RecordingSortDescending}" Value="True" /></MultiDataTrigger.Conditions><Setter Property="Data" Value="M 0,0 L 3.5,4 L 7,0 Z" /></MultiDataTrigger></Style.Triggers></Style></Path.Style></Path>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="4" Style="{StaticResource SortableColumnHeaderButtonStyle}" Tag="duration" Click="OnSortColumnHeaderClick" ToolTip="按时长排序">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="时长"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource TableHeaderText}"><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="duration"><Setter Property="Foreground" Value="{StaticResource BlueBrandPrimaryBrush}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                                <Path Width="7" Height="5" Stretch="Uniform" Fill="{StaticResource BlueBrandPrimaryBrush}" Margin="5,1,0,0" VerticalAlignment="Center"><Path.Style><Style TargetType="Path"><Setter Property="Visibility" Value="Collapsed" /><Setter Property="Data" Value="M 0,4 L 3.5,0 L 7,4 Z" /><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="duration"><Setter Property="Visibility" Value="Visible" /></DataTrigger><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Projects.RecordingSortColumn}" Value="duration" /><Condition Binding="{Binding Projects.RecordingSortDescending}" Value="True" /></MultiDataTrigger.Conditions><Setter Property="Data" Value="M 0,0 L 3.5,4 L 7,0 Z" /></MultiDataTrigger></Style.Triggers></Style></Path.Style></Path>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="5" Style="{StaticResource SortableColumnHeaderButtonStyle}" Tag="sampling_rate" Click="OnSortColumnHeaderClick" ToolTip="按采样率排序">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="采样率"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource TableHeaderText}"><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="sampling_rate"><Setter Property="Foreground" Value="{StaticResource BlueBrandPrimaryBrush}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                                <Path Width="7" Height="5" Stretch="Uniform" Fill="{StaticResource BlueBrandPrimaryBrush}" Margin="5,1,0,0" VerticalAlignment="Center"><Path.Style><Style TargetType="Path"><Setter Property="Visibility" Value="Collapsed" /><Setter Property="Data" Value="M 0,4 L 3.5,0 L 7,4 Z" /><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="sampling_rate"><Setter Property="Visibility" Value="Visible" /></DataTrigger><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Projects.RecordingSortColumn}" Value="sampling_rate" /><Condition Binding="{Binding Projects.RecordingSortDescending}" Value="True" /></MultiDataTrigger.Conditions><Setter Property="Data" Value="M 0,0 L 3.5,4 L 7,0 Z" /></MultiDataTrigger></Style.Triggers></Style></Path.Style></Path>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="6" Style="{StaticResource SortableColumnHeaderButtonStyle}" Tag="channel_count" Click="OnSortColumnHeaderClick" ToolTip="按信号通道数排序">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="信号通道数"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource TableHeaderText}"><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="channel_count"><Setter Property="Foreground" Value="{StaticResource BlueBrandPrimaryBrush}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                                <Path Width="7" Height="5" Stretch="Uniform" Fill="{StaticResource BlueBrandPrimaryBrush}" Margin="5,1,0,0" VerticalAlignment="Center"><Path.Style><Style TargetType="Path"><Setter Property="Visibility" Value="Collapsed" /><Setter Property="Data" Value="M 0,4 L 3.5,0 L 7,4 Z" /><Style.Triggers><DataTrigger Binding="{Binding Projects.RecordingSortColumn}" Value="channel_count"><Setter Property="Visibility" Value="Visible" /></DataTrigger><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Projects.RecordingSortColumn}" Value="channel_count" /><Condition Binding="{Binding Projects.RecordingSortDescending}" Value="True" /></MultiDataTrigger.Conditions><Setter Property="Data" Value="M 0,0 L 3.5,4 L 7,0 Z" /></MultiDataTrigger></Style.Triggers></Style></Path.Style></Path>
+                                            </StackPanel>
+                                        </Button>
                                         <TextBlock Grid.Column="7" Text="操作" Style="{StaticResource TableHeaderText}" HorizontalAlignment="Center" TextAlignment="Center" Margin="6,0" />
                                     </Grid>
                                 </Border>
@@ -434,7 +590,7 @@
                                                                 <MenuItem Style="{StaticResource ModernMenuItemStyle}" Header="编辑记录信息" Click="OnRenameRecordingClick">
                                                                     <MenuItem.Icon>
                                                                         <Path Data="M 11,2 L 14,5 M 2,14 L 1,17 L 4,16 L 14.5,5.5 A 2.12,2.12 0 0 0 11.5,2.5 L 2,14 Z"
-                                                                              Width="12" Height="12" Stretch="Uniform" Stroke="{StaticResource BlueBrandPrimaryBrush}" StrokeThickness="1.5"
+                                                                              Width="13.5" Height="13.5" Stretch="Uniform" Stroke="{StaticResource BlueBrandPrimaryBrush}" StrokeThickness="1.5"
                                                                               StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                                                                     </MenuItem.Icon>
                                                                 </MenuItem>
@@ -442,7 +598,7 @@
                                                                 <MenuItem Style="{StaticResource ModernDangerMenuItemStyle}" Header="删除数据记录" Click="OnDeleteRecordingClick">
                                                                     <MenuItem.Icon>
                                                                         <Path Data="M 2,5 H 16 M 6,5 V 3 A 1,1 0 0 1 7,2 H 11 A 1,1 0 0 1 12,3 V 5 M 14,5 V 15 A 2,2 0 0 1 12,17 H 6 A 2,2 0 0 1 4,15 V 5 M 7,9 V 13 M 11,9 V 13"
-                                                                              Width="12" Height="12" Stretch="Uniform" Stroke="#EF4444" StrokeThickness="1.5"
+                                                                              Width="13.5" Height="13.5" Stretch="Uniform" Stroke="#EF4444" StrokeThickness="1.5"
                                                                               StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                                                                     </MenuItem.Icon>
                                                                 </MenuItem>
@@ -462,24 +618,39 @@
                                         <Style TargetType="StackPanel">
                                             <Setter Property="Visibility" Value="Collapsed" />
                                             <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Projects.Recordings.Count}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding Projects.HasNoRecordings}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </StackPanel.Style>
                                     <TextBlock Text="当前项目暂无数据记录" FontSize="15" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" />
-                                    <TextBlock Text="请点击“开始采集”，完成导联与采样率设置后创建第一条记录。" Margin="0,6,0,0" FontSize="12.5" Foreground="#94A3B8" HorizontalAlignment="Center" />
+                                    <TextBlock Text="请点击“开始采集”或“导入脑电记录”创建第一条记录。" Margin="0,6,0,0" FontSize="12.5" Foreground="#94A3B8" HorizontalAlignment="Center" />
+                                </StackPanel>
+
+                                <!-- 无匹配筛选结果状态 -->
+                                <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,24">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Projects.HasNoMatchingRecordings}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="未找到匹配的数据记录" FontSize="15" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" />
+                                    <TextBlock Text="请尝试更换搜索关键词或调整筛选条件。" Margin="0,6,0,10" FontSize="12.5" Foreground="#94A3B8" HorizontalAlignment="Center" />
+                                    <Button Content="重置筛选" Style="{StaticResource CompactGhostButtonStyle}" Click="OnResetRecordingFiltersClick" HorizontalAlignment="Center" />
                                 </StackPanel>
                             </Grid>
                         </ScrollViewer>
                     </Border>
 
                     <!-- 底部统计与翻页器 -->
-                    <Grid Grid.Row="2" Margin="0,12,0,0">
+                    <Grid Grid.Row="3" Margin="0,12,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding Projects.Recordings.Count, FallbackValue=0, StringFormat=共 {0} 条数据记录}" FontSize="13" Foreground="#64748B" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Projects.RecordingSummaryText, FallbackValue=共 0 条数据记录}" FontSize="13" Foreground="#64748B" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <ComboBox Margin="0,0,12,0" Style="{StaticResource PaginationPageSizeComboBoxStyle}" SelectedItem="{Binding Projects.RecordingPageSize, Mode=TwoWay}" ItemStringFormat="{}{0} 条/页">
                                 <ComboBox.ItemsSource><Binding Path="Projects.RecordingPageSizeOptions" /></ComboBox.ItemsSource>

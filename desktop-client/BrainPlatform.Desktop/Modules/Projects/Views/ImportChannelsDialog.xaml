@@ -1,7 +1,7 @@
 <Window x:Class="BrainPlatform.Desktop.Modules.Projects.Views.ImportChannelsDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="导入通道设置" Width="920" Height="560" MinWidth="680" MinHeight="420" WindowStartupLocation="CenterOwner"
+        Title="通道与参考" Width="920" Height="560" MinWidth="680" MinHeight="420" WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="CanResizeWithGrip">
     <Window.Resources>
         <ResourceDictionary>
@@ -30,7 +30,7 @@
         <DockPanel>
             <Border DockPanel.Dock="Top" Padding="22,16" MouseLeftButtonDown="DragHeader" Background="Transparent">
                 <StackPanel>
-                    <TextBlock Text="导入通道设置" FontSize="19" FontWeight="SemiBold" Foreground="#0F172A"/>
+                    <TextBlock Text="通道与参考" FontSize="19" FontWeight="SemiBold" Foreground="#0F172A"/>
                     <TextBlock Text="原始通道标签可复制。隐藏波形不影响 EEG 科学分析资格。" Margin="0,5,0,0" Foreground="#64748B" TextWrapping="Wrap"/>
                     <CheckBox x:Name="SharedReference" Content="采集记录证实这些 EEG 通道使用同一参考"
                               Margin="0,12,0,0" Style="{StaticResource ModernCheckBoxStyle}"/>

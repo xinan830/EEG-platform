@@ -1,8 +1,22 @@
-"""Persist optional import-time channel display metadata."""
+"""Recording lookup indexes, channel bindings and revision history."""
 
 from __future__ import annotations
 
 import sqlite3
+
+
+def migration_029_recording_indexes(connection: sqlite3.Connection) -> None:
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_recordings_source_version ON recordings(source_sha256, import_version)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_recordings_created ON recordings(created_at DESC)")
+
+
+def migration_033_channel_history(connection: sqlite3.Connection) -> None:
+    connection.execute("""
+        CREATE TABLE recording_channel_history (
+            recording_id TEXT NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL, replaced_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            previous_json TEXT NOT NULL, PRIMARY KEY(recording_id, revision)
+        )""")
 
 
 def migration_023_recording_channel_bindings(connection: sqlite3.Connection) -> None:
