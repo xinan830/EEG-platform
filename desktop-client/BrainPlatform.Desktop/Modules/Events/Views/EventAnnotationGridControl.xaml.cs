@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using BrainPlatform.Desktop.Modules.Events.Domain;
 using BrainPlatform.Desktop.Modules.Events.ViewModels;
 
@@ -90,4 +92,16 @@ public partial class EventAnnotationGridControl : UserControl
 
     private void OnCancelActiveIntervalClick(object sender, RoutedEventArgs e) =>
         ActiveIntervalCancelled?.Invoke(this, EventArgs.Empty);
+
+    private void OnTileScrollViewerPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (TileScrollViewer.ScrollableHeight > 0) return;
+        if (VisualTreeHelper.GetParent(this) is not UIElement parent) return;
+        e.Handled = true;
+        parent.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+        {
+            RoutedEvent = UIElement.MouseWheelEvent,
+            Source = sender,
+        });
+    }
 }

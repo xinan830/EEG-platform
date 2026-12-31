@@ -173,6 +173,14 @@
                                 </ComboBox>
                             </controls:EegParameterField>
 
+                            <controls:EegParameterField Header="降采样" MinWidth="118">
+                                <ComboBox x:Name="DisplaySamplingSelector" Style="{StaticResource EegParameterComboBoxStyle}"
+                                          ItemsSource="{Binding DisplaySamplingOptions}"
+                                          DisplayMemberPath="Label" SelectedValuePath="RateHz"
+                                          SelectedValue="{Binding SelectedDisplaySamplingRateHz, Mode=TwoWay}"
+                                          ToolTip="仅调整阅图显示采样率。原始录音和分析输入保留原采样率。" />
+                            </controls:EegParameterField>
+
                             <!-- 灵敏度 -->
                             <controls:EegParameterField Header="灵敏度" MinWidth="94">
                                 <ComboBox Style="{StaticResource EegParameterComboBoxStyle}"

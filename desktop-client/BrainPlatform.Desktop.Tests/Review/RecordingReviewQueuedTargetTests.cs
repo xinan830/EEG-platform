@@ -8,6 +8,29 @@ namespace BrainPlatform.Desktop.Tests.Review;
 public sealed class RecordingReviewQueuedTargetTests
 {
     [Fact]
+    public async Task Returning_to_the_cached_window_skips_a_queued_cold_drag_target()
+    {
+        using var reader = new ControlledReviewReader();
+        await using var model = new RecordingReviewViewModel(reader, ControlledReviewReader.Catalog);
+        await model.InitializeAsync();
+        var original = model.CurrentFrame;
+        model.BeginTimelineDrag();
+        model.PreviewSeek(105);
+        var inFlight = await reader.NextReadAsync();
+        model.PreviewSeek(205);
+        model.PreviewSeek(5);
+        model.EndTimelineDrag();
+        inFlight.Complete();
+        await Task.Delay(150);
+
+        Assert.True(inFlight.Token.IsCancellationRequested);
+        Assert.Equal(1, reader.DeferredReadCount);
+        Assert.Same(original, model.CurrentFrame);
+        Assert.Equal(5, model.PositionSeconds);
+        Assert.Equal(0, model.ViewportStartSeconds);
+    }
+
+    [Fact]
     public async Task Drag_suppresses_intermediate_analysis_and_requests_final_cursor_on_release()
     {
         using var reader = new ControlledReviewReader();

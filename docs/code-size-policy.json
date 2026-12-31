@@ -121,6 +121,16 @@
       "max_lines": 406,
       "reason": "录音详情序列化隔离会话内导联标识。输入选择、导入通道预览与验证由独立路由和录音服务负责。"
     },
+    "desktop-client/BrainPlatform.Desktop/Modules/Review/Views/ReviewAnnotationWindow.xaml": {
+      "decision": "keep",
+      "max_lines": 407,
+      "reason": "注释窗口集中定义事件列表、编辑区与空状态的布局，事件网格已由 EventAnnotationGridControl 独立承载。现有布局共享窗口状态，保持在同一个视图便于验证切换与焦点行为。"
+    },
+    "desktop-client/BrainPlatform.Desktop/Modules/Review/Waveform/ReviewWaveformOverviewPlot.cs": {
+      "decision": "keep",
+      "max_lines": 431,
+      "reason": "全段波形控件统一管理绘图区坐标、绘图缓存及鼠标定位，时间标尺已独立。绘制与命中测试共用边界和坐标变换，集中保留可以避免两套坐标状态。"
+    },
     "desktop-client/BrainPlatform.Desktop/Modules/Review/Views/RecordingReviewView.xaml.cs": {
       "decision": "keep",
       "max_lines": 405,

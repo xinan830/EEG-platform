@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -43,31 +44,28 @@ internal sealed class ReviewDisplayLevelChunkCache
 
         try
         {
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            var magic = new byte[Magic.Length];
-            await stream.ReadExactlyAsync(magic, cancellationToken);
-            if (!magic.AsSpan().SequenceEqual(Magic)) return null;
+            var data = await File.ReadAllBytesAsync(path, cancellationToken);
+            var span = data.AsSpan();
+            if (span.Length < Magic.Length + sizeof(int)) return null;
+            if (!span[..Magic.Length].SequenceEqual(Magic)) return null;
 
-            var headerLengthBytes = new byte[sizeof(int)];
-            await stream.ReadExactlyAsync(headerLengthBytes, cancellationToken);
-            var headerLength = BitConverter.ToInt32(headerLengthBytes);
-            if (headerLength <= 0 || headerLength > 1024 * 1024) return null;
-            var headerBytes = new byte[headerLength];
-            await stream.ReadExactlyAsync(headerBytes, cancellationToken);
-            var header = JsonSerializer.Deserialize<ChunkHeader>(headerBytes);
+            var offset = Magic.Length;
+            var headerLength = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(offset, sizeof(int)));
+            offset += sizeof(int);
+            if (headerLength <= 0 || headerLength > 1024 * 1024 || span.Length - offset < headerLength) return null;
+            var header = JsonSerializer.Deserialize<ChunkHeader>(span.Slice(offset, headerLength));
+            offset += headerLength;
             if (header is null || !string.Equals(header.KeyFingerprint, key.Fingerprint, StringComparison.Ordinal) ||
                 header.BucketCount <= 0 || header.BucketCount > 1_000_000 ||
-            header.ChunkIndex != key.ChunkIndex || header.ChannelIndex != key.ChannelIndex ||
-            stream.Length - stream.Position != (long)header.BucketCount * BucketBytes)
+                header.ChunkIndex != key.ChunkIndex || header.ChannelIndex != key.ChannelIndex ||
+                span.Length - offset != (long)header.BucketCount * BucketBytes)
                 return null;
 
             var buckets = new List<ReviewDisplayBucket>(header.BucketCount);
-            var buffer = new byte[BucketBytes];
             for (var index = 0; index < header.BucketCount; index++)
             {
-                await stream.ReadExactlyAsync(buffer, cancellationToken);
-                var bucket = ReadBucket(buffer);
+                var bucket = ReadBucket(span.Slice(offset, BucketBytes));
+                offset += BucketBytes;
                 if (!IsValid(bucket)) return null;
                 buckets.Add(bucket);
             }
@@ -101,16 +99,21 @@ internal sealed class ReviewDisplayLevelChunkCache
                 key.Fingerprint, key.ChunkIndex, key.ChannelIndex, chunk.Buckets.Count));
             try
             {
-                await using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
-                    FileShare.None, 64 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough))
+                var payloadLength = Magic.Length + sizeof(int) + headerBytes.Length + chunk.Buckets.Count * BucketBytes;
+                var payload = new byte[payloadLength];
+                var span = payload.AsSpan();
+                Magic.CopyTo(span);
+                var offset = Magic.Length;
+                BinaryPrimitives.WriteInt32LittleEndian(span.Slice(offset, sizeof(int)), headerBytes.Length);
+                offset += sizeof(int);
+                headerBytes.CopyTo(span.Slice(offset, headerBytes.Length));
+                offset += headerBytes.Length;
+                foreach (var bucket in chunk.Buckets)
                 {
-                    await stream.WriteAsync(Magic, cancellationToken);
-                    await stream.WriteAsync(BitConverter.GetBytes(headerBytes.Length), cancellationToken);
-                    await stream.WriteAsync(headerBytes, cancellationToken);
-                    foreach (var bucket in chunk.Buckets)
-                        await stream.WriteAsync(WriteBucket(bucket), cancellationToken);
-                    await stream.FlushAsync(cancellationToken);
+                    WriteBucket(span.Slice(offset, BucketBytes), bucket);
+                    offset += BucketBytes;
                 }
+                await File.WriteAllBytesAsync(temporaryPath, payload, cancellationToken);
                 File.Move(temporaryPath, path, overwrite: true);
             }
             finally
@@ -217,27 +220,25 @@ internal sealed class ReviewDisplayLevelChunkCache
             bucket.MinVolts <= bucket.MaxVolts;
     }
 
-    private static byte[] WriteBucket(ReviewDisplayBucket bucket)
+    private static void WriteBucket(Span<byte> target, ReviewDisplayBucket bucket)
     {
-        using var stream = new MemoryStream(BucketBytes);
-        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
-        writer.Write(bucket.FirstSampleCounter);
-        writer.Write(bucket.SampleCount);
-        writer.Write(bucket.IsGap);
-        writer.Write(bucket.MinSampleCounter);
-        writer.Write(bucket.MaxSampleCounter);
-        writer.Write(bucket.MinVolts);
-        writer.Write(bucket.MaxVolts);
-        return stream.ToArray();
+        BinaryPrimitives.WriteInt64LittleEndian(target[..8], bucket.FirstSampleCounter);
+        BinaryPrimitives.WriteInt32LittleEndian(target.Slice(8, 4), bucket.SampleCount);
+        target[12] = bucket.IsGap ? (byte)1 : (byte)0;
+        BinaryPrimitives.WriteInt64LittleEndian(target.Slice(13, 8), bucket.MinSampleCounter);
+        BinaryPrimitives.WriteInt64LittleEndian(target.Slice(21, 8), bucket.MaxSampleCounter);
+        BinaryPrimitives.WriteDoubleLittleEndian(target.Slice(29, 8), bucket.MinVolts);
+        BinaryPrimitives.WriteDoubleLittleEndian(target.Slice(37, 8), bucket.MaxVolts);
     }
 
-    private static ReviewDisplayBucket ReadBucket(byte[] bytes)
-    {
-        using var stream = new MemoryStream(bytes, writable: false);
-        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
-        return new ReviewDisplayBucket(reader.ReadInt64(), reader.ReadInt32(), reader.ReadBoolean(),
-            reader.ReadInt64(), reader.ReadInt64(), reader.ReadDouble(), reader.ReadDouble());
-    }
+    private static ReviewDisplayBucket ReadBucket(ReadOnlySpan<byte> source) =>
+        new(BinaryPrimitives.ReadInt64LittleEndian(source[..8]),
+            BinaryPrimitives.ReadInt32LittleEndian(source.Slice(8, 4)),
+            source[12] != 0,
+            BinaryPrimitives.ReadInt64LittleEndian(source.Slice(13, 8)),
+            BinaryPrimitives.ReadInt64LittleEndian(source.Slice(21, 8)),
+            BinaryPrimitives.ReadDoubleLittleEndian(source.Slice(29, 8)),
+            BinaryPrimitives.ReadDoubleLittleEndian(source.Slice(37, 8)));
 
     private sealed record ChunkHeader(string KeyFingerprint, int ChunkIndex, int ChannelIndex, int BucketCount);
 }

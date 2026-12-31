@@ -66,13 +66,14 @@ internal sealed class RecordingReviewWindowCache
         RecordingReviewFilterSettings settings,
         MontageProfile? montage,
         MontageProfile? temporaryProfile,
+        int samplingRateHz,
         out RecordingReviewFrame frame,
         out bool filterUnavailable)
     {
         lock (gate)
         {
             var entry = frameEntries.FirstOrDefault(item =>
-                item.Settings == settings &&
+                item.Settings == settings && item.Frame.SamplingRateHz == samplingRateHz &&
                 string.Equals(item.MontageFingerprint, MontageFingerprint(montage, temporaryProfile), StringComparison.Ordinal) &&
                 Covers(item.Frame, viewportStartSeconds, viewportEndSeconds));
             if (entry is null)

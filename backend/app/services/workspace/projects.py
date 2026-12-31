@@ -33,7 +33,9 @@ class ProjectService:
         now = utc_now()
         project = Project(project_id=uuid4().hex, name=request.name.strip(), description=request.description,
                           created_at=now, updated_at=now)
-        self._repo.insert_project(tuple(project.model_dump().values()))
+        self._repo.insert_project(
+            (project.project_id, project.name, project.description, project.created_at, project.updated_at)
+        )
         return project
 
     def ensure_desktop_project(self, project_id: str, name: str, description: str = "") -> Project:
@@ -47,7 +49,10 @@ class ProjectService:
         now = utc_now()
         project = Project(project_id=project_id, name=normalized_name, description=description,
                           created_at=now, updated_at=now)
-        row = self._repo.ensure_project(tuple(project.model_dump().values()), project_id)
+        row = self._repo.ensure_project(
+            (project.project_id, project.name, project.description, project.created_at, project.updated_at),
+            project_id,
+        )
         if row is None:
             raise RuntimeError("desktop project resolution failed")
         return Project(**row)

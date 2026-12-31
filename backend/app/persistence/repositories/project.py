@@ -10,6 +10,21 @@ from app.persistence import connect_database
 from app.persistence.database import PersistenceIntegrityError
 
 
+_PROJECT_SELECT_WITH_COUNT = """
+    SELECT p.*,
+           COALESCE(c.imported_recording_count, 0) AS imported_recording_count
+    FROM projects p
+    LEFT JOIN (
+        SELECT s.project_id, COUNT(*) AS imported_recording_count
+        FROM sessions s
+        JOIN recordings r ON r.id = s.recording_id
+        WHERE s.trashed_at IS NULL
+          AND LOWER(r.extension) IN ('.edf', '.bdf')
+        GROUP BY s.project_id
+    ) c ON c.project_id = p.project_id
+"""
+
+
 class ProjectRepository:
     def __init__(self, database_path: Path) -> None:
         self._database_path = Path(database_path)
@@ -19,22 +34,34 @@ class ProjectRepository:
 
     def insert_project(self, values: tuple[Any, ...]) -> None:
         with self._connect() as connection:
-            connection.execute("INSERT INTO projects VALUES (?, ?, ?, ?, ?)", values)
+            connection.execute(
+                "INSERT INTO projects(project_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                values,
+            )
 
     def ensure_project(self, values: tuple[Any, ...], project_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
-            connection.execute("INSERT OR IGNORE INTO projects VALUES (?, ?, ?, ?, ?)", values)
-            row = connection.execute("SELECT * FROM projects WHERE project_id = ?", (project_id,)).fetchone()
+            connection.execute(
+                "INSERT OR IGNORE INTO projects(project_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                values,
+            )
+            row = connection.execute(
+                f"{_PROJECT_SELECT_WITH_COUNT} WHERE p.project_id = ?", (project_id,)
+            ).fetchone()
         return dict(row) if row else None
 
     def get_project(self, project_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
-            row = connection.execute("SELECT * FROM projects WHERE project_id = ?", (project_id,)).fetchone()
+            row = connection.execute(
+                f"{_PROJECT_SELECT_WITH_COUNT} WHERE p.project_id = ?", (project_id,)
+            ).fetchone()
         return dict(row) if row else None
 
     def list_projects(self) -> list[dict[str, Any]]:
         with self._connect() as connection:
-            rows = connection.execute("SELECT * FROM projects ORDER BY updated_at DESC").fetchall()
+            rows = connection.execute(
+                f"{_PROJECT_SELECT_WITH_COUNT} ORDER BY p.updated_at DESC"
+            ).fetchall()
         return [dict(row) for row in rows]
 
     def insert_subject_row(self, subject_id: str, project_id: str, local_code: str | None,

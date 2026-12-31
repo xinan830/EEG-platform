@@ -17,8 +17,8 @@ internal static class ReviewSessionToolbarFactory
             new("review.export", vm.SignalExportButtonText, "文件", "导出整段原始脑电信号为 EDF/BDF", new RelayCommand(view.RequestExport), menuTitle: "导出 EDF/BDF", glyph: "\uE896", defaultPinned: true, keywords: "export edf bdf", iconKey: "export"),
 
             new("review.point_line", "点线模式", "视图", "显示真实采样点（缩小时自动隐藏过密圆点）", new RelayCommand(view.TogglePointLineMode), glyph: "\uE91B", defaultPinned: true, keywords: "point line sample", iconKey: "point_line"),
+            new("review.waveform_overview", "全段预览", "视图", "查看整段波形概览并点击跳转", new RelayCommand(view.RequestWaveformOverview), glyph: "\uE9D2", defaultPinned: true, keywords: "overview full waveform 全段 波形 预览 跳转", iconKey: "waveform_overview"),
             new("review.annotation", "事件标注", "视图", "打开或关闭事件标注宫格", new RelayCommand(view.ToggleAnnotationTool), glyph: "\uE70F", keywords: "event annotation marker", iconKey: "annotation"),
-            new("review.events", "事件列表", "视图", "查看并跳转到记录中的已标注事件", new RelayCommand(view.RequestSeekToEvent), glyph: "\uE8FD", defaultPinned: true, keywords: "events list seek", iconKey: "events"),
 
             new("review.preprocessing", "科学预处理", "预处理", "坏导、坏段与 ICA 去伪迹配置与科学对比", vm.OpenPreprocessingCommand, glyph: "\uE9E9", defaultPinned: true, keywords: "preprocessing bad channel artifact ica", iconKey: "preprocessing"),
 
@@ -57,7 +57,14 @@ internal static class ReviewSessionToolbarFactory
             new("全量展开", "固定全部可用分析算法与回溯工具", tools.Select(t => t.Id).ToArray()),
         };
 
-        var controller = new SessionToolbarController("review", tools, presets);
+        var controller = new SessionToolbarController(
+            "review",
+            tools,
+            presets,
+            pinnedIdMigrations: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["review.events"] = "review.waveform_overview",
+            });
         void SyncStates()
         {
             SetActive(controller, "review.rbp", vm.IsRbpSlotOpen);
@@ -83,6 +90,7 @@ internal static class ReviewSessionToolbarFactory
             SetActive(controller, "review.spikenet2_ied", vm.IsSpikeNet2SlotOpen);
             SetActive(controller, "review.preprocessing", vm.Preprocessing.HasAnyActivePreprocessing);
             SetActive(controller, "review.point_line", view.IsPointLineModeEnabled);
+            SetActive(controller, "review.waveform_overview", view.IsWaveformOverviewOpen);
             SetActive(controller, "review.data_info", view.IsDataInfoOpen);
             if (controller.FindTool("review.export") is { } exportTool)
                 exportTool.Title = vm.SignalExportButtonText;
@@ -91,12 +99,15 @@ internal static class ReviewSessionToolbarFactory
         SyncStates();
         PropertyChangedEventHandler vmHandler = (_, _) => SyncStates();
         PropertyChangedEventHandler prepHandler = (_, _) => SyncStates();
+        EventHandler overviewHandler = (_, _) => SyncStates();
         vm.PropertyChanged += vmHandler;
         vm.Preprocessing.PropertyChanged += prepHandler;
+        view.OverviewWindowStateChanged += overviewHandler;
         return (controller, new ActionDisposable(() =>
         {
             vm.PropertyChanged -= vmHandler;
             vm.Preprocessing.PropertyChanged -= prepHandler;
+            view.OverviewWindowStateChanged -= overviewHandler;
         }));
     }
 

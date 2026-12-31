@@ -53,6 +53,10 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
         SendAsync<BackendResearchProject>(HttpMethod.Put, $"api/projects/desktop/{Escape(projectId)}",
             new EnsureDesktopProjectRequest(name, description), cancellationToken);
 
+    public async Task<IReadOnlyList<BackendResearchProject>> ListProjectsAsync(CancellationToken cancellationToken) =>
+        await SendAsync<List<BackendResearchProject>>(HttpMethod.Get, "api/projects", null, cancellationToken)
+            .ConfigureAwait(false);
+
     public async Task<IReadOnlyList<BackendResearchSubject>> ListSubjectsAsync(string projectId, CancellationToken cancellationToken) =>
         await SendAsync<List<BackendResearchSubject>>(HttpMethod.Get, $"api/projects/{Escape(projectId)}/subjects", null, cancellationToken)
             .ConfigureAwait(false);

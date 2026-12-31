@@ -145,7 +145,7 @@
                             </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="AnnotateEditTab" GroupName="ReviewAnnotationTabs"
-                                     Style="{StaticResource SegmentedTabRadioStyle}" Checked="OnTabSelectionChanged">
+                                     Style="{StaticResource SegmentedTabRadioStyle}" Checked="OnTabSelectionChanged" Click="OnAnnotateTabClick">
                             <TextBlock Text="标注 / 编辑" VerticalAlignment="Center" />
                         </RadioButton>
                     </UniformGrid>
@@ -288,20 +288,28 @@
             </Grid>
 
             <!-- Tab 2: Annotate (3-Column Icon Grid) & Edit Selected Event -->
-            <ScrollViewer x:Name="AnnotateEditPanel" Grid.Row="2" Visibility="Collapsed"
+            <ScrollViewer x:Name="AnnotateEditPanel" Grid.Row="2" Visibility="Collapsed" Background="Transparent"
                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                           Padding="16,14,16,14">
                 <StackPanel>
-                    <eventsViews:EventAnnotationGridControl x:Name="EventGrid"
-                                                            Tiles="{Binding EventGridTiles}"
-                                                            HasActiveInterval="{Binding HasActiveInterval}"
-                                                            ActiveIntervalStatusText="{Binding ActiveIntervalStatusText}"
-                                                            TileActivated="OnEventTileActivated"
-                                                            ActiveIntervalCancelled="OnActiveIntervalCancelled" />
+                    <eventsViews:EventAnnotationGridControl x:Name="EventGrid" Tiles="{Binding EventGridTiles}" HasActiveInterval="{Binding HasActiveInterval}"
+                                                            ActiveIntervalStatusText="{Binding ActiveIntervalStatusText}" TileActivated="OnEventTileActivated" ActiveIntervalCancelled="OnActiveIntervalCancelled">
+                        <eventsViews:EventAnnotationGridControl.Style>
+                            <Style TargetType="eventsViews:EventAnnotationGridControl">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions><Condition Binding="{Binding IsEventEditorOpen}" Value="True" /><Condition Binding="{Binding CanEditSelectedEvent}" Value="True" /></MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </eventsViews:EventAnnotationGridControl.Style>
+                    </eventsViews:EventAnnotationGridControl>
 
                     <!-- Waveform Placement Banner (when dragging/clicking waveform) -->
                     <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10"
-                            Padding="10,8" Margin="0,12,0,0">
+                            Padding="10,8" Margin="0,0,0,10">
                         <Border.Style>
                             <Style TargetType="Border">
                                 <Setter Property="Visibility" Value="Collapsed" />
@@ -337,7 +345,7 @@
 
                     <!-- Edit Selected Event Card (shown when clicking 编辑 from Event List) -->
                     <Border x:Name="EventEditor" Background="#FFFFFF" BorderBrush="#DCE6F2" BorderThickness="1"
-                            CornerRadius="12" Padding="14,12" Margin="0,14,0,0">
+                            CornerRadius="12" Padding="14,12" Margin="0">
                         <Border.Style>
                             <Style TargetType="Border">
                                 <Setter Property="Visibility" Value="Collapsed" />

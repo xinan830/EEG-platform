@@ -38,8 +38,9 @@ public sealed class RecordingReviewWindowCacheTests
 
         cache.StoreFrame(frame, new RecordingReviewFilterSettings(1, 30, 50), null, null, false);
 
-        Assert.True(cache.TryGetFrame(0, 1, new RecordingReviewFilterSettings(1, 30, 50), null, null,
+        Assert.True(cache.TryGetFrame(0, 1, new RecordingReviewFilterSettings(1, 30, 50), null, null, 10,
             out var retained, out _));
+        Assert.False(cache.TryGetFrame(0, 1, new RecordingReviewFilterSettings(1, 30, 50), null, null, 5, out _, out _));
         Assert.Equal(frame.Segments, retained.Segments);
         Assert.Equal(frame.OutputChannelNames, retained.OutputChannelNames);
     }
@@ -56,19 +57,19 @@ public sealed class RecordingReviewWindowCacheTests
         cache.StoreRaw(Window(0, 1, 2));
         cache.StoreFrame(frame, settings, null, temporary, false);
 
-        Assert.True(cache.TryGetFrame(0, 1, settings, null, temporary, out _, out _));
-        Assert.False(cache.TryGetFrame(0, 1, settings, null, null, out _, out _));
+        Assert.True(cache.TryGetFrame(0, 1, settings, null, temporary, 10, out _, out _));
+        Assert.False(cache.TryGetFrame(0, 1, settings, null, null, 10, out _, out _));
         Assert.False(cache.TryGetFrame(0, 1, settings, null,
-            TemporaryMontageFixture.Create("F4", "F3"), out _, out _));
+            TemporaryMontageFixture.Create("F4", "F3"), 10, out _, out _));
         var recolored = temporary with
         {
             DerivedChannels = temporary.DerivedChannels.Select(channel => channel with { Color = "#654321" }).ToArray(),
         };
-        Assert.False(cache.TryGetFrame(0, 1, settings, null, recolored, out _, out _));
+        Assert.False(cache.TryGetFrame(0, 1, settings, null, recolored, 10, out _, out _));
 
         cache.ClearFrames();
 
-        Assert.False(cache.TryGetFrame(0, 1, settings, null, temporary, out _, out _));
+        Assert.False(cache.TryGetFrame(0, 1, settings, null, temporary, 10, out _, out _));
         Assert.True(cache.TryGetRaw(0, 1, out _));
     }
 

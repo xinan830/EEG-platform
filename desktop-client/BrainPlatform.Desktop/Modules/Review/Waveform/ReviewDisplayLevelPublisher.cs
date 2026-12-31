@@ -80,11 +80,17 @@ internal sealed class ReviewDisplayLevelPublisher
         await foreach (var publication in publications.WithCancellation(cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            for (var channelIndex = 0; channelIndex < level.ChannelCount; channelIndex++)
+            var chunks = new ReviewDisplayLevelChunk[level.ChannelCount];
+            var parallelOptions = new ParallelOptions { CancellationToken = cancellationToken };
+            Parallel.For(0, level.ChannelCount, parallelOptions, channelIndex =>
             {
-                var chunk = ReviewDisplayLevelChunkGenerator.Build(level, channelIndex,
+                chunks[channelIndex] = ReviewDisplayLevelChunkGenerator.Build(level, channelIndex,
                     publication.ChunkIndex, publication.FirstSampleCounter,
                     publication.SampleCount, publication.Segments);
+            });
+            for (var channelIndex = 0; channelIndex < level.ChannelCount; channelIndex++)
+            {
+                var chunk = chunks[channelIndex];
                 var key = new ReviewDisplayLevelChunkKey(level.Identity, publication.ChunkIndex, channelIndex);
                 await chunkCache.StoreAsync(key, chunk, cancellationToken);
                 entries[channelIndex].Add(new ReviewDisplayLevelIndexEntry(

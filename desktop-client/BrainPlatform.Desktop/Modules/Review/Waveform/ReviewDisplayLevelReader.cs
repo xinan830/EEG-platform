@@ -33,7 +33,7 @@ internal sealed class ReviewDisplayLevelReader
         ReviewDisplayLevel level,
         int channelIndex,
         long firstSampleCounter,
-        int sampleCount,
+        long sampleCount,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(level);

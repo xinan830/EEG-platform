@@ -79,6 +79,7 @@ class Project(BaseModel):
     description: str
     created_at: str
     updated_at: str
+    imported_recording_count: int = 0
 
 
 class Subject(BaseModel):

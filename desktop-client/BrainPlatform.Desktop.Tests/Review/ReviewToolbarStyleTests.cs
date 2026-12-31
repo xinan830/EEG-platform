@@ -126,4 +126,36 @@ public sealed class ReviewToolbarStyleTests(WpfApplicationFixture fixture)
             Assert.NotNull(view.LayoutPresetButton);
         });
     }
+
+    [Fact]
+    public async Task Review_waveform_rate_selector_changes_only_the_display_sampling_rate()
+    {
+        using var reader = new ControlledReviewReader(completeImmediately: true, samplingRateHz: 1000);
+        await using var model = new RecordingReviewViewModel(reader, ControlledReviewReader.Catalog);
+        await model.InitializeAsync();
+        var displayed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        model.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(model.CurrentFrame) && model.CurrentFrame?.SamplingRateHz == 250)
+                displayed.TrySetResult();
+        };
+        RecordingReviewView? view = null;
+        try
+        {
+            fixture.Run(() =>
+            {
+                view = new RecordingReviewView { DataContext = model };
+                view.Measure(new Size(1440, 900));
+                view.Arrange(new Rect(0, 0, 1440, 900));
+                view.UpdateLayout();
+                var selector = Assert.IsType<ComboBox>(view.FindName("DisplaySamplingSelector"));
+                Assert.Equal(1000, selector.SelectedValue);
+                selector.SetCurrentValue(ComboBox.SelectedValueProperty, 250);
+            });
+            await displayed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(250, model.SelectedDisplaySamplingRateHz);
+            Assert.Equal(1000, model.SamplingRateHz);
+        }
+        finally { fixture.Run(() => { if (view is not null) view.DataContext = null; }); }
+    }
 }

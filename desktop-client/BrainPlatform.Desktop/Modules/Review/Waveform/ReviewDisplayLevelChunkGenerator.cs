@@ -38,7 +38,7 @@ internal static class ReviewDisplayLevelChunkGenerator
         if (bucketCount > 1_000_000)
             throw new ArgumentOutOfRangeException(nameof(sampleCount), "Display chunk exceeds the bucket safety limit.");
 
-        var states = new Dictionary<long, BucketState>();
+        var states = new BucketState[checked((int)bucketCount)];
         foreach (var segment in segments)
         {
             ValidateSegment(segment, channelIndex);
@@ -51,51 +51,53 @@ internal static class ReviewDisplayLevelChunkGenerator
             for (var counter = overlapStart; counter < overlapEnd; counter++)
             {
                 var valueIndex = checked((int)(counter - segment.FirstSampleCounter));
-                var bucketIndex = counter / bucketSize;
-                states.TryGetValue(bucketIndex, out var state);
+                var slot = checked((int)(counter / bucketSize - firstBucket));
+                ref var state = ref states[slot];
+                var sample = values[valueIndex];
                 state.CoveredCount++;
-                if (!double.IsFinite(values[valueIndex]))
+                if (!double.IsFinite(sample))
                 {
                     state.IsGap = true;
                     state.HasValue = false;
-                    states[bucketIndex] = state;
                     continue;
                 }
 
-                if (!state.IsGap && !state.HasValue)
+                if (!state.IsGap)
                 {
-                    state.Min = values[valueIndex];
-                    state.Max = values[valueIndex];
-                    state.MinCounter = counter;
-                    state.MaxCounter = counter;
-                    state.HasValue = true;
-                }
-                else if (!state.IsGap)
-                {
-                    if (values[valueIndex] < state.Min)
+                    if (!state.HasValue)
                     {
-                        state.Min = values[valueIndex];
+                        state.Min = sample;
+                        state.Max = sample;
                         state.MinCounter = counter;
-                    }
-                    if (values[valueIndex] > state.Max)
-                    {
-                        state.Max = values[valueIndex];
                         state.MaxCounter = counter;
+                        state.HasValue = true;
+                    }
+                    else
+                    {
+                        if (sample < state.Min)
+                        {
+                            state.Min = sample;
+                            state.MinCounter = counter;
+                        }
+                        if (sample > state.Max)
+                        {
+                            state.Max = sample;
+                            state.MaxCounter = counter;
+                        }
                     }
                 }
-                states[bucketIndex] = state;
             }
         }
 
         var buckets = new List<ReviewDisplayBucket>(checked((int)bucketCount));
-        for (var bucketIndex = firstBucket; bucketIndex <= lastBucket; bucketIndex++)
+        for (var slot = 0; slot < states.Length; slot++)
         {
+            var bucketIndex = firstBucket + slot;
             var bucketStart = Math.Max(firstSampleCounter, checked(bucketIndex * bucketSize));
             var bucketEnd = Math.Min(endExclusive, checked((bucketIndex + 1) * bucketSize));
             var count = checked((int)(bucketEnd - bucketStart));
-            var expectedCount = count;
-            if (!states.TryGetValue(bucketIndex, out var state) ||
-                state.CoveredCount != expectedCount || state.IsGap || !state.HasValue)
+            ref readonly var state = ref states[slot];
+            if (state.CoveredCount != count || state.IsGap || !state.HasValue)
             {
                 buckets.Add(new ReviewDisplayBucket(bucketStart, count, true, -1, -1, double.NaN, double.NaN));
             }

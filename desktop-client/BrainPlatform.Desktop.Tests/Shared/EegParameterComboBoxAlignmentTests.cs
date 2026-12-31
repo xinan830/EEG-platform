@@ -17,6 +17,53 @@ public sealed class EegParameterComboBoxAlignmentTests(WpfApplicationFixture fix
     ];
 
     [Fact]
+    public void EegParameterComboBox_renders_display_member_labels_in_the_selection_and_popup() =>
+        fixture.Run(() =>
+        {
+            var resources = CreateStyleResources();
+            var options = new[] { new RateOption(500, "关闭 · 500 Hz"), new RateOption(125, "125 Hz") };
+            var comboBox = new ComboBox
+            {
+                Style = (Style)resources["EegParameterComboBoxStyle"],
+                DisplayMemberPath = nameof(RateOption.Label),
+                SelectedValuePath = nameof(RateOption.RateHz),
+                ItemsSource = options,
+                SelectedValue = 125,
+            };
+            var field = new EegParameterField { Header = "降采样", MinWidth = 118, Content = comboBox };
+            var window = CreateHostWindow(field);
+            System.Windows.Application.Current.Resources.MergedDictionaries.Add(resources);
+            try
+            {
+                window.Show();
+                Drain(window);
+
+                var selection = Assert.IsType<ContentPresenter>(FindDescendant<ContentPresenter>(comboBox));
+                Assert.Equal("125 Hz", FindDescendant<TextBlock>(selection)?.Text);
+
+                comboBox.IsDropDownOpen = true;
+                Drain(window);
+                for (var i = 0; i < options.Length; i++)
+                {
+                    var item = Assert.IsType<ComboBoxItem>(comboBox.ItemContainerGenerator.ContainerFromIndex(i));
+                    Assert.Equal(options[i].Label, FindDescendant<TextBlock>(item)?.Text);
+                }
+                comboBox.IsDropDownOpen = false;
+                comboBox.SelectedValue = 500;
+                Drain(window);
+                Assert.Equal("关闭 · 500 Hz", FindDescendant<TextBlock>(selection)?.Text);
+            }
+            finally
+            {
+                comboBox.IsDropDownOpen = false;
+                window.Close();
+                System.Windows.Application.Current.Resources.MergedDictionaries.Remove(resources);
+            }
+        });
+
+    private sealed record RateOption(int RateHz, string Label);
+
+    [Fact]
     public void EegParameterComboBox_popup_aligns_flush_with_outer_field_and_fits_sensitivity_items_without_overflow() =>
         fixture.Run(() =>
         {

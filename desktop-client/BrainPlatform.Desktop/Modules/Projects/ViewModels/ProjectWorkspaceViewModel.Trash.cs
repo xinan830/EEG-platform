@@ -178,6 +178,7 @@ public sealed partial class ProjectWorkspaceViewModel
         if (row is null) return;
         UpdateRecordingRow(row, null);
         RefreshRecordingView();
+        SyncSelectedProjectRecordingCount(updateImportedCountFromRows: recording.SourceKind == "backend");
     }
 
     public async Task RestoreTrashedRecordingAsync(ProjectTrashedRecordingRow item)

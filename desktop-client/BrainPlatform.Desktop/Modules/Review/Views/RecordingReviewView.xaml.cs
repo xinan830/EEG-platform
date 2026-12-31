@@ -63,7 +63,6 @@ public partial class RecordingReviewView : UserControl
     }
     internal void RequestBack() => OnBackClick(this, new RoutedEventArgs());
     internal void RequestExport() => OnExportClick(this, new RoutedEventArgs());
-    internal void RequestSeekToEvent() => OnSeekToEventClick(this, new RoutedEventArgs());
 
     private void OnToggleDataInfoClick(object sender, RoutedEventArgs e) => ToggleDataInfo();
 
@@ -319,14 +318,6 @@ public partial class RecordingReviewView : UserControl
         if (ViewModel is not null)
         {
             await ViewModel.NavigateFromTrackClickAsync(positionSeconds);
-        }
-    }
-
-    private async void OnSeekToEventClick(object sender, RoutedEventArgs e)
-    {
-        if (ViewModel?.SelectedRecordingEvent is { } item)
-        {
-            await ViewModel.SeekToEventAsync(item);
         }
     }
 

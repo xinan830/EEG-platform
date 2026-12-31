@@ -35,7 +35,7 @@ public sealed class ReviewWaveformContinuityTests
     [Theory]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
-    public void Invalid_source_values_preserve_a_break_inside_a_decimation_bucket(double invalid)
+    public void Invalid_source_values_preserve_a_break_at_the_selected_sample_grid(double invalid)
     {
         var values = Enumerable.Repeat(1e-6, 4000).ToArray();
         values[1] = invalid;
@@ -48,18 +48,18 @@ public sealed class ReviewWaveformContinuityTests
     }
 
     [Fact]
-    public void Extrema_keep_temporal_order_units_and_the_first_and_last_sample()
+    public void Original_sampling_draws_all_points_in_temporal_order_and_preserves_units()
     {
         var values = Enumerable.Repeat(2e-6, 10_000).ToArray();
         values[1] = -5e-6;
         values[3] = 9e-6;
         var frame = Frame(Segment(0, values));
-        var points = ReviewWaveformTraceProjection.Build(frame, 0, 14.5, .01, 2000);
+        var points = ReviewWaveformTraceProjection.Build(frame, 0, 14.5, .01);
 
-        Assert.Equal(new[] { 0d, .001, .003, .004 }, points.X.Take(4));
-        Assert.Equal(new[] { 14.52, 14.45, 14.59, 14.52 }, points.Y.Take(4));
+        Assert.Equal(new[] { 0d, .001, .002, .003 }, points.X.Take(4));
+        Assert.Equal(new[] { 14.52, 14.45, 14.52, 14.59 }, points.Y.Take(4));
         Assert.Equal(9.999, points.X[^1]);
-        Assert.InRange(points.X.Count, 2000, 8000);
+        Assert.Equal(values.Length, points.X.Count);
         Assert.Equal(-5e-6, values[1]);
         Assert.Equal(9e-6, values[3]);
     }
@@ -71,7 +71,7 @@ public sealed class ReviewWaveformContinuityTests
         var frame = Frame(Segment(0, samples));
         var baseline = 0.5;
         var scale = 0.01;
-        var trace = ReviewWaveformTraceProjection.Build(frame, 0, baseline, scale, int.MaxValue);
+        var trace = ReviewWaveformTraceProjection.Build(frame, 0, baseline, scale);
         var markers = ReviewSampleMarkerProjection.Build(frame, 0);
 
         Assert.Equal(markers.XSeconds, trace.X);
@@ -87,7 +87,7 @@ public sealed class ReviewWaveformContinuityTests
             WindowStartSeconds = 30,
             WindowEndSeconds = 30.003,
         };
-        var points = ReviewWaveformTraceProjection.Build(frame, 0, .5, 1, 2000);
+        var points = ReviewWaveformTraceProjection.Build(frame, 0, .5, 1);
 
         Assert.Equal(new[] { 30d, 30.001, 30.002 }, points.X);
         Assert.All(points.Y, value => Assert.True(double.IsFinite(value)));
@@ -98,9 +98,9 @@ public sealed class ReviewWaveformContinuityTests
     {
         var values = new[] { 1e-6, 2e-6, 3e-6, 4e-6 };
         var original = Frame(Segment(0, values), Segment(4, values));
-        var initial = ReviewWaveformTraceProjection.Build(original, 0, .5, 1, 2000);
-        _ = ReviewWaveformTraceProjection.Build(Frame(Segment(0, [2e-6, 3e-6])), 0, .5, 1, 2000);
-        var restored = ReviewWaveformTraceProjection.Build(original, 0, .5, 1, 2000);
+        var initial = ReviewWaveformTraceProjection.Build(original, 0, .5, 1);
+        _ = ReviewWaveformTraceProjection.Build(Frame(Segment(0, [2e-6, 3e-6])), 0, .5, 1);
+        var restored = ReviewWaveformTraceProjection.Build(original, 0, .5, 1);
 
         Assert.Equal(initial.X, restored.X);
         Assert.Equal(initial.Y, restored.Y);

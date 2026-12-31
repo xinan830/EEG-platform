@@ -64,6 +64,7 @@ public sealed partial class ProjectWorkspaceViewModel
             foreach (var (oldRow, newRow) in rows)
                 UpdateRecordingRow(oldRow, newRow);
             RefreshRecordingView();
+            SyncSelectedProjectRecordingCount(updateImportedCountFromRows: true);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception exception)

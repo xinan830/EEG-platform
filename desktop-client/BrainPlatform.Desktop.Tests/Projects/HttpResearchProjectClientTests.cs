@@ -9,6 +9,30 @@ namespace BrainPlatform.Desktop.Tests.Projects;
 public sealed class HttpResearchProjectClientTests
 {
     [Fact]
+    public async Task ListProjectsDeserializesImportedRecordingCount()
+    {
+        using var http = new HttpClient(new StubHandler(request =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("/api/projects", request.RequestUri!.AbsolutePath);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new[]
+                {
+                    new { project_id = "p-1", name = "Study A", description = "", created_at = "2026-12-29T00:00:00Z", updated_at = "2026-12-29T00:00:00Z", imported_recording_count = 3 },
+                }),
+            };
+        })) { BaseAddress = new Uri("http://localhost/") };
+
+        var client = new HttpResearchProjectClient(http);
+        var projects = await client.ListProjectsAsync(CancellationToken.None);
+
+        var project = Assert.Single(projects);
+        Assert.Equal("p-1", project.ProjectId);
+        Assert.Equal(3, project.ImportedRecordingCount);
+    }
+
+    [Fact]
     public async Task EditChannelSettingsPreservesSourceColumnAndRevision()
     {
         using var http = new HttpClient(new StubHandler(async (request, token) =>

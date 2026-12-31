@@ -2,7 +2,75 @@ namespace BrainPlatform.Desktop.Modules.Projects.ViewModels;
 
 public sealed partial class ProjectWorkspaceViewModel
 {
+    private readonly Dictionary<string, int> importedRecordingCounts = new(StringComparer.Ordinal);
+    private int projectCountRefreshRevision;
+
     public void RefreshRecordings() => RefreshRecordings(projectChanged: false);
+
+    public async Task RefreshProjectRecordingCountsAsync(CancellationToken cancellationToken = default)
+    {
+        var revision = ++projectCountRefreshRevision;
+        ApplyCurrentProjectCounts();
+        await RefreshImportedProjectCountsMapAsync(cancellationToken);
+        if (revision != projectCountRefreshRevision) return;
+        ApplyCurrentProjectCounts();
+    }
+
+    private async Task RefreshImportedProjectCountsMapAsync(CancellationToken cancellationToken)
+    {
+        if (backendClient is null) return;
+        try
+        {
+            var backendProjects = await backendClient.ListProjectsAsync(cancellationToken);
+            foreach (var item in backendProjects)
+                importedRecordingCounts[item.ProjectId] = Math.Max(0, item.ImportedRecordingCount);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { }
+    }
+
+    private void ApplyCurrentProjectCounts()
+    {
+        foreach (var project in Projects.ToArray())
+        {
+            var total = recordingCatalog.Read(project.RecordingsDirectory).Count
+                + importedRecordingCounts.GetValueOrDefault(project.Id);
+            UpdateProjectRecordingCount(project.Id, total);
+        }
+    }
+
+    private void SyncSelectedProjectRecordingCount(bool updateImportedCountFromRows)
+    {
+        if (SelectedProject is not { } project) return;
+        var localCount = Recordings.Count(row => row.SourceKind != "backend");
+        if (updateImportedCountFromRows)
+            importedRecordingCounts[project.Id] = Recordings.Count(row => row.SourceKind == "backend");
+        var total = updateImportedCountFromRows
+            ? Recordings.Count
+            : localCount + importedRecordingCounts.GetValueOrDefault(project.Id);
+        UpdateProjectRecordingCount(project.Id, total);
+    }
+
+    private void UpdateProjectRecordingCount(string projectId, int totalCount)
+    {
+        ReplaceProjectCount(Projects, projectId, totalCount);
+        ReplaceProjectCount(FilteredProjects, projectId, totalCount);
+        ReplaceProjectCount(PagedProjects, projectId, totalCount);
+        if (selectedProject is { } current && current.Id == projectId && current.RecordingCount != totalCount)
+        {
+            selectedProject = current with { RecordingCount = totalCount };
+            RaisePropertyChanged(nameof(SelectedProject));
+        }
+    }
+
+    private static void ReplaceProjectCount(IList<ResearchProject> list, string projectId, int totalCount)
+    {
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i].Id == projectId && list[i].RecordingCount != totalCount)
+                list[i] = list[i] with { RecordingCount = totalCount };
+        }
+    }
 
     private void RefreshRecordings(bool projectChanged)
     {
@@ -46,6 +114,7 @@ public sealed partial class ProjectWorkspaceViewModel
         }
         foreach (var removed in previous.Values)
             UpdateRecordingRow(removed, null);
+        SyncSelectedProjectRecordingCount(updateImportedCountFromRows: false);
     }
 
     private void UpdateRecordingRow(ProjectRecordingRow? row, ProjectRecordingRow? updated)

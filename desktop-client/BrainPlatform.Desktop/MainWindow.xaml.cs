@@ -290,6 +290,7 @@ public partial class MainWindow : Window, IDesktopNavigation
         if (DataContext is DesktopWorkspaceViewModel viewModel)
         {
             viewModel.Projects.RefreshRecordings();
+            _ = viewModel.Projects.RefreshProjectRecordingCountsAsync();
             _ = viewModel.Projects.RefreshImportedRecordingsAsync();
         }
         MainContentHost.Content = projectListView;

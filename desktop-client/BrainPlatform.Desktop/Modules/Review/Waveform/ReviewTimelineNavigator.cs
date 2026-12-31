@@ -255,7 +255,9 @@ public sealed class ReviewTimelineNavigator : FrameworkElement
         }
 
         hasDragged = true;
-        lastAcceptedPosition = GetPositionForThumbX(point.X - dragOffset);
+        var position = GetPositionForThumbX(point.X - dragOffset);
+        if (position == lastAcceptedPosition) return;
+        lastAcceptedPosition = position;
         InvalidateVisual();
         PreviewPositionChanged?.Invoke(this, lastAcceptedPosition);
     }
@@ -268,6 +270,7 @@ public sealed class ReviewTimelineNavigator : FrameworkElement
             return;
         }
 
+        ContinueDrag(e.GetPosition(this));
         EndDrag();
         ReleaseMouseCapture();
         // A real drag has already started the newest bounded loader. Clicking

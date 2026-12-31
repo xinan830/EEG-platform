@@ -32,8 +32,7 @@ internal static class ReviewSampleMarkerProjection
                 var value = samples[sampleIndex];
                 if (!double.IsFinite(value)) continue;
                 var sampleCounter = checked(segment.FirstSampleCounter + sampleIndex);
-                x.Add(frame.WindowStartSeconds +
-                    (sampleCounter - frame.WindowStartSampleCounter) / (double)frame.SamplingRateHz);
+                x.Add(frame.GetSampleTimeSeconds(sampleCounter));
                 values.Add(value);
             }
         }

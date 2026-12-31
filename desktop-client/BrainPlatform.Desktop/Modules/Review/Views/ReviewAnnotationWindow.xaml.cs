@@ -40,6 +40,15 @@ public partial class ReviewAnnotationWindow : Window
         AnnotateEditTab.IsChecked = true;
     }
 
+    private void OnAnnotateTabClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is RecordingReviewViewModel { IsEventEditorOpen: true } model)
+        {
+            model.CloseEventEditorCommand.Execute(null);
+        }
+        AnnotateEditPanel.ScrollToTop();
+    }
+
     private void SyncTabVisibility()
     {
         if (EventListPanel is null || AnnotateEditPanel is null) return;
@@ -96,6 +105,7 @@ public partial class ReviewAnnotationWindow : Window
         {
             model.IsEventEditorOpen = true;
             AnnotateEditTab.IsChecked = true;
+            AnnotateEditPanel.ScrollToTop();
         }
     }
 

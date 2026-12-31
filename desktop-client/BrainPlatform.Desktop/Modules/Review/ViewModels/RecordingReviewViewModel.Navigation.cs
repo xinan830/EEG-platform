@@ -11,6 +11,7 @@ public sealed partial class RecordingReviewViewModel
     private bool isTimelineDragging;
     private bool resumePlaybackAfterTimelineDrag;
     private double? pendingPreviewViewportStart;
+    private long viewportTargetRevision;
 
     public void BeginTimelineDrag()
     {
@@ -41,6 +42,7 @@ public sealed partial class RecordingReviewViewModel
 
     public Task SeekAsync(double positionSeconds)
     {
+        InvalidatePreviewTarget();
         SetPreviewPosition(positionSeconds);
         return session.LoadViewportAsync(ViewportStartSeconds, playback.PositionSeconds);
     }
@@ -51,15 +53,20 @@ public sealed partial class RecordingReviewViewModel
 
     public async Task NavigateFromTrackClickAsync(double positionSeconds)
     {
+        InvalidatePreviewTarget();
+        var revision = viewportTargetRevision;
         var targetPosition = Math.Clamp(positionSeconds, 0, DurationSeconds);
         var targetViewportStart = GetFollowViewportStart(targetPosition);
-        if (await session.NavigateFromTrackClickAsync(targetViewportStart, targetPosition))
+        if (await session.NavigateFromTrackClickAsync(targetViewportStart, targetPosition) &&
+            revision == viewportTargetRevision)
             SetPreviewPosition(targetPosition);
     }
 
     /// <summary>Cache hits apply immediately; cold targets use the bounded loader.</summary>
     public void PreviewSeek(double positionSeconds)
     {
+        if (isDisposing) return;
+        var revision = ++viewportTargetRevision;
         var targetViewportStart = GetFollowViewportStart(Math.Clamp(positionSeconds, 0, DurationSeconds));
         // Keep the chart viewport on the last complete frame while dragging.
         // Moving the axis before the replacement frame is ready exposes the
@@ -74,7 +81,7 @@ public sealed partial class RecordingReviewViewModel
             return;
         }
 
-        ScheduleViewportLoad(targetViewportStart);
+        ScheduleViewportLoad(targetViewportStart, playback.PositionSeconds, revision);
     }
 
     public void TogglePlayback()
@@ -130,7 +137,7 @@ public sealed partial class RecordingReviewViewModel
         if (isDisposing) return;
         if (!isTimelineDragging) DispatchCursor(playback.IsPlaying
             ? ReviewCursorDispatchEvent.PlaybackAdvanced : ReviewCursorDispatchEvent.Paused);
-        if (isDisposing) return;
+        if (isDisposing || pendingPreviewViewportStart is not null) return;
         if (!session.ContainsViewport(ViewportStartSeconds) &&
             !session.TryActivateCachedViewport(ViewportStartSeconds, playback.PositionSeconds))
             StartPlaybackLoad();
@@ -139,27 +146,34 @@ public sealed partial class RecordingReviewViewModel
 
     private void PublishCursorPosition()
     {
-        UpdateViewportStart(GetFollowViewportStart(PositionSeconds));
+        if (pendingPreviewViewportStart is null)
+            UpdateViewportStart(GetFollowViewportStart(PositionSeconds));
         RaisePropertyChanged(nameof(PositionSeconds));
         RaisePropertyChanged(nameof(PositionTimeText));
     }
 
-    private void ScheduleViewportLoad(double? requestedViewportStart = null)
+    private void InvalidatePreviewTarget()
     {
-        var targetViewportStart = requestedViewportStart ?? pendingPreviewViewportStart ?? ViewportStartSeconds;
+        viewportTargetRevision++;
+        pendingPreviewViewportStart = null;
+    }
+
+    private void ScheduleViewportLoad(double targetViewportStart, double targetPosition, long revision)
+    {
         viewportLoader.Schedule(async cancellationToken =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!session.TryActivateCachedViewport(targetViewportStart, playback.PositionSeconds))
-                await session.LoadViewportAsync(targetViewportStart, playback.PositionSeconds);
+            if (revision != viewportTargetRevision || pendingPreviewViewportStart is null) return;
+            if (!session.TryActivateCachedViewport(targetViewportStart, targetPosition))
+                await session.LoadViewportAsync(targetViewportStart, targetPosition);
 
-            if (!cancellationToken.IsCancellationRequested &&
+            if (!cancellationToken.IsCancellationRequested && revision == viewportTargetRevision &&
                 pendingPreviewViewportStart is { } pending &&
-                Math.Abs(pending - targetViewportStart) < 0.000_001 &&
-                session.ContainsViewport(targetViewportStart))
+                Math.Abs(pending - targetViewportStart) < 0.000_001)
             {
                 pendingPreviewViewportStart = null;
-                UpdateViewportStart(targetViewportStart);
+                if (session.ContainsViewport(targetViewportStart))
+                    UpdateViewportStart(targetViewportStart);
             }
         });
     }
@@ -247,7 +261,7 @@ public sealed partial class RecordingReviewViewModel
             if (viewportDurationUpdateTask is { IsCompleted: false }) viewportDurationUpdatePending = true;
             return;
         }
-        var duration = Math.Clamp(displaySettings.GetVisibleSeconds(displaySettings.ViewportWidthDips), 1d, DurationSeconds);
+        var duration = Math.Min(DurationSeconds, Math.Max(0.1d, displaySettings.GetVisibleSeconds(displaySettings.ViewportWidthDips)));
         if (Math.Abs(duration - VisibleDurationSeconds) >= 0.02)
             viewportDurationUpdateTask = UpdateVisibleDurationAsync(duration);
     }

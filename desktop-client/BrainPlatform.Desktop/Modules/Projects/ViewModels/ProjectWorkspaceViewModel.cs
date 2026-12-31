@@ -223,13 +223,15 @@ public sealed partial class ProjectWorkspaceViewModel : ObservableObject
     public async Task RefreshAsync()
     {
         var selectedId = SelectedProject?.Id;
+        await RefreshImportedProjectCountsMapAsync(CancellationToken.None);
         Projects.Clear();
         foreach (var project in (await store.LoadAsync(CancellationToken.None)).OrderByDescending(item => item.CreatedAtUtc))
         {
             Projects.Add(project with
             {
                 Status = ResearchProjectStatuses.Normalize(project.Status),
-                RecordingCount = recordingCatalog.Read(project.RecordingsDirectory).Count,
+                RecordingCount = recordingCatalog.Read(project.RecordingsDirectory).Count
+                    + importedRecordingCounts.GetValueOrDefault(project.Id),
             });
         }
 

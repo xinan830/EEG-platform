@@ -15,7 +15,6 @@ namespace BrainPlatform.Desktop.Modules.Review.Waveform;
 
 public sealed partial class RecordingReviewSciChartCanvas : UserControl
 {
-    private const int MaximumPointsPerTrace = 2_000;
     private readonly SciChartSurface surface = new();
     private readonly NumericAxis xAxis = new();
     private readonly RecordingTimeLabelProvider recordingTimeLabels = new();
@@ -41,7 +40,6 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
     private Window? owningWindow;
     private ScreenScaleContext screenScale = ScreenScaleContext.Nominal;
     private RecordingReviewFrame? renderedFrame;
-    private ReviewDisplayFrame? renderedDisplayFrame;
     private double renderedPlotHeight;
     private double renderedSensitivity;
     private double renderedMillimetersPerDip;
@@ -157,9 +155,6 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
         }
 
         Unsubscribe();
-        displayFrameLoad?.Cancel();
-        displayFrameLoad?.Dispose();
-        displayFrameLoad = null;
     }
 
     private void OnWindowDisplayContextChanged(object? sender, EventArgs eventArgs) => UpdateScreenScale();
@@ -239,27 +234,11 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
             eventMarkers.Update(viewModel);
             UpdatePreprocessingOnViewportChanged(viewModel);
             RefreshSampleMarkers(renderedFrame, viewModel);
-            // Playback moves the axis every render tick. Do not cancel and
-            // restart an optional display-level read for each tick; the
-            // bounded source frame remains the authoritative smooth path.
-            if (viewModel?.IsPlaying != true)
-                StartDisplayFrameLoad(viewModel);
         }
         else if (e.PropertyName == nameof(RecordingReviewViewModel.IsPlaying))
         {
             if (sender is not RecordingReviewViewModel viewModel) return;
             RefreshPreprocessingVisuals(viewModel);
-            if (viewModel.IsPlaying)
-            {
-                CancelDisplayFrameLoad();
-                renderedDisplayFrame = null;
-                renderedFrame = null;
-                ApplyFrame(viewModel.CurrentFrame, viewModel);
-            }
-            else
-            {
-                StartDisplayFrameLoad(viewModel);
-            }
         }
     }
 
@@ -267,19 +246,12 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
     {
         UpdateTimePresentation(viewModel);
         var hasSameFrameData = HasSameFrameData(renderedFrame, frame);
-        if (!hasSameFrameData)
-        {
-            renderedDisplayFrame = null;
-            CancelDisplayFrameLoad();
-        }
         if (frame is null)
         {
             emptyMessage.Text = viewModel?.StatusText ?? "等待加载回溯数据";
             emptyMessage.Visibility = Visibility.Visible;
             ClearSeries();
             renderedFrame = null;
-            renderedDisplayFrame = null;
-            CancelDisplayFrameLoad();
             eventMarkers.Clear();
             ClearPreprocessingVisuals();
             playbackCursor.Visibility = Visibility.Collapsed;
@@ -292,8 +264,11 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
         xAxis.InvalidateElement();
         yAxis.VisibleRange = new DoubleRange(0, Math.Max(1, names.Length));
         SyncLabelPlotArea();
-        emptyMessage.Text = viewModel?.StatusText ?? "已加载";
-        emptyMessage.Visibility = viewModel?.IsLoading == true || frame.Segments.Count == 0
+        var changingRate = viewModel is not null && viewModel.SelectedDisplaySamplingRateHz != frame.SamplingRateHz;
+        emptyMessage.Text = changingRate && viewModel?.IsLoading == true
+            ? $"正在准备 {viewModel.SelectedDisplaySamplingRateHz} Hz 显示波形…"
+            : viewModel?.StatusText ?? "已加载";
+        emptyMessage.Visibility = viewModel?.IsLoading == true || frame.Segments.Count == 0 || changingRate
             ? Visibility.Visible
             : Visibility.Collapsed;
 
@@ -317,11 +292,6 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
         UpdatePlaybackCursor(viewModel);
         eventMarkers.Rebuild(viewModel);
         RefreshPreprocessingVisuals(viewModel);
-        if (renderedDisplayFrame is { } display &&
-            HasSameFrameData(displayAttemptFrame, frame) &&
-            Math.Abs(display.WindowStartSeconds - (viewModel?.ViewportStartSeconds ?? double.NaN)) < 0.000_001)
-            RenderDisplayFrame(display, viewModel!);
-        StartDisplayFrameLoad(viewModel);
     }
 
     private static bool HasSameFrameData(RecordingReviewFrame? left, RecordingReviewFrame? right) =>
@@ -330,6 +300,7 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
         left.Revision == right.Revision &&
         left.SamplingRateHz == right.SamplingRateHz &&
         left.WindowStartSampleCounter == right.WindowStartSampleCounter &&
+        left.UsesRecordingRelativeSampleCounters == right.UsesRecordingRelativeSampleCounters &&
         left.WindowStartSeconds == right.WindowStartSeconds &&
         left.WindowEndSeconds == right.WindowEndSeconds &&
         string.Equals(left.SourceRevision, right.SourceRevision, StringComparison.Ordinal) &&
@@ -407,7 +378,7 @@ public sealed partial class RecordingReviewSciChartCanvas : UserControl
             plotHeight,
             sensitivity,
             screenScale.MillimetersPerDipY);
-        var points = ReviewWaveformTraceProjection.Build(frame, traceIndex, baseline, displayScale, MaximumPointsPerTrace);
+        var points = ReviewWaveformTraceProjection.Build(frame, traceIndex, baseline, displayScale);
 
         using (series.Data.SuspendUpdates())
         {

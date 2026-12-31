@@ -12,7 +12,8 @@ public sealed record BackendResearchProject(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("description")] string Description,
     [property: JsonPropertyName("created_at")] string CreatedAt,
-    [property: JsonPropertyName("updated_at")] string UpdatedAt);
+    [property: JsonPropertyName("updated_at")] string UpdatedAt,
+    [property: JsonPropertyName("imported_recording_count")] int ImportedRecordingCount = 0);
 
 public sealed record CreateSubjectRequest(
     [property: JsonPropertyName("local_code")] string? LocalCode,

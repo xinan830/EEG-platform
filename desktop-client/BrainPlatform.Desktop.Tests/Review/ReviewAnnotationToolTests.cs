@@ -92,6 +92,7 @@ public sealed partial class RecordingReviewViewModelTests
                 PumpAnnotationUi();
                 Assert.True(model.IsEventEditorOpen);
                 Assert.True(Find<RadioButton>(panel, "AnnotateEditTab").IsChecked);
+                Assert.Equal(Visibility.Collapsed, grid.Visibility);
                 Assert.Equal(Visibility.Visible, Find<Border>(panel, "EventEditor").Visibility);
                 Assert.Equal(1, model.EditEventStartSeconds);
                 Assert.Equal("00:00:01.000", Find<TextBox>(panel, "EditTimeBox").Text);
@@ -101,6 +102,7 @@ public sealed partial class RecordingReviewViewModelTests
                 PumpAnnotationUi();
                 Assert.False(model.IsEventEditorOpen);
                 Assert.False(model.IsEventPlacementActive);
+                Assert.Equal(Visibility.Visible, grid.Visibility);
                 Assert.Equal(Visibility.Collapsed, Find<Border>(panel, "EventEditor").Visibility);
 
                 var imported = manual with { Id = "imported", Source = EventSource.ImportedAnnotation };
@@ -236,6 +238,50 @@ public sealed partial class RecordingReviewViewModelTests
                 PumpAnnotationUi();
                 Assert.False(tool.IsOpen);
                 Assert.False(panel.IsVisible);
+            }
+            finally { tool.IsOpen = false; owner.Close(); }
+        });
+    }
+
+    [Fact]
+    public async Task AnnotationGridMouseWheelBubblesToOuterScrollViewerWhenInnerCannotScroll()
+    {
+        await using var model = AnnotationModel();
+        WpfTestApplication.Run(() =>
+        {
+            for (var i = 0; i < 15; i++)
+            {
+                model.EnabledEventDefinitions.Add(new EventDefinition($"def-{i}", $"E{i}", $"事件 {i}", "", "#2563EB",
+                    true, null, ShortcutScope.Review, EventDefinitionSource.User, 1,
+                    DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+            }
+            model.SyncEventGridTiles();
+
+            var tool = new ReviewAnnotationTool { DataContext = model };
+            var owner = ShowAnnotationTool(tool);
+            try
+            {
+                tool.IsOpen = true;
+                PumpAnnotationUi();
+                var panel = Assert.Single(owner.OwnedWindows.OfType<ReviewAnnotationWindow>());
+                panel.Height = 440;
+                Find<RadioButton>(panel, "AnnotateEditTab").IsChecked = true;
+                PumpAnnotationUi();
+
+                var outer = Find<ScrollViewer>(panel, "AnnotateEditPanel");
+                var grid = Find<BrainPlatform.Desktop.Modules.Events.Views.EventAnnotationGridControl>(panel, "EventGrid");
+                var inner = Find<ScrollViewer>(grid, "TileScrollViewer");
+                Assert.True(outer.ScrollableHeight > 0);
+                Assert.Equal(0, inner.ScrollableHeight);
+
+                var before = outer.VerticalOffset;
+                inner.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120)
+                {
+                    RoutedEvent = UIElement.PreviewMouseWheelEvent,
+                    Source = inner,
+                });
+                PumpAnnotationUi();
+                Assert.True(outer.VerticalOffset > before);
             }
             finally { tool.IsOpen = false; owner.Close(); }
         });

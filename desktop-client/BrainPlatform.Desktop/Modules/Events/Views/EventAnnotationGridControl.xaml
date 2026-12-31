@@ -51,7 +51,9 @@
         </Border>
 
         <!-- 3-Column Icon Tile Grid -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="TileScrollViewer" Grid.Row="1" Background="Transparent"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      PreviewMouseWheel="OnTileScrollViewerPreviewMouseWheel">
             <ItemsControl ItemsSource="{Binding Tiles, ElementName=Root}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>

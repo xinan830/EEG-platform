@@ -16,7 +16,8 @@ public sealed class SessionToolbarController : ObservableObject
         string scope,
         IReadOnlyList<SessionToolItem> allTools,
         IReadOnlyList<SessionToolbarPreset> presets,
-        SessionToolbarProfileStore? store = null)
+        SessionToolbarProfileStore? store = null,
+        IReadOnlyDictionary<string, string>? pinnedIdMigrations = null)
     {
         Scope = scope;
         AllTools = allTools;
@@ -28,7 +29,7 @@ public sealed class SessionToolbarController : ObservableObject
             .Select(g => new SessionToolCategoryGroup(g.Key, g.ToArray()))
             .ToArray();
 
-        LoadInitialProfile();
+        LoadInitialProfile(pinnedIdMigrations);
         UpdateSearch(string.Empty);
     }
 
@@ -182,7 +183,7 @@ public sealed class SessionToolbarController : ObservableObject
         return menu;
     }
 
-    private void LoadInitialProfile()
+    private void LoadInitialProfile(IReadOnlyDictionary<string, string>? pinnedIdMigrations)
     {
         var saved = store.Load(Scope);
         if (saved is null)
@@ -191,8 +192,27 @@ public sealed class SessionToolbarController : ObservableObject
             isToolbarVisible = true;
             return;
         }
-        ApplyPinnedOrder(saved.PinnedIds);
+        var ids = saved.PinnedIds;
+        var migrated = false;
+        if (pinnedIdMigrations is { Count: > 0 })
+        {
+            ids = new List<string>(saved.PinnedIds.Count);
+            foreach (var id in saved.PinnedIds)
+            {
+                if (pinnedIdMigrations.TryGetValue(id, out var replacement))
+                {
+                    ids.Add(replacement);
+                    migrated = true;
+                }
+                else
+                {
+                    ids.Add(id);
+                }
+            }
+        }
+        ApplyPinnedOrder(ids);
         isToolbarVisible = saved.IsToolbarVisible;
+        if (migrated) SaveProfile();
     }
 
     private void ApplyPinnedOrder(IEnumerable<string> ids)

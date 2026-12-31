@@ -77,7 +77,7 @@ public sealed class RecordingReviewSessionTests
         Assert.Equal(originalNames.Length, session.CurrentFrame.OutputChannelNames.Count);
         Assert.NotEqual(originalIdentity, session.CurrentFrame.DisplaySourceIdentity);
         Assert.True(session.CurrentFrame.HasTemporaryMontage);
-        Assert.Null(await session.TryBuildDisplayFrameAsync(session.CurrentFrame, 0, 10, 1000, CancellationToken.None));
+        Assert.Null(await session.BuildWaveformOverviewAsync(session.CurrentFrame, null, CancellationToken.None));
 
         await session.SetTemporaryMontageProfileAsync(null);
 

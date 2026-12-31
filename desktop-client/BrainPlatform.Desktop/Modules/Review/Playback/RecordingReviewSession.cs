@@ -15,13 +15,19 @@ public sealed record RecordingReviewFrame(
     string SourceRevision,
     IReadOnlyList<string>? OutputChannelColors = null,
     string? DisplaySourceIdentity = null,
-    bool HasTemporaryMontage = false, IReadOnlyList<string>? WaveformLabels = null);
+    bool HasTemporaryMontage = false, IReadOnlyList<string>? WaveformLabels = null,
+    bool UsesRecordingRelativeSampleCounters = false)
+{
+    internal double GetSampleTimeSeconds(long sampleCounter) => UsesRecordingRelativeSampleCounters
+        ? sampleCounter / (double)SamplingRateHz
+        : WindowStartSeconds + (sampleCounter - WindowStartSampleCounter) / (double)SamplingRateHz;
+}
 
 /// <summary>
 /// Owns bounded review-window loading. A frame is a cache block; the viewport
 /// moves continuously inside that block and therefore does not imply a reload.
 /// </summary>
-public sealed class RecordingReviewSession : IAsyncDisposable
+public sealed partial class RecordingReviewSession : IAsyncDisposable
 {
     // Keep first paint quick at high sampling rates; the next bounded block is
     // loaded ahead of the visible range instead of making one giant request.
@@ -31,10 +37,6 @@ public sealed class RecordingReviewSession : IAsyncDisposable
     private readonly WorkspaceMontageSelection<MontageProfile> montageSelection;
     private readonly RecordingReviewWindowCache cache = new();
     private readonly ReviewSourceLoader sourceLoader;
-    private readonly ReviewDisplayLevelProvider displayLevelProvider = new();
-    private readonly ReviewDisplayLevelPublisher displayLevelPublisher = new(
-        new ReviewDisplayLevelChunkCache(), new ReviewDisplayLevelIndex());
-    private readonly SemaphoreSlim displayLevelBuildGate = new(1, 1);
     private readonly IReviewPerformanceSink performanceSink;
     private readonly CancellationTokenSource lifetime = new();
     private CancellationTokenSource? currentLoad;
@@ -83,60 +85,6 @@ public sealed class RecordingReviewSession : IAsyncDisposable
     public MontageProfile? TemporaryMontageProfile => temporaryMontageProfile;
     public ReviewPreparationState PreparationState { get; private set; } = ReviewPreparationState.Idle;
 
-    /// <summary>
-    /// Reads an optional completed display level for the chart. A miss is
-    /// intentionally represented by null so the existing bounded frame path
-    /// remains the authoritative fallback.
-    /// </summary>
-    internal async Task<ReviewDisplayFrame?> TryBuildDisplayFrameAsync(
-        RecordingReviewFrame referenceFrame,
-        double viewportStartSeconds,
-        double visibleDurationSeconds,
-        int plotWidthPixels,
-        CancellationToken cancellationToken)
-    {
-        // Temporary projections stay in this session's bounded memory cache.
-        if (referenceFrame.HasTemporaryMontage) return null;
-        var display = await displayLevelProvider.TryReadAsync(referenceFrame, viewportStartSeconds,
-            visibleDurationSeconds, plotWidthPixels, cancellationToken);
-        if (display is not null || string.IsNullOrWhiteSpace(referenceFrame.DisplaySourceIdentity))
-            return display;
-
-        await displayLevelBuildGate.WaitAsync(cancellationToken);
-        try
-        {
-            display = await displayLevelProvider.TryReadAsync(referenceFrame, viewportStartSeconds,
-                visibleDurationSeconds, plotWidthPixels, cancellationToken);
-            if (display is not null) return display;
-
-            var level = ReviewDisplayLevelSelector.Select(
-                visibleDurationSeconds, referenceFrame.SamplingRateHz, plotWidthPixels,
-                referenceFrame.OutputChannelNames.Count, referenceFrame.DisplaySourceIdentity);
-            var sampleCount = checked((int)Math.Ceiling(
-                (referenceFrame.WindowEndSeconds - referenceFrame.WindowStartSeconds) * referenceFrame.SamplingRateHz));
-            if (sampleCount <= 0) return null;
-
-            async IAsyncEnumerable<ReviewDisplayLevelSourceChunk> Source()
-            {
-                yield return new ReviewDisplayLevelSourceChunk(
-                    referenceFrame.DisplaySourceIdentity,
-                    checked((int)Math.Max(0, referenceFrame.WindowStartSampleCounter / Math.Max(1, sampleCount))),
-                    referenceFrame.WindowStartSampleCounter,
-                    sampleCount,
-                    referenceFrame.Segments);
-                await Task.Yield();
-            }
-
-            await displayLevelPublisher.PublishAllChannelsFromSourceAsync(level, Source(), cancellationToken);
-            return await displayLevelProvider.TryReadAsync(referenceFrame, viewportStartSeconds,
-                visibleDurationSeconds, plotWidthPixels, cancellationToken);
-        }
-        finally
-        {
-            displayLevelBuildGate.Release();
-        }
-    }
-
     public Task InitializeAsync() => LoadViewportAsync(0, 0);
 
     // Preserves the old public contract where the seek value denoted a page start.
@@ -156,7 +104,8 @@ public sealed class RecordingReviewSession : IAsyncDisposable
         var targetPosition = Math.Clamp(positionSeconds, 0, DurationSeconds);
         var targetViewportStart = ClampViewportStart(viewportStartSeconds);
         if (cache.TryGetFrame(targetViewportStart, Math.Min(DurationSeconds, targetViewportStart + VisibleDurationSeconds),
-                filterSettings, SelectedViewingMontage, temporaryMontageProfile, out var cached, out var filterUnavailable))
+                filterSettings, SelectedViewingMontage, temporaryMontageProfile, DisplaySamplingRateHz,
+                out var cached, out var filterUnavailable))
         {
             SupersedePendingLoad();
             PositionSeconds = targetPosition;
@@ -244,7 +193,8 @@ public sealed class RecordingReviewSession : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(visibleDurationSeconds));
 
         VisibleDurationSeconds = Math.Min(visibleDurationSeconds, reader.DurationSeconds);
-        return LoadViewportAsync(ViewportStartSeconds, positionSeconds ?? PositionSeconds);
+        var position = positionSeconds ?? PositionSeconds;
+        return LoadViewportAsync(position - VisibleDurationSeconds * 0.5, position);
     }
 
     public Task RefreshMontageSelectionAsync(double? positionSeconds = null)
@@ -301,7 +251,7 @@ public sealed class RecordingReviewSession : IAsyncDisposable
     private bool TryActivateCachedViewport()
     {
         if (!cache.TryGetFrame(ViewportStartSeconds, ViewportEndSeconds, filterSettings, SelectedViewingMontage, temporaryMontageProfile,
-                out var cached, out var filterUnavailable))
+                DisplaySamplingRateHz, out var cached, out var filterUnavailable))
         {
             return false;
         }
@@ -333,7 +283,7 @@ public sealed class RecordingReviewSession : IAsyncDisposable
 
         var nextViewport = ClampViewportStart(frame.WindowEndSeconds - VisibleDurationSeconds * 0.1);
         if (cache.TryGetFrame(nextViewport, Math.Min(DurationSeconds, nextViewport + VisibleDurationSeconds),
-                filterSettings, SelectedViewingMontage, temporaryMontageProfile, out _, out _))
+                filterSettings, SelectedViewingMontage, temporaryMontageProfile, DisplaySamplingRateHz, out _, out _))
             return;
 
         try
@@ -360,7 +310,6 @@ public sealed class RecordingReviewSession : IAsyncDisposable
         montageSelection.SelectionChanged -= OnMontageSelectionChanged;
         lifetime.Dispose();
         await sourceLoader.DisposeAsync();
-        displayLevelBuildGate.Dispose();
     }
 
     private async Task LoadCacheBlockAsync(double cacheStartSeconds)
@@ -441,33 +390,33 @@ public sealed class RecordingReviewSession : IAsyncDisposable
         var settings = filterSettings;
         var selection = montageSelection.Capture();
         var montage = temporaryProfile ?? selection.Projection ?? selection.SelectedMontage;
-        var sourceResult = await sourceLoader.LoadAsync(cacheStartSeconds, cacheEndSeconds, settings, token, progress);
+        var displayRate = DisplaySamplingRateHz;
+        var (sourceResult, projected) = await LoadProjectedSourceAsync(
+            cacheStartSeconds, cacheEndSeconds, displayRate, montage, settings, token, progress);
         var displayWindow = sourceResult.Window;
-
-        var projected = SynchronizationContext.Current is null
-            ? MontageDisplayProjector.Project(displayWindow, reader.Manifest, montage)
-            : await Task.Run(() => MontageDisplayProjector.Project(displayWindow, reader.Manifest, montage), token);
+        var isResampled = displayRate != reader.Manifest.SamplingRateHz;
         var outputNames = projected.FirstOrDefault()?.Channels.Select(channel => channel.Label).ToArray()
             ?? montage?.DerivedChannels.OrderBy(channel => channel.DisplayOrder).Select(channel => channel.Name).ToArray()
             ?? catalog.RawSignalView.ChannelLabels.ToArray();
         return new FrameBuildResult(new RecordingReviewFrame(reader.Manifest.SessionId, 0,
-            reader.Manifest.SamplingRateHz, projected.FirstOrDefault()?.FirstSampleCounter ?? 0,
-            displayWindow.ActualStartSeconds, displayWindow.ActualEndSeconds,
+            displayRate, projected.FirstOrDefault()?.FirstSampleCounter ?? 0,
+            isResampled ? cacheStartSeconds : displayWindow.ActualStartSeconds,
+            isResampled ? cacheEndSeconds : displayWindow.ActualEndSeconds,
             montage?.Name ?? (selection.RawWaveformCaptions != null ? "原始导联 · 共同参考" : "原始设备通道"), projected, outputNames,
             reader.Metadata.Revision,
             MontageOutputAppearance.ResolveColors(montage, outputNames),
-            ReviewDisplaySourceIdentity.AddTemporaryProfile(sourceResult.FilterUnavailable || sourceResult.FilterContract is null
-                ? ReviewDisplaySourceIdentity.CreateRaw(reader.Manifest, montage)
-                : ReviewDisplaySourceIdentity.CreateFiltered(reader.Manifest, montage,
-                    settings, sourceResult.FilterContract), temporaryProfile), temporaryProfile is not null,
-            MontageDisplayProjector.WaveformLabels(reader.Manifest, montage, selection.RawWaveformCaptions)),
+            ReviewDisplaySourceIdentity.AddTemporaryProfile(GetDisplaySourceIdentity(montage, settings, sourceResult),
+                temporaryProfile), temporaryProfile is not null,
+            MontageDisplayProjector.WaveformLabels(reader.Manifest, montage, selection.RawWaveformCaptions), isResampled),
             sourceResult.FilterUnavailable, sourceResult.Source);
     }
 
     private static string DescribeFrame(RecordingReviewFrame frame, bool filterUnavailable) =>
         frame.Segments.Count == 0 ? "当前时间范围没有可显示的数据。"
-        : filterUnavailable ? "滤波服务不可用，当前显示原始数据。"
-        : frame.Segments.Count > 1 ? "记录存在采样缺口，已保留空白。"
+        : filterUnavailable ? "显示滤波服务不可用，当前波形未应用该滤波。"
+        : frame.Segments.Zip(frame.Segments.Skip(1)).Any(pair =>
+            pair.Second.FirstSampleCounter > pair.First.FirstSampleCounter + pair.First.SampleCount)
+            ? "记录存在采样缺口，已保留空白。"
         : "已加载";
 
     private Action<ReviewPreparationState> CreatePreparationProgress(long requestRevision, CancellationToken token)

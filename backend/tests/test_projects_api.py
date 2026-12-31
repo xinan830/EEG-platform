@@ -80,3 +80,35 @@ def test_project_migration_is_repeatable(tmp_path: Path):
     assert migrate_database(database) == migrate_database(database)
     assert get_schema_version(database) >= 6
     assert service.get(existing.project_id) == existing
+
+
+def test_list_projects_reports_active_imported_recording_count(tmp_path: Path):
+    from app.models.recording import RecordingSummary
+
+    client, edf_id = _client(tmp_path)
+    recordings = app.state.recording_service
+    bdf_id = recordings.create_recording("second.bdf", ".bdf", b"bdf-source").id
+    wpf_id = recordings._catalog.register_wpf_source(RecordingSummary(
+        id="wpf-rec-1", original_name="wpf-rec", stored_name="wpf:local",
+        extension=".wpf", created_at="2026-12-30T00:00:00Z", sfreq=250.0,
+        duration_s=10.0, channels=("F3",), source_sha256="a" * 64,
+        file_size_bytes=128, raw_channel_labels=("F3",), canonical_channel_labels=("F3",),
+        channel_types=("eeg",), channel_units=("V",), import_version="wpf-raw-v1",
+    ))
+
+    first_id = client.post("/api/projects", json={"name": "Study A"}).json()["project_id"]
+    second_id = client.post("/api/projects", json={"name": "Study B"}).json()["project_id"]
+
+    active_edf = client.post(f"/api/projects/{first_id}/sessions", json={"recording_id": edf_id, "label": "edf"}).json()
+    client.post(f"/api/projects/{first_id}/sessions", json={"recording_id": bdf_id, "label": "bdf"})
+    client.post(f"/api/projects/{first_id}/sessions", json={"recording_id": wpf_id, "label": "wpf"})
+    client.post(f"/api/projects/{second_id}/sessions", json={"recording_id": edf_id, "label": "edf-b"})
+
+    by_id = {item["project_id"]: item["imported_recording_count"] for item in client.get("/api/projects").json()}
+    assert by_id == {first_id: 2, second_id: 1}
+    assert client.get(f"/api/projects/{first_id}").json()["imported_recording_count"] == 2
+
+    assert client.post(f"/api/projects/{first_id}/sessions/{active_edf['session_id']}/trash").status_code == 200
+    by_id_after = {item["project_id"]: item["imported_recording_count"] for item in client.get("/api/projects").json()}
+    assert by_id_after == {first_id: 1, second_id: 1}
+    assert client.get(f"/api/projects/{first_id}").json()["imported_recording_count"] == 1

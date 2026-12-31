@@ -1,8 +1,7 @@
 namespace BrainPlatform.Desktop.Modules.Review.Waveform;
 
 /// <summary>
-/// The immutable geometry contract for a future disposable display-level cache.
-/// It does not read samples or alter the current SciChart projection.
+/// The immutable geometry and source identity of a cached waveform overview.
 /// </summary>
 public sealed record ReviewDisplayLevel(
     string SourceFingerprint,

@@ -29,7 +29,7 @@ public sealed class ReviewDisplayLevelProviderTests
                 ["F3"], "fixture-source", ["#123456"], "raw-source");
             var provider = new ReviewDisplayLevelProvider(new ReviewDisplayLevelReader(index, cache));
 
-            var display = await provider.TryReadAsync(frame, 10, 1, 800, CancellationToken.None);
+            var display = await provider.TryReadAsync(frame, level, 0, 4, 10, CancellationToken.None);
 
             Assert.NotNull(display);
             Assert.Equal([10d, 10.25d, 10.5d, 10.75d], display!.Traces[0].XSeconds);
@@ -54,7 +54,8 @@ public sealed class ReviewDisplayLevelProviderTests
             var provider = new ReviewDisplayLevelProvider(new ReviewDisplayLevelReader(
                 new ReviewDisplayLevelIndex(root), new ReviewDisplayLevelChunkCache(root)));
 
-            var display = await provider.TryReadAsync(frame, 0, 1, 800, CancellationToken.None);
+            var level = ReviewDisplayLevelSelector.Select(1, 4, 800, 1, "raw-source");
+            var display = await provider.TryReadAsync(frame, level, 0, 4, 0, CancellationToken.None);
 
             Assert.Null(display);
         }

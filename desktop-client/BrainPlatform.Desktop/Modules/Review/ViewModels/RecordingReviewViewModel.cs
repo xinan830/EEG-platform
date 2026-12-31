@@ -212,12 +212,11 @@ public sealed partial class RecordingReviewViewModel : ObservableObject, IAsyncD
 
     public RecordingReviewFrame? CurrentFrame => session.CurrentFrame;
 
-    internal Task<ReviewDisplayFrame?> TryBuildDisplayFrameAsync(
+    internal Task<ReviewDisplayFrame?> BuildWaveformOverviewAsync(
         RecordingReviewFrame frame,
-        int plotWidthPixels,
+        IProgress<double>? progress,
         CancellationToken cancellationToken) =>
-        session.TryBuildDisplayFrameAsync(frame, ViewportStartSeconds,
-            VisibleDurationSeconds, plotWidthPixels, cancellationToken);
+        session.BuildWaveformOverviewAsync(frame, progress, cancellationToken);
 
     public double PositionSeconds => playback.PositionSeconds;
 

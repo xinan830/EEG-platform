@@ -3,7 +3,7 @@ using System.Threading.Channels;
 namespace BrainPlatform.Desktop.Tests.Review;
 
 /// <summary>Separates navigation timing from completion, deliberately ignoring cancellation.</summary>
-internal sealed class ControlledReviewReader(bool completeImmediately = false) : IRecordingAccessSession, IDisposable
+internal sealed class ControlledReviewReader(bool completeImmediately = false, int samplingRateHz = 20) : IRecordingAccessSession, IDisposable
 {
     private readonly Channel<PendingRead> pending = Channel.CreateUnbounded<PendingRead>();
     private readonly List<PendingRead> reads = [];
@@ -13,7 +13,7 @@ internal sealed class ControlledReviewReader(bool completeImmediately = false) :
 
     public LocalRawRecordingManifest Manifest { get; } = new(
         Guid.NewGuid(), "sample_major_float64_v1_with_receive_utc_ticks_and_per_channel_units",
-        "V", "fixture", "fixture", 20, 2, DateTimeOffset.UnixEpoch,
+        "V", "fixture", "fixture", samplingRateHz, 2, DateTimeOffset.UnixEpoch,
         [new AcquisitionChannel(0, 3, "F3", AcquisitionChannelKind.Reference, "V"),
          new AcquisitionChannel(1, 99, "Counter", AcquisitionChannelKind.SampleCounter, "count")],
         new AcquisitionProjectContext("fixture", "fixture", "fixture", "C:\\fixture", "{}"),

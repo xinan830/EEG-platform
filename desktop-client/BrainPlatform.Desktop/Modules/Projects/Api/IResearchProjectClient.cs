@@ -35,6 +35,8 @@ public interface IResearchProjectClient
     Task<System.Text.Json.JsonElement> ConvertContinuousAsync(string source, string destination, string unit, string layout, CancellationToken token)
         => throw new NotSupportedException("当前项目服务不支持 MAT 导入。");
     Task<BackendResearchProject> EnsureProjectAsync(string projectId, string name, string description, CancellationToken cancellationToken);
+    Task<IReadOnlyList<BackendResearchProject>> ListProjectsAsync(CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<BackendResearchProject>>([]);
     Task<IReadOnlyList<BackendResearchSubject>> ListSubjectsAsync(string projectId, CancellationToken cancellationToken);
     Task<BackendResearchSubject> CreateSubjectAsync(string projectId, string localCode, CancellationToken cancellationToken);
     Task<SubjectResolutionResponse> ResolveSubjectAsync(string projectId, CreateSubjectRequest request, CancellationToken cancellationToken);

@@ -58,6 +58,11 @@ internal sealed class LatestThrottledTask : IDisposable
                 {
                     action = latest;
                     latest = null;
+                    if (action is null && ReferenceEquals(lifetime, owner))
+                    {
+                        lifetime = null;
+                        workerRunning = false;
+                    }
                 }
                 if (action is null) return;
 
@@ -75,10 +80,6 @@ internal sealed class LatestThrottledTask : IDisposable
                 }
 
                 await Task.Delay(minimumInterval, token);
-                lock (gate)
-                {
-                    if (latest is null) return;
-                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)

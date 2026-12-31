@@ -357,7 +357,8 @@ internal sealed class ReviewSourceLoader : IAsyncDisposable
         var rate = reader.Manifest.SamplingRateHz;
         var first = reader.FirstSampleCounter;
         var startSample = checked(first + (long)Math.Floor(startSeconds * rate));
-        var endSample = checked(first + (long)Math.Ceiling(endSeconds * rate));
+        var endSample = Math.Min(checked(reader.LastSampleCounter + 1),
+            checked(first + (long)Math.Ceiling(endSeconds * rate)));
         var result = await reader.ReadSamplesAsync(
             new RecordingSampleRange(startSample, endSample), null, token);
         return result.Window;
