@@ -61,7 +61,7 @@ public partial class ImportChannelsDialog : Window
     private void UpdateSummary()
     {
         var eegCount = signals.Count(row => row.Role == "eeg" && row.TryValidateElectrode(out _));
-        var auxCount = signals.Count(row => row.Role is "ecg" or "emg" or "dedicated_eog" or "auxiliary");
+        var auxCount = signals.Count(row => row.Role is "ecg" or "emg" or "dedicated_eog" or "auxiliary" or "stim");
         var pendingCount = signals.Length - eegCount - auxCount;
         var hiddenCount = signals.Count(row => !row.ShowInReview);
         Status.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));

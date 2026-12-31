@@ -589,17 +589,18 @@
                                                             <ContextMenu Style="{StaticResource ModernContextMenuStyle}">
                                                                 <MenuItem Style="{StaticResource ModernMenuItemStyle}" Header="编辑记录信息" Click="OnRenameRecordingClick">
                                                                     <MenuItem.Icon>
-                                                                        <Path Data="M 11,2 L 14,5 M 2,14 L 1,17 L 4,16 L 14.5,5.5 A 2.12,2.12 0 0 0 11.5,2.5 L 2,14 Z"
-                                                                              Width="13.5" Height="13.5" Stretch="Uniform" Stroke="{StaticResource BlueBrandPrimaryBrush}" StrokeThickness="1.5"
-                                                                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                                                        <Viewbox Width="14" Height="14"><Canvas Width="24" Height="24"><Path Data="M 16.5,4.5 A 2.1,2.1 0 0 1 19.5,7.5 L 8.5,18.5 L 4.5,19.5 L 5.5,15.5 Z M 14,7 L 17,10" Stroke="{StaticResource BlueBrandPrimaryBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" /></Canvas></Viewbox>
+                                                                    </MenuItem.Icon>
+                                                                </MenuItem>
+                                                                <MenuItem Style="{StaticResource ModernMenuItemStyle}" Header="通道与参考" Click="OnEditRecordingChannelsClick" Tag="ChannelSettings">
+                                                                    <MenuItem.Icon>
+                                                                        <Viewbox Width="14" Height="14"><Canvas Width="24" Height="24"><Path Data="M 4,7 H 8.5 M 12.5,7 H 20 M 10.5,5.2 A 1.8,1.8 0 1 0 10.5,8.8 A 1.8,1.8 0 1 0 10.5,5.2 M 4,12 H 13.5 M 17.5,12 H 20 M 15.5,10.2 A 1.8,1.8 0 1 0 15.5,13.8 A 1.8,1.8 0 1 0 15.5,10.2 M 4,17 H 6.5 M 10.5,17 H 20 M 8.5,15.2 A 1.8,1.8 0 1 0 8.5,18.8 A 1.8,1.8 0 1 0 8.5,15.2" Stroke="{StaticResource BlueBrandPrimaryBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" /></Canvas></Viewbox>
                                                                     </MenuItem.Icon>
                                                                 </MenuItem>
                                                                 <Separator Style="{StaticResource ModernMenuSeparatorStyle}" />
                                                                 <MenuItem Style="{StaticResource ModernDangerMenuItemStyle}" Header="删除数据记录" Click="OnDeleteRecordingClick">
                                                                     <MenuItem.Icon>
-                                                                        <Path Data="M 2,5 H 16 M 6,5 V 3 A 1,1 0 0 1 7,2 H 11 A 1,1 0 0 1 12,3 V 5 M 14,5 V 15 A 2,2 0 0 1 12,17 H 6 A 2,2 0 0 1 4,15 V 5 M 7,9 V 13 M 11,9 V 13"
-                                                                              Width="13.5" Height="13.5" Stretch="Uniform" Stroke="#EF4444" StrokeThickness="1.5"
-                                                                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                                                        <Viewbox Width="14" Height="14"><Canvas Width="24" Height="24"><Path Data="M 4,7 H 20 M 9,7 V 5 A 1,1 0 0 1 10,4 H 14 A 1,1 0 0 1 15,5 V 7 M 18,7 V 18.5 A 1.5,1.5 0 0 1 16.5,20 H 7.5 A 1.5,1.5 0 0 1 6,18.5 V 7 M 10,11 V 16 M 14,11 V 16" Stroke="#DC2626" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" /></Canvas></Viewbox>
                                                                     </MenuItem.Icon>
                                                                 </MenuItem>
                                                             </ContextMenu>

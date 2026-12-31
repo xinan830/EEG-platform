@@ -145,7 +145,7 @@
         <Setter Property="BorderBrush" Value="#E2E8F0" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="5" />
-        <Setter Property="MinWidth" Value="148" />
+        <Setter Property="MinWidth" Value="154" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Grid.IsSharedSizeScope" Value="True" />
         <Setter Property="HasDropShadow" Value="False" />
@@ -156,11 +156,11 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="10"
+                            CornerRadius="9"
                             Margin="8,4,8,10"
                             Padding="{TemplateBinding Padding}">
                         <Border.Effect>
-                            <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Color="#0F172A" Opacity="0.12" />
+                            <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Color="#0F172A" Opacity="0.11" />
                         </Border.Effect>
                         <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
                     </Border>
@@ -174,19 +174,20 @@
         <Setter Property="FontSize" Value="12.5" />
         <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="Foreground" Value="#334155" />
-        <Setter Property="Height" Value="34" />
+        <Setter Property="Height" Value="32" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
-                    <Border x:Name="ItemBorder" Background="Transparent" CornerRadius="7" Padding="10,0,12,0" Margin="0,1" SnapsToDevicePixels="True">
+                    <Border x:Name="ItemBorder" Background="Transparent" CornerRadius="6" Padding="9,0,12,0" Margin="0,1" SnapsToDevicePixels="True">
                         <Grid VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="16" SharedSizeGroup="MenuItemIconGroup" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="8" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <ContentPresenter x:Name="IconPresenter" ContentSource="Icon" Margin="0,0,9,0" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                            <TextBlock Grid.Column="1" Text="{TemplateBinding Header}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}" VerticalAlignment="Center" />
+                            <ContentPresenter x:Name="IconPresenter" Grid.Column="0" ContentSource="Icon" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{TemplateBinding Header}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}" VerticalAlignment="Center" />
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -209,19 +210,20 @@
         <Setter Property="FontSize" Value="12.5" />
         <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="Foreground" Value="#DC2626" />
-        <Setter Property="Height" Value="34" />
+        <Setter Property="Height" Value="32" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
-                    <Border x:Name="ItemBorder" Background="Transparent" CornerRadius="7" Padding="10,0,12,0" Margin="0,1" SnapsToDevicePixels="True">
+                    <Border x:Name="ItemBorder" Background="Transparent" CornerRadius="6" Padding="9,0,12,0" Margin="0,1" SnapsToDevicePixels="True">
                         <Grid VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="16" SharedSizeGroup="MenuItemIconGroup" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="8" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <ContentPresenter x:Name="IconPresenter" ContentSource="Icon" Margin="0,0,9,0" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                            <TextBlock Grid.Column="1" Text="{TemplateBinding Header}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}" VerticalAlignment="Center" />
+                            <ContentPresenter x:Name="IconPresenter" Grid.Column="0" ContentSource="Icon" Margin="0" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{TemplateBinding Header}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}" VerticalAlignment="Center" />
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -244,11 +246,10 @@
         <Setter Property="Height" Value="1" />
         <Setter Property="Margin" Value="6,4" />
         <Setter Property="Background" Value="#E2E8F0" />
-        <Setter Property="Opacity" Value="0.75" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Separator">
-                    <Border Background="{TemplateBinding Background}" Opacity="{TemplateBinding Opacity}" Height="1" Margin="{TemplateBinding Margin}" SnapsToDevicePixels="True" />
+                    <Border Background="{TemplateBinding Background}" Height="1" Margin="{TemplateBinding Margin}" SnapsToDevicePixels="True" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

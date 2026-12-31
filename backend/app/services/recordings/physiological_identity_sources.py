@@ -7,6 +7,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from app.scientific.contracts.signal_input_identity import (
+    is_trigger_channel,
     parse_signal_label,
     standard_eeg_sites,
 )
@@ -40,6 +41,8 @@ def _is_standard_eeg_label(label: str) -> bool:
 
 
 def _edf_label_role(label: str, native_type: str) -> str:
+    if is_trigger_channel(label, native_type):
+        return "stim"
     cleaned = str(label).strip()
     prefix, _, name = cleaned.partition(" ")
     if native_type == "eeg" and prefix.upper() in {"EOG", "ECG", "EMG"} and name.strip():
@@ -71,7 +74,7 @@ def edf_auxiliary_type(label: str, native_type: str) -> str:
 def edf_import_channel_role(label: str, native_type: str, unit: str) -> str:
     """Resolve the default import role without treating the reader's EEG placeholder as evidence."""
     role = _edf_label_role(label, native_type)
-    if role != "auxiliary" and unit not in VOLTAGE_UNITS:
+    if role not in {"auxiliary", "stim"} and unit not in VOLTAGE_UNITS:
         return "unconfirmed" if unit.strip().casefold() in {"", "unknown", "n/a"} else "auxiliary"
     return role
 
@@ -95,7 +98,7 @@ def validated_import_identities_v2(
         identity = parse_physiological_identity(
             raw_identity, channel_name=labels[column], allow_legacy_eog=True
         )
-        if identity.primary_type != "unconfirmed" and (column >= len(units) or units[column] not in VOLTAGE_UNITS):
+        if identity.primary_type not in {"unconfirmed", "stim"} and (column >= len(units) or units[column] not in VOLTAGE_UNITS):
             raise ValueError("CHANNEL_IDENTITY_INVALID: 非电压通道不能设为已确认生理身份")
         seen.add(column)
         normalized.append({"SourceColumn": column, "identity": identity})
@@ -198,6 +201,9 @@ def resolve_edf_roles(
 
     resolved: list[ResolvedChannelRole] = []
     for col, (label, unit, (base_id, base_src)) in enumerate(zip(raw_labels, raw_units, base_identities, strict=True)):
+        if is_trigger_channel(label, raw_types[col]):
+            resolved.append(ResolvedChannelRole(f"column:{col}", col, label, unit, PhysiologicalIdentity("stim"), "recorded_metadata"))
+            continue
         override_ident = overrides_by_col.get(col)
         if override_ident is not None:
             resolved.append(ResolvedChannelRole(f"column:{col}", col, label, unit, override_ident, "user_confirmed"))

@@ -26,8 +26,11 @@ class ImportChannelsRequest(BaseModel):
 
 class ImportChannelSuggestion(BaseModel):
     label: str
-    role: Literal["eeg", "ecg", "eog", "dedicated_eog", "emg", "auxiliary", "unconfirmed"]
+    role: Literal["eeg", "ecg", "eog", "dedicated_eog", "emg", "stim", "auxiliary", "unconfirmed"]
     electrode: str | None
+    positive_electrode: str | None
+    negative_electrode: str | None
+    mapping_label: str | None
     raw_montage_label: str
     shared_reference_montage_label: str | None
     is_bipolar: bool
@@ -42,7 +45,7 @@ def inspect_import_channels(payload: ImportChannelsRequest) -> list[ImportChanne
         parsed = parse_signal_label(channel.label, native_type=role, unit=channel.unit)
         bipolar = role == "eeg" and parsed.structure == "bipolar"
         electrode = parsed.positive_electrode if role == "eeg" else None
-        original_montage_label = parsed.raw_montage_label if role == "eeg" else "原始信号"
+        original_montage_label = parsed.raw_montage_label if role in {"eeg", "stim"} else "原始信号"
         shared_reference_label = None
         if bipolar:
             original_montage_label = f"{electrode}-{parsed.negative_electrode}"
@@ -54,7 +57,9 @@ def inspect_import_channels(payload: ImportChannelsRequest) -> list[ImportChanne
             if parsed.reference_hint in {None, "REF"}:
                 shared_reference_label = f"{electrode}-REF"
         suggestions.append(ImportChannelSuggestion(
-            label=channel.label, role=role, electrode=electrode,
+            label=channel.label, role=role, electrode=None if bipolar else electrode, mapping_label=electrode,
+            positive_electrode=parsed.positive_electrode if role == "eeg" else None,
+            negative_electrode=parsed.negative_electrode if bipolar else None,
             raw_montage_label=original_montage_label, shared_reference_montage_label=shared_reference_label,
             is_bipolar=bipolar, show_in_review=role == "eeg",
         ))
@@ -78,12 +83,16 @@ def get_channel_settings(recording_id: str, request: Request):
                zip(recording.raw_channel_labels, recording.channel_units, strict=True)]
     suggestions = inspect_import_channels(ImportChannelsRequest(channels=headers))
     electrodes = {x["NativeChannelIndex"]: x["ElectrodeLabel"] for x in snapshot.get("Channels", [])}
+    conversion = snapshot.get("ConversionProvenance", {})
+    device = conversion.get("source_columns", []) if conversion.get("source_format") == "wpf_raw" else []
     rows = []
     for i, suggestion in enumerate(suggestions):
-        role, name, visible = suggestion.role, suggestion.electrode, suggestion.show_in_review
+        if device and str(device[i]["kind"]).casefold() in {"2", "bipolar"}:
+            suggestion = suggestion.model_copy(update={"is_bipolar": True, "shared_reference_montage_label": None})
+        role, name, visible = suggestion.role, suggestion.mapping_label, suggestion.show_in_review
         if "ImportReview" in snapshot:
             review = snapshot["ImportReview"][i]
-            if role != "auxiliary":
+            if role not in {"auxiliary", "stim"}:
                 role = snapshot["PhysiologicalIdentities"][i]["Identity"]
             name = electrodes.get(i, review["DisplayName"])
             visible = review["ShowInReview"]

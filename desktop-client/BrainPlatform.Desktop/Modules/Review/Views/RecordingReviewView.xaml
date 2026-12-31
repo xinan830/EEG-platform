@@ -246,9 +246,6 @@
                                           ItemsSource="{Binding ImportedInputs}" SelectedItem="{Binding ImportedSelection, Mode=OneWay}"/>
                                 </Grid>
                             </controls:EegParameterField>
-                            <Button x:Name="EditRecordingChannels" Content="通道与参考" Visibility="Collapsed"
-                                    Style="{StaticResource ReviewToolbarActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom"
-                                    ToolTip="修改通道身份、显示和共同参考" />
                             <Button Content="临时波形导联" Click="OnOnlineMontageClick" Style="{StaticResource ReviewToolbarActionButtonStyle}" Margin="0,0,6,0" VerticalAlignment="Bottom"
                                     analysis:ReviewToolbarButton.IsActive="{Binding IsTemporaryWaveformMontageActive}" analysis:ReviewToolbarButton.ActiveTone="Amber"
                                     ToolTip="选择或编辑仅用于波形显示的配置" />

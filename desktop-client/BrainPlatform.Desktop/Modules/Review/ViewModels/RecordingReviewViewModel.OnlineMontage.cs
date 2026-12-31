@@ -9,7 +9,7 @@ public sealed partial class RecordingReviewViewModel
     public bool UsesOriginalInput => reviewReader.Manifest.PayloadFormat == "edf-bdf" &&
         montageSelection.AvailableMontages.Count == 0 && catalog.AcquisitionMontageStatus == AcquisitionMontageStatus.MissingSnapshot;
     public string RawInputLabel => "原始导联";
-    public string RawReferenceHint => "当前录音缺少共同参考依据。若采集记录证实使用同一参考，请在「通道与参考」中确认。";
+    public string RawReferenceHint => "当前录音缺少共同参考依据。若采集记录证实使用同一参考，请在项目录音的「更多选项 → 通道与参考」中确认并重新打开回溯。";
 
     public IReadOnlyList<HistoricalMontageDescriptor> ImportedInputs =>
         analysisRecording?.MontageCatalogue?.Where(m => m.Available && m.Id.StartsWith("input-", StringComparison.Ordinal)).ToArray() ?? [];

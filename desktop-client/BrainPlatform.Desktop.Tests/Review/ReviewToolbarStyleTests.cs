@@ -67,14 +67,14 @@ public sealed class ReviewToolbarStyleTests(WpfApplicationFixture fixture)
 
         Assert.Contains("ReviewToolbarStyles.xaml", text, StringComparison.Ordinal);
         Assert.DoesNotContain("ReviewToolbarButton.IconData", text, StringComparison.Ordinal);
-        Assert.Contains(doc.Descendants(), e => (string?)e.Attribute(xName) == "EditRecordingChannels");
+        Assert.DoesNotContain(doc.Descendants(), e => (string?)e.Attribute(xName) == "EditRecordingChannels");
         Assert.Contains(doc.Descendants(), e => (string?)e.Attribute(xName) == "ComparisonMenuButton");
         Assert.Contains(doc.Descendants(), e => (string?)e.Attribute(xName) == "LayoutPresetButton");
         Assert.True(File.ReadAllLines(path).Length <= 553);
     }
 
     [Fact]
-    public void Project_detail_row_menu_styles_load_and_omit_channel_settings_item()
+    public void Project_detail_row_menu_styles_render_unclipped_icons_and_include_channel_settings()
     {
         fixture.Run(() =>
         {
@@ -87,6 +87,16 @@ public sealed class ReviewToolbarStyleTests(WpfApplicationFixture fixture)
             Assert.IsType<Style>(styles["ModernMenuItemStyle"]);
             Assert.IsType<Style>(styles["ModernDangerMenuItemStyle"]);
             Assert.IsType<Style>(styles["ModernMenuSeparatorStyle"]);
+
+            var item = new MenuItem
+            {
+                Header = "编辑记录信息",
+                Style = (Style)styles["ModernMenuItemStyle"],
+                Icon = new Viewbox { Width = 14, Height = 14 },
+            };
+            item.ApplyTemplate();
+            var iconPresenter = Assert.IsType<ContentPresenter>(item.Template.FindName("IconPresenter", item));
+            Assert.Equal(new Thickness(0), iconPresenter.Margin);
         });
 
         var viewPath = System.IO.Path.GetFullPath(System.IO.Path.Combine(
@@ -94,8 +104,26 @@ public sealed class ReviewToolbarStyleTests(WpfApplicationFixture fixture)
             "BrainPlatform.Desktop", "Modules", "Projects", "Views", "ProjectDetailView.xaml"));
         var viewText = File.ReadAllText(viewPath);
         Assert.Contains("Header=\"编辑记录信息\"", viewText, StringComparison.Ordinal);
+        Assert.Contains("Header=\"通道与参考\"", viewText, StringComparison.Ordinal);
+        Assert.Contains("Tag=\"ChannelSettings\"", viewText, StringComparison.Ordinal);
         Assert.Contains("Header=\"删除数据记录\"", viewText, StringComparison.Ordinal);
-        Assert.DoesNotContain("Header=\"通道与参考\"", viewText, StringComparison.Ordinal);
-        Assert.DoesNotContain("Tag=\"ChannelSettings\"", viewText, StringComparison.Ordinal);
+        Assert.True(File.ReadAllLines(viewPath).Length <= 700);
+    }
+
+    [Fact]
+    public void Review_view_instantiates_and_resolves_all_static_resources()
+    {
+        fixture.Run(() =>
+        {
+            var styles = new ResourceDictionary
+            {
+                Source = new Uri("/BrainPlatform.Desktop;component/Modules/Review/Views/ReviewToolbarStyles.xaml", UriKind.RelativeOrAbsolute),
+            };
+            Assert.IsType<Style>(styles["ReviewRawMontageHintStyle"]);
+
+            var view = new RecordingReviewView();
+            Assert.NotNull(view.ComparisonMenuButton);
+            Assert.NotNull(view.LayoutPresetButton);
+        });
     }
 }

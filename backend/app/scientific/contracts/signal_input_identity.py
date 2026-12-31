@@ -152,6 +152,11 @@ def _strip_modality_prefix(label: str) -> str:
     return _MODALITY_PREFIX_RE.sub("", label.strip(), count=1).strip()
 
 
+def is_trigger_channel(label: str, native_type: str = "") -> bool:
+    return native_type.casefold() == "stim" or bool(re.fullmatch(
+        r"(?:STIM|STI|TRIG|TRIGGER|STATUS|MARKER|EVENT)(?:[ _-]*\d+)?", label.strip(), re.IGNORECASE))
+
+
 def _classify_auxiliary(cleaned: str, native_type: str) -> str | None:
     prefix, _, rest = cleaned.partition(" ")
     if prefix.upper() in {"EOG", "ECG", "EKG", "EMG"} and rest.strip():
@@ -187,6 +192,8 @@ def parse_signal_label(
     """
     original = str(raw_label).strip()
     native_folded = str(native_type or "").strip().casefold()
+    if is_trigger_channel(original, native_folded):
+        return ParsedSignalIdentity(original, "auxiliary", None, None, None, None, "stim", "事件信号")
     if not _is_voltage_unit(unit):
         return ParsedSignalIdentity(original, "auxiliary", None, None, None, None, "unconfirmed", "原始信号")
 

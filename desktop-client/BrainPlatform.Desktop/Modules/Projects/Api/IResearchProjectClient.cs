@@ -8,7 +8,10 @@ public sealed record ImportChannelSuggestion(string Label, string Role, string? 
     [property: JsonPropertyName("raw_montage_label")] string RawMontageLabel,
     [property: JsonPropertyName("is_bipolar")] bool IsBipolar,
     [property: JsonPropertyName("show_in_review")] bool ShowInReview,
-    [property: JsonPropertyName("shared_reference_montage_label")] string? SharedReferenceMontageLabel = null);
+    [property: JsonPropertyName("shared_reference_montage_label")] string? SharedReferenceMontageLabel = null,
+    [property: JsonPropertyName("mapping_label")] string? MappingLabel = null,
+    [property: JsonPropertyName("positive_electrode")] string? PositiveElectrode = null,
+    [property: JsonPropertyName("negative_electrode")] string? NegativeElectrode = null);
 
 public sealed record SavedChannel(ImportChannelSuggestion Suggestion, string Unit, string Role, string? Name, bool Visible);
 public sealed record RecordingSettings(int Revision,
@@ -28,7 +31,7 @@ public interface IResearchProjectClient
         => throw new NotSupportedException("当前项目服务无法识别导入通道。");
     Task<IReadOnlyList<FileAnnotation>> ReadFileAnnotationsAsync(string id, CancellationToken token)
         => throw new NotSupportedException("当前项目服务无法读取文件标注。");
-    Task ConvertVepiSetAsync(string source, string destination, string unit, CancellationToken token)
+    Task<System.Text.Json.JsonElement> ConvertContinuousAsync(string source, string destination, string unit, string layout, CancellationToken token)
         => throw new NotSupportedException("当前项目服务不支持 MAT 导入。");
     Task<BackendResearchProject> EnsureProjectAsync(string projectId, string name, string description, CancellationToken cancellationToken);
     Task<IReadOnlyList<BackendResearchSubject>> ListSubjectsAsync(string projectId, CancellationToken cancellationToken);

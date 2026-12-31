@@ -10,6 +10,7 @@ from starlette.background import BackgroundTask
 from starlette.requests import ClientDisconnect
 
 from app.core.api_contract import error_response
+from app.services.recordings.continuous_mat import convert_continuous_safe
 from app.services.recordings.vepiset_mat import (
     VepisetImportError,
     append_mat_chunk,
@@ -21,8 +22,10 @@ logger = logging.getLogger("brain_platform.api.vepiset_import")
 router = APIRouter()
 
 
+@router.post("/continuous/convert")
 @router.post("/vepiset/convert")
-async def prepare_mat(request: Request, unit: Literal["V", "mV", "uV"]):
+async def prepare_mat(request: Request, unit: Literal["V", "mV", "uV"],
+                      layout: Literal["vepiset_mat", "continuous_mat", "eeglab_set"] = "vepiset_mat"):
     request_id = getattr(request.state, "request_id", None)
     export, source = create_temp_export()
     cancelled = threading.Event()
@@ -50,9 +53,9 @@ async def prepare_mat(request: Request, unit: Literal["V", "mV", "uV"]):
             export.cleanup()
             return error_response(request, 499, "VEPISET_MAT_CANCELLED", "客户端已断开，MAT 转换已取消。")
         watcher = asyncio.create_task(_watch_disconnect())
-        worker = asyncio.create_task(
-            asyncio.to_thread(convert_vepiset_safe, source, export.output_path, unit, _check_cancelled)
-        )
+        args = (source, export.output_path, unit, _check_cancelled)
+        worker = asyncio.create_task(asyncio.to_thread(convert_vepiset_safe, *args) if layout == "vepiset_mat"
+                                     else asyncio.to_thread(convert_continuous_safe, *args, layout))
         try:
             provenance = await asyncio.shield(worker)
         except asyncio.CancelledError:

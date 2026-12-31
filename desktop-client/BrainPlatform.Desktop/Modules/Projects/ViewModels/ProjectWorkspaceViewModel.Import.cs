@@ -11,9 +11,9 @@ public sealed partial class ProjectWorkspaceViewModel
         (backendClient ?? throw new InvalidOperationException("项目导入服务尚未连接后端。"))
             .InspectImportChannelsAsync(channels, cancellationToken);
 
-    public Task ConvertVepiSetAsync(string source, string destination, string unit, CancellationToken token) =>
+    public Task<JsonElement> ConvertContinuousAsync(string source, string destination, string unit, string layout, CancellationToken token) =>
         (backendClient ?? throw new InvalidOperationException("项目导入服务尚未连接后端。"))
-            .ConvertVepiSetAsync(source, destination, unit, token);
+            .ConvertContinuousAsync(source, destination, unit, layout, token);
 
     public async Task RefreshImportedRecordingsAsync(CancellationToken cancellationToken = default)
     {

@@ -138,8 +138,12 @@ def _evaluate_columns_and_reference(
         evidence = replace(evidence, can_confirm_shared_reference=False)
 
     columns_dto: list[dict[str, Any]] = []
+    device = conversion_provenance.get("source_columns", []) if (
+        conversion_provenance and conversion_provenance.get("source_format") == "wpf_raw"
+    ) else []
     for i in range(len(raw_labels)):
         parsed = parsed_columns[i]
+        source = device[i] if device else None
         role = role_by_col.get(i)
         pres = presentation.get(i, {})
         rev_row = review_rows[i] if i < len(review_rows) and isinstance(review_rows[i], dict) else {}
@@ -149,10 +153,15 @@ def _evaluate_columns_and_reference(
             "source_column": i,
             "native_channel_index": native_by_col.get(i, i),
             "stream_index": streams[i],
+            "acquisition_native_channel_index": source["native"] if source else None,
+            "acquisition_stream_index": source["stream"] if source else None,
+            "acquisition_label": source["label"] if source else None,
+            "acquisition_kind": source["kind"] if source else None,
             "raw_label": raw_labels[i],
-            "electrode_label": display_labels[i],
-            "positive_electrode": parsed.positive_electrode,
-            "negative_electrode": parsed.negative_electrode,
+            "display_label": rev_row.get("DisplayName") or display_labels[i],
+            "electrode_label": parsed.positive_electrode if i in eeg_indices and parsed.structure == "unipolar" else None,
+            "positive_electrode": parsed.positive_electrode if i in eeg_indices else None,
+            "negative_electrode": parsed.negative_electrode if i in eeg_indices else None,
             "signal_structure": parsed.structure,
             "reference_hint": parsed.reference_hint,
             "reference_token_raw": parsed.reference_token_raw,

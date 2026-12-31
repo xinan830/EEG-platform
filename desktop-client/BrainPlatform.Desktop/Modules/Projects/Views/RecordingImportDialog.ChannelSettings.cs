@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using BrainPlatform.Desktop.Modules.Projects.Api;
 
@@ -8,11 +9,27 @@ public sealed partial class RecordingImportDialog
 {
     private bool useImportChannelSettings;
     private bool declareSharedReference;
+    private readonly JsonElement? conversion;
+
+    private string? BuildImportChannelSettings()
+    {
+        if (!useImportChannelSettings && !conversion.HasValue) return null;
+        return JsonSerializer.Serialize(new
+        {
+            ConversionProvenance = conversion,
+            DeclareSharedReference = declareSharedReference,
+            ImportSignalRows = calibrationRows.Where(row => row.IsSignal).Select(row => new
+            {
+                RawLabel = row.Channel, DisplayName = row.ScientificLabel,
+                row.ScientificLabel, Role = row.ImportRole, row.ShowInReview
+            })
+        });
+    }
 
     private void ShowMatSource()
     {
-        FormatBadgeText.Text = "MAT → BDF+";
-        HeaderStartTimeText.Text = "MAT 提供相对时间，未记录采集日期。";
+        FormatBadgeText.Text = conversion?.GetProperty("source_format").GetString() == "eeglab_set" ? "SET → BDF+" : "MAT → BDF+";
+        HeaderStartTimeText.Text = "按文件相对时间导入，未使用采集日期。";
     }
 
     private async Task LoadChannelSettingsAsync()
@@ -40,7 +57,8 @@ public sealed partial class RecordingImportDialog
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception exception) when (!cancellation.IsCancellationRequested)
         {
-            SetStatus($"通道识别预览失败：{exception.Message}。导入时将由后端读取文件头。", ErrorTextBrush, ErrorBgBrush, ErrorBorderBrush);
+            var instruction = conversion.HasValue ? "请重新打开文件核对通道。" : "导入时将由后端读取文件头。";
+            SetStatus($"通道识别预览失败：{exception.Message}。{instruction}", ErrorTextBrush, ErrorBgBrush, ErrorBorderBrush);
         }
         finally
         {

@@ -251,4 +251,22 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style x:Key="ReviewRawMontageHintStyle" TargetType="TextBlock">
+        <Setter Property="Text" Value="{Binding RawInputLabel}" />
+        <Setter Property="ToolTip" Value="{Binding RawReferenceHint}" />
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding HasCompatibleViewingMontages}" Value="False">
+                <Setter Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding UsesOriginalInput}" Value="False">
+                <Setter Property="Text" Value="无兼容导联" />
+                <Setter Property="ToolTip" Value="{Binding MontageSelectionHint}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding HasImportedInputs}" Value="True">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
 </ResourceDictionary>

@@ -34,10 +34,10 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
     public async Task<IReadOnlyList<FileAnnotation>> ReadFileAnnotationsAsync(string id, CancellationToken token) =>
         await SendAsync<List<FileAnnotation>>(HttpMethod.Get, $"api/recordings/{Escape(id)}/file-annotations", null, token);
 
-    public async Task ConvertVepiSetAsync(string source, string destination, string unit, CancellationToken token)
+    public async Task<JsonElement> ConvertContinuousAsync(string source, string destination, string unit, string layout, CancellationToken token)
     {
         await using var input = File.OpenRead(source);
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"api/recordings/vepiset/convert?unit={Escape(unit)}")
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"api/recordings/continuous/convert?unit={Escape(unit)}&layout={Escape(layout)}")
         {
             Content = new StreamContent(input)
         };
@@ -45,6 +45,7 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
         if (!response.IsSuccessStatusCode) throw await CreateExceptionAsync(response, token);
         await using var output = File.Create(destination);
         await response.Content.CopyToAsync(output, token);
+        return JsonSerializer.Deserialize<JsonElement>(response.Headers.GetValues("X-Conversion-Provenance").Single());
     }
 
     public Task<BackendResearchProject> EnsureProjectAsync(string projectId, string name, string description, CancellationToken cancellationToken) =>

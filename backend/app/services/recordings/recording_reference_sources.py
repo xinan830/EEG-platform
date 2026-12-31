@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from app.scientific.contracts.preprocessing import BadChannelSpec
+from app.scientific.contracts.signal_input_identity import is_trigger_channel
 from app.services.recordings.bad_channel_reader import (
     BadChannelExcludingSampleReader,
     apply_bad_channel_policy_to_montage_view,
@@ -23,7 +24,7 @@ def voltage_source_indexes(raw, path) -> list[int]:
             raise ValueError("ARTIFACT_REFERENCE_INVALID: 原始辅助通道名称或顺序无法唯一验证")
         indexes = [
             i for i in range(source.signals_in_file)
-            if source.getPhysicalDimension(i).strip() in voltage_units
+            if source.getPhysicalDimension(i).strip() in voltage_units and not is_trigger_channel(labels[i])
         ]
         rates = source.getSampleFrequencies()
         if any(not np.isclose(rates[i], raw.info["sfreq"], rtol=0, atol=1e-12) for i in indexes):

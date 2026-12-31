@@ -161,6 +161,29 @@ def test_rbp_topomap_preserves_channel_quality_and_excludes_unavailable_values()
     assert field.points[1].reason == "missing_samples"
 
 
+def test_rbp_custom_topomap_distinguishes_missing_spectrum_from_uncovered_frequency():
+    channels = ["Fz", "Cz", "Pz"]
+    payload = _dynamic_window_payload(channels, absolute=True)
+    result = payload["result"]
+    result["evidence"]["extensions"]["channel_quality"] = {
+        "by_channel": {channel: {"status": "clean"} for channel in channels},
+    }
+    service = TopomapService(None, None, SimpleNamespace(get=lambda *_args, **_kwargs: payload))
+    field_ids = ["rbp.absolute.custom_1_40"]
+
+    with pytest.raises(ResultProjectionUnavailable) as missing:
+        service.build_dynamic_window("window-1", field_ids=field_ids)
+    assert missing.value.code == "RBP_PROJECTION_SOURCE_MISSING"
+
+    result["axes"] = {"frequency_hz": [1.0, 30.0]}
+    result["axis_units"] = {"frequency_hz": "Hz"}
+    result["arrays"]["spectral_psd"] = [[1e-12, 1e-12] for _ in channels]
+    result["array_units"]["spectral_psd"] = "V^2/Hz"
+    with pytest.raises(ResultProjectionUnavailable) as uncovered:
+        service.build_dynamic_window("window-1", field_ids=field_ids)
+    assert uncovered.value.code == "RBP_FREQUENCY_RANGE_UNAVAILABLE"
+
+
 def test_dynamic_window_topomap_selects_absolute_power_without_changing_window():
     channels = ["Fz", "Cz", "Pz"]
     payload = _dynamic_window_payload(channels, absolute=True)
@@ -534,8 +557,12 @@ def test_topomap_route_requires_explicit_field_ids_and_rejects_old_query_contrac
         assert old_contract.status_code == 422
 
 
-def test_topomap_unavailable_without_bounds_for_dynamic_and_summary():
+def test_topomap_unavailable_without_bounds_for_run_dynamic_and_summary():
     service = _service([], [])
+    service.result_service.window_preview = lambda *_args, **_kwargs: {
+        "status": "insufficient_data", "window": {"start_sample": 0, "end_sample": 0},
+    }
+    run = service.build_rbp_window("run", cursor_s=0, field_ids=["rbp.absolute.custom_1_40"])
     service.dynamic_window_service = SimpleNamespace(get=lambda *_args, **_kwargs: {
         "identity": {"algorithm_id": "rbp", "recording_id": "recording-1"},
         "state": "insufficient_data", "plan": {"start_s": 0, "end_s": 0},
@@ -544,7 +571,8 @@ def test_topomap_unavailable_without_bounds_for_dynamic_and_summary():
     service.run_queue.get("run").config["algorithm_id"] = "psd"
     service.result_service.psd_summary = lambda _run_id: {"status": "unavailable"}
     summary = service.build_run_summary("run", field_ids=["psd.band-mean-density.alpha"])
-    for result, code in ((dynamic, "TOPOMAP_WINDOW_UNAVAILABLE"), (summary, "TOPOMAP_SUMMARY_UNAVAILABLE")):
+    for result, code in ((run, "TOPOMAP_WINDOW_UNAVAILABLE"), (dynamic, "TOPOMAP_WINDOW_UNAVAILABLE"),
+                         (summary, "TOPOMAP_SUMMARY_UNAVAILABLE")):
         assert result.status == "unavailable" and result.fields == []
         assert result.window_start_s is None and result.window_end_s is None
         assert result.failure["code"] == code

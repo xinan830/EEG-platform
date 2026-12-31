@@ -1,7 +1,7 @@
 <Window x:Class="BrainPlatform.Desktop.Modules.Projects.Views.MatUnitDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="导入 vEpiSet 连续脑电" Width="480" SizeToContent="Height" ResizeMode="NoResize"
+        Title="导入连续脑电" Width="480" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent">
     <Window.Resources>
@@ -21,7 +21,7 @@
                 <StackPanel>
                     <Border HorizontalAlignment="Left" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1"
                             CornerRadius="4" Padding="7,2" Margin="0,0,0,8">
-                        <TextBlock Text="vEpiSet MAT" FontSize="11" FontWeight="SemiBold" Foreground="#2563EB"/>
+                        <TextBlock Text="MAT / SET" FontSize="11" FontWeight="SemiBold" Foreground="#2563EB"/>
                     </Border>
                     <TextBlock Text="选择原始幅值单位" FontSize="17" FontWeight="SemiBold" Foreground="#0F172A"/>
                 </StackPanel>
@@ -47,8 +47,13 @@
 
             <!-- Body -->
             <StackPanel Margin="24,10,24,22">
-                <TextBlock TextWrapping="Wrap" FontSize="12.5" LineHeight="19" Foreground="#64748B" Margin="0,0,0,18"
-                           Text="支持 29 通道、500 Hz 连续脑电（事件可选）。请选择文件实际幅值单位，转换后统一按 µV 导入。"/>
+                <ComboBox x:Name="FileLayout" SelectedValuePath="Tag" Margin="0,0,0,10" AutomationProperties.Name="数据格式">
+                    <ComboBoxItem Tag="continuous_mat" Content="连续 MAT · 文件内含通道标签和采样率"/>
+                    <ComboBoxItem Tag="vepiset_mat" Content="vEpiSet 专用 · 固定 29 通道、500 Hz"/>
+                    <ComboBoxItem x:Name="SetLayout" Tag="eeglab_set" Content="EEGLAB SET · 内嵌连续数据"/>
+                </ComboBox>
+                <TextBlock x:Name="LayoutHint" TextWrapping="Wrap" FontSize="12.5" LineHeight="19" Foreground="#64748B" Margin="0,0,0,18"
+                           Text="普通 MAT 需提供 data、labels 和采样率 fs，按通道 × 采样点排列。请核对单位。"/>
                 <ListBox x:Name="Units" SelectedValuePath="Tag" AutomationProperties.Name="MAT 原始幅值单位"
                          BorderThickness="0" Background="Transparent" Padding="0" FocusVisualStyle="{x:Null}"
                          MouseDoubleClick="OnUnitDoubleClick"

@@ -33,7 +33,7 @@ public sealed partial class RecordingImportDialog : Window
     private bool importCompleted;
     private List<RecordingImportChannelRow> calibrationRows = [];
 
-    public RecordingImportDialog(ProjectWorkspaceViewModel workspace, string filePath, bool fromMat = false)
+    public RecordingImportDialog(ProjectWorkspaceViewModel workspace, string filePath, JsonElement? conversion = null)
     {
         InitializeComponent();
         this.workspace = workspace;
@@ -49,7 +49,8 @@ public sealed partial class RecordingImportDialog : Window
             SidecarBadgeBorder.Visibility = Visibility.Visible;
 
         LoadHeaderPreview();
-        if (fromMat) ShowMatSource();
+        this.conversion = conversion;
+        if (conversion.HasValue) ShowMatSource();
         Loaded += OnDialogLoaded;
     }
 
@@ -115,7 +116,7 @@ public sealed partial class RecordingImportDialog : Window
 
         ImportButton.IsEnabled = false;
         await Task.WhenAll(SubjectPicker.InitializeAsync(workspace, new()), LoadChannelSettingsAsync());
-        if (IsVisible) ImportButton.IsEnabled = true;
+        if (IsVisible) ImportButton.IsEnabled = !conversion.HasValue || EditChannelsButton.IsEnabled;
     }
 
     private void OnCloseOrCancelClick(object sender, RoutedEventArgs e)
@@ -270,11 +271,7 @@ public sealed partial class RecordingImportDialog : Window
                 selected.SubjectId is null ? selected.Name : null,
                 selected.SubjectId is null ? selected.Sex : null,
                 selected.AgeAtRecordingYears,
-                rangeOverridesJson, useImportChannelSettings ? JsonSerializer.Serialize(new {
-                    DeclareSharedReference = declareSharedReference,
-                    ImportSignalRows = calibrationRows.Where(r => r.IsSignal).Select(r => new {
-                        RawLabel = r.Channel, DisplayName = r.ScientificLabel, r.ScientificLabel, Role = r.ImportRole, r.ShowInReview })
-                }) : null);
+                rangeOverridesJson, BuildImportChannelSettings());
 
             importCompleted = true;
             UploadProgressBar.Value = maxBytes;

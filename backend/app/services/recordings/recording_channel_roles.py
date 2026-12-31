@@ -220,6 +220,8 @@ def discover_artifact_references(recordings, recording) -> dict:
         for idx, name in enumerate(session.channel_names):
             resolved = role_by_name.get(name.casefold())
             ident = resolved.identity if resolved is not None else UNCONFIRMED_IDENTITY
+            if ident.primary_type == "stim":
+                continue
             channels.append({
                 "name": name,
                 "unit": "V",
@@ -252,7 +254,7 @@ def save_recording_identities(recordings, recording, update):
     for row in update.channels:
         key = row.name.strip().casefold()
         target = available.get(key)
-        if target is None or key in chosen:
+        if target is None or key in chosen or target.identity.primary_type == "stim":
             raise ValueError("CHANNEL_IDENTITY_INVALID: 通道不存在、非生理电压源或重复")
         if row.source_column is not None and row.source_column != target.source_column:
             raise ValueError(f"CHANNEL_IDENTITY_INVALID: 通道 {target.name} 的源列索引不匹配")

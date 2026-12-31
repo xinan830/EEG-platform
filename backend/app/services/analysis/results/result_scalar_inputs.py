@@ -81,20 +81,30 @@ def _rbp_interval(result, channels, quality, bounds, power_type):
     arrays = result.get("arrays") or {}
     units = result.get("array_units") or {}
     low, high = bounds
+    frequency_hz = (result.get("axes") or {}).get("frequency_hz")
+    if frequency_hz is None or arrays.get("spectral_psd") is None:
+        raise ResultProjectionUnavailable(
+            "RBP_PROJECTION_SOURCE_MISSING", "当前结果未保存自定义频段所需的频谱，请重新计算 RBP。",
+        )
     try:
-        axis = np.asarray((result.get("axes") or {}).get("frequency_hz"), dtype=float)
+        axis = np.asarray(frequency_hz, dtype=float)
         spectra = np.asarray(arrays.get("spectral_psd"), dtype=float)
         totals = saved_denominators_uv2(arrays, len(channels))
     except (ValueError, TypeError) as exc:
         raise ResultProjectionUnavailable("RBP_SPECTRUM_INVALID", "RBP 频谱数据无效。") from exc
     if (axis.ndim != 1 or axis.size < 2 or not np.isfinite(axis).all() or np.any(np.diff(axis) <= 0)
-            or spectra.shape != (len(channels), axis.size) or axis[0] > low or axis[-1] < high
+            or spectra.shape != (len(channels), axis.size)
             or (result.get("axis_units") or {}).get("frequency_hz") != "Hz"
             or units.get("spectral_psd") != "V^2/Hz"
             or any(_declared_unit(units.get(f"{band}_absolute_power")) != "uV^2"
                    for band in RbpResultScalarAdapter.metrics)
             or not isinstance(quality, dict) or set(quality) != set(channels) or len(set(channels)) != len(channels)):
         raise ResultProjectionUnavailable("RBP_SPECTRUM_INVALID", "当前窗口缺少完整的 RBP 频谱、单位或通道质量信息。")
+    if axis[0] > low or axis[-1] < high:
+        raise ResultProjectionUnavailable(
+            "RBP_FREQUENCY_RANGE_UNAVAILABLE",
+            f"当前窗口的频谱覆盖 {axis[0]:g}–{axis[-1]:g} Hz，请选择覆盖范围内的频段。",
+        )
     values = []
     for channel, row, total in zip(channels, spectra, totals, strict=True):
         if (quality[channel].get("status") not in {"clean", "warning"} or

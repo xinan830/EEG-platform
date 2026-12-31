@@ -73,7 +73,7 @@
                     </DataGridTemplateColumn>
                     <DataGridTemplateColumn Header="通道映射（可编辑）" Width="*">
                         <DataGridTemplateColumn.CellTemplate><DataTemplate>
-                            <TextBox AutomationProperties.Name="通道映射" Text="{Binding ScientificLabel, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox AutomationProperties.Name="通道映射" IsEnabled="{Binding CanEditRole}" Text="{Binding ScientificLabel, UpdateSourceTrigger=PropertyChanged}"
                                      ToolTip="单端填写电极名（如 Fp1）；双极填写「正端 / 负端」（如 Fp1 / F7）；辅助通道可保留「未指定」。"/>
                         </DataTemplate></DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>

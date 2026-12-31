@@ -73,8 +73,10 @@ class TopomapService:
         window = preview.get("window")
         recording = self.run_queue.recordings.require_recording(run.recording_id)
         sfreq = float(recording.sfreq)
-        start_s = window["start_sample"] / sfreq if window else None
-        end_s = window["end_sample"] / sfreq if window else None
+        start_s, end_s = _time_bounds({
+            "start_s": window["start_sample"] / sfreq,
+            "end_s": window["end_sample"] / sfreq,
+        } if window else None)
         base = self._base(run_id, str(preview.get("recording_id") or run.recording_id),
                           str(preview.get("scientific_version") or run.scientific_version),
                           str(preview.get("implementation_version") or run.implementation_version), start_s, end_s)

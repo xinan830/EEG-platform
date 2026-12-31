@@ -14,6 +14,8 @@ public sealed class RecordingImportChannelRow : ObservableObject
     };
     private static readonly IReadOnlyDictionary<string, string> AuxiliaryRole =
         new Dictionary<string, string> { ["auxiliary"] = "辅助信号" };
+    private static readonly IReadOnlyDictionary<string, string> TriggerRole =
+        new Dictionary<string, string> { ["stim"] = "事件 STIM" };
     private readonly Action? onStateChanged;
     private string scientificLabel = "未指定";
     private string role = "unconfirmed";
@@ -38,7 +40,7 @@ public sealed class RecordingImportChannelRow : ObservableObject
         OriginalMin = OriginalMax = OriginalRange = SamplingRateText = DigitalRange = string.Empty;
         CompactDetails = DetailsToolTip = physicalMin = physicalMax = string.Empty;
         ApplySuggestion(saved.Suggestion);
-        CanEditRole = saved.Suggestion.Role != "auxiliary";
+        CanEditRole = saved.Suggestion.Role is not ("auxiliary" or "stim");
         ScientificLabel = saved.Name ?? "未指定";
         Role = saved.Role == "eog" ? "dedicated_eog" : saved.Role;
         ShowInReview = saved.Visible;
@@ -71,7 +73,10 @@ public sealed class RecordingImportChannelRow : ObservableObject
     public bool IsSignal { get; }
     public string SourceUnit { get; }
     public bool CanEditRole { get; private set; }
-    public IReadOnlyDictionary<string, string> RoleOptions => role == "auxiliary" ? AuxiliaryRole : ElectrodeRoles;
+    public IReadOnlyDictionary<string, string> RoleOptions => role switch
+    {
+        "stim" => TriggerRole, "auxiliary" => AuxiliaryRole, _ => ElectrodeRoles
+    };
     public string ImportRole => role == "auxiliary" ? "unconfirmed" : role;
 
     public void ApplySuggestion(ImportChannelSuggestion suggestion)
@@ -84,8 +89,8 @@ public sealed class RecordingImportChannelRow : ObservableObject
             suggestion.RawMontageLabel.StartsWith(electrode, StringComparison.Ordinal)
             ? suggestion.RawMontageLabel[electrode.Length..]
             : string.Empty;
-        CanEditRole = suggestion.Role != "auxiliary" && CanCalibrate;
-        ScientificLabel = suggestion.Electrode ?? "未指定";
+        CanEditRole = suggestion.Role is not ("auxiliary" or "stim") && CanCalibrate;
+        ScientificLabel = suggestion.MappingLabel ?? suggestion.Electrode ?? "未指定";
         Role = suggestion.Role == "eog" ? "dedicated_eog" : suggestion.Role;
         ShowInReview = suggestion.ShowInReview;
         RaisePropertyChanged(nameof(PreviewMontageLabel));
@@ -128,6 +133,7 @@ public sealed class RecordingImportChannelRow : ObservableObject
     {
         get
         {
+            if (Role == "stim") return "事件信号";
             if (Role != "eeg") return "原始信号";
             if (!TryValidateElectrode(out _)) return "待确认";
 

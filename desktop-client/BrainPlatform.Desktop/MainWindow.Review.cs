@@ -116,30 +116,6 @@ public partial class MainWindow
                 },
                 () => IsApplicationShuttingDown);
             reviewSessionWindow = openedWindow;
-            if (recording.SourceKind == "backend" && recording.RecordingId is { } id)
-            {
-                view.EditRecordingChannels.Visibility = Visibility.Visible;
-                view.EditRecordingChannels.Click += async (_, _) =>
-                {
-                    if (isOpeningReview || !ReferenceEquals(viewModel, recordingReviewViewModel)) return;
-                    view.EditRecordingChannels.IsEnabled = false;
-                    try
-                    {
-                        if (viewModel.IsPlaying) viewModel.TogglePlayback();
-                        var position = viewModel.PositionSeconds;
-                        if (!await RecordingChannelEditor.EditAsync(openedWindow, workspace.ResearchProjectClient, id, true)
-                            || !ReferenceEquals(viewModel, recordingReviewViewModel)) return;
-                        try { await DisposeRecordingReviewAsync(); }
-                        finally { openedWindow.CloseCompletedSession(); }
-                        if (IsApplicationShuttingDown) return;
-                        await workspace.Projects.RefreshImportedRecordingsAsync();
-                        await ShowRecordingReviewViewAsync(recording, profiles);
-                        if (recordingReviewViewModel is { } current) await current.SeekAsync(position);
-                    }
-                    catch (Exception ex) { workspace.Notifications.PublishError(ex.Message); }
-                    finally { view.EditRecordingChannels.IsEnabled = true; }
-                };
-            }
             openedWindow.Show();
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
             if (ReferenceEquals(recordingReviewViewModel, viewModel)) await viewModel.InitializeAsync();

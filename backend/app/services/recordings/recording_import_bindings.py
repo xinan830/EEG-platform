@@ -16,8 +16,14 @@ def _bind_channel_configuration(snapshot_json: str | None, labels: list[str], ch
     try:
         snapshot = json.loads(snapshot_json)
         if isinstance(snapshot, dict) and "ImportSignalRows" in snapshot:
-            return _bind_import_rows(snapshot["ImportSignalRows"], labels, channel_types, channel_units,
-                                     snapshot.get("DeclareSharedReference", False), source_sha256)
+            bound, mapping = _bind_import_rows(snapshot["ImportSignalRows"], labels, channel_types, channel_units,
+                                               snapshot.get("DeclareSharedReference", False), source_sha256)
+            conversion = snapshot.get("ConversionProvenance")
+            if conversion is not None:
+                if not isinstance(conversion, dict) or not source_sha256 or conversion.get("output_sha256") != source_sha256:
+                    raise RecordingImportError("CONVERSION_PROVENANCE_INVALID", "转换信息与上传录音不匹配。")
+                bound = merge_conversion_provenance(bound, json.dumps(conversion))
+            return bound, mapping
         if isinstance(snapshot, dict) and "ImportReferenceDeclaration" in snapshot:
             raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "请通过导入通道设置提交共同参考声明。")
         configured = snapshot["Channels"] if isinstance(snapshot, dict) else None
@@ -211,6 +217,25 @@ def merge_conversion_provenance(snapshot_json: str | None, conversion_provenance
             raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "通道配置快照格式无效。")
     else:
         base = {}
+    if conv.get("source_format") == "wpf_raw":
+        columns = conv.get("source_columns")
+        structures = base.get("SignalStructures", [])
+        if not isinstance(columns, list) or len(columns) != len(structures) or not columns:
+            raise RecordingImportError("DEVICE_COLUMNS_INVALID", "设备源列数量不匹配。")
+        eeg = {row["NativeChannelIndex"] for row in base.get("Channels", [])}
+        last_stream = -1
+        for i, (column, parsed) in enumerate(zip(columns, structures, strict=True)):
+            if (not isinstance(column, dict) or column.get("raw") != parsed["raw_label"]
+                    or type(column.get("stream")) is not int or column["stream"] <= last_stream
+                    or not {"native", "kind", "label"} <= column.keys()):
+                raise RecordingImportError("DEVICE_COLUMNS_INVALID", "设备源列顺序不匹配。")
+            last_stream = column["stream"]
+            if i not in eeg:
+                continue
+            kind = str(column["kind"]).casefold()
+            expected = "bipolar" if kind in {"2", "bipolar"} else "unipolar" if kind in {"1", "reference"} else None
+            if not expected or parsed["structure"] != expected:
+                raise RecordingImportError("DEVICE_STRUCTURE_INVALID", f"第 {i + 1} 列映射和采集时的导联结构不一致。")
     base["ConversionProvenance"] = conv
     return json.dumps(base, ensure_ascii=False, separators=(",", ":"))
 
@@ -230,18 +255,20 @@ def _bind_import_rows(rows, labels, channel_types, channel_units, declare_shared
         if not isinstance(row, dict) or row.get("RawLabel") != raw:
             raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", f"第 {col + 1} 列标签与文件不符。")
         visible, role = row.get("ShowInReview"), row.get("Role")
-        if type(visible) is not bool or role not in ("auto", "eeg", "ecg", "emg", "dedicated_eog", "unconfirmed"):
+        if type(visible) is not bool or role not in ("auto", "eeg", "ecg", "emg", "stim", "dedicated_eog", "unconfirmed"):
             raise RecordingImportError("CHANNEL_CONFIGURATION_INVALID", "无效的身份或显示选项。")
         raw_display, raw_label = row.get("DisplayName"), row.get("ScientificLabel")
         unit = channel_units[col]
         detected = edf_import_channel_role(raw, channel_types[col], unit)
         if role == "auto":
             role = detected
+        elif (role == "stim") != (detected == "stim"):
+            raise RecordingImportError("CHANNEL_IDENTITY_INVALID", f"第 {col + 1} 列事件信号不能与生理通道互换。")
         elif detected == "auxiliary" and role != "unconfirmed":
             raise RecordingImportError("CHANNEL_IDENTITY_INVALID", f"第 {col + 1} 列是辅助信号，不能设为电极信号。")
         if role == "dedicated_eog":
             role = "eog"
-        if role not in ("eeg", "ecg", "emg", "eog"):
+        if role not in ("eeg", "ecg", "emg", "eog", "stim"):
             role = "unconfirmed"
         label = str(raw_label).strip() if isinstance(raw_label, str) else ""
         display = str(raw_display).strip() if isinstance(raw_display, str) else ""

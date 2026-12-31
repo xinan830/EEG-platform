@@ -83,7 +83,7 @@ public partial class ProjectDetailView : UserControl
         var picker = new OpenFileDialog
         {
             Title = "选择脑电记录",
-            Filter = "脑电记录 (*.edf;*.bdf;*.mat)|*.edf;*.bdf;*.mat|EDF / BDF 录音|*.edf;*.bdf|vEpiSet 连续脑电 (*.mat)|*.mat",
+            Filter = "脑电记录|*.edf;*.bdf;*.mat;*.set|EDF / BDF 录音|*.edf;*.bdf|连续 MAT|*.mat|EEGLAB 单文件 SET|*.set",
             CheckFileExists = true,
             Multiselect = false,
         };
@@ -92,18 +92,20 @@ public partial class ProjectDetailView : UserControl
         string? workingCopy = null;
         try
         {
-            if (Path.GetExtension(path).Equals(".mat", StringComparison.OrdinalIgnoreCase))
+            System.Text.Json.JsonElement? conversion = null;
+            var extension = Path.GetExtension(path).ToLowerInvariant();
+            if (extension is ".mat" or ".set")
             {
-                var units = new MatUnitDialog { Owner = Window.GetWindow(this) };
+                var units = new MatUnitDialog(extension == ".set") { Owner = Window.GetWindow(this) };
                 if (units.ShowDialog() != true) return;
                 var folder = Directory.CreateTempSubdirectory("vepiset-");
                 workingCopy = Path.Combine(folder.FullName, Path.GetFileNameWithoutExtension(path) + "." + units.Unit + ".bdf");
                 IsEnabled = false;
-                try { await Workspace.Projects.ConvertVepiSetAsync(path, workingCopy, units.Unit, CancellationToken.None); }
+                try { conversion = await Workspace.Projects.ConvertContinuousAsync(path, workingCopy, units.Unit, units.SourceLayout, CancellationToken.None); }
                 finally { IsEnabled = true; }
                 path = workingCopy;
             }
-            new RecordingImportDialog(Workspace.Projects, path, workingCopy is not null)
+            new RecordingImportDialog(Workspace.Projects, path, conversion)
                 { Owner = Window.GetWindow(this) }.ShowDialog();
         }
         catch (Exception exception) { Workspace.Notifications.PublishError($"无法导入录音：{exception.Message}"); }
@@ -206,6 +208,9 @@ public partial class ProjectDetailView : UserControl
             if (button.DataContext is ProjectRecordingRow recording && menu.Items.Count > 0 &&
                 menu.Items[0] is MenuItem renameItem)
                 renameItem.IsEnabled = recording.CanRename;
+            foreach (var item in menu.Items.OfType<MenuItem>().Where(i => i.Tag as string == "ChannelSettings"))
+                item.Visibility = button.DataContext is ProjectRecordingRow { SourceKind: "backend" or "wpf", CanReview: true }
+                    ? Visibility.Visible : Visibility.Collapsed;
             menu.PlacementTarget = button;
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Custom;
             menu.CustomPopupPlacementCallback = (popupSize, targetSize, _) =>
@@ -217,6 +222,23 @@ public partial class ProjectDetailView : UserControl
             ];
             menu.IsOpen = true;
         }
+    }
+
+    private async void OnEditRecordingChannelsClick(object sender, RoutedEventArgs e)
+    {
+        if (GetRecordingFromMenu(sender) is not { } row) return;
+        try
+        {
+            if (row.SourceKind == "wpf")
+            {
+                IsEnabled = false;
+                try { await DeviceAnalysisCopy.CreateAsync(Window.GetWindow(this), Workspace, row); }
+                finally { IsEnabled = true; }
+            }
+            else if (row.RecordingId is { } id && await RecordingChannelEditor.EditAsync(Window.GetWindow(this), Workspace.ResearchProjectClient, id, false))
+                await Workspace.Projects.RefreshImportedRecordingsAsync();
+        }
+        catch (Exception exception) { Workspace.Notifications.PublishError(exception.Message); }
     }
 
     private async void OnRenameRecordingClick(object sender, RoutedEventArgs e)

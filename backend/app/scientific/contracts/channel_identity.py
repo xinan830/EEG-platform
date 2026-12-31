@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-PRIMARY_TYPES = ("eeg", "dedicated_eog", "ecg", "emg", "unconfirmed")
+PRIMARY_TYPES = ("eeg", "dedicated_eog", "ecg", "emg", "stim", "unconfirmed")
 SITES_BY_PRIMARY_TYPE: dict[str, frozenset[str]] = {
     "dedicated_eog": frozenset({"left_eye", "right_eye"}),
     "emg": frozenset({"chin", "limb_left", "limb_right"}),
