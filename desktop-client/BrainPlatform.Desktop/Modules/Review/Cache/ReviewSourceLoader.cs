@@ -31,6 +31,7 @@ internal sealed class ReviewSourceLoader : IAsyncDisposable
     private readonly CancellationToken lifetimeToken;
     private ReviewFilterContract? filterContract;
     private int disposed;
+    private long loadRevision;
     private double DurationSeconds => reader.DurationSeconds;
 
     public ReviewSourceLoader(IRecordingAccessSession reader, IRecordingReviewFilter? filter,
@@ -55,6 +56,7 @@ internal sealed class ReviewSourceLoader : IAsyncDisposable
         Action<ReviewPreparationState>? progress = null)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        var revision = Interlocked.Increment(ref loadRevision);
         if (filter is null || filter is HttpRecordingReviewFilter && !reader.Manifest.Channels.Any(channel =>
             HttpRecordingReviewFilter.IsDisplayFilterInput(reader.Manifest, channel)))
         {
@@ -89,45 +91,33 @@ internal sealed class ReviewSourceLoader : IAsyncDisposable
             chunks.Add((await LoadFilteredSourceChunkAsync(chunkIndex, contract, settings, token, progress)).Window);
         }
 
-        PrefetchAdjacentChunks(lastChunk + 1, lastChunk + 1, contract, settings);
+        if ((lastChunk + 1) * FilteredSourceChunkSeconds < DurationSeconds)
+            _ = PrefetchChunkAfterForegroundAsync(lastChunk + 1, revision, settings, contract);
 
         return new ReviewSourceLoadResult(CombineChunks(startSeconds, endSeconds, chunks), false,
             ReviewPerformanceSource.FilterService, contract);
     }
 
-    private void PrefetchAdjacentChunks(
-        int fromChunkIndex,
-        int toChunkIndexInclusive,
-        ReviewFilterContract contract,
-        RecordingReviewFilterSettings settings)
-    {
-        for (var chunkIndex = fromChunkIndex; chunkIndex <= toChunkIndexInclusive; chunkIndex++)
-        {
-            var startSeconds = chunkIndex * FilteredSourceChunkSeconds;
-            if (startSeconds >= DurationSeconds) return;
-            var durationSeconds = Math.Min(FilteredSourceChunkSeconds, DurationSeconds - startSeconds);
-            _ = PrefetchChunkAfterForegroundAsync(
-                chunkIndex, startSeconds, durationSeconds, settings, contract);
-        }
-    }
-
     private async Task PrefetchChunkAfterForegroundAsync(
         int chunkIndex,
-        double startSeconds,
-        double durationSeconds,
+        long revision,
         RecordingReviewFilterSettings settings,
         ReviewFilterContract contract)
     {
         try
         {
             await Task.Delay(250, lifetimeToken);
+            // Only the latest viewport may start speculative history work.
+            if (revision != Volatile.Read(ref loadRevision)) return;
+            var startSeconds = chunkIndex * FilteredSourceChunkSeconds;
+            var durationSeconds = Math.Min(FilteredSourceChunkSeconds, DurationSeconds - startSeconds);
             await GetOrStartFilteredSourceChunkBuildAsync(
                 CreateChunkKey(chunkIndex, settings, contract),
                 startSeconds,
                 durationSeconds,
                 settings,
                 contract,
-                lifetimeToken);
+                lifetimeToken, revision);
         }
         catch (OperationCanceledException) when (lifetimeToken.IsCancellationRequested) { }
     }
@@ -168,23 +158,19 @@ internal sealed class ReviewSourceLoader : IAsyncDisposable
     {
         var startSeconds = chunkIndex * FilteredSourceChunkSeconds;
         var durationSeconds = Math.Min(FilteredSourceChunkSeconds, DurationSeconds - startSeconds);
-        var sampleOffset = checked((long)Math.Floor(startSeconds * reader.Manifest.SamplingRateHz));
-        var sampleCount = checked((int)Math.Ceiling(durationSeconds * reader.Manifest.SamplingRateHz));
-        var usesExactCheckpointHistory = filter is HttpRecordingReviewFilter;
-        var warmupSampleCount = usesExactCheckpointHistory ? 0 : checked((int)Math.Ceiling(
-            Math.Min(startSeconds, GetFilterWarmupSeconds(settings)) * reader.Manifest.SamplingRateHz));
         var key = CreateChunkKey(chunkIndex, settings, contract);
-        var work = await GetOrStartFilteredSourceChunkBuildAsync(key, startSeconds, durationSeconds, settings, contract, token);
+        var work = await GetOrStartFilteredSourceChunkBuildAsync(key, startSeconds, durationSeconds, settings, contract, token)
+            ?? throw new InvalidOperationException("前台波形读取未启动。");
         return await work.WaitAsync(token, progress);
     }
 
-    private async Task<ReviewSourceChunkWork> GetOrStartFilteredSourceChunkBuildAsync(
+    private async Task<ReviewSourceChunkWork?> GetOrStartFilteredSourceChunkBuildAsync(
         ReviewFilteredSourceChunkKey key,
         double startSeconds,
         double durationSeconds,
         RecordingReviewFilterSettings settings,
         ReviewFilterContract contract,
-        CancellationToken token)
+        CancellationToken token, long? speculativeRevision = null)
     {
         using var admission = CancellationTokenSource.CreateLinkedTokenSource(token, lifetimeToken);
         admission.Token.ThrowIfCancellationRequested();
@@ -197,13 +183,18 @@ internal sealed class ReviewSourceLoader : IAsyncDisposable
             }
         }
 
-        await sourceBuildSlots.WaitAsync(admission.Token);
+        if (speculativeRevision.HasValue)
+        {
+            if (!sourceBuildSlots.Wait(0, admission.Token)) return null;
+        }
+        else await sourceBuildSlots.WaitAsync(admission.Token);
         var ownsSlot = true;
         try
         {
             lock (sourceChunkLoadGate)
             {
                 admission.Token.ThrowIfCancellationRequested();
+                if (speculativeRevision is long expected && expected != Volatile.Read(ref loadRevision)) return null;
                 if (sourceChunkLoads.TryGetValue(key.Fingerprint, out var existing) && existing.IsReusable)
                     return existing;
 

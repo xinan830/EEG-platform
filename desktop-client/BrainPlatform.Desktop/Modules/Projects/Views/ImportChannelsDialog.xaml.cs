@@ -75,6 +75,11 @@ public partial class ImportChannelsDialog : Window
 
     private void Apply(object sender, RoutedEventArgs e)
     {
+        if (ValidateRows()) DialogResult = true;
+    }
+
+    private bool ValidateRows()
+    {
         var eegLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in signals)
         {
@@ -83,7 +88,7 @@ public partial class ImportChannelsDialog : Window
                 Status.Foreground = Brushes.Firebrick;
                 Status.Text = error!;
                 Rows.ScrollIntoView(row);
-                return;
+                return false;
             }
             if (row.Role != "eeg") continue;
             var label = row.ScientificLabel.Trim();
@@ -91,8 +96,8 @@ public partial class ImportChannelsDialog : Window
             Status.Foreground = Brushes.Firebrick;
             Status.Text = $"请检查 {row.Label} 的电极名称，重复：{label}。";
             Rows.ScrollIntoView(row);
-            return;
+            return false;
         }
-        DialogResult = true;
+        return true;
     }
 }

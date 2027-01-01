@@ -7,7 +7,10 @@ public sealed partial class RecordingImportChannelRow
 
     public bool CanUseAsEogProxy => CanEditRole && role == PhysiologicalPrimaryTypes.Eeg;
     public bool CanSelectSite => CanEditRole && role is PhysiologicalPrimaryTypes.DedicatedEog or PhysiologicalPrimaryTypes.Emg;
-    public IReadOnlyList<PhysiologicalIdentityOption> SiteOptions => role switch
+    public IReadOnlyList<PhysiologicalIdentityOption> SiteOptions => SitesFor(role);
+    internal bool AcceptsTemplateSite(string type, string value) =>
+        value == "" || CanEditRole && SitesFor(type).Any(option => option.Value == value);
+    private static IReadOnlyList<PhysiologicalIdentityOption> SitesFor(string role) => role switch
     {
         PhysiologicalPrimaryTypes.DedicatedEog => EyeSites,
         PhysiologicalPrimaryTypes.Emg => MuscleSites,

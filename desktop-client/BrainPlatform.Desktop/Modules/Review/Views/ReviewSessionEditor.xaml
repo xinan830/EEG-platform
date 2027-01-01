@@ -70,6 +70,9 @@
                                 <TextBox x:Name="Span" AutomationProperties.Name="时长（秒）" Style="{StaticResource Seconds}"/>
                             </StackPanel>
                         </UniformGrid>
+                        <Button x:Name="EventRange" Style="{StaticResource Link}" HorizontalAlignment="Left"
+                                Margin="0,8,0,0" Click="UseEvent" Visibility="Collapsed"
+                                ToolTip="区间事件使用原始范围，点事件以当前时长居中，遇到首尾边界整体平移。"/>
                         <WrapPanel Margin="0,14,0,3">
                             <TextBlock Text="共享频段" FontWeight="SemiBold" Margin="0,0,10,0"/>
                             <TextBlock Text="仅同步支持该频段的算法" Style="{StaticResource Caption}"/>

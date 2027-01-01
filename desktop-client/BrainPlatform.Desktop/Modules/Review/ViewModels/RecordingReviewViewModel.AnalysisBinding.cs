@@ -289,6 +289,12 @@ public sealed partial class RecordingReviewViewModel
         {
             slot.AwaitingTopomap = false;
             PsdAnalysis.ClearTopomap();
+            if (provider is null)
+            {
+                const string reason = "当前 PSD 数据源不支持地形图，请切换到频谱后重试。";
+                PsdAnalysis.SetTopomapStatus(reason);
+                slot.SetTopomapFailure(reason);
+            }
             return;
         }
         try

@@ -668,11 +668,15 @@ def test_concurrent_imports_for_one_project_publish_independent_sessions(tmp_pat
     assert len(list(recordings.storage_dir.glob("*.edf"))) == 2
 
 
-def test_raw_sample_range_returns_bounded_file_relative_volts_in_source_order(tmp_path: Path):
+def test_raw_sample_range_returns_bounded_file_relative_volts_in_source_order(tmp_path: Path, monkeypatch):
     client, _, _ = _client(tmp_path)
     source = _edf_bytes(tmp_path / "range.edf")
     imported = client.post("/api/recordings/import", files={"file": ("range.edf", source)}).json()
 
+    import mne
+    from unittest.mock import Mock
+    open_header = Mock(wraps=mne.io.read_raw_edf)
+    monkeypatch.setattr(mne.io, "read_raw_edf", open_header)
     response = client.get(f"/api/recordings/{imported['id']}/raw-samples",
                           params={"start_sample": 3, "end_sample": 6})
     too_large = client.get(f"/api/recordings/{imported['id']}/raw-samples",
@@ -685,6 +689,15 @@ def test_raw_sample_range_returns_bounded_file_relative_volts_in_source_order(tm
     assert payload["channel_units"] == ["V", "V"]
     assert len(payload["values_v"]) == 3
     assert payload["values_v"][0][0] == pytest.approx(3e-6, abs=1e-8)
+    import struct
+    media = "application/vnd.brain.raw-f64le-v1"
+    packet = client.get(response.request.url.path, params={"start_sample": 3, "end_sample": 6},
+                        headers={"Accept": media})
+    assert packet.headers["content-type"] == media
+    size = int.from_bytes(packet.content[:4], "little")
+    assert json.loads(packet.content[4:4+size]) == {**payload, "values_v": []}
+    assert struct.unpack("<6d", packet.content[4+size:]) == tuple(v for row in payload["values_v"] for v in row)
+    assert open_header.call_count == 1
     assert payload["unavailable_intervals"] == []
     assert too_large.status_code == 422 and too_large.json()["code"] == "SAMPLE_RANGE_INVALID"
 

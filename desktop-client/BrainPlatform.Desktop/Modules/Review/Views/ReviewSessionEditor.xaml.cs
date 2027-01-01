@@ -22,6 +22,12 @@ public partial class ReviewSessionEditor : Window
         MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height);
         MaxWidth = Math.Max(MinWidth, SystemParameters.WorkArea.Width);
         review = vm;
+        if (vm.SelectedRecordingEvent is { } item)
+        {
+            EventRange.Visibility = Visibility.Visible;
+            var time = ReviewEventTime.Format(item.StartSample / (double)vm.SamplingRateHz);
+            EventRange.Content = item.DurationSamples > 0 ? $"使用选中事件区间 · {time}" : $"以选中事件为中心 · {time}";
+        }
         var eventSource = seed == "source_localization" && first.HasValue && last.HasValue;
         var session = eventSource ? null : vm.Session;
         var source = !eventSource && session == null && seed != null && vm.HasAcceptedLinkSource(seed)
@@ -88,6 +94,25 @@ public partial class ReviewSessionEditor : Window
     {
         DetailPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         Details.Content = open ? "收起明细" : "执行明细";
+    }
+
+    private void UseEvent(object sender, RoutedEventArgs e)
+    {
+        if (review.SelectedRecordingEvent is not { } item) return;
+        double.TryParse(Span.Text, out var span);
+        try
+        {
+            var window = ReviewWindowResolver.FromEvent(item.StartSample, item.DurationSamples, span,
+                review.DurationSeconds, review.SamplingRateHz);
+            updating = true;
+            Start.Text = window.StartSeconds.ToString();
+            Stop.Text = window.EndSeconds.ToString();
+            Span.Text = window.DurationSeconds.ToString("0.######");
+            FixedMode.IsChecked = true;
+            UpdatePreview();
+        }
+        catch (ArgumentException error) { Error.Text = error.Message; }
+        finally { updating = false; }
     }
 
     private void RangeChanged(object sender, TextChangedEventArgs e)

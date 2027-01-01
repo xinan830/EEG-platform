@@ -13,6 +13,29 @@ namespace BrainPlatform.Desktop.Tests.Projects;
 public sealed class BackendRecordingAccessSessionTests
 {
     [Fact]
+    public async Task BinarySamplesKeepOrderMissingValuesAndExactPacketLength()
+    {
+        var header = JsonSerializer.SerializeToUtf8Bytes(new BackendRawSampleRange(
+            "rec", 4, 6, 500, ["F3", "C3"], ["V", "V"], [], []));
+        using var stream = new System.IO.MemoryStream();
+        using var writer = new System.IO.BinaryWriter(stream);
+        writer.Write(header.Length);
+        writer.Write(header);
+        foreach (var value in new[] { 1e-7, -3e-6, double.NaN, 2e-6 }) writer.Write(value);
+        stream.Position = 0;
+        var result = await HttpResearchProjectClient.ReadSamplePacketAsync(stream, default);
+        Assert.Equal(-3e-6, result.ValuesVolts[0][1]);
+        Assert.Null(result.ValuesVolts[1][0]);
+        Assert.Equal(2e-6, result.ValuesVolts[1][1]);
+        stream.WriteByte(1);
+        stream.Position = 0;
+        await Assert.ThrowsAsync<System.IO.InvalidDataException>(() => HttpResearchProjectClient.ReadSamplePacketAsync(stream, default));
+        stream.SetLength(stream.Length - 2);
+        stream.Position = 0;
+        await Assert.ThrowsAsync<System.IO.EndOfStreamException>(() => HttpResearchProjectClient.ReadSamplePacketAsync(stream, default));
+    }
+
+    [Fact]
     public async Task ImportedDisplayFilterIncludesUnconfirmedVoltageButSkipsNonVoltageChannels()
     {
         var recording = Recording() with

@@ -19,7 +19,8 @@ public sealed record ComparisonSideRequest(
     [property: JsonPropertyName("specparam_freq_min_hz")] double SpecparamFreqMinHz = 2.0d,
     [property: JsonPropertyName("specparam_freq_max_hz")] double SpecparamFreqMaxHz = 40.0d,
     [property: JsonPropertyName("specparam_mode")] string SpecparamMode = "fixed",
-    [property: JsonPropertyName("preprocessing")] OfflinePreprocessingConfigPayload? Preprocessing = null,
+    [property: JsonPropertyName("preprocessing"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    OfflinePreprocessingConfigPayload? Preprocessing = null,
     [property: JsonPropertyName("source_snapshot_digest")] string? SourceSnapshotDigest = null,
     [property: JsonPropertyName("expected_source_sha256")] string? ExpectedSourceSha256 = null,
     [property: JsonPropertyName("custom_low_hz")] double? CustomLowHz = null,

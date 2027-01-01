@@ -21,7 +21,7 @@ public sealed partial class ComparisonWorkbenchViewModel
 
     private MultiWindowComparisonResponse? multiWindowResponse;
     public MultiWindowComparisonResponse? MultiWindowResponse => multiWindowResponse;
-    public string CrossRecordingGateNotice => "跨录音生产门禁已关闭：需完成真实同人配对验收 G3 后放开";
+    public string CrossRecordingGateNotice => "当前仅支持同一份录音内的对比";
     public bool CanRunMultiWindow => ConditionAWindows.Count > 0 && ConditionBWindows.Count > 0 && !isBusy && client is IMultiWindowComparisonClient;
 
     private void ResetMultiResults()
@@ -88,7 +88,7 @@ public sealed partial class ComparisonWorkbenchViewModel
                     FormatCond(s.NValidA, s.NExcludedA, s.MeanA, s.MedianA, s.SampleStdA, s.Unit),
                     FormatCond(s.NValidB, s.NExcludedB, s.MeanB, s.MedianB, s.SampleStdB, s.Unit),
                     s.DeltaMean is double dm ? $"{dm:+0.000;-0.000;0.000} {s.DeltaUnit}" : "—",
-                    s.Status,
+                    StatusLabel(s.Status),
                     s.Reasons.Count > 0 ? string.Join("；", s.Reasons) : "正常"));
             }
             RaisePropertyChanged(nameof(MultiWindowResponse));

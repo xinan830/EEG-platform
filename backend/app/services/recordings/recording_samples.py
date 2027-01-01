@@ -5,6 +5,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections import OrderedDict
 from concurrent.futures import Future
+from functools import lru_cache
 import mmap
 from pathlib import Path
 from threading import RLock
@@ -244,6 +245,31 @@ class WpfSampleReader:
             self._maps.clear()
             for mapped in maps:
                 mapped.close()
+
+
+class EdfHeaderCache:
+    """Per access service, cache only lazy header templates for verified display reads."""
+
+    def __init__(self, validate: Callable[[Path, tuple[int, ...]], None]):
+        @lru_cache(maxsize=2)
+        def header(factory, path, signature, source_sha256):
+            # The digest and signature partition entries even when a path is reused.
+            raw = factory(path, preload=False, verbose=False)
+            try:
+                validate(path, signature)
+                return raw
+            finally:
+                # Lazy EDF/BDF reads reopen the file for each slice.
+                raw.close()
+        self._header = header
+
+    def open(self, path: Path, extension: str, signature: tuple[int, ...], source_sha256: str, reuse: bool):
+        import mne
+
+        factory = mne.io.read_raw_bdf if extension == ".bdf" else mne.io.read_raw_edf
+        if not reuse:
+            return factory(path, preload=False, verbose=False)
+        return self._header(factory, path, signature, source_sha256).copy()
 
 
 class EdfSampleReader:

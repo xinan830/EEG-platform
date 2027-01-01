@@ -104,7 +104,7 @@
                 <DataGridTextColumn Header="差值 (B − A)" Binding="{Binding Delta}" Width="120" FontWeight="SemiBold" />
                 <DataGridTextColumn Header="单位" Binding="{Binding Unit}" Width="90" />
                 <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="90" />
-                <DataGridTextColumn Header="说明 / 原因" Binding="{Binding Reason}" Width="*" />
+                <DataGridTextColumn Header="说明 / 原因" Binding="{Binding Reason}" Width="*" MinWidth="110" />
             </DataGrid.Columns>
         </DataGrid>
 

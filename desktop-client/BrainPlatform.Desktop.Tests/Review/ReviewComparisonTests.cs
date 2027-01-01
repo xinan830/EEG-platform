@@ -7,6 +7,15 @@ namespace BrainPlatform.Desktop.Tests.Review;
 public sealed class ReviewComparisonTests
 {
     [Fact]
+    public void Unconfigured_preprocessing_uses_backend_default_without_losing_explicit_notch_off()
+    {
+        var side = new ComparisonSideRequest("rec","A",0,20,"m","REF",["Fp1"],NotchHz:null);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(side);
+        Assert.False(json.TryGetProperty("preprocessing", out _));
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, json.GetProperty("notch_hz").ValueKind);
+    }
+
+    [Fact]
     public void WorkbenchLoadsInSta()
     {
         Exception? error = null;
@@ -109,6 +118,8 @@ public sealed class ReviewComparisonTests
         Assert.True(vm.CanExport);
         vm.SelectedMetricTab = "rbp";
         Assert.Equal(231, vm.MetricRows.Count);
+        Assert.Contains("同一份录音", vm.ComparabilityBanner);
+        Assert.Contains("可比较", Assert.Single(vm.MetricSummaryLines));
         Assert.Equal("C231", vm.MetricRows[^1].RegionOrChannel);
         Assert.Contains("有效 1 导", vm.SideADisplay);
         Assert.Contains("有效 1 导", vm.SideBDisplay);

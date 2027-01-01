@@ -40,6 +40,8 @@
             <Border DockPanel.Dock="Bottom" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="22,12">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Content="载入模板" Click="LoadTemplate" Width="90" Height="34" Margin="0,0,8,0" Style="{StaticResource ModernDialogSecondaryButtonStyle}"/>
+                        <Button Content="保存模板" Click="SaveTemplate" Width="90" Height="34" Margin="0,0,20,0" Style="{StaticResource ModernDialogSecondaryButtonStyle}" ToolTip="仅保存通道映射、身份、部位及显示设置。共同参考须单独确认。"/>
                         <Button Content="取消" IsCancel="True" Width="76" Height="34" Style="{StaticResource ModernDialogSecondaryButtonStyle}"/>
                         <Button Content="应用设置" Click="Apply" IsDefault="True" Width="100" Height="34" Margin="8,0,0,0" Style="{StaticResource ModernDialogPrimaryButtonStyle}"/>
                     </StackPanel>

@@ -20,6 +20,7 @@ from app.services.recordings.edf_timeline import RecordingTimelineError, validat
 from app.scientific.contracts.preprocessing import BadChannelSpec
 from app.services.recordings.recording_samples import (
     EdfSampleReader,
+    EdfHeaderCache,
     SampleReader,
     WpfRecordingFactsCache,
     WpfSampleReader,
@@ -250,6 +251,7 @@ class RecordingAccessService:
         self._wpf_facts = wpf_facts
         self._montage_snapshots = montage_snapshots
         self._file_identities = _FileIdentityCache()
+        self._edf_headers = EdfHeaderCache(_ensure_file_signature)
         self.channel_versions: dict[str, str] = {}
 
     def open_session(
@@ -278,6 +280,7 @@ class RecordingAccessService:
                                   artifact_reference_channels=artifact_reference_channels)
         else:
             session = self._open_edf(recording, analysis_montage_id, verify_content_hash=verify_content_hash,
+                              reuse_header=not scientific_channels and verify_content_hash,
                               bad_channel_spec=bad_channel_spec, raw_unprojected=raw_unprojected,
                               raw_voltage_channels=raw_voltage_channels, artifact_reference_channels=artifact_reference_channels)
         if scientific_channels and not raw_voltage_channels:
@@ -332,19 +335,16 @@ class RecordingAccessService:
             raise
 
     def _open_edf(self, recording: RecordingSummary, montage_id: str | None,
-                  *, verify_content_hash: bool, bad_channel_spec: Any = None,
+                  *, verify_content_hash: bool, reuse_header: bool, bad_channel_spec: Any = None,
                   raw_unprojected: bool = False, raw_voltage_channels: bool = False,
                   artifact_reference_channels: Sequence[str] = ()) -> RecordingAccessSession:
-        import mne
-
         path = (self._storage_dir / recording.stored_name).resolve()
         if recording.extension not in {".bdf", ".edf"}:
             raise RecordingAccessError("RECORDING_FORMAT_UNSUPPORTED", "不支持此录音格式。")
         signature, source_sha256 = self._file_identities.validate(
             path, recording.source_sha256, verify_content_hash=verify_content_hash,
         )
-        reader_factory = mne.io.read_raw_bdf if recording.extension == ".bdf" else mne.io.read_raw_edf
-        raw = reader_factory(path, preload=False, verbose=False)
+        raw = self._edf_headers.open(path, recording.extension, signature, source_sha256, reuse_header)
         try:
             sfreq = float(raw.info["sfreq"])
             source_channel_names = tuple(raw.ch_names)

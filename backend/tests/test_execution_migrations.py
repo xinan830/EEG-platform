@@ -16,7 +16,8 @@ def test_old_schema_upgrade_preserves_run_and_request_identity(tmp_path, previou
     run = queue.enqueue(_request(recording_id, "old-request"))
     final = queue.process_next()
     with closing(sqlite3.connect(queue.repository.database_path)) as connection:
-        # This table did not exist in the schema being reconstructed.
+        # Neither table existed in the schema being reconstructed.
+        connection.execute("DROP TABLE recording_channel_history")
         connection.execute("DROP TABLE analysis_montage_snapshots")
         connection.execute("ALTER TABLE spikenet2_runs DROP COLUMN source_sha256")
         connection.execute("ALTER TABLE spikenet2_runs DROP COLUMN original_sfreq_hz")
@@ -88,6 +89,7 @@ def test_backup_copy_migration_and_rollback_preserve_rows_and_integrity(tmp_path
     with closing(sqlite3.connect(db_path)) as conn, closing(sqlite3.connect(backup_path)) as backup:
         conn.execute("ALTER TABLE spikenet2_runs DROP COLUMN source_sha256")
         conn.execute("ALTER TABLE spikenet2_runs DROP COLUMN original_sfreq_hz")
+        conn.execute("DROP TABLE recording_channel_history")
         conn.execute("UPDATE schema_metadata SET value = '31' WHERE key = 'schema_version'")
         conn.commit()
         conn.backup(backup)
@@ -97,6 +99,7 @@ def test_backup_copy_migration_and_rollback_preserve_rows_and_integrity(tmp_path
     with closing(sqlite3.connect(db_path)) as conn:
         fk_issues = conn.execute("PRAGMA foreign_key_check").fetchall()
         assert fk_issues == []
+        assert conn.execute("SELECT COUNT(*) FROM recording_channel_history").fetchone() == (0,)
         run_count = conn.execute("SELECT COUNT(*) FROM analysis_runs").fetchone()[0]
         assert run_count == 1
     assert RunRepository(db_path).get(run.run_id).config_sha256 == final.config_sha256
@@ -112,6 +115,7 @@ def test_backup_copy_migration_and_rollback_preserve_rows_and_integrity(tmp_path
         backup.backup(old)
         assert old.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()[0] == "31"
         assert old.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert not old.execute("PRAGMA table_info(recording_channel_history)").fetchall()
         assert old.execute("SELECT COUNT(*) FROM analysis_runs").fetchone()[0] == 1
         assert old.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'").fetchone()
     assert hashlib.sha256(backup_path.read_bytes()).hexdigest() == backup_sha

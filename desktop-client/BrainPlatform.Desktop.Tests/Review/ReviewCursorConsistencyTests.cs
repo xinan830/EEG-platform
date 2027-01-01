@@ -290,7 +290,10 @@ public sealed partial class RecordingReviewViewModelTests
             new RawSignalViewDefinition(["F3"]), [new CompatibleRecordingMontage(profile)], []);
         var montage = registeredMontage ?? new HistoricalMontageDescriptor(profile.Id, "r1", "fingerprint", profile.Name, true,
             true, null, [new(label, label, "F3", "V", true, null)], profile.Id);
-        var coordinator = new ReviewAnalysisCoordinator(provider ?? new PanelProvider(adapter) { MontageCatalogue = [montage] });
+        provider ??= adapter == "psd"
+            ? new CursorPsdProvider { MontageCatalogue = [montage] }
+            : new PanelProvider(adapter) { MontageCatalogue = [montage] };
+        var coordinator = new ReviewAnalysisCoordinator(provider);
         var recording = new RegisteredRecording(Guid.NewGuid().ToString("N"), "cursor.edf", ".edf", "now", 500, 300,
             ["F3"], "sha", [montage]);
         return new RecordingReviewViewModel(new FakeReader(Manifest(configuration), 300), catalog,
@@ -300,6 +303,22 @@ public sealed partial class RecordingReviewViewModelTests
         {
             LoadSourceCortexAsync = _ => Task.FromResult(SampleCortexPayload(BuildSampleFsaverageSurface()))
         };
+    }
+
+    private sealed class CursorPsdProvider : PanelProvider, IReviewTopomapProvider
+    {
+        public CursorPsdProvider() : base("psd") { }
+
+        public Task<TopomapResponse> LoadTopomapAsync(WindowPreviewResponse window,
+            CancellationToken cancellationToken, IReadOnlyList<string> fieldIds)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new TopomapResponse("id", window.RecordingId,
+                window.WindowStartSeconds!.Value, window.WindowEndSeconds!.Value,
+                "ready", "v1", "build", "montage", "surface", "m",
+                [.. fieldIds.Select(id => new TopomapField(id, id, "V^2/Hz", null, [], null, "ready", [], [], null, null))],
+                null, null));
+        }
     }
 
     private static (IAlgorithmClient, Func<int>) TrackedWindowClient(string panel)

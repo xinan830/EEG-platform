@@ -5,6 +5,23 @@ namespace BrainPlatform.Desktop.Modules.Review.Analysis.Linking;
 /// <summary>Recording-absolute half-open sample windows for navigation and link commits.</summary>
 internal static class ReviewWindowResolver
 {
+    internal static ReviewLinkedWindow FromEvent(long start, long length, double span, double duration, int rate)
+    {
+        if (rate <= 0 || !double.IsFinite(duration) || duration <= 0 ||
+            start < 0 || start >= Math.Round(duration * rate) || length < 0 ||
+            length > Math.Round(duration * rate) - start)
+            throw new ArgumentException("事件超出录音范围。");
+        if (length == 0)
+        {
+            if (!double.IsFinite(span) || span <= 0 || span > duration || Math.Round(span * rate) < 1)
+                throw new ArgumentException("请先填写有效的分析时长。");
+            length = (long)Math.Round(span * rate);
+            start = Math.Clamp(start - length / 2, 0, (long)Math.Round(duration * rate) - length);
+        }
+        return new(start / (double)rate, (start + length) / (double)rate,
+            start, start + length, rate, "选中事件");
+    }
+
     internal static ReviewLinkedWindow FromCursor(double cursor, double span, double duration, double rate)
     {
         var window = new ReviewLinkedWindow(0, span, null, null, rate, "游标对齐窗");

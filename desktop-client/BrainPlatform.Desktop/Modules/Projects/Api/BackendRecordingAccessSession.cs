@@ -108,7 +108,8 @@ internal sealed class BackendRecordingAccessSession : IRecordingAccessSession
         if (selected.Length == 0 || selected.Any(index => index < 0 || index >= channels.Count) || selected.Distinct().Count() != selected.Length)
             throw new RecordingReadException("RECORDING_CHANNELS_INVALID", "请求的通道范围无效。");
         var outputChannels = selected.Select(index => channels[index]).ToArray();
-        var rows = new List<RecordingReviewSegment>();
+        var values = new double[checked((int)((range.EndSampleExclusive - range.StartSample) * selected.Length))];
+        var gaps = new List<BackendUnavailableInterval>();
         var cursor = range.StartSample;
         var maxChunk = Math.Max(1, 500_000 / channels.Count);
         while (cursor < range.EndSampleExclusive)
@@ -118,10 +119,15 @@ internal sealed class BackendRecordingAccessSession : IRecordingAccessSession
             var block = await client.ReadRawSamplesAsync(Manifest.SessionId.ToString("N"), cursor, end, cancellationToken)
                 .ConfigureAwait(false);
             ValidateBlock(block, cursor, end);
-            AppendSegments(rows, block, selected);
+            var offset = checked((int)((cursor - range.StartSample) * selected.Length));
+            foreach (var row in block.ValuesVolts)
+                foreach (var column in selected)
+                    values[offset++] = row[column] ?? double.NaN;
+            gaps.AddRange(block.UnavailableIntervals.Where(interval => interval.Reason == "source_gap"));
             cursor = end;
         }
         var actual = new RecordingSampleRange(range.StartSample, range.EndSampleExclusive);
+        var rows = SplitAtGaps(values, actual, selected.Length, gaps);
         var window = new RecordingReviewWindow(range.StartSample / (double)Metadata.SamplingRateHz,
             range.StartSample / (double)Metadata.SamplingRateHz, range.EndSampleExclusive / (double)Metadata.SamplingRateHz, rows);
         return new RecordingAccessReadResult(range, actual, outputChannels, window);
@@ -203,44 +209,27 @@ internal sealed class BackendRecordingAccessSession : IRecordingAccessSession
         [property: JsonPropertyName("source_column")] int SourceColumn,
         [property: JsonPropertyName("native_channel_index")] int NativeChannelIndex);
 
-    private static void AppendSegments(List<RecordingReviewSegment> destination, BackendRawSampleRange block,
-        IReadOnlyList<int> selected)
+    // HTTP page boundaries must not break continuity or recopy the entire history per page.
+    private static List<RecordingReviewSegment> SplitAtGaps(double[] values, RecordingSampleRange range,
+        int width, List<BackendUnavailableInterval> gaps)
     {
-        var values = new double[block.ValuesVolts.Count * selected.Count];
-        for (var row = 0; row < block.ValuesVolts.Count; row++)
-        for (var column = 0; column < selected.Count; column++)
-            values[row * selected.Count + column] = block.ValuesVolts[row][selected[column]] ?? double.NaN;
-
-        var gaps = block.UnavailableIntervals.Where(interval => interval.Reason == "source_gap")
-            .Select(interval => (Start: Math.Max(interval.StartSample, block.StartSample), End: Math.Min(interval.EndSample, block.EndSample)))
-            .Where(interval => interval.End > interval.Start).OrderBy(interval => interval.Start).ToArray();
-        var start = block.StartSample;
-        foreach (var gap in gaps)
+        var segments = new List<RecordingReviewSegment>();
+        var start = range.StartSample;
+        foreach (var gap in gaps.OrderBy(item => item.StartSample))
         {
-            AddRange(destination, values, start, gap.Start, block.StartSample, selected.Count);
-            start = Math.Max(start, gap.End);
+            AddUntil(gap.StartSample);
+            start = Math.Max(start, gap.EndSample);
         }
-        AddRange(destination, values, start, block.EndSample, block.StartSample, selected.Count);
-    }
+        AddUntil(range.EndSampleExclusive);
+        return segments;
 
-    private static void AddRange(List<RecordingReviewSegment> destination, double[] values, long start, long end,
-        long blockStart, int channelCount)
-    {
-        if (end <= start) return;
-        var offset = checked((int)((start - blockStart) * channelCount));
-        var length = checked((int)((end - start) * channelCount));
-        var segment = new RecordingReviewSegment(start, checked((int)(end - start)), channelCount,
-            values.AsSpan(offset, length).ToArray());
-        if (destination.Count > 0 && destination[^1].LastSampleCounter + 1 == segment.FirstSampleCounter)
+        void AddUntil(long stop)
         {
-            var previous = destination[^1];
-            destination[^1] = previous with
-            {
-                SampleCount = checked(previous.SampleCount + segment.SampleCount),
-                SampleMajorValues = [.. previous.SampleMajorValues, .. segment.SampleMajorValues],
-            };
-            return;
+            if (stop <= start) return;
+            int count = checked((int)(stop - start));
+            int offset = checked((int)((start - range.StartSample) * width));
+            segments.Add(new RecordingReviewSegment(start, count, width,
+                gaps.Count == 0 ? values : values.AsSpan(offset, count * width).ToArray()));
         }
-        destination.Add(segment);
     }
 }

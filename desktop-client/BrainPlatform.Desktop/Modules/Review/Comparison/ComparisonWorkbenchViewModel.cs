@@ -192,7 +192,12 @@ public sealed partial class ComparisonWorkbenchViewModel : ObservableObject
         foreach (var m in metrics)
         {
             var reasonText = m.Reasons.Count > 0 ? $" — {string.Join("；", m.Reasons)}" : string.Empty;
-            MetricSummaryLines.Add($"[{m.Status}] {m.Metric} ({m.Unit}){reasonText}");
+            var name = m.Metric switch
+            {
+                "psd" => "PSD", "rbp" => "RBP", "specparam" => "谱分解",
+                "connectivity" => "功能连接", "source_localization" => "3D 源定位", _ => m.Metric
+            };
+            MetricSummaryLines.Add($"{name} · {StatusLabel(m.Status)}{reasonText}");
         }
     }
 
@@ -214,15 +219,27 @@ public sealed partial class ComparisonWorkbenchViewModel : ObservableObject
                     ReadNum(row, "b"),
                     ReadSignedNum(row, "delta"),
                     ReadStr(row, "unit", m.Unit),
-                    ReadStr(row, "status", m.Status),
+                    StatusLabel(ReadStr(row, "status", m.Status)),
                     ReadStr(row, "reason")));
             }
         }
     }
 
+    private static string StatusLabel(string status) => status switch
+    {
+        "comparable" => "可比较", "blocked" => "不可比较", "warning" => "需复核",
+        _ => status
+    };
+
     private static string BuildBanner(string subjectVerification, string? overlapNotice, IReadOnlyList<ComparisonMetricResultDto> metrics)
     {
-        var parts = new List<string> { $"被试核验：{subjectVerification}" };
+        var parts = new List<string> { subjectVerification switch
+        {
+            "same_recording" => "同一份录音",
+            "verified_same_subject" => "已核对为同一被试",
+            "explicitly_confirmed_same_subject" => "已手动确认为同一被试",
+            _ => subjectVerification
+        } };
         if (!string.IsNullOrWhiteSpace(overlapNotice)) parts.Add(overlapNotice);
         var blocked = metrics.Count(m => m.Status == "blocked");
         var warned = metrics.Count(m => m.Status == "warning");

@@ -11,6 +11,7 @@ param(
     [string]$OutputDirectory = "",
     [string]$SdkSourcePath = "",
     [switch]$IncludeSourceModel,
+    [switch]$PreflightOnly,
     [switch]$IncludeBuiltInDemo,
     [string]$BuiltInRecordingSourcePath = "",
     [switch]$SkipGovernanceChecks
@@ -94,6 +95,17 @@ if (-not $SkipGovernanceChecks) {
 }
 
 # Check / install PyInstaller into venv
+if ($PreflightOnly) {
+    Write-Host "Template localization bundle included: $SourceModelBundleIncluded"
+    Write-Host "SpikeNet2 weights excluded. Provision authorized weights separately."
+    Require (Join-Path $Root "THIRD_PARTY_NOTICES.txt") "Restore third-party notices before publishing."
+    & $VenvPython -m PyInstaller --version
+    if ($LASTEXITCODE -ne 0) { throw "Install PyInstaller in the backend environment before packaging." }
+    & dotnet --version
+    if ($LASTEXITCODE -ne 0) { throw "Install the desktop .NET SDK before packaging." }
+    Write-Host "Build prerequisites checked. No installer built or tested."
+    return
+}
 & $VenvPython -m PyInstaller --version 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
     Step "Installing PyInstaller into venv"

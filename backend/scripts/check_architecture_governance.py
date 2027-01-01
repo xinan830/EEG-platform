@@ -70,7 +70,12 @@ def main() -> int:
                 "-c",
                 "Release",
                 "--filter",
-                "FullyQualifiedName~DesktopArchitectureBoundaryTests|FullyQualifiedName~DesktopDiagnosticsTests",
+                "FullyQualifiedName~DesktopArchitectureBoundaryTests|FullyQualifiedName~DesktopDiagnosticsTests"
+                "|FullyQualifiedName~Linked_epoch_spectral_source_valid_override_reaches_connectivity"
+                "|FullyQualifiedName~Four_panel_preset_applies_twenty_seconds_before_any_dependent_solve"
+                "|FullyQualifiedName~Session_six_panels_keep_instances_and_order_on_edit"
+                "|FullyQualifiedName~Selected_event_windows_reach_comparison|FullyQualifiedName~Missing_psd_map"
+                "|FullyQualifiedName~ChannelTemplateTests|FullyQualifiedName~ReviewEventWindowTests",
                 "--verbosity",
                 "minimal",
             ],

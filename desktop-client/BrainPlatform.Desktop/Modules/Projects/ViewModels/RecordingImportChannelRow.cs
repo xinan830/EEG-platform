@@ -156,7 +156,10 @@ public sealed partial class RecordingImportChannelRow : ObservableObject
     public void SetSharedReferencePreview(bool declared) =>
         SetProperty(ref previewSharedReference, declared, nameof(PreviewMontageLabel));
 
-    public bool TryValidateElectrode(out string? error)
+    public bool TryValidateElectrode(out string? error) =>
+        TryValidateElectrode(role, scientificLabel, out error);
+
+    internal bool TryValidateElectrode(string role, string scientificLabel, out string? error)
     {
         var edited = (scientificLabel ?? string.Empty).Trim();
         if (role != "eeg" && (string.IsNullOrWhiteSpace(edited) || edited == "未指定"))

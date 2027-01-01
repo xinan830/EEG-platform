@@ -5,6 +5,26 @@ namespace BrainPlatform.Desktop.Tests.Review;
 
 public sealed class RecordingReviewHttpProgressTests
 {
+    [Fact]
+    public async Task Rapid_seeks_only_prepare_the_latest_neighbor()
+    {
+        using var handler = new ControlledReviewHttpHandler();
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://fixture/") };
+        var reader = new ControlledCheckpointFixture.Reader(250);
+        await using var loader = new ReviewSourceLoader(reader, new HttpRecordingReviewFilter(client),
+            new RecordingReviewWindowCache(), (_, _, _, _) => { });
+        var settings = new RecordingReviewFilterSettings(1, 40, null);
+        await loader.LoadAsync(0, 5, settings, CancellationToken.None);
+        var count = handler.CreatedSessionInputs.Count;
+        await loader.LoadAsync(60, 65, settings, CancellationToken.None);
+        await loader.LoadAsync(120, 125, settings, CancellationToken.None);
+        handler.HoldNextBatch = true;
+        var pending = await handler.NextAsync();
+        pending.Complete();
+        await loader.LoadAsync(130, 135, settings, CancellationToken.None);
+        Assert.Equal(count + 3, handler.CreatedSessionInputs.Count);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

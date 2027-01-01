@@ -192,11 +192,55 @@ public sealed class HttpResearchProjectClient(HttpClient httpClient) : IResearch
     public Task<BackendRecording> GetRecordingAsync(string recordingId, CancellationToken cancellationToken) =>
         SendAsync<BackendRecording>(HttpMethod.Get, $"api/recordings/{Escape(recordingId)}", null, cancellationToken);
 
-    public Task<BackendRawSampleRange> ReadRawSamplesAsync(string recordingId, long startSample, long endSample,
-        CancellationToken cancellationToken) =>
-        SendAsync<BackendRawSampleRange>(HttpMethod.Get,
-            $"api/recordings/{Escape(recordingId)}/raw-samples?start_sample={startSample}&end_sample={endSample}", null,
-            cancellationToken);
+    public async Task<BackendRawSampleRange> ReadRawSamplesAsync(string recordingId, long startSample, long endSample,
+        CancellationToken cancellationToken)
+    {
+        const string media = "application/vnd.brain.raw-f64le-v1";
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            $"api/recordings/{Escape(recordingId)}/raw-samples?start_sample={startSample}&end_sample={endSample}");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(media));
+        request.Headers.TryAddWithoutValidation("X-Request-ID", Guid.NewGuid().ToString("N"));
+        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) throw await CreateExceptionAsync(response, cancellationToken).ConfigureAwait(false);
+        if (response.Content.Headers.ContentType?.MediaType != media)
+            throw new InvalidDataException("原始波形传输格式不匹配，请检查桌面端与服务端版本。");
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        return await ReadSamplePacketAsync(stream, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<BackendRawSampleRange> ReadSamplePacketAsync(Stream stream, CancellationToken token)
+    {
+        var prefix = new byte[4];
+        await stream.ReadExactlyAsync(prefix, token).ConfigureAwait(false);
+        var size = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(prefix);
+        if (size is <= 0 or > 16_777_216) throw new InvalidDataException("原始波形元数据长度无效。");
+        var header = new byte[size];
+        await stream.ReadExactlyAsync(header, token).ConfigureAwait(false);
+        var block = JsonSerializer.Deserialize<BackendRawSampleRange>(header, JsonOptions);
+        if (block is not { Channels.Count: > 0, ChannelUnits: not null, UnavailableIntervals: not null, ValuesVolts.Count: 0 }
+            || block.StartSample < 0 || block.EndSample <= block.StartSample ||
+            block.EndSample - block.StartSample > 500_000 / block.Channels.Count)
+            throw new InvalidDataException("原始波形元数据无效。");
+        var count = (int)(block.EndSample - block.StartSample);
+        var width = block.Channels.Count;
+        var data = new byte[count * width * sizeof(double)];
+        await stream.ReadExactlyAsync(data, token).ConfigureAwait(false);
+        if (await stream.ReadAsync(prefix, token).ConfigureAwait(false) != 0)
+            throw new InvalidDataException("原始波形包含额外样本。");
+        var rows = new double?[count][];
+        for (int i = 0; i < count; i++)
+        {
+            rows[i] = new double?[width];
+            for (int j = 0; j < width; j++)
+            {
+                var value = System.Buffers.Binary.BinaryPrimitives.ReadDoubleLittleEndian(
+                    data.AsSpan((i * width + j) * sizeof(double)));
+                rows[i][j] = double.IsFinite(value) ? value : null;
+            }
+        }
+        return block with { ValuesVolts = rows };
+    }
 
     private async Task<T> SendAsync<T>(HttpMethod method, string path, object? payload, CancellationToken cancellationToken)
     {
